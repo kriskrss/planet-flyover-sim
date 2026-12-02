@@ -207,7 +207,7 @@ def verify_truth(
                         z_bg, normals = gs.evaluate_sheet_height_and_normals(
                             centre_xy[None, :], others, throat=throat
                         )
-                        expect = z_bg[0] + gs.SEAT_ETA * radii[i] * normals[0, 2]
+                        expect = z_bg[0] + gs.seat_eta(name) * radii[i] * normals[0, 2]
                         if abs(float(seated[f, i, 2]) - expect) > 0.02:
                             errors.append(f"Seating gap off at frame {f} for {name}")
             # Galilean Laplace relation from moon angles around Jupiter.

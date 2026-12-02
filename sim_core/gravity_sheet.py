@@ -24,6 +24,16 @@ RS_KM_PER_MSUN = 2.0 * G_SI * M_SUN_KG / C_SI**2 / 1000.0  # 2.95325 km per sola
 # the background slope normal, so its bottom pole rests in the cup.
 SEAT_ETA = 0.92
 
+
+def seat_eta(name: str) -> float:
+    """Seat height factor per body. The two giants sit lower in their
+    bowls (0.72) so the bowl walls rise around their lower halves and
+    they read as resting in the dent, not hovering over it (Sai's note
+    on the v4 cut, Dec 2, 2026)."""
+    if name in ("Jupiter", "Saturn"):
+        return 0.72
+    return SEAT_ETA
+
 # Display radii (scene units) for the sheet film's hero spheres.
 SPHERE_RADII: dict[str, float] = {
     "Sun": 1.05,
@@ -140,7 +150,7 @@ def well_eps(name: str, weight: float) -> float:
     V3 rule (Dec 2, 2026, on Sai's word that the v2 dimples did not read):
     every bowl is wide, and the depth ladder is spread by the gentler
     0.18 mass exponent in well_weight, so the depths land at about
-    Sun 4.0, Jupiter 1.24, Earth 0.44, Moon 0.26. The v2 rule tied each
+    Sun 4.0, Jupiter 1.79, Earth 0.44, Moon 0.26. The v2 rule tied each
     cup's depth to 1.15 times its own sphere radius, which made every
     dimple look the same next to its planet, and the low tour camera
     hid what depth there was behind the cup rims. The Sun gets 1.25
@@ -150,6 +160,10 @@ def well_eps(name: str, weight: float) -> float:
     """
     if name == "Sun":
         return 1.25
+    if name == "Jupiter":
+        return 0.8
+    if name == "Saturn":
+        return 0.9
     if name in ("Moon", "Io", "Europa", "Ganymede", "Callisto", "Titan"):
         return 0.9
     return 1.15
@@ -278,13 +292,14 @@ def seat_spheres_on_sheet(
     xy = np.asarray(xy_world, dtype=np.float64)
     radii = np.asarray(radii, dtype=np.float64)
     n = xy.shape[0]
+    etas = np.full(n, float(eta)) if np.isscalar(eta) else np.asarray(eta, dtype=np.float64)
     centres = np.zeros((n, 3), dtype=np.float64)
     for i in range(n):
         drop = set(exclude[i]) if exclude is not None else set()
         others = [w for j, w in enumerate(wells) if j not in drop]
         z_bg, normals = evaluate_sheet_height_and_normals(xy[i : i + 1], others, throat=throat)
         centre = np.array([xy[i, 0], xy[i, 1], z_bg[0]], dtype=np.float64)
-        centre = centre + eta * radii[i] * normals[0]
+        centre = centre + etas[i] * radii[i] * normals[0]
         centres[i] = centre
     return centres
 
@@ -546,6 +561,7 @@ def bake_gravity_sheet(spec, out_path, resolved_data, time_curve, npz_payload, s
             exclude[p_idx].add(moon_well0 + j)
         seated_xyz[f, :n_welled] = seat_spheres_on_sheet(
             xy_f[:n_welled], radii[:n_welled], wells_f, throat=throat_cfg,
+            eta=[seat_eta(nm) for nm in seated_names[:n_welled]],
             exclude=exclude,
         )
         # BH test spheres have no well of their own; seat on the full sheet.

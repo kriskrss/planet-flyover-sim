@@ -180,6 +180,7 @@ def render_gravity_grid_scene(
     sun_obj = body_objs["Sun"]
     light_data = bpy.data.lights.new(name="SunLight", type="POINT")
     light_data.energy = 2500.0
+    light_data.use_shadow = False
     sun_light = bpy.data.objects.new(name="SunLight", object_data=light_data)
     scene.collection.objects.link(sun_light)
     # NOT parented to the Sun: the hero Sun object carries a scale, and a
@@ -213,6 +214,11 @@ def render_gravity_grid_scene(
     # shape the slopes.
     glow_data = bpy.data.lights.new(name="SheetGlow", type="POINT")
     glow_data.energy = 22000.0
+    # No shadow from the overhead point light: its hard shadow pooled
+    # under Jupiter as a sharp black ellipse that read as a second
+    # black hole under the planet (Sai's note on the v4 cut, Dec 2,
+    # 2026). The two area lights keep their soft shadows.
+    glow_data.use_shadow = False
     glow_obj = bpy.data.objects.new(name="SheetGlow", object_data=glow_data)
     scene.collection.objects.link(glow_obj)
 

@@ -309,7 +309,7 @@ def _build_galaxy_disk_plane(
     name: str,
     radius_units: float,
     textures_dir: Path | str | None = None,
-    emission_strength: float = 0.42,
+    emission_strength: float = 0.52,
 ) -> Any | None:
     b = _require_bpy()
     tex_root = Path(textures_dir) if textures_dir is not None else default_textures_dir()

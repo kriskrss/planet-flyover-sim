@@ -69,6 +69,29 @@ class SunGalacticSpec(BaseModel):
     z_period_myr: float = Field(default=64.0, gt=0.0)
 
 
+class CompactObjectSpec(BaseModel):
+    """A compact object (black hole / neutron star) placed on the sheet."""
+
+    name: str
+    kind: Literal["black_hole", "neutron_star"] = "black_hole"
+    mass_msun: float = Field(gt=0.0)
+    center_xy: tuple[float, float] = (62.0, 0.0)
+    test_orbits_rs: list[float] = Field(default_factory=lambda: [6.5, 4.2, 2.85])
+
+
+class SheetSpec(BaseModel):
+    """Gravity sheet display configuration (gravity_grid films only)."""
+
+    palette: Literal["matte_grey", "observatory_dark"] = "matte_grey"
+    grid_lines: bool = False
+    contour_lines: bool = False
+    grid_res: int = Field(default=384, ge=128, le=640)
+    half_extent_units: float = Field(default=95.0, gt=20.0)
+    mass_exponent: float = Field(default=0.30, gt=0.05, le=1.0)
+    sun_well_weight: float = Field(default=5.0, gt=0.1)
+    bh_throat_depth: float = Field(default=14.0, gt=2.0)
+
+
 class SubjectsSpec(BaseModel):
     """Astronomical bodies tracked in the simulation."""
 
@@ -77,6 +100,8 @@ class SubjectsSpec(BaseModel):
     background_stars_mag_limit: float = 6.5
     planets: list[str] = Field(default_factory=list)
     epoch_jd: float = 2451545.0
+    moons: dict[str, list[str]] = Field(default_factory=dict)
+    compact_objects: list[CompactObjectSpec] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def check_has_subjects(self) -> SubjectsSpec:
@@ -137,6 +162,7 @@ class CameraSpec(BaseModel):
 class HudSpec(BaseModel):
     """2D vector HUD layout and numeric display configuration."""
 
+    mode: Literal["full", "minimal_readout", "none"] = "full"
     star_label_mode: str = "right_column_docked"
     max_visible_labels: int = Field(default=14, ge=1, le=20)
     distance_unit: str = "ly"
@@ -161,13 +187,14 @@ class FilmSpec(BaseModel):
     duration_sec: float = Field(gt=0.0, le=120.0)
     fps: int = Field(default=30, ge=24, le=60)
     resolution: tuple[int, int] = (1080, 1920)
-    hook: HookSpec
+    hook: HookSpec | None = None
     epoch: EpochSpec
     subjects: SubjectsSpec
     scale_map: ScaleMapSpec
     camera: CameraSpec
     hud: HudSpec = Field(default_factory=HudSpec)
     score: ScoreSpec = Field(default_factory=ScoreSpec)
+    sheet: SheetSpec = Field(default_factory=SheetSpec)
 
     @field_validator("resolution")
     @classmethod

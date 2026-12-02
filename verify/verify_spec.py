@@ -97,6 +97,12 @@ def _check_script_requirements(script_text: str, spec: FilmSpec) -> list[str]:
         low = script_text.lower()
         if "jpl" not in low and "nasa" not in low:
             errors.append("SCRIPT.md: missing required NASA/JPL ephemeris attribution")
+    if spec.template in ("gravity_grid", "gravity_sheet"):
+        if "not a physical membrane" not in script_text.lower():
+            errors.append(
+                "SCRIPT.md: missing gravity sheet analogy disclosure "
+                "('Space itself is not a physical membrane')"
+            )
 
     has_scale = bool(
         re.search(
@@ -129,8 +135,9 @@ def verify_spec(
     except Exception as exc:
         return GateAResult(passed=False, errors=[f"spec.yaml validation failed: {exc}"])
 
-    for idx, line in enumerate(spec.hook.lines):
-        errors.extend(lint_text(line, field_name=f"hook.lines[{idx}]"))
+    if spec.hook is not None:
+        for idx, line in enumerate(spec.hook.lines):
+            errors.extend(lint_text(line, field_name=f"hook.lines[{idx}]"))
     for idx, knot in enumerate(spec.epoch.clock_schedule):
         errors.extend(lint_text(knot.label, field_name=f"epoch.clock_schedule[{idx}].label"))
 

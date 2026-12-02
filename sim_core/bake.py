@@ -14,6 +14,7 @@ from astropy.coordinates import Galactocentric, SkyCoord
 
 from sim_core.catalogues import HYGCatalogue, JPLEphemeris, sun_galactocentric_state
 from sim_core.constants import PC_TO_LY, PLANET_MASSES_MSUN, default_data_dir
+from sim_core.gravity_sheet import bake_gravity_sheet
 from sim_core.helical import bake_helical
 from sim_core.integrators import (
     MilkyWayPotential,
@@ -322,7 +323,7 @@ def bake_film(
         helio_au = pos_au - sun_au
         planet_dist_au = np.linalg.norm(helio_au, axis=-1)
 
-        if scheme in ("solar_system_log_v1", "linear_v1"):
+        if scheme in ("solar_system_log_v1", "linear_v1", "gravity_sheet_v1"):
             mapped_p = apply_scale_map(scheme, pos_au=helio_au, pos=helio_au, **scale_params)
             planet_scene_xyz = mapped_p["scene_xyz"]
             summary["planet_scale_map_applied"] = mapped_p["metadata"]
@@ -353,6 +354,9 @@ def bake_film(
 
     if spec.template == "helical_system":
         bake_helical(spec, out_path, resolved_data, time_curve, npz_payload, summary)
+
+    if spec.template in ("gravity_grid", "gravity_sheet"):
+        bake_gravity_sheet(spec, out_path, resolved_data, time_curve, npz_payload, summary)
 
     npz_path = out_path / "truth_frames.npz"
     np.savez_compressed(npz_path, **npz_payload)

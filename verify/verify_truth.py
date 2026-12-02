@@ -12,6 +12,7 @@ import numpy as np
 
 from sim_core.catalogues import HYGCatalogue
 from sim_core.constants import default_data_dir
+from sim_core import gravity_sheet as gs
 from sim_core.spec_schema import load_spec
 
 # Standard astronomy reference distances (light years) at present epoch (J2000 / Hipparcos)
@@ -136,6 +137,118 @@ def verify_truth(
                 errors.append(
                     f"Angular momentum drift {l_drift:.3e} exceeds tolerance {max_angmom_drift:.3e}"
                 )
+
+        if spec is not None and spec.template in ("gravity_grid", "gravity_sheet"):
+            layout = summary.get("sheet_layout", {})
+            masses = layout.get("masses_msun", {})
+            # Hard fail 17: well depths strictly increase with mass.
+            order = ["Moon", "Earth", "Jupiter", "Sun"]
+            depths = {
+                name: gs.well_depth(
+                    gs.well_weight(masses[name],
+                                   sun_well_weight=layout.get("sun_well_weight", 5.0),
+                                   gamma=layout.get("mass_exponent", 0.30)),
+                    gs.well_eps(name),
+                )
+                for name in order
+            }
+            for a, b in zip(order, order[1:]):
+                if not depths[a] < depths[b]:
+                    errors.append(f"Well-depth order broken: {a} ({depths[a]:.3f}) !< {b} ({depths[b]:.3f})")
+            if not depths["Sun"] < float(layout.get("bh_throat_depth", 14.0)):
+                errors.append("Well-depth order broken: Sun well not shallower than the black hole throat")
+            metrics["well_depths"] = {k: round(v, 3) for k, v in depths.items()}
+            # Seating spot check for the Sun and Jupiter.
+            if "seated_names" in data.files and "seated_xyz" in data.files:
+                names = [str(n) for n in data["seated_names"]]
+                seated = data["seated_xyz"]
+                radii = np.array([gs.SPHERE_RADII.get(n, 0.06) for n in names])
+                throat = {
+                    "x": layout["bh_center_xy"][0], "y": layout["bh_center_xy"][1],
+                    "rh": layout["rh_units"], "core_depth": layout["bh_throat_depth"],
+                    "r_cut": 30.0, "w_bh": 2.4,
+                }
+                planet_names_all = [str(n) for n in data["planet_names"]]
+                for f in (0, len(t_yr) // 2, len(t_yr) - 1):
+                    wells_f = []
+                    well_names = []
+                    for i, name in enumerate(names):
+                        if name.startswith("BH test"):
+                            continue
+                        well_names.append(name)
+                        # Wells sit at body CENTRES, as the bake placed
+                        # them: planet centres come from the planets
+                        # branch; moon centres are their seated positions
+                        # (their seating shift is a few hundredths).
+                        if name in planet_names_all:
+                            wx, wy = data["planet_scene_xyz"][f, planet_names_all.index(name), :2]
+                        else:
+                            wx, wy = seated[f, i, :2]
+                        wells_f.append({
+                            "x": float(wx), "y": float(wy),
+                            "W": gs.well_weight(masses[name],
+                                               sun_well_weight=layout.get("sun_well_weight", 5.0),
+                                               gamma=layout.get("mass_exponent", 0.30)),
+                            "eps": gs.well_eps(name),
+                            "r_cut": 30.0 if name == "Sun" else 8.0,
+                        })
+                    for i, name in ((0, "Sun"), (names.index("Jupiter"), "Jupiter")):
+                        # Mirror the bake: a planet seats without its own
+                        # moons' wells in its background, and the background
+                        # is evaluated at the body's centre, not its seated
+                        # (shifted) position.
+                        children = {
+                            m for m, el in gs.J2000_SATELLITE_ELEMENTS.items()
+                            if el.get("parent") == name
+                        }
+                        others = [
+                            w for j, w in enumerate(wells_f)
+                            if well_names[j] != name and well_names[j] not in children
+                        ]
+                        centre_xy = data["planet_scene_xyz"][f, planet_names_all.index(name), :2]
+                        z_bg, normals = gs.evaluate_sheet_height_and_normals(
+                            centre_xy[None, :], others, throat=throat
+                        )
+                        expect = z_bg[0] + gs.SEAT_ETA * radii[i] * normals[0, 2]
+                        if abs(float(seated[f, i, 2]) - expect) > 0.02:
+                            errors.append(f"Seating gap off at frame {f} for {name}")
+            # Galilean Laplace relation from moon angles around Jupiter.
+            # Angles are measured around Jupiter's true centre (the planets
+            # branch positions), not its seated display position, and fitted
+            # over the settled-clock window (29 to 34 s): earlier in Act 2
+            # the clock is still ramping down and Io's per-frame angle step
+            # reaches pi, which aliases any fit.
+            if "moons_scene_xyz" in data.files and "moons_names" in data.files:
+                moon_names = [str(n) for n in data["moons_names"]]
+                planet_names = [str(n) for n in data["planet_names"]]
+                jup = data["planet_scene_xyz"][:, planet_names.index("Jupiter"), :2]
+                act2 = (data["t_sec"] >= 29.0) & (data["t_sec"] <= 34.0)
+                rates = {}
+                for j, name in enumerate(moon_names):
+                    if name not in ("Io", "Europa", "Ganymede"):
+                        continue
+                    rel = data["moons_scene_xyz"][act2, j, :2] - jup[act2]
+                    angle = np.unwrap(np.arctan2(rel[:, 1], rel[:, 0]))
+                    slope, _ = np.polyfit(data["t_yr"][act2], angle, 1)
+                    rates[name] = slope
+                if len(rates) == 3:
+                    laplace = rates["Io"] - 3.0 * rates["Europa"] + 2.0 * rates["Ganymede"]
+                    if abs(laplace) / abs(rates["Io"]) > 0.005:
+                        errors.append(f"Galilean Laplace residual too large: {laplace:.3e}")
+                    metrics["galilean_laplace_rel"] = float(abs(laplace) / abs(rates["Io"]))
+            # Black hole test spheres: stable pair, monotonic plunge.
+            if "bh_test_r_rs" in data.files:
+                r_rs = data["bh_test_r_rs"]
+                for k in (0, 1):
+                    if np.min(r_rs[:, k]) <= 3.0 or np.max(r_rs[:, k]) >= 8.0:
+                        errors.append(f"BH test sphere {k} left its stable band")
+                plunge = r_rs[:, 2]
+                if plunge[-1] > 1.05:
+                    errors.append("BH plunging sphere did not reach the horizon")
+                falling = plunge[plunge < 2.85]
+                if len(falling) > 1 and np.any(np.diff(falling) > 1e-6):
+                    errors.append("BH plunging sphere radius is not monotonic")
+
 
         # Frame-0 star distance cross-check against HYG and standard reference table
         start_yr = float(summary.get("start_yr", 0.0))

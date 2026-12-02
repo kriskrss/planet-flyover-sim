@@ -92,10 +92,44 @@ def linear_v1(
     }
 
 
+def gravity_sheet_v1(
+    pos_au: np.ndarray,
+    r_min_clear: float = 1.6,
+    inner_scale: float = 2.9,
+    log_base: float = 1.0,
+    **_: Any,
+) -> dict[str, Any]:
+    """Project heliocentric AU positions onto the sheet plane.
+
+    Azimuth is kept true; radius compresses as
+    r_scene = r_min_clear + inner_scale * log1p(r_au / log_base).
+    Mercury lands at about 2.55 units, Neptune at about 11.6.
+    """
+    pos = np.asarray(pos_au, dtype=np.float64)
+    r_au = np.linalg.norm(pos, axis=-1, keepdims=True)
+    azimuth = np.arctan2(pos[..., 1], pos[..., 0])
+    r_scene = float(r_min_clear) + float(inner_scale) * np.log1p(r_au / float(log_base))
+    scene_xyz = np.stack(
+        [r_scene[..., 0] * np.cos(azimuth), r_scene[..., 0] * np.sin(azimuth),
+         np.zeros_like(r_scene[..., 0])],
+        axis=-1,
+    )
+    return {
+        "scene_xyz": scene_xyz,
+        "metadata": {
+            "scheme": "gravity_sheet_v1",
+            "r_min_clear": float(r_min_clear),
+            "inner_scale": float(inner_scale),
+            "log_base": float(log_base),
+        },
+    }
+
+
 AVAILABLE_SCALE_MAPS: dict[str, Callable[..., dict[str, Any]]] = {
     "galactic_neighborhood_v1": galactic_neighborhood_v1,
     "solar_system_log_v1": solar_system_log_v1,
     "linear_v1": linear_v1,
+    "gravity_sheet_v1": gravity_sheet_v1,
 }
 
 

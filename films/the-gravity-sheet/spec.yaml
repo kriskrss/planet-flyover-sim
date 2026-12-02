@@ -1,0 +1,108 @@
+slug: the-gravity-sheet
+template: gravity_grid
+mode: silent_sim
+duration_sec: 50.0
+fps: 30
+resolution: [1080, 1920]
+epoch:
+  start_yr: 0.0
+  clock_schedule:
+    - t_sec: 0.0
+      rate_yr_per_sec: 0.12
+      label: "1 second = 44 days"
+    - t_sec: 20.0
+      rate_yr_per_sec: 0.12
+      label: "1 second = 44 days"
+    - t_sec: 27.0
+      rate_yr_per_sec: 0.008
+      label: "1 second = 2.9 days"
+    - t_sec: 50.0
+      rate_yr_per_sec: 0.008
+      label: "1 second = 2.9 days"
+subjects:
+  planets:
+    - Mercury
+    - Venus
+    - Earth
+    - Mars
+    - Jupiter
+    - Saturn
+    - Uranus
+    - Neptune
+  moons:
+    Earth:
+      - Moon
+    Jupiter:
+      - Io
+      - Europa
+      - Ganymede
+      - Callisto
+  compact_objects:
+    - name: Black Hole
+      kind: black_hole
+      mass_msun: 10.0
+      center_xy: [62.0, 0.0]
+      test_orbits_rs: [6.5, 4.2, 2.85]
+scale_map:
+  scheme: gravity_sheet_v1
+  r_min_clear: 1.6
+  inner_scale: 2.9
+  log_base: 1.0
+sheet:
+  palette: matte_grey
+  grid_lines: false
+  contour_lines: false
+  grid_res: 384
+  half_extent_units: 95.0
+  mass_exponent: 0.3
+  sun_well_weight: 5.0
+  bh_throat_depth: 14.0
+camera:
+  rig: continuous_spline
+  keyframes:
+    - t_sec: 0.0
+      dist: 34.0
+      elev_deg: 76.0
+      azim_deg: -115.0
+      target: sun
+    - t_sec: 9.0
+      dist: 25.0
+      elev_deg: 21.0
+      azim_deg: -100.0
+      target: sun
+    - t_sec: 20.0
+      dist: 25.0
+      elev_deg: 21.0
+      azim_deg: -92.0
+      target: sun
+    - t_sec: 22.0
+      dist: 5.2
+      elev_deg: 19.0
+      azim_deg: -92.0
+      target: jupiter
+    - t_sec: 34.0
+      dist: 5.2
+      elev_deg: 19.0
+      azim_deg: -88.0
+      target: jupiter
+    - t_sec: 39.0
+      dist: 14.5
+      elev_deg: 26.0
+      azim_deg: -80.0
+      target: black_hole
+    - t_sec: 50.0
+      dist: 14.5
+      elev_deg: 26.0
+      azim_deg: -60.0
+      target: black_hole
+hud:
+  mode: none
+  star_label_mode: right_column_docked
+  max_visible_labels: 8
+  distance_unit: AU
+  distance_decimals: 2
+score:
+  style: minimalist_piano_organ
+  key: C_minor
+  bpm: 60
+  pulse_tick: false

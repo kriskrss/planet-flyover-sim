@@ -1,14 +1,14 @@
 # The Gravity Sheet
 
-Format: 50.0 seconds, 30 fps, 1080x1920, silent build first. Narration added after Sai signs off, plus the 8.21 second end card, for a 58.2 second finished film.
+Format: 64.0 seconds, 30 fps, 1080x1920, silent build first. Narration added after Sai signs off, plus the 8.21 second end card, for a 72.2 second finished film.
 
 ## The film in three acts
 
-Act 1, 0 to 20 seconds: the camera opens high above a dark sheet and tilts down to the Sun's deep funnel. The eight planets roll around the Sun's slope in their own shallow dimples. Mercury laps the field while Neptune barely moves. The clock runs at 0.12 years a second.
+Act 1, 0 to 48 seconds: the camera opens high above a dark sheet, tilts down to the Sun's funnel, then tours the planets one by one: Mercury, Venus, Earth, Mars, Jupiter, Saturn, Uranus, Neptune. Each planet rests in its own dimple on the Sun's slope, and the dimple depths compare directly because the camera visits each at about the same distance. At Earth the clock slows so the Moon completes a full lap. At Jupiter it slows further, and the four large moons circle inside Jupiter's cup at their true relative speeds.
 
-Act 2, 20 to 34 seconds: the camera glides to Jupiter, which sits in a dimple on the Sun's slope. Its four large moons circle inside Jupiter's cup. The clock slows to 0.008 years a second.
+Act 2, 48 to 56 seconds: the camera crosses a flat bridge of the same sheet to a black hole basin. Two small spheres hold steady orbits outside the point of no return. A third drifts too close and spirals down into the black throat.
 
-Act 3, 34 to 50 seconds: the camera crosses a flat bridge of the same sheet to a black hole basin. Two small spheres hold steady orbits outside the point of no return. A third drifts too close and spirals down into the black throat.
+Act 3, 56 to 64 seconds: the camera pulls back to the whole sheet while the clock speeds up to half a year a second. The planets circle the Sun at their true relative rates, Mercury lapping the field while Neptune barely moves, and the full picture reads at once.
 
 ## What the picture shows, and what it does not
 

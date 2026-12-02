@@ -213,14 +213,14 @@ def verify_truth(
             # Galilean Laplace relation from moon angles around Jupiter.
             # Angles are measured around Jupiter's true centre (the planets
             # branch positions), not its seated display position, and fitted
-            # over the settled-clock window (29 to 34 s): earlier in Act 2
+            # over the settled-clock window (27.5 to 34 s): the full Jupiter stop
             # the clock is still ramping down and Io's per-frame angle step
             # reaches pi, which aliases any fit.
             if "moons_scene_xyz" in data.files and "moons_names" in data.files:
                 moon_names = [str(n) for n in data["moons_names"]]
                 planet_names = [str(n) for n in data["planet_names"]]
                 jup = data["planet_scene_xyz"][:, planet_names.index("Jupiter"), :2]
-                act2 = (data["t_sec"] >= 29.0) & (data["t_sec"] <= 34.0)
+                act2 = (data["t_sec"] >= 27.5) & (data["t_sec"] <= 34.0)
                 rates = {}
                 for j, name in enumerate(moon_names):
                     if name not in ("Io", "Europa", "Ganymede"):

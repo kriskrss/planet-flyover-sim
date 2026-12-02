@@ -404,9 +404,11 @@ def moon_offset_units(moon_name: str) -> float:
 
 
 # Geometric-time rate for the black hole act: the 6.5 r_s orbit has a
-# period of about 295 geometric units, so 22 units per film second gives
-# it about 1.2 laps across the 16-second act.
-BH_GEOM_TIME_PER_SEC = 22.0
+# period of about 295 geometric units. The v2 tour gives the black hole
+# about 7 seconds of camera time, so 30 units per film second puts the
+# spheres at about the same point in their orbits when the camera
+# leaves as the v1 timing did (about 210 units in).
+BH_GEOM_TIME_PER_SEC = 30.0
 
 
 def bake_gravity_sheet(spec, out_path, resolved_data, time_curve, npz_payload, summary):
@@ -459,7 +461,11 @@ def bake_gravity_sheet(spec, out_path, resolved_data, time_curve, npz_payload, s
     bh_spec = spec.subjects.compact_objects[0]
     bh_center = np.asarray(bh_spec.center_xy, dtype=np.float64)
     rh_units = 0.55
-    act3_start = 34.0
+    # The black hole act starts at the first camera keyframe that targets
+    # it; the spec's camera plan owns the timing, not a constant here.
+    act3_start = min(
+        float(k.t_sec) for k in spec.camera.keyframes if k.target == "black_hole"
+    )
     act3_end = float(spec.duration_sec)
     geom_duration = (act3_end - act3_start) * BH_GEOM_TIME_PER_SEC
     bh_sim = integrate_schwarzschild_orbits(
@@ -563,15 +569,16 @@ def bake_gravity_sheet(spec, out_path, resolved_data, time_curve, npz_payload, s
         }
     )
 
-    # Camera manifest: sun, Jupiter, and black hole anchors.
-    jup_idx = planet_names.index("Jupiter")
+    # Camera manifest: one anchor per body, so the camera plan can tour
+    # planet to planet (v2; v1 anchored only the Sun, Jupiter, and the
+    # black hole).
     anchor_map: dict[str, np.ndarray] = {
-        "sun": planet_scene_xyz[:, sun_idx, :],
-        "jupiter": planet_scene_xyz[:, jup_idx, :],
-        "black_hole": np.tile(
-            np.array([bh_center[0], bh_center[1], 0.0]), (n_frames, 1)
-        ),
+        name.lower(): planet_scene_xyz[:, i, :]
+        for i, name in enumerate(planet_names)
     }
+    anchor_map["black_hole"] = np.tile(
+        np.array([bh_center[0], bh_center[1], 0.0]), (n_frames, 1)
+    )
     cam_interp = CameraAnchorInterpolator(spec.camera.keyframes)
     camera_poses = cam_interp.evaluate_sequence(t_sec, anchor_map)
     manifest = build_frame_manifest(

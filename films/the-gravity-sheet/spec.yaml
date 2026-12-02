@@ -1,24 +1,63 @@
 slug: the-gravity-sheet
 template: gravity_grid
 mode: silent_sim
-duration_sec: 50.0
+duration_sec: 64.0
 fps: 30
 resolution: [1080, 1920]
 epoch:
   start_yr: 0.0
   clock_schedule:
     - t_sec: 0.0
-      rate_yr_per_sec: 0.12
-      label: "1 second = 44 days"
-    - t_sec: 20.0
-      rate_yr_per_sec: 0.12
-      label: "1 second = 44 days"
+      rate_yr_per_sec: 0.05
+      label: "1 second = 18 days"
+    - t_sec: 6.0
+      rate_yr_per_sec: 0.05
+      label: "1 second = 18 days"
+    - t_sec: 8.0
+      rate_yr_per_sec: 0.03
+      label: "1 second = 11 days"
+    - t_sec: 15.0
+      rate_yr_per_sec: 0.03
+      label: "1 second = 11 days"
+    - t_sec: 16.5
+      rate_yr_per_sec: 0.019
+      label: "1 second = 6.9 days"
+    - t_sec: 20.5
+      rate_yr_per_sec: 0.019
+      label: "1 second = 6.9 days"
+    - t_sec: 22.0
+      rate_yr_per_sec: 0.03
+      label: "1 second = 11 days"
+    - t_sec: 25.0
+      rate_yr_per_sec: 0.03
+      label: "1 second = 11 days"
     - t_sec: 27.0
-      rate_yr_per_sec: 0.008
-      label: "1 second = 2.9 days"
-    - t_sec: 50.0
-      rate_yr_per_sec: 0.008
-      label: "1 second = 2.9 days"
+      rate_yr_per_sec: 0.002
+      label: "1 second = 0.73 days"
+    - t_sec: 34.0
+      rate_yr_per_sec: 0.002
+      label: "1 second = 0.73 days"
+    - t_sec: 36.0
+      rate_yr_per_sec: 0.01
+      label: "1 second = 3.7 days"
+    - t_sec: 39.5
+      rate_yr_per_sec: 0.01
+      label: "1 second = 3.7 days"
+    - t_sec: 41.0
+      rate_yr_per_sec: 0.03
+      label: "1 second = 11 days"
+    - t_sec: 48.0
+      rate_yr_per_sec: 0.03
+      label: "1 second = 11 days"
+    - t_sec: 56.0
+      rate_yr_per_sec: 0.03
+      label: "1 second = 11 days"
+    - t_sec: 58.5
+      rate_yr_per_sec: 0.5
+      label: "1 second = 6 months"
+    - t_sec: 64.0
+      rate_yr_per_sec: 0.5
+      label: "1 second = 6 months"
 subjects:
   planets:
     - Mercury
@@ -61,40 +100,155 @@ camera:
   rig: continuous_spline
   keyframes:
     - t_sec: 0.0
-      dist: 34.0
-      elev_deg: 76.0
+      dist: 55.0
+      elev_deg: 62.0
       azim_deg: -115.0
       target: sun
-    - t_sec: 9.0
-      dist: 25.0
-      elev_deg: 21.0
+    - t_sec: 6.0
+      dist: 38.0
+      elev_deg: 42.0
+      azim_deg: -108.0
+      target: sun
+    - t_sec: 7.2
+      dist: 9.0
+      elev_deg: 30.0
+      azim_deg: -105.0
+      target: mercury
+    - t_sec: 8.2
+      dist: 5.0
+      elev_deg: 26.0
+      azim_deg: -103.0
+      target: mercury
+    - t_sec: 10.5
+      dist: 5.0
+      elev_deg: 26.0
       azim_deg: -100.0
-      target: sun
-    - t_sec: 20.0
-      dist: 25.0
-      elev_deg: 21.0
+      target: mercury
+    - t_sec: 11.7
+      dist: 9.0
+      elev_deg: 30.0
+      azim_deg: -98.0
+      target: venus
+    - t_sec: 12.7
+      dist: 5.5
+      elev_deg: 26.0
+      azim_deg: -96.0
+      target: venus
+    - t_sec: 15.0
+      dist: 5.5
+      elev_deg: 26.0
+      azim_deg: -94.0
+      target: venus
+    - t_sec: 16.2
+      dist: 9.5
+      elev_deg: 28.0
       azim_deg: -92.0
-      target: sun
-    - t_sec: 22.0
+      target: earth
+    - t_sec: 17.2
+      dist: 6.0
+      elev_deg: 24.0
+      azim_deg: -90.0
+      target: earth
+    - t_sec: 21.0
+      dist: 6.0
+      elev_deg: 24.0
+      azim_deg: -88.0
+      target: earth
+    - t_sec: 22.2
+      dist: 9.0
+      elev_deg: 30.0
+      azim_deg: -86.0
+      target: mars
+    - t_sec: 23.2
+      dist: 5.5
+      elev_deg: 26.0
+      azim_deg: -85.0
+      target: mars
+    - t_sec: 25.0
+      dist: 5.5
+      elev_deg: 26.0
+      azim_deg: -84.0
+      target: mars
+    - t_sec: 26.2
+      dist: 9.0
+      elev_deg: 26.0
+      azim_deg: -83.0
+      target: jupiter
+    - t_sec: 27.2
       dist: 5.2
       elev_deg: 19.0
-      azim_deg: -92.0
+      azim_deg: -82.0
       target: jupiter
     - t_sec: 34.0
       dist: 5.2
       elev_deg: 19.0
-      azim_deg: -88.0
+      azim_deg: -78.0
       target: jupiter
-    - t_sec: 39.0
+    - t_sec: 35.2
+      dist: 10.0
+      elev_deg: 28.0
+      azim_deg: -77.0
+      target: saturn
+    - t_sec: 36.2
+      dist: 7.0
+      elev_deg: 22.0
+      azim_deg: -76.0
+      target: saturn
+    - t_sec: 39.5
+      dist: 7.0
+      elev_deg: 22.0
+      azim_deg: -73.0
+      target: saturn
+    - t_sec: 40.7
+      dist: 9.0
+      elev_deg: 30.0
+      azim_deg: -72.0
+      target: uranus
+    - t_sec: 41.7
+      dist: 5.5
+      elev_deg: 26.0
+      azim_deg: -70.0
+      target: uranus
+    - t_sec: 44.0
+      dist: 5.5
+      elev_deg: 26.0
+      azim_deg: -69.0
+      target: uranus
+    - t_sec: 45.2
+      dist: 9.0
+      elev_deg: 30.0
+      azim_deg: -68.0
+      target: neptune
+    - t_sec: 46.2
+      dist: 5.5
+      elev_deg: 26.0
+      azim_deg: -66.0
+      target: neptune
+    - t_sec: 48.0
+      dist: 5.5
+      elev_deg: 26.0
+      azim_deg: -65.0
+      target: neptune
+    - t_sec: 51.0
       dist: 14.5
       elev_deg: 26.0
       azim_deg: -80.0
       target: black_hole
-    - t_sec: 50.0
+    - t_sec: 56.0
       dist: 14.5
       elev_deg: 26.0
-      azim_deg: -60.0
+      azim_deg: -70.0
       target: black_hole
+    - t_sec: 58.5
+      dist: 34.0
+      elev_deg: 42.0
+      azim_deg: -72.0
+      target: sun
+    - t_sec: 64.0
+      dist: 52.0
+      elev_deg: 55.0
+      azim_deg: -66.0
+      target: sun
 hud:
   mode: none
   star_label_mode: right_column_docked

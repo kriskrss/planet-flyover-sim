@@ -8,7 +8,9 @@ import json
 from pathlib import Path
 from typing import Any
 
+import astropy.units as u
 import numpy as np
+from astropy.coordinates import Galactocentric, SkyCoord
 
 from sim_core.catalogues import HYGCatalogue, JPLEphemeris, sun_galactocentric_state
 from sim_core.constants import PC_TO_LY, PLANET_MASSES_MSUN, default_data_dir
@@ -16,6 +18,13 @@ from sim_core.integrators import (
     MilkyWayPotential,
     integrate_galactic_orbits,
     integrate_nbody_at_times,
+)
+from sim_core.milkyway import (
+    CameraAnchorInterpolator,
+    LocalGalacticFrame,
+    build_frame_manifest,
+    load_hyg_slice,
+    write_frame_manifest,
 )
 from sim_core.scale_maps import apply_scale_map
 from sim_core.spec_schema import FilmSpec, load_spec
@@ -134,14 +143,123 @@ def bake_film(
             **scale_params,
         )
 
+        # Integrate the Sun backward -18.0 Myr for the opening trailing trajectory arc.
+        t_past_myr = np.linspace(0.0, -18.0, 90, dtype=np.float64)
+        past_sim = integrate_galactic_orbits(
+            pos_start[:1],
+            vel_start[:1],
+            t_past_myr,
+            potential=pot,
+            max_dt_myr=0.05,
+            method="verlet",
+        )
+        sun_past_gc_kpc = past_sim["pos_kpc"][::-1, 0, :]
+        sun_past_scene_xyz = apply_scale_map(
+            scheme,
+            sun_gc_kpc=sun_past_gc_kpc,
+            bodies_gc_kpc=np.zeros((len(sun_past_gc_kpc), 1, 3), dtype=np.float64),
+            **scale_params,
+        )["sun_scene_xyz"]
+
+        tracked_hyg_ids = np.asarray([r.hyg_id for r in star_records], dtype=np.int64)
+        hyg_slice = load_hyg_slice(
+            hyg,
+            max_dist_ly=2000.0,
+            max_absmag=2.0,
+            max_stars=2500,
+        )
+        keep_bg = ~np.isin(hyg_slice["hyg_id"], tracked_hyg_ids)
+        bg_pos_pc = hyg_slice["pos_pc"][keep_bg]
+        if len(bg_pos_pc) > 0:
+            bg_icrs = SkyCoord(
+                x=bg_pos_pc[:, 0] * u.pc,
+                y=bg_pos_pc[:, 1] * u.pc,
+                z=bg_pos_pc[:, 2] * u.pc,
+                representation_type="cartesian",
+                frame="icrs",
+            )
+            bg_gc_kpc = (
+                bg_icrs.transform_to(Galactocentric(galcen_distance=r0_kpc * u.kpc))
+                .cartesian.xyz.to(u.kpc)
+                .value.T.astype(np.float64)
+            )
+            bg_gc_kpc = bg_gc_kpc + (sun_gc_kpc[0] - sun_p0)[None, :]
+            bg_scene_xyz = apply_scale_map(
+                scheme,
+                sun_gc_kpc=sun_gc_kpc[0:1],
+                bodies_gc_kpc=bg_gc_kpc[None, :, :],
+                **scale_params,
+            )["bodies_scene_xyz"][0]
+        else:
+            bg_scene_xyz = np.zeros((0, 3), dtype=np.float64)
+
+        bg_npz_path = out_path / "bg_stars_hyg.npz"
+        np.savez_compressed(
+            bg_npz_path,
+            hyg_id=hyg_slice["hyg_id"][keep_bg],
+            scene_xyz=bg_scene_xyz.astype(np.float32),
+            dist_ly=hyg_slice["dist_ly"][keep_bg].astype(np.float32),
+            mag=hyg_slice["mag"][keep_bg].astype(np.float32),
+            absmag=hyg_slice["absmag"][keep_bg].astype(np.float32),
+            ci=hyg_slice["ci"][keep_bg].astype(np.float32),
+        )
+
+        # Interpolate camera poses across all frames and write frame_manifest.json.
+        anchor_map: dict[str, np.ndarray] = {
+            "sun": mapped["sun_scene_xyz"],
+            "galactic_center": np.zeros_like(mapped["sun_scene_xyz"]),
+        }
+        for idx, name in enumerate(spec.subjects.tracked_stars):
+            anchor_map[name] = mapped["bodies_scene_xyz"][:, idx, :]
+        cam_interp = CameraAnchorInterpolator(spec.camera.keyframes)
+        camera_poses = cam_interp.evaluate_sequence(time_curve["t_sec"], anchor_map)
+
+        lz0 = float(
+            sun_gc_kpc[0, 0] * vel_kpc_myr[0, 0, 1]
+            - sun_gc_kpc[0, 1] * vel_kpc_myr[0, 0, 0]
+        )
+        rot_sign = -1.0 if lz0 < 0.0 else 1.0
+        local_frame = LocalGalacticFrame(
+            r0_pc=r0_kpc * 1000.0,
+            v_circ_kms=spec.subjects.sun_galactic.v_circ_kms,
+            z_amp_pc=spec.subjects.sun_galactic.z_amp_pc,
+            z_period_myr=spec.subjects.sun_galactic.z_period_myr,
+        )
+        manifest = build_frame_manifest(
+            slug=spec.slug,
+            template=spec.template,
+            mode=spec.mode,
+            width=spec.resolution[0],
+            height=spec.resolution[1],
+            fps=spec.fps,
+            duration_sec=spec.duration_sec,
+            hook_lines=spec.hook.lines,
+            hook_color=spec.hook.color,
+            hud_cfg=spec.hud.model_dump(),
+            scale_map_cfg=spec.scale_map.model_dump(),
+            sun_galactic_cfg=spec.subjects.sun_galactic.model_dump(),
+            tracked_stars=spec.subjects.tracked_stars,
+            t_sec=time_curve["t_sec"],
+            t_yr=t_yr,
+            rate_yr_per_sec=time_curve["rate_yr_per_sec"],
+            schedule_labels=time_curve["clock_labels"],
+            sun_scene_xyz=mapped["sun_scene_xyz"],
+            camera_poses=camera_poses,
+            galaxy_rotation_sign=rot_sign,
+            omega_gal_rad_per_myr=local_frame.angular_rate_rad_per_myr(),
+        )
+        manifest_path = write_frame_manifest(manifest, out_path / "frame_manifest.json")
+
         npz_payload.update(
             {
                 "tracked_names": np.asarray(spec.subjects.tracked_stars),
-                "tracked_hyg_ids": np.asarray([r.hyg_id for r in star_records], dtype=np.int64),
+                "tracked_hyg_ids": tracked_hyg_ids,
                 "tracked_mags": np.asarray([r.mag for r in star_records], dtype=np.float64),
                 "tracked_cis": np.asarray([r.ci for r in star_records], dtype=np.float64),
                 "sun_gc_kpc": sun_gc_kpc,
                 "sun_vel_kpc_myr": vel_kpc_myr[:, 0, :],
+                "sun_past_gc_kpc": sun_past_gc_kpc,
+                "sun_past_scene_xyz": sun_past_scene_xyz,
                 "tracked_gc_kpc": stars_gc_kpc,
                 "tracked_vel_kpc_myr": vel_kpc_myr[:, 1:, :],
                 "tracked_dist_ly": tracked_dist_ly,
@@ -166,6 +284,8 @@ def bake_film(
         summary["energy_drift_max"] = float(gal_sim["max_energy_drift"])
         summary["angmom_drift_max"] = float(gal_sim["max_lz_drift"])
         summary["scale_map_applied"] = mapped["metadata"]
+        summary["frame_manifest_path"] = str(manifest_path)
+        summary["bg_stars_count"] = int(len(bg_scene_xyz))
         summary["credits"].append("Star data: HYG Database (Astronexus), CC BY-SA 4.0.")
 
     if spec.subjects.planets:

@@ -107,7 +107,10 @@ def draw_tabular_text(
 
 def format_distance(value: float, unit: str = "ly", decimals: int = 1) -> str:
     """Format a live physical distance readout for tracked star/planet labels."""
-    return f"{float(value):.{int(decimals)}f} {unit}"
+    val = float(value)
+    if abs(val) >= 1000.0:
+        return f"{val:,.0f} {unit}"
+    return f"{val:,.{int(decimals)}f} {unit}"
 
 
 def format_star_clock(t_yr: float) -> str:

@@ -156,7 +156,7 @@ def render_helical_system_scene(
         n_stars=4500,
         solar_radius_units=23.0,
         include_sgr_a=True,
-        include_cyan_waves=True,
+        include_cyan_waves=False,
         seed=42,
         star_subdivisions=2,
         star_radius_scale=0.15,

@@ -2,7 +2,7 @@
 
 ## Format and parameters
 
-- Vertical simulation short, 1080x1920, 30 frames per second, 45.0 seconds, 1,350 frames.
+- Vertical simulation short, 1080x1920, 30 frames per second, 48.0 seconds, 1,440 frames.
 - Mode: silent_sim. Score only in this build. Narration is added after review.
 - Template: helical_system. One continuous shot. The camera follows the Sun.
 - Clock: the film covers 400 years at a steady 10 years per second, starting at the present day.
@@ -34,8 +34,10 @@
 ## Scale disclosure
 
 All distances and sizes in this film are scaled for visibility.
-Planet sizes, planet orbit radii, and the length of the Sun's travel are enlarged or
-compressed so one frame can hold them. At true scale the Sun covers about 0.14 light years in 180 years at
+Planet sizes and planet orbit radii are enlarged or compressed so one frame can
+hold them. The Sun's travel is shown at two scales: stretched in the planet act so
+the helices can be seen, and close to the true ratio in the galactic act, where one
+lap of the galaxy takes about 230 million years. At true scale the Sun covers about 0.1 light years in 96 years at
 230 kilometres a second, and Neptune's whole orbit is about 8 light hours across, so no
 single frame could show both. The Sun's speed of 230 kilometres a second, the distances
 on the labels, and the orbital periods are the true values.
@@ -56,9 +58,10 @@ Score and simulation: Planet Flyover simulation base.
 Title: The Planets Chase the Sun (Simulation)
 
 Description: The Sun travels around the centre of the Milky Way at 230 kilometres a
-second, and the planets travel with it. Run 180 years forward and each planet traces a
-helix behind the moving Sun. Distances and orbital periods are computed from the NASA
-JPL DE421 ephemeris. Planet sizes, orbit radii and the length of the Sun's travel are
+second, and the planets travel with it. Run 96 years forward and each planet traces a
+helix behind the moving Sun. Then the camera pulls back, the clock runs into tens of
+millions of years, and the Sun's own orbit around the galactic centre comes into
+view. Distances and orbital periods are computed from the NASA JPL DE421 ephemeris. Planet sizes, orbit radii and the length of the Sun's travel are
 scaled so the motion can be seen.
 
 Simulation by Planet Flyover. Star data: HYG Database (Astronexus), CC BY-SA 4.0.
@@ -70,8 +73,7 @@ which object you want flown over next.
 #PlanetFlyover #SolarSystem #Sun #Planets #MilkyWay #Simulation #Space
 
 Instagram caption: The Sun moves at 230 kilometres a second, and the planets chase it.
-Four hundred years of true orbits, drawn as helices. New flights on YouTube, link in
-bio. #PlanetFlyover #SolarSystem #Sun #Planets #MilkyWay #Simulation #Space
+Then the camera pulls back to the whole Milky Way. New flights on YouTube, link in bio. #PlanetFlyover #SolarSystem #Sun #Planets #MilkyWay #Simulation #Space
 
 Pinned comment: The flight continues on Planet Flyover. Which simulation should we run
 next?

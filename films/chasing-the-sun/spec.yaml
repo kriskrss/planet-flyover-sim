@@ -1,7 +1,7 @@
 slug: chasing-the-sun
 template: helical_system
 mode: silent_sim
-duration_sec: 45.0
+duration_sec: 48.0
 fps: 30
 resolution: [1080, 1920]
 
@@ -14,8 +14,10 @@ hook:
 epoch:
   start_yr: 0.0
   clock_schedule:
-    - { t_sec: 0.0,  rate_yr_per_sec: 4.0, label: "PLANET CLOCK" }
-    - { t_sec: 45.0, rate_yr_per_sec: 4.0, label: "PLANET CLOCK" }
+    - { t_sec: 0.0,  rate_yr_per_sec: 4.0,       label: "PLANET CLOCK" }
+    - { t_sec: 24.0, rate_yr_per_sec: 4.0,       label: "PLANET CLOCK" }
+    - { t_sec: 27.0, rate_yr_per_sec: 2500000.0, label: "GALACTIC CLOCK" }
+    - { t_sec: 48.0, rate_yr_per_sec: 2500000.0, label: "GALACTIC CLOCK" }
 
 subjects:
   sun_galactic:
@@ -41,16 +43,18 @@ scale_map:
   galaxy_radius_kpc: 15.0
   local_bubble_exaggeration: 65.0
   local_bubble_radius_kpc: 0.10
-  trail_thickness_units: 0.055
+  trail_thickness_units: 0.05
 
 camera:
   rig: continuous_orbit_pullback
   keyframes:
-    - { t_sec: 0.0,  dist: 32.0, elev_deg: 18.0, azim_deg: -175.0, target: sun }
-    - { t_sec: 11.0, dist: 27.0, elev_deg: 24.0, azim_deg: -168.0, target: sun }
-    - { t_sec: 22.0, dist: 25.0, elev_deg: 28.0, azim_deg: -158.0, target: sun }
-    - { t_sec: 34.0, dist: 26.0, elev_deg: 25.0, azim_deg: -148.0, target: sun }
-    - { t_sec: 45.0, dist: 30.0, elev_deg: 20.0, azim_deg: -140.0, target: sun }
+    - { t_sec: 0.0,  dist: 32.0, elev_deg: 24.0, azim_deg: -175.0, target: sun }
+    - { t_sec: 11.0, dist: 27.0, elev_deg: 29.0, azim_deg: -168.0, target: sun }
+    - { t_sec: 20.0, dist: 26.0, elev_deg: 31.0, azim_deg: -160.0, target: sun }
+    - { t_sec: 24.0, dist: 34.0, elev_deg: 34.0, azim_deg: -152.0, target: sun }
+    - { t_sec: 28.0, dist: 70.0, elev_deg: 44.0, azim_deg: -138.0, target: galactic_center }
+    - { t_sec: 38.0, dist: 95.0, elev_deg: 52.0, azim_deg: -118.0, target: galactic_center }
+    - { t_sec: 48.0, dist: 100.0, elev_deg: 48.0, azim_deg: -98.0, target: galactic_center }
 
 hud:
   star_label_mode: right_column_docked

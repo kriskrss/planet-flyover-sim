@@ -4,22 +4,39 @@ from __future__ import annotations
 
 import numpy as np
 
-from sim_core.helical import INNER_SCALE, icrs_to_galactic_matrix, scale_helio_offsets, sun_path_scene
+from sim_core.helical import (
+    GALACTIC_RADIUS_UNITS,
+    INNER_SCALE,
+    icrs_to_galactic_matrix,
+    scale_helio_offsets,
+    sun_path_from_phase,
+    sun_phase_rad,
+)
 
 
-def test_sun_path_starts_at_origin() -> None:
-    pos = sun_path_scene(np.array([0.0]))
+def test_sun_path_starts_at_galactic_radius() -> None:
+    pos = sun_path_from_phase(np.array([0.0]))
     assert pos.shape == (1, 3)
-    assert np.allclose(pos[0], [0.0, 0.0, 0.0], atol=1e-12)
+    assert np.allclose(pos[0], [GALACTIC_RADIUS_UNITS, 0.0, 0.0], atol=1e-12)
 
 
-def test_sun_path_moves_forward_and_curves() -> None:
-    t = np.linspace(0.0, 400.0, 41)
-    pos = sun_path_scene(t)
-    assert np.all(np.diff(pos[:, 1]) > 0.0)
-    assert np.all(np.diff(pos[:, 0]) < 0.0)
-    steps = np.linalg.norm(np.diff(pos, axis=0), axis=1)
-    assert float(steps.max() / steps.min()) < 1.05
+def test_sun_path_stays_on_circle() -> None:
+    phi = np.linspace(0.0, 2.0 * np.pi, 37)
+    pos = sun_path_from_phase(phi)
+    r = np.linalg.norm(pos[:, :2], axis=1)
+    assert np.allclose(r, GALACTIC_RADIUS_UNITS, atol=1e-9)
+
+
+def test_phase_sweeps_in_two_acts() -> None:
+    duration = 48.0
+    t = np.linspace(0.0, duration, 49)
+    phase = sun_phase_rad(t, duration)
+    assert abs(float(phase[0])) < 1e-12
+    assert np.all(np.diff(phase) > 0.0)
+    mid = float(sun_phase_rad(np.array([0.5 * duration]), duration)[0])
+    end = float(phase[-1])
+    assert abs(np.degrees(mid) - 27.0) < 0.5
+    assert abs(np.degrees(end) - 120.0) < 0.5
 
 
 def test_rotation_matrix_is_orthonormal() -> None:

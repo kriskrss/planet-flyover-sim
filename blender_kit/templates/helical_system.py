@@ -68,10 +68,10 @@ PLANET_PERIODS_YR: dict[str, float] = {
 # Inner planets: short spans sampled at full grid density, so their coils stay smooth.
 # Outer planets: full history, decimated; their angular steps stay small.
 TRAIL_PLAN: dict[str, tuple[float | None, int, int]] = {
-    "Mercury": (4.0, 1, 320),
-    "Venus": (8.0, 1, 620),
-    "Earth": (12.0, 1, 920),
-    "Mars": (16.0, 1, 1200),
+    "Mercury": (2.5, 1, 200),
+    "Venus": (5.0, 1, 380),
+    "Earth": (7.0, 1, 540),
+    "Mars": (10.0, 1, 760),
     "Jupiter": (None, 13, 1500),
     "Saturn": (None, 26, 800),
     "Uranus": (None, 52, 420),
@@ -153,17 +153,17 @@ def render_helical_system_scene(
     galaxy_root = build_procedural_galaxy(
         name="MilkyWayBackdrop",
         radius_units=42.0,
-        n_stars=7500,
+        n_stars=4500,
         solar_radius_units=23.0,
         include_sgr_a=True,
         include_cyan_waves=True,
         seed=42,
         star_subdivisions=2,
-        star_radius_scale=0.58,
+        star_radius_scale=0.15,
     )
-    galaxy_root.location = (-175.0, 150.0, -90.0)
-    galaxy_root.scale = (1.5, 1.5, 1.5)
-    galaxy_root.rotation_euler = (0.5, 0.0, 0.4)
+    galaxy_root.location = (0.0, 0.0, 0.0)
+    galaxy_root.scale = (1.0, 1.0, 1.0)
+    galaxy_root.rotation_euler = (0.0, 0.0, 0.0)
 
     if bg_path.exists():
         with np.load(bg_path, allow_pickle=False) as bg:
@@ -176,10 +176,10 @@ def render_helical_system_scene(
                 bg_mag,
                 bg_ci,
                 mag_limit=9.5,
-                min_radius=0.012,
-                max_radius=0.042,
+                min_radius=0.010,
+                max_radius=0.016,
                 min_strength=0.25,
-                max_strength=2.2,
+                max_strength=1.0,
             )
             build_point_cloud_starfield(
                 name="HYG_Starfield",
@@ -216,7 +216,7 @@ def render_helical_system_scene(
         points_xyz=sun_trail_pts,
         radius=trail_radius_sun,
         color_hex=PALETTE_HEX["trail_coral"],
-        head_strength=3.6,
+        head_strength=3.0,
         tail_strength=0.12,
         tail_alpha=0.04,
         radial_segments=10,
@@ -231,15 +231,20 @@ def render_helical_system_scene(
             planet_trails[name] = build_tapered_trail_ribbon(
                 name=f"{name}Trail",
                 points_xyz=pts0,
-                radius=0.028,
+                radius=0.022,
                 color_hex=PLANET_TRAIL_COLORS[name],
-                head_strength=2.4,
+                head_strength=1.9,
                 tail_strength=0.10,
-                tail_alpha=0.05,
+                tail_alpha=0.08,
                 radial_segments=8,
                 taper_tail_ratio=0.14,
                 smooth_subdivisions=2,
             )
+
+    sun_marker = make_hero_planet(
+        "Sun", radius=1.15, location=tuple(sun_scene_xyz[0]), segments=32, rings=16
+    )
+    sun_marker.name = "SunMarker"
 
     cam = create_camera(scene, lens_mm=float(lens_mm), clip_start=0.05, clip_end=2500.0)
 
@@ -259,6 +264,11 @@ def render_helical_system_scene(
 
     anchors_frames: list[dict[str, Any]] = []
     n_planets = len(planet_names)
+    act1_last_idx = 0
+    for _i, _m in enumerate(frames_meta):
+        if float(_m["t_sec"]) <= 24.0:
+            act1_last_idx = _i
+    sun_ref = sun_scene_xyz[act1_last_idx]
 
     for f_idx in range(n_frames):
         m_frame = frames_meta[f_idx]
@@ -269,14 +279,24 @@ def render_helical_system_scene(
         apply_camera_pose(cam, m_frame["cam_pos"], m_frame["cam_target"])
         update_scene_frame(scene, f_idx)
 
-        pts_map = {name: planet_world[f_idx, idx] for idx, name in enumerate(planet_names)}
-        meta_map = {
-            name: {
-                "dist_ly": float(planet_dist_au[f_idx, idx]),
-                "priority": float(n_planets - idx),
+        sun_marker.location = tuple(sun_scene_xyz[f_idx])
+        sun_marker.hide_render = float(m_frame["t_sec"]) < 23.5
+        if f_idx > act1_last_idx:
+            carry = tuple(sun_scene_xyz[f_idx] - sun_ref)
+            for _trail in planet_trails.values():
+                _trail.location = carry
+        if float(m_frame["t_sec"]) <= 24.5:
+            pts_map = {name: planet_world[f_idx, idx] for idx, name in enumerate(planet_names)}
+            meta_map = {
+                name: {
+                    "dist_ly": float(planet_dist_au[f_idx, idx]),
+                    "priority": float(n_planets - idx),
+                }
+                for idx, name in enumerate(planet_names)
             }
-            for idx, name in enumerate(planet_names)
-        }
+        else:
+            pts_map = {}
+            meta_map = {}
         proj = project_world_points(scene, cam, pts_map, extra_meta=meta_map)
         anchors_frames.append(
             {
@@ -313,7 +333,7 @@ def render_helical_system_scene(
                     update_trail_ribbon(
                         planet_trails[name],
                         points_xyz=pts,
-                        radius=0.028,
+                        radius=0.022,
                         radial_segments=8,
                         taper_tail_ratio=0.14,
                         smooth_subdivisions=2,

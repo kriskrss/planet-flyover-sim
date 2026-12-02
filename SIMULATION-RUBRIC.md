@@ -59,3 +59,10 @@ Before a new scene template enters routine rotation, judge it across five plain 
 3. **Readability at arm's length:** Are planets, stars, trails, and every digit legible on a 6-inch phone screen without zooming in?
 4. **Visual restraint:** Are blacks clean, glow restricted to real light sources, and active labels capped (8 to 16 named stars maximum at one time) so the frame reads as an observatory instrument rather than clutter?
 5. **Replay pull:** Does the frame hold enough live, checkable motion that a viewer watches a second loop to follow a different planet or star label?
+
+## Gravity sheet films (added Dec 2, 2026, Carbon gravity sheet plan)
+
+- **Purpose and format:** silent builds run 24 to 35 seconds as standalone loops, or 45 to 55 seconds as slate masters sized to receive spoken narration plus the 8.21 second end card (56 to 62 seconds finished).
+- **Visual look (Matte Sheet palette):** matte slate-grey elastic sheet (#5A5E66, Roughness 0.78), soft grazing area key light over dark charcoal space (#080A0E), self-shadowing black funnel depths (#050608), muted 2K NASA planet spheres casting soft dimple shadows, black holes rendered strictly as open #000000 vertical throats, never as solid balls.
+- **Truth and scale honesty (analogy disclosure):** every gravity_grid film's SCRIPT.md and upload description states plainly that the sheet is a 2D height diagram of gravitational potential, not a physical fabric in space; that orbits run frictionlessly from real gravitational equations; and that well depths, body sizes, and spacings are scaled for visibility.
+- **On-screen text (hud.mode):** full (hook, leader-line labels, clock), minimal_readout (one bottom safe-zone pill with active subject mass and escape speed, zero leader lines), none (clean wordless image for narrated-slate films; channel wording rules still bind SCRIPT.md and metadata).

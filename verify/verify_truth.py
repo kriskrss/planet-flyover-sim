@@ -143,15 +143,12 @@ def verify_truth(
             masses = layout.get("masses_msun", {})
             # Hard fail 17: well depths strictly increase with mass.
             order = ["Moon", "Earth", "Jupiter", "Sun"]
-            depths = {
-                name: gs.well_depth(
-                    gs.well_weight(masses[name],
+            depths = {}
+            for name in order:
+                w = gs.well_weight(masses[name],
                                    sun_well_weight=layout.get("sun_well_weight", 5.0),
-                                   gamma=layout.get("mass_exponent", 0.30)),
-                    gs.well_eps(name),
-                )
-                for name in order
-            }
+                                   gamma=layout.get("mass_exponent", 0.30))
+                depths[name] = gs.well_depth(w, gs.well_eps(name, w))
             for a, b in zip(order, order[1:]):
                 if not depths[a] < depths[b]:
                     errors.append(f"Well-depth order broken: {a} ({depths[a]:.3f}) !< {b} ({depths[b]:.3f})")
@@ -184,26 +181,27 @@ def verify_truth(
                             wx, wy = data["planet_scene_xyz"][f, planet_names_all.index(name), :2]
                         else:
                             wx, wy = seated[f, i, :2]
+                        w_name = gs.well_weight(masses[name],
+                                               sun_well_weight=layout.get("sun_well_weight", 5.0),
+                                               gamma=layout.get("mass_exponent", 0.30))
                         wells_f.append({
                             "x": float(wx), "y": float(wy),
-                            "W": gs.well_weight(masses[name],
-                                               sun_well_weight=layout.get("sun_well_weight", 5.0),
-                                               gamma=layout.get("mass_exponent", 0.30)),
-                            "eps": gs.well_eps(name),
+                            "W": w_name,
+                            "eps": gs.well_eps(name, w_name),
                             "r_cut": 30.0 if name == "Sun" else 8.0,
                         })
                     for i, name in ((0, "Sun"), (names.index("Jupiter"), "Jupiter")):
-                        # Mirror the bake: a planet seats without its own
-                        # moons' wells in its background, and the background
-                        # is evaluated at the body's centre, not its seated
-                        # (shifted) position.
+                        # Mirror the bake: a planet seats on the full sheet
+                        # (its own well included) without its moons' wells,
+                        # and the surface is evaluated at the body's centre,
+                        # not its seated (shifted) position.
                         children = {
                             m for m, el in gs.J2000_SATELLITE_ELEMENTS.items()
                             if el.get("parent") == name
                         }
                         others = [
                             w for j, w in enumerate(wells_f)
-                            if well_names[j] != name and well_names[j] not in children
+                            if well_names[j] not in children
                         ]
                         centre_xy = data["planet_scene_xyz"][f, planet_names_all.index(name), :2]
                         z_bg, normals = gs.evaluate_sheet_height_and_normals(

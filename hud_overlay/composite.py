@@ -247,6 +247,77 @@ def _load_clock_and_rates(
     return clock_texts, rate_labels
 
 
+def _composite_no_hud(args: argparse.Namespace, spec: Any) -> int:
+    """hud.mode 'none': no overlay. Preview copies frames and builds the
+    contact sheet; the full path hardlinks frames_3d into frames_comp and
+    encodes master + IG from them."""
+    import os
+    import shutil
+
+    width, height = spec.resolution
+
+    if args.preview:
+        prev_3d_dir = args.out / "preview_3d"
+        prev_comp_dir = args.out / "preview_comp"
+        prev_comp_dir.mkdir(parents=True, exist_ok=True)
+        matched: list[tuple[int, Path]] = []
+        for png in sorted(prev_3d_dir.glob("frame_*.png")):
+            m = re.fullmatch(r"frame_(\d+)", png.stem)
+            if m:
+                dst = prev_comp_dir / png.name
+                shutil.copy2(png, dst)
+                matched.append((int(m.group(1)), dst))
+        if not matched:
+            raise FileNotFoundError(f"No preview frames found in {prev_3d_dir}")
+        pw, ph = width // 2, height // 2
+        sheet = Image.new("RGB", (pw * len(matched), ph), (5, 7, 11))
+        for i, (_, p) in enumerate(matched):
+            with Image.open(p) as im:
+                sheet.paste(im.convert("RGB").resize((pw, ph), Image.Resampling.LANCZOS), (i * pw, 0))
+        sheet_path = prev_comp_dir / "preview_sheet_4up.png"
+        sheet.save(sheet_path, format="PNG")
+        print(f"Wrote {len(matched)} preview frames and {sheet_path} (hud.mode none)")
+        return 0
+
+    frames_3d_dir = args.out / "frames_3d"
+    frames_comp_dir = args.out / "frames_comp"
+    frames_comp_dir.mkdir(parents=True, exist_ok=True)
+    n_linked = 0
+    for png in sorted(frames_3d_dir.glob("frame_*.png")):
+        dst = frames_comp_dir / png.name
+        if dst.exists():
+            dst.unlink()
+        try:
+            os.link(png, dst)
+        except OSError:
+            shutil.copy2(png, dst)
+        n_linked += 1
+    if n_linked == 0:
+        raise FileNotFoundError(f"No frames found in {frames_3d_dir}")
+    print(f"Linked {n_linked} frames into {frames_comp_dir} (hud.mode none)")
+
+    audio_wav = args.audio if args.audio is not None else (args.out / "score.wav")
+    if not audio_wav.exists():
+        raise FileNotFoundError(f"Score WAV not found: {audio_wav}")
+    master_mp4 = args.out / "master.mp4"
+    encode_master_mp4(
+        frames_dir=frames_comp_dir,
+        audio_wav=audio_wav,
+        out_mp4=master_mp4,
+        fps=spec.fps,
+        width=width,
+        height=height,
+    )
+    ig_mp4 = args.out / "ig.mp4"
+    encode_ig_mp4(
+        master_mp4=master_mp4,
+        out_ig_mp4=ig_mp4,
+        duration_sec=spec.duration_sec,
+    )
+    print(f"Encoded {master_mp4} and {ig_mp4}")
+    return 0
+
+
 def main() -> int:
     from verify.verify_hud_bounds import verify_hud_bounds
 
@@ -261,6 +332,8 @@ def main() -> int:
     args = parser.parse_args()
 
     spec = load_spec(args.spec)
+    if spec.hud.mode == "none":
+        return _composite_no_hud(args, spec)
     anchors_data = load_screen_anchors(args.anchors)
     frames_anchors = anchors_data["frames"]
     width, height = spec.resolution

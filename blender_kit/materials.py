@@ -551,3 +551,185 @@ def update_trail_ribbon(
         smooth_subdivisions=smooth_subdivisions,
     )
     _apply_tube_data_to_mesh(obj.data, tube)
+
+
+MOON_ALBEDO_HEX: dict[str, str] = {
+    "Moon": "#9E9C97",
+    "Io": "#D9BE5B",
+    "Europa": "#D6CFC2",
+    "Ganymede": "#8F867B",
+    "Callisto": "#635D56",
+    "Titan": "#D49B4B",
+}
+
+
+def make_silicone_sheet_material(
+    base_hex: str = "#5A5E66",
+    deep_hex: str = "#050608",
+    roughness: float = 0.78,
+    grid_lines: bool = False,
+    grid_spacing: float = 2.0,
+    half_extent: float = 95.0,
+) -> Any:
+    """Matte slate-grey silicone sheet, darkening smoothly into the wells.
+
+    The base colour mixes toward near-black as world Z falls, so deep
+    funnels read as self-shadowed depths. Optional world-space grid lines
+    (spec sheet.grid_lines) draw thin lighter lines every `grid_spacing`
+    units on X and Y.
+    """
+    b = _require_bpy()
+    mat = b.data.materials.new("Mat_SiliconeSheet")
+    nt = ensure_node_tree(mat)
+    nt.nodes.clear()
+
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    bsdf.inputs["Roughness"].default_value = float(roughness)
+    if "Specular IOR Level" in bsdf.inputs:
+        bsdf.inputs["Specular IOR Level"].default_value = 0.20
+    if "Subsurface Weight" in bsdf.inputs:
+        bsdf.inputs["Subsurface Weight"].default_value = 0.06
+
+    geo = nt.nodes.new("ShaderNodeNewGeometry")
+    sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+    nt.links.new(geo.outputs["Position"], sep.inputs["Vector"])
+    depth_map = nt.nodes.new("ShaderNodeMapRange")
+    depth_map.inputs["From Min"].default_value = -4.5
+    depth_map.inputs["From Max"].default_value = 0.0
+    depth_map.inputs["To Min"].default_value = 0.0
+    depth_map.inputs["To Max"].default_value = 1.0
+    depth_map.clamp = True
+    nt.links.new(sep.outputs["Z"], depth_map.inputs["Value"])
+
+    mix = nt.nodes.new("ShaderNodeMixRGB")
+    mix.blend_type = "MIX"
+    mix.inputs["Color1"].default_value = hex_to_linear_rgba(deep_hex, alpha=1.0)
+    mix.inputs["Color2"].default_value = hex_to_linear_rgba(base_hex, alpha=1.0)
+    nt.links.new(depth_map.outputs["Result"], mix.inputs["Fac"])
+
+    if grid_lines:
+        # Thin lines where world X or Y crosses a multiple of the spacing.
+        line_mix = nt.nodes.new("ShaderNodeMixRGB")
+        line_mix.blend_type = "MIX"
+        nt.links.new(mix.outputs["Color"], line_mix.inputs["Color1"])
+        line_mix.inputs["Color2"].default_value = hex_to_linear_rgba("#8A9099", alpha=1.0)
+        fac_nodes = []
+        for axis in ("X", "Y"):
+            div = nt.nodes.new("ShaderNodeMath")
+            div.operation = "DIVIDE"
+            div.inputs[1].default_value = float(grid_spacing)
+            nt.links.new(sep.outputs[axis], div.inputs[0])
+            frac = nt.nodes.new("ShaderNodeMath")
+            frac.operation = "FRACT"
+            nt.links.new(div.outputs["Value"], frac.inputs[0])
+            dist = nt.nodes.new("ShaderNodeMath")
+            dist.operation = "ABSOLUTE"
+            dist.inputs[0].default_value = 0.0
+            sub = nt.nodes.new("ShaderNodeMath")
+            sub.operation = "SUBTRACT"
+            sub.inputs[1].default_value = 0.5
+            nt.links.new(frac.outputs["Value"], sub.inputs[0])
+            nt.links.new(sub.outputs["Value"], dist.inputs[0])
+            band = nt.nodes.new("ShaderNodeMapRange")
+            band.inputs["From Min"].default_value = 0.44
+            band.inputs["From Max"].default_value = 0.5
+            band.inputs["To Min"].default_value = 1.0
+            band.inputs["To Max"].default_value = 0.0
+            band.clamp = True
+            nt.links.new(dist.outputs["Value"], band.inputs["Value"])
+            fac_nodes.append(band)
+        add = nt.nodes.new("ShaderNodeMath")
+        add.operation = "ADD"
+        nt.links.new(fac_nodes[0].outputs["Result"], add.inputs[0])
+        nt.links.new(fac_nodes[1].outputs["Result"], add.inputs[1])
+        scale = nt.nodes.new("ShaderNodeMath")
+        scale.operation = "MULTIPLY"
+        scale.inputs[1].default_value = 0.35
+        nt.links.new(add.outputs["Value"], scale.inputs[0])
+        nt.links.new(scale.outputs["Value"], line_mix.inputs["Fac"])
+        colour_socket = line_mix.outputs["Color"]
+    else:
+        colour_socket = mix.outputs["Color"]
+
+    # Distance fade: vertices live in object-local coordinates centred
+    # on the camera focus, so the texture-coordinate Object X/Y measure
+    # true distance from the focus. Fade runs 0 across the inner sheet to
+    # 1 at the rim; the rim melts into the space background so the
+    # sheet's edge never draws a line across the frame. (Generated
+    # coordinates and named vertex attributes both proved unreliable in
+    # this EEVEE build; Object coordinates depend only on the vertices.)
+    fade_mix = nt.nodes.new("ShaderNodeMixRGB")
+    fade_mix.blend_type = "MIX"
+    fade_mix.inputs["Color2"].default_value = hex_to_linear_rgba("#080A0E", alpha=1.0)
+    tex = nt.nodes.new("ShaderNodeTexCoord")
+    gsep = nt.nodes.new("ShaderNodeSeparateXYZ")
+    nt.links.new(tex.outputs["Object"], gsep.inputs["Vector"])
+    len_node = nt.nodes.new("ShaderNodeVectorMath")
+    len_node.operation = "LENGTH"
+    comb = nt.nodes.new("ShaderNodeCombineXYZ")
+    nt.links.new(gsep.outputs["X"], comb.inputs["X"])
+    nt.links.new(gsep.outputs["Y"], comb.inputs["Y"])
+    nt.links.new(comb.outputs["Vector"], len_node.inputs[0])
+    corner = float(half_extent) * 1.41421
+    fade_map = nt.nodes.new("ShaderNodeMapRange")
+    fade_map.interpolation_type = "SMOOTHSTEP"
+    fade_map.inputs["From Min"].default_value = 0.55 * corner
+    fade_map.inputs["From Max"].default_value = 0.98 * corner
+    fade_map.inputs["To Min"].default_value = 0.0
+    fade_map.inputs["To Max"].default_value = 1.0
+    fade_map.clamp = True
+    nt.links.new(len_node.outputs["Value"], fade_map.inputs["Value"])
+    nt.links.new(colour_socket, fade_mix.inputs["Color1"])
+    nt.links.new(fade_map.outputs["Result"], fade_mix.inputs["Fac"])
+    nt.links.new(fade_mix.outputs["Color"], bsdf.inputs["Base Color"])
+
+    nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+    return mat
+
+
+def make_black_hole_throat_material() -> Any:
+    """Pure black absorber for the event-horizon throat: no light response."""
+    b = _require_bpy()
+    mat = b.data.materials.new("Mat_BlackHoleThroat")
+    nt = ensure_node_tree(mat)
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    bsdf.inputs["Base Color"].default_value = (0.0, 0.0, 0.0, 1.0)
+    bsdf.inputs["Roughness"].default_value = 1.0
+    if "Specular IOR Level" in bsdf.inputs:
+        bsdf.inputs["Specular IOR Level"].default_value = 0.0
+    nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+    return mat
+
+
+def make_moon_material(moon_name: str) -> Any:
+    """Matte rocky/icy material in the moon's true mean albedo colour."""
+    b = _require_bpy()
+    hex_col = MOON_ALBEDO_HEX.get(moon_name, "#9E9C97")
+    mat = b.data.materials.new(f"Mat_Moon_{moon_name}")
+    nt = ensure_node_tree(mat)
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    bsdf.inputs["Base Color"].default_value = hex_to_linear_rgba(hex_col, alpha=1.0)
+    bsdf.inputs["Roughness"].default_value = 0.95
+    if "Specular IOR Level" in bsdf.inputs:
+        bsdf.inputs["Specular IOR Level"].default_value = 0.10
+    nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+    return mat
+
+
+def make_test_sphere_material() -> Any:
+    """Neutral light-grey material for black hole test spheres."""
+    b = _require_bpy()
+    mat = b.data.materials.new("Mat_TestSphere")
+    nt = ensure_node_tree(mat)
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    bsdf.inputs["Base Color"].default_value = hex_to_linear_rgba("#B9BDC4", alpha=1.0)
+    bsdf.inputs["Roughness"].default_value = 0.6
+    nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+    return mat

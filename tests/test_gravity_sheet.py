@@ -20,16 +20,19 @@ def test_well_depth_ordering_moon_earth_jupiter_sun_bh():
         "Sun": 1.0,
         "BH": 10.0,
     }
-    depths = {
-        name: gs.well_depth(gs.well_weight(m, sun_well_weight=5.0), gs.well_eps(name))
-        for name, m in masses.items()
-        if name != "BH"
-    }
+    depths = {}
+    for name, m in masses.items():
+        if name == "BH":
+            continue
+        w = gs.well_weight(m, sun_well_weight=5.0)
+        depths[name] = gs.well_depth(w, gs.well_eps(name, w))
     assert depths["Moon"] < depths["Earth"] < depths["Jupiter"] < depths["Sun"]
     # The black hole throat depth exceeds the Sun's rounded well depth.
     assert depths["Sun"] < 15.0  # bh_throat_depth default
-    assert depths["Jupiter"] == pytest.approx(1.13, abs=0.15)
-    assert depths["Sun"] == pytest.approx(5.56, abs=0.15)
+    # Non-Sun cups are cradles: depth is about 1.15 times the sphere radius.
+    assert depths["Jupiter"] == pytest.approx(1.15 * gs.SPHERE_RADII["Jupiter"], abs=0.06)
+    assert depths["Earth"] == pytest.approx(1.15 * gs.SPHERE_RADII["Earth"], abs=0.06)
+    assert depths["Sun"] == pytest.approx(2.5, abs=0.15)
 
 
 def test_sheet_height_and_normals_match_finite_difference():
@@ -79,11 +82,12 @@ def test_seating_gap_within_tolerance():
     radii = np.array([0.50, 0.21])
     centres = gs.seat_spheres_on_sheet(xy, radii, wells)
     for i in range(2):
-        others = [w for j, w in enumerate(wells) if j != i]
-        z_bg, normals = gs.evaluate_sheet_height_and_normals(xy[i : i + 1], others)
+        # Seating is on the full sheet, the body's own well included: the
+        # sphere rests in the dent its own weight makes.
+        z_bg, normals = gs.evaluate_sheet_height_and_normals(xy[i : i + 1], wells)
         expected = np.array([xy[i, 0], xy[i, 1], z_bg[0]]) + 0.92 * radii[i] * normals[0]
         assert np.allclose(centres[i], expected, atol=1e-9)
-        # The sphere bottom pole rests just above the background sheet.
+        # The sphere centre rests just above the sheet surface at its centre.
         assert centres[i, 2] - z_bg[0] > 0.8 * radii[i]
 
 

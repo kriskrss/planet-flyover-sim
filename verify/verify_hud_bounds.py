@@ -54,6 +54,22 @@ def verify_hud_bounds(
         else spec_or_path
     )
 
+    if spec is not None and getattr(spec.hud, "mode", "full") == "none":
+        # Wordless film: no hook, no labels, no clock. Nothing to bound.
+        return GateB2Result(
+            passed=True,
+            errors=[],
+            metrics={
+                "frames_checked": 0,
+                "overlap_count": 0,
+                "safe_zone_violations": 0,
+                "behind_cam_labels": 0,
+                "min_box_gap_px": 0.0,
+                "max_slew_px": 0.0,
+                "hud_mode": "none",
+            },
+        )
+
     if solved_layouts is None:
         if anchors_payload is None:
             return GateB2Result(

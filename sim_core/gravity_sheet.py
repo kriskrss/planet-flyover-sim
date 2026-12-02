@@ -130,15 +130,26 @@ def well_depth(weight: float, eps: float) -> float:
     return float(weight / eps)
 
 
-def well_eps(name: str) -> float:
+def well_eps(name: str, weight: float) -> float:
     """Softening width for a body's well. Single source of truth, used by
-    the bake and by the Gate B1 ordering check alike. The floor of 0.23
-    keeps the well-depth order monotonic in mass: a moon's tiny eps would
-    otherwise make its dimple deeper than its planet's."""
+    the bake, the template and the Gate B1 ordering check alike.
+
+    The Sun's funnel is wide enough to see into from Act 1's low
+    camera (about 30 degrees): its softening is 2.0, so the funnel runs
+    2.5 deep with a wall slope under the camera's sight line. The first
+    build used 0.9, a 5.6-deep narrow throat that hid the Sun behind its
+    own rim from every Act 1 angle (Dec 2, 2026 preview). Every other
+    body's softening is set from its display weight so the cup depth
+    W/eps comes to about 1.15 times its sphere radius: a cradling dimple
+    the sphere can rest in. The earlier radius-only rule left Jupiter
+    hovering over a pit four times deeper than its radius. The 0.23
+    floor keeps very light bodies' cups from narrowing without bound;
+    their depth then lands shallower than 1.15 R, which is fine.
+    """
     if name == "Sun":
-        return 0.90
+        return 2.0
     radius = SPHERE_RADII.get(name, 0.06)
-    return max(0.23, radius * 1.1)
+    return max(0.23, float(weight) / (1.15 * radius))
 
 
 def _quintic_taper(u: np.ndarray) -> np.ndarray:
@@ -250,19 +261,23 @@ def seat_spheres_on_sheet(
 ) -> np.ndarray:
     """Seat spheres on the sheet: centre = surface point + eta * R * normal.
 
-    Each sphere is seated on the background slope, which is the sheet height
-    with that sphere's own well removed. wells[i] belongs to sphere i.
-    `exclude` optionally names extra well indices to leave out of a sphere's
-    background: a planet seats without its moons' wells, since its own cup
-    dominates its seating and the moons' small steep dimples would otherwise
-    swing its contact point as they orbit. Returns centres (N, 3).
+    Each sphere seats on the full sheet surface at its centre, its own
+    well included: the dimple is the dent the body's weight makes, and
+    the sphere rests in it. (The first build seated spheres on the
+    background with their own well removed, which left every body
+    floating above its own cup by the cup's depth.) wells[i] belongs to
+    sphere i. `exclude` optionally names extra well indices to leave out
+    of a sphere's background: a planet seats without its moons' wells,
+    since its own cup dominates its seating and the moons' small steep
+    dimples would otherwise swing its contact point as they orbit.
+    Returns centres (N, 3).
     """
     xy = np.asarray(xy_world, dtype=np.float64)
     radii = np.asarray(radii, dtype=np.float64)
     n = xy.shape[0]
     centres = np.zeros((n, 3), dtype=np.float64)
     for i in range(n):
-        drop = {i} | (exclude[i] if exclude is not None else set())
+        drop = set(exclude[i]) if exclude is not None else set()
         others = [w for j, w in enumerate(wells) if j not in drop]
         z_bg, normals = evaluate_sheet_height_and_normals(xy[i : i + 1], others, throat=throat)
         centre = np.array([xy[i, 0], xy[i, 1], z_bg[0]], dtype=np.float64)
@@ -472,12 +487,13 @@ def bake_gravity_sheet(spec, out_path, resolved_data, time_curve, npz_payload, s
         masses[name] = float(J2000_SATELLITE_ELEMENTS[name]["mass_msun"])
 
     def body_well(name: str, x: float, y: float) -> dict[str, Any]:
+        w = well_weight(masses[name], sun_well_weight=sheet.sun_well_weight,
+                        gamma=sheet.mass_exponent)
         return {
             "x": x,
             "y": y,
-            "W": well_weight(masses[name], sun_well_weight=sheet.sun_well_weight,
-                             gamma=sheet.mass_exponent),
-            "eps": well_eps(name),
+            "W": w,
+            "eps": well_eps(name, w),
             "r_cut": 30.0 if name == "Sun" else 8.0,
         }
 
@@ -511,7 +527,7 @@ def bake_gravity_sheet(spec, out_path, resolved_data, time_curve, npz_payload, s
         for j, name in enumerate(moon_names):
             idx = 1 + len(planet_names) - 1 + j
             wells_f.append(body_well(name, xy_f[idx, 0], xy_f[idx, 1]))
-        # Sun, planets, moons seat on the background slope (own well out).
+        # Sun, planets, moons seat on the full sheet (own well in).
         # A planet also seats without its moons' wells (see the docstring).
         n_welled = len(wells_f)
         moon_well0 = len(planet_names)
@@ -583,14 +599,11 @@ def bake_gravity_sheet(spec, out_path, resolved_data, time_curve, npz_payload, s
     )
     manifest_path = write_frame_manifest(manifest, out_path / "frame_manifest.json")
 
-    well_depths = {
-        name: well_depth(
-            well_weight(masses[name], sun_well_weight=sheet.sun_well_weight,
-                        gamma=sheet.mass_exponent),
-            well_eps(name),
-        )
-        for name in ["Moon", "Earth", "Jupiter", "Sun"]
-    }
+    well_depths = {}
+    for name in ["Moon", "Earth", "Jupiter", "Sun"]:
+        w = well_weight(masses[name], sun_well_weight=sheet.sun_well_weight,
+                        gamma=sheet.mass_exponent)
+        well_depths[name] = well_depth(w, well_eps(name, w))
     summary["moons"] = moon_names
     summary["compact_objects"] = [
         {

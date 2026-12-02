@@ -89,11 +89,11 @@ scale_map:
   log_base: 1.0
 sheet:
   palette: matte_grey
-  grid_lines: false
+  grid_lines: true
   contour_lines: false
   grid_res: 384
   half_extent_units: 95.0
-  mass_exponent: 0.3
+  mass_exponent: 0.18
   sun_well_weight: 5.0
   bh_throat_depth: 14.0
 camera:
@@ -111,132 +111,132 @@ camera:
       target: sun
     - t_sec: 7.2
       dist: 9.0
-      elev_deg: 30.0
+      elev_deg: 38.0
       azim_deg: -105.0
       target: mercury
     - t_sec: 8.2
       dist: 5.0
-      elev_deg: 26.0
+      elev_deg: 46.0
       azim_deg: -103.0
       target: mercury
     - t_sec: 10.5
       dist: 5.0
-      elev_deg: 26.0
+      elev_deg: 46.0
       azim_deg: -100.0
       target: mercury
     - t_sec: 11.7
       dist: 9.0
-      elev_deg: 30.0
+      elev_deg: 38.0
       azim_deg: -98.0
       target: venus
     - t_sec: 12.7
       dist: 5.5
-      elev_deg: 26.0
+      elev_deg: 46.0
       azim_deg: -96.0
       target: venus
     - t_sec: 15.0
       dist: 5.5
-      elev_deg: 26.0
+      elev_deg: 46.0
       azim_deg: -94.0
       target: venus
     - t_sec: 16.2
       dist: 9.5
-      elev_deg: 28.0
+      elev_deg: 38.0
       azim_deg: -92.0
       target: earth
     - t_sec: 17.2
       dist: 6.0
-      elev_deg: 24.0
+      elev_deg: 44.0
       azim_deg: -90.0
       target: earth
     - t_sec: 21.0
       dist: 6.0
-      elev_deg: 24.0
+      elev_deg: 44.0
       azim_deg: -88.0
       target: earth
     - t_sec: 22.2
       dist: 9.0
-      elev_deg: 30.0
+      elev_deg: 38.0
       azim_deg: -86.0
       target: mars
     - t_sec: 23.2
       dist: 5.5
-      elev_deg: 26.0
+      elev_deg: 46.0
       azim_deg: -85.0
       target: mars
     - t_sec: 25.0
       dist: 5.5
-      elev_deg: 26.0
+      elev_deg: 46.0
       azim_deg: -84.0
       target: mars
     - t_sec: 26.2
       dist: 9.0
-      elev_deg: 26.0
+      elev_deg: 36.0
       azim_deg: -83.0
       target: jupiter
     - t_sec: 27.2
-      dist: 5.2
-      elev_deg: 19.0
+      dist: 6.0
+      elev_deg: 42.0
       azim_deg: -82.0
       target: jupiter
     - t_sec: 34.0
-      dist: 5.2
-      elev_deg: 19.0
+      dist: 6.0
+      elev_deg: 42.0
       azim_deg: -78.0
       target: jupiter
     - t_sec: 35.2
       dist: 10.0
-      elev_deg: 28.0
+      elev_deg: 38.0
       azim_deg: -77.0
       target: saturn
     - t_sec: 36.2
       dist: 7.0
-      elev_deg: 22.0
+      elev_deg: 44.0
       azim_deg: -76.0
       target: saturn
     - t_sec: 39.5
       dist: 7.0
-      elev_deg: 22.0
+      elev_deg: 44.0
       azim_deg: -73.0
       target: saturn
     - t_sec: 40.7
       dist: 9.0
-      elev_deg: 30.0
+      elev_deg: 38.0
       azim_deg: -72.0
       target: uranus
     - t_sec: 41.7
       dist: 5.5
-      elev_deg: 26.0
+      elev_deg: 46.0
       azim_deg: -70.0
       target: uranus
     - t_sec: 44.0
       dist: 5.5
-      elev_deg: 26.0
+      elev_deg: 46.0
       azim_deg: -69.0
       target: uranus
     - t_sec: 45.2
       dist: 9.0
-      elev_deg: 30.0
+      elev_deg: 38.0
       azim_deg: -68.0
       target: neptune
     - t_sec: 46.2
       dist: 5.5
-      elev_deg: 26.0
+      elev_deg: 46.0
       azim_deg: -66.0
       target: neptune
     - t_sec: 48.0
       dist: 5.5
-      elev_deg: 26.0
+      elev_deg: 46.0
       azim_deg: -65.0
       target: neptune
     - t_sec: 51.0
-      dist: 14.5
-      elev_deg: 26.0
+      dist: 10.5
+      elev_deg: 34.0
       azim_deg: -80.0
       target: black_hole
     - t_sec: 56.0
-      dist: 14.5
-      elev_deg: 26.0
+      dist: 10.5
+      elev_deg: 34.0
       azim_deg: -70.0
       target: black_hole
     - t_sec: 58.5

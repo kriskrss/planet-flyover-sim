@@ -29,10 +29,10 @@ def test_well_depth_ordering_moon_earth_jupiter_sun_bh():
     assert depths["Moon"] < depths["Earth"] < depths["Jupiter"] < depths["Sun"]
     # The black hole throat depth exceeds the Sun's rounded well depth.
     assert depths["Sun"] < 15.0  # bh_throat_depth default
-    # Non-Sun cups are cradles: depth is about 1.15 times the sphere radius.
-    assert depths["Jupiter"] == pytest.approx(1.15 * gs.SPHERE_RADII["Jupiter"], abs=0.06)
-    assert depths["Earth"] == pytest.approx(1.15 * gs.SPHERE_RADII["Earth"], abs=0.06)
-    assert depths["Sun"] == pytest.approx(2.5, abs=0.15)
+    # V3 ladder: wide bowls, depths spread so each step reads on screen.
+    assert depths["Jupiter"] == pytest.approx(1.24, abs=0.08)
+    assert depths["Earth"] == pytest.approx(0.44, abs=0.06)
+    assert depths["Sun"] == pytest.approx(4.0, abs=0.15)
 
 
 def test_sheet_height_and_normals_match_finite_difference():

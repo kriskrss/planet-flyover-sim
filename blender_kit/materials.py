@@ -568,7 +568,7 @@ def make_silicone_sheet_material(
     deep_hex: str = "#050608",
     roughness: float = 0.78,
     grid_lines: bool = False,
-    grid_spacing: float = 2.0,
+    grid_spacing: float = 2.5,
     half_extent: float = 95.0,
 ) -> Any:
     """Matte slate-grey silicone sheet, darkening smoothly into the wells.
@@ -613,7 +613,7 @@ def make_silicone_sheet_material(
         line_mix = nt.nodes.new("ShaderNodeMixRGB")
         line_mix.blend_type = "MIX"
         nt.links.new(mix.outputs["Color"], line_mix.inputs["Color1"])
-        line_mix.inputs["Color2"].default_value = hex_to_linear_rgba("#8A9099", alpha=1.0)
+        line_mix.inputs["Color2"].default_value = hex_to_linear_rgba("#787F88", alpha=1.0)
         fac_nodes = []
         for axis in ("X", "Y"):
             div = nt.nodes.new("ShaderNodeMath")
@@ -645,7 +645,7 @@ def make_silicone_sheet_material(
         nt.links.new(fac_nodes[1].outputs["Result"], add.inputs[1])
         scale = nt.nodes.new("ShaderNodeMath")
         scale.operation = "MULTIPLY"
-        scale.inputs[1].default_value = 0.35
+        scale.inputs[1].default_value = 0.18
         nt.links.new(add.outputs["Value"], scale.inputs[0])
         nt.links.new(scale.outputs["Value"], line_mix.inputs["Fac"])
         colour_socket = line_mix.outputs["Color"]

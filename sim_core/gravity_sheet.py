@@ -26,7 +26,7 @@ SEAT_ETA = 0.92
 
 # Display radii (scene units) for the sheet film's hero spheres.
 SPHERE_RADII: dict[str, float] = {
-    "Sun": 0.50,
+    "Sun": 1.05,
     "Mercury": 0.13,
     "Venus": 0.20,
     "Earth": 0.21,
@@ -41,6 +41,9 @@ SPHERE_RADII: dict[str, float] = {
     "Ganymede": 0.06,
     "Callisto": 0.06,
     "Titan": 0.06,
+    "BH test 1": 0.16,
+    "BH test 2": 0.16,
+    "BH test 3": 0.16,
 }
 
 # JPL J2000 mean orbital elements for the moons the sheet film tracks.
@@ -120,7 +123,7 @@ def schwarzschild_radius_km(mass_msun: float) -> float:
     return float(RS_KM_PER_MSUN * mass_msun)
 
 
-def well_weight(mass_msun: float, sun_well_weight: float = 5.0, gamma: float = 0.30) -> float:
+def well_weight(mass_msun: float, sun_well_weight: float = 5.0, gamma: float = 0.18) -> float:
     """Display well weight from true mass, monotonic in mass."""
     return float(sun_well_weight * (float(mass_msun) ** gamma))
 
@@ -134,22 +137,22 @@ def well_eps(name: str, weight: float) -> float:
     """Softening width for a body's well. Single source of truth, used by
     the bake, the template and the Gate B1 ordering check alike.
 
-    The Sun's funnel is wide enough to see into from Act 1's low
-    camera (about 30 degrees): its softening is 2.0, so the funnel runs
-    2.5 deep with a wall slope under the camera's sight line. The first
-    build used 0.9, a 5.6-deep narrow throat that hid the Sun behind its
-    own rim from every Act 1 angle (Dec 2, 2026 preview). Every other
-    body's softening is set from its display weight so the cup depth
-    W/eps comes to about 1.15 times its sphere radius: a cradling dimple
-    the sphere can rest in. The earlier radius-only rule left Jupiter
-    hovering over a pit four times deeper than its radius. The 0.23
-    floor keeps very light bodies' cups from narrowing without bound;
-    their depth then lands shallower than 1.15 R, which is fine.
+    V3 rule (Dec 2, 2026, on Sai's word that the v2 dimples did not read):
+    every bowl is wide, and the depth ladder is spread by the gentler
+    0.18 mass exponent in well_weight, so the depths land at about
+    Sun 4.0, Jupiter 1.24, Earth 0.44, Moon 0.26. The v2 rule tied each
+    cup's depth to 1.15 times its own sphere radius, which made every
+    dimple look the same next to its planet, and the low tour camera
+    hid what depth there was behind the cup rims. The Sun gets 1.25
+    (a deep funnel the bigger Sun sphere still clears), moons 0.9,
+    and every planet 1.15, wide enough that the bowl reads as a bowl
+    from the tour's higher camera.
     """
     if name == "Sun":
-        return 2.0
-    radius = SPHERE_RADII.get(name, 0.06)
-    return max(0.23, float(weight) / (1.15 * radius))
+        return 1.25
+    if name in ("Moon", "Io", "Europa", "Ganymede", "Callisto", "Titan"):
+        return 0.9
+    return 1.15
 
 
 def _quintic_taper(u: np.ndarray) -> np.ndarray:
@@ -555,7 +558,11 @@ def bake_gravity_sheet(spec, out_path, resolved_data, time_curve, npz_payload, s
             seated_xyz[f, idx] = centre + SEAT_ETA * radii[idx] * normals[0]
 
     moon_start = 1 + len(planet_names) - 1
-    moons_scene_xyz = seated_xyz[:, moon_start : moon_start + len(moon_names), :]
+    # True Kepler positions, not the seated slice: the Gate B1 Laplace
+    # check fits moon angles around the parent's true centre, and the
+    # seated positions carry a seat offset along the tilted sheet normal
+    # that corrupts the fit more as the bowls deepen (v3 bake, Dec 2).
+    moons_scene_xyz = moon_xy
     bh_tests_scene_xyz = seated_xyz[:, moon_start + len(moon_names) :, :]
 
     npz_payload.update(

@@ -165,8 +165,8 @@ def bake_film(
         hyg_slice = load_hyg_slice(
             hyg,
             max_dist_ly=2000.0,
-            max_absmag=2.0,
-            max_stars=2500,
+            max_absmag=1.5,
+            max_stars=900,
         )
         keep_bg = ~np.isin(hyg_slice["hyg_id"], tracked_hyg_ids)
         bg_pos_pc = hyg_slice["pos_pc"][keep_bg]

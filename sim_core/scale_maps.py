@@ -1,0 +1,108 @@
+"""Explicit sim_truth to scene_xyz scale mapping functions."""
+
+from __future__ import annotations
+
+from typing import Any, Callable
+
+import numpy as np
+
+
+def galactic_neighborhood_v1(
+    sun_gc_kpc: np.ndarray,
+    bodies_gc_kpc: np.ndarray,
+    galaxy_radius_units: float = 42.0,
+    galaxy_radius_kpc: float = 15.0,
+    local_bubble_exaggeration: float = 14.0,
+    local_bubble_radius_kpc: float = 0.5,
+    **_: Any,
+) -> dict[str, Any]:
+    """Map galactocentric kpc coordinates to 3D scene units with local neighborhood boost.
+
+    The Sun follows linear galactic scaling (s_gal = galaxy_radius_units / galaxy_radius_kpc).
+    Offsets relative to the Sun receive a smooth radial exaggeration that decays as
+    1 / (1 + (r / local_bubble_radius_kpc)^2), keeping nearby stars separable while
+    preserving far galactic positions.
+    """
+    sun = np.asarray(sun_gc_kpc, dtype=np.float64)
+    bodies = np.asarray(bodies_gc_kpc, dtype=np.float64)
+    s_gal = float(galaxy_radius_units) / float(galaxy_radius_kpc)
+
+    sun_scene = sun * s_gal
+    sun_exp = sun[..., None, :] if sun.ndim == 2 else sun[None, :]
+    rel_kpc = bodies - sun_exp
+    r_kpc = np.linalg.norm(rel_kpc, axis=-1, keepdims=True)
+    boost = 1.0 + (float(local_bubble_exaggeration) - 1.0) / (
+        1.0 + (r_kpc / float(local_bubble_radius_kpc)) ** 2
+    )
+    bodies_scene = sun_exp * s_gal + rel_kpc * (s_gal * boost)
+
+    meta = {
+        "scheme": "galactic_neighborhood_v1",
+        "galaxy_radius_units": float(galaxy_radius_units),
+        "galaxy_radius_kpc": float(galaxy_radius_kpc),
+        "local_bubble_exaggeration": float(local_bubble_exaggeration),
+        "local_bubble_radius_kpc": float(local_bubble_radius_kpc),
+        "s_gal_units_per_kpc": s_gal,
+    }
+    return {
+        "sun_scene_xyz": sun_scene,
+        "bodies_scene_xyz": bodies_scene,
+        "metadata": meta,
+    }
+
+
+def solar_system_log_v1(
+    pos_au: np.ndarray,
+    inner_scale: float = 4.0,
+    log_base: float = 1.0,
+    **_: Any,
+) -> dict[str, Any]:
+    """Radially compress AU coordinates via inner_scale * log1p(r_au / log_base)."""
+    pos = np.asarray(pos_au, dtype=np.float64)
+    r = np.linalg.norm(pos, axis=-1, keepdims=True)
+    safe_r = np.where(r > 0.0, r, 1.0)
+    unit_dir = np.where(r > 0.0, pos / safe_r, 0.0)
+    r_scene = float(inner_scale) * np.log1p(r / float(log_base))
+    scene_xyz = unit_dir * r_scene
+    meta = {
+        "scheme": "solar_system_log_v1",
+        "inner_scale": float(inner_scale),
+        "log_base": float(log_base),
+    }
+    return {
+        "scene_xyz": scene_xyz,
+        "metadata": meta,
+    }
+
+
+def linear_v1(
+    pos: np.ndarray,
+    units_per_phys: float = 1.0,
+    **_: Any,
+) -> dict[str, Any]:
+    """Uniform linear scale map: scene_xyz = pos * units_per_phys."""
+    arr = np.asarray(pos, dtype=np.float64)
+    scale = float(units_per_phys)
+    return {
+        "scene_xyz": arr * scale,
+        "metadata": {
+            "scheme": "linear_v1",
+            "units_per_phys": scale,
+        },
+    }
+
+
+AVAILABLE_SCALE_MAPS: dict[str, Callable[..., dict[str, Any]]] = {
+    "galactic_neighborhood_v1": galactic_neighborhood_v1,
+    "solar_system_log_v1": solar_system_log_v1,
+    "linear_v1": linear_v1,
+}
+
+
+def apply_scale_map(scheme: str, **kwargs: Any) -> dict[str, Any]:
+    """Dispatch a registered scale map by scheme name."""
+    if scheme not in AVAILABLE_SCALE_MAPS:
+        raise KeyError(
+            f"Unknown scale_map scheme '{scheme}'. Available: {sorted(AVAILABLE_SCALE_MAPS)}"
+        )
+    return AVAILABLE_SCALE_MAPS[scheme](**kwargs)

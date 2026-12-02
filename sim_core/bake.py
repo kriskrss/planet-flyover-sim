@@ -1,0 +1,256 @@
+"""Pass 1 physics bake: generates truth_frames.npz and truth_summary.json."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from sim_core.catalogues import HYGCatalogue, JPLEphemeris, sun_galactocentric_state
+from sim_core.constants import PC_TO_LY, PLANET_MASSES_MSUN, default_data_dir
+from sim_core.integrators import (
+    MilkyWayPotential,
+    integrate_galactic_orbits,
+    integrate_nbody_at_times,
+)
+from sim_core.scale_maps import apply_scale_map
+from sim_core.spec_schema import FilmSpec, load_spec
+from sim_core.time_curves import build_time_curve
+
+
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _advance_to_start_epoch(
+    pos0_kpc: np.ndarray,
+    vel0_kpc_myr: np.ndarray,
+    start_myr: float,
+    potential: MilkyWayPotential,
+) -> tuple[np.ndarray, np.ndarray]:
+    if abs(start_myr) <= 1e-15:
+        return pos0_kpc, vel0_kpc_myr
+    pre = integrate_galactic_orbits(
+        pos0_kpc,
+        vel0_kpc_myr,
+        np.array([0.0, start_myr], dtype=np.float64),
+        potential=potential,
+    )
+    return pre["pos_kpc"][-1], pre["vel_kpc_myr"][-1]
+
+
+def bake_film(
+    spec_or_path: FilmSpec | Path | str,
+    out_dir: Path | str,
+    data_dir: Path | str | None = None,
+) -> dict[str, Any]:
+    """Run Pass 1 physics integration and write truth_frames.npz and truth_summary.json."""
+    spec = load_spec(spec_or_path) if not isinstance(spec_or_path, FilmSpec) else spec_or_path
+    out_path = Path(out_dir)
+    out_path.mkdir(parents=True, exist_ok=True)
+    resolved_data = Path(data_dir) if data_dir is not None else default_data_dir()
+
+    time_curve = build_time_curve(
+        duration_sec=spec.duration_sec,
+        fps=spec.fps,
+        start_yr=spec.epoch.start_yr,
+        clock_schedule=spec.epoch.clock_schedule,
+    )
+    t_yr: np.ndarray = time_curve["t_yr"]
+    n_frames = len(t_yr)
+
+    npz_payload: dict[str, Any] = {
+        "frame": time_curve["frame"],
+        "t_sec": time_curve["t_sec"],
+        "t_yr": t_yr,
+        "rate_yr_per_sec": time_curve["rate_yr_per_sec"],
+        "clock_labels": np.asarray(time_curve["clock_labels"]),
+    }
+
+    summary: dict[str, Any] = {
+        "slug": spec.slug,
+        "template": spec.template,
+        "duration_sec": spec.duration_sec,
+        "fps": spec.fps,
+        "num_frames": n_frames,
+        "start_yr": spec.epoch.start_yr,
+        "end_yr": float(t_yr[-1]),
+        "scale_map_spec": spec.scale_map.model_dump(),
+        "credits": [],
+    }
+
+    scale_params = spec.scale_map.model_dump()
+    scheme = scale_params.pop("scheme")
+
+    if spec.subjects.tracked_stars:
+        hyg = HYGCatalogue(resolved_data / "hyg_v44.csv.gz")
+        r0_kpc = spec.subjects.sun_galactic.r0_kpc
+        sun_p0, sun_v0, _ = sun_galactocentric_state(r0_kpc=r0_kpc)
+
+        star_records = [hyg.get_star(name, r0_kpc=r0_kpc) for name in spec.subjects.tracked_stars]
+        for rec, req_name in zip(star_records, spec.subjects.tracked_stars):
+            if not rec.has_complete_kinematics:
+                raise ValueError(f"Star '{req_name}' lacks complete 6D kinematics in HYG")
+
+        pos0_list = [sun_p0] + [rec.gc_pos_kpc for rec in star_records]
+        vel0_list = [sun_v0] + [rec.gc_vel_kpc_myr for rec in star_records]
+        pos0_kpc = np.stack(pos0_list, axis=0)
+        vel0_kpc_myr = np.stack(vel0_list, axis=0)
+
+        pot = MilkyWayPotential()
+        start_myr = spec.epoch.start_yr / 1e6
+        pos_start, vel_start = _advance_to_start_epoch(pos0_kpc, vel0_kpc_myr, start_myr, pot)
+
+        rel_t_myr = (t_yr - t_yr[0]) / 1e6
+        gal_sim = integrate_galactic_orbits(
+            pos_start,
+            vel_start,
+            rel_t_myr,
+            potential=pot,
+            max_dt_myr=0.02,
+            method="verlet",
+        )
+
+        pos_kpc = gal_sim["pos_kpc"]
+        vel_kpc_myr = gal_sim["vel_kpc_myr"]
+        sun_gc_kpc = pos_kpc[:, 0, :]
+        stars_gc_kpc = pos_kpc[:, 1:, :]
+        tracked_dist_ly = np.linalg.norm(
+            stars_gc_kpc - sun_gc_kpc[:, None, :], axis=-1
+        ) * (1000.0 * PC_TO_LY)
+
+        mapped = apply_scale_map(
+            scheme,
+            sun_gc_kpc=sun_gc_kpc,
+            bodies_gc_kpc=stars_gc_kpc,
+            **scale_params,
+        )
+
+        npz_payload.update(
+            {
+                "tracked_names": np.asarray(spec.subjects.tracked_stars),
+                "tracked_hyg_ids": np.asarray([r.hyg_id for r in star_records], dtype=np.int64),
+                "tracked_mags": np.asarray([r.mag for r in star_records], dtype=np.float64),
+                "tracked_cis": np.asarray([r.ci for r in star_records], dtype=np.float64),
+                "sun_gc_kpc": sun_gc_kpc,
+                "sun_vel_kpc_myr": vel_kpc_myr[:, 0, :],
+                "tracked_gc_kpc": stars_gc_kpc,
+                "tracked_vel_kpc_myr": vel_kpc_myr[:, 1:, :],
+                "tracked_dist_ly": tracked_dist_ly,
+                "sun_scene_xyz": mapped["sun_scene_xyz"],
+                "tracked_scene_xyz": mapped["bodies_scene_xyz"],
+                "energy_drift_max": np.asarray(gal_sim["max_energy_drift"], dtype=np.float64),
+                "angmom_drift_max": np.asarray(gal_sim["max_lz_drift"], dtype=np.float64),
+            }
+        )
+
+        mid_idx = n_frames // 2
+        star_summary = {}
+        for idx, name in enumerate(spec.subjects.tracked_stars):
+            star_summary[name] = {
+                "hyg_id": star_records[idx].hyg_id,
+                "mag": round(star_records[idx].mag, 3),
+                "dist_ly_start": round(float(tracked_dist_ly[0, idx]), 4),
+                "dist_ly_mid": round(float(tracked_dist_ly[mid_idx, idx]), 4),
+                "dist_ly_end": round(float(tracked_dist_ly[-1, idx]), 4),
+            }
+        summary["tracked_stars"] = star_summary
+        summary["energy_drift_max"] = float(gal_sim["max_energy_drift"])
+        summary["angmom_drift_max"] = float(gal_sim["max_lz_drift"])
+        summary["scale_map_applied"] = mapped["metadata"]
+        summary["credits"].append("Star data: HYG Database (Astronexus), CC BY-SA 4.0.")
+
+    if spec.subjects.planets:
+        jpl = JPLEphemeris(resolved_data / "de421.bsp")
+        try:
+            body_names = ["Sun"] + [b for b in spec.subjects.planets if b.strip().lower() != "sun"]
+            pos0_list_au = []
+            vel0_list_au_yr = []
+            masses = []
+            for body in body_names:
+                p_au, v_au_yr = jpl.state_ssb(body, jd=spec.subjects.epoch_jd)
+                pos0_list_au.append(p_au)
+                vel0_list_au_yr.append(v_au_yr)
+                canonical = next(k for k in PLANET_MASSES_MSUN if k.lower() == body.strip().lower())
+                masses.append(PLANET_MASSES_MSUN[canonical])
+        finally:
+            jpl.close()
+
+        pos0_au = np.stack(pos0_list_au, axis=0)
+        vel0_au_yr = np.stack(vel0_list_au_yr, axis=0)
+        masses_arr = np.asarray(masses, dtype=np.float64)
+
+        nbody_sim = integrate_nbody_at_times(
+            pos0_au,
+            vel0_au_yr,
+            masses_arr,
+            t_yr - t_yr[0],
+            max_dt_yr=1.0 / 365.25,
+            method="yoshida4",
+        )
+        pos_au = nbody_sim["pos"]
+        sun_au = pos_au[:, 0:1, :]
+        helio_au = pos_au - sun_au
+        planet_dist_au = np.linalg.norm(helio_au, axis=-1)
+
+        if scheme in ("solar_system_log_v1", "linear_v1"):
+            mapped_p = apply_scale_map(scheme, pos_au=helio_au, pos=helio_au, **scale_params)
+            planet_scene_xyz = mapped_p["scene_xyz"]
+            summary["planet_scale_map_applied"] = mapped_p["metadata"]
+        else:
+            planet_scene_xyz = helio_au
+
+        npz_payload.update(
+            {
+                "planet_names": np.asarray(body_names),
+                "planet_helio_au": helio_au,
+                "planet_dist_au": planet_dist_au,
+                "planet_scene_xyz": planet_scene_xyz,
+                "planet_energy_drift_max": np.asarray(
+                    nbody_sim["max_energy_drift"], dtype=np.float64
+                ),
+                "planet_angmom_drift_max": np.asarray(
+                    nbody_sim["max_angmom_drift"], dtype=np.float64
+                ),
+            }
+        )
+        if "energy_drift_max" not in npz_payload:
+            npz_payload["energy_drift_max"] = npz_payload["planet_energy_drift_max"]
+            npz_payload["angmom_drift_max"] = npz_payload["planet_angmom_drift_max"]
+            summary["energy_drift_max"] = float(nbody_sim["max_energy_drift"])
+            summary["angmom_drift_max"] = float(nbody_sim["max_angmom_drift"])
+        summary["planets"] = body_names
+        summary["credits"].append("Ephemerides: NASA JPL.")
+
+    npz_path = out_path / "truth_frames.npz"
+    np.savez_compressed(npz_path, **npz_payload)
+    npz_sha256 = _sha256_file(npz_path)
+    summary["truth_frames_sha256"] = npz_sha256
+    summary["truth_frames_bytes"] = npz_path.stat().st_size
+
+    summary_path = out_path / "truth_summary.json"
+    summary_path.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+    return summary
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Bake Pass 1 physics truth for a film spec.")
+    parser.add_argument("spec", type=Path, help="Path to spec.yaml")
+    parser.add_argument("--out", type=Path, required=True, help="Output directory for truth files")
+    parser.add_argument("--data-dir", type=Path, default=None, help="Override data directory")
+    args = parser.parse_args()
+    summary = bake_film(args.spec, args.out, data_dir=args.data_dir)
+    print(json.dumps(summary, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

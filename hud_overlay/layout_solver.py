@@ -164,20 +164,28 @@ def _resolve_2d_collisions(
     min_gap: float,
     width: int,
     height: int,
-    max_iters: int = 80,
+    prev_centers: Mapping[str, tuple[float, float]] | None = None,
+    max_slew_px: float | None = None,
+    max_iters: int = 160,
 ) -> list[BBox]:
-    """Iteratively separate 2D callout boxes from each other and from reserved hook/clock bands."""
+    """Iteratively separate 2D callout boxes from each other and from reserved bands."""
     current = list(boxes)
     sy = float(height) / 1920.0
+    sx = float(width) / 1080.0
     y_min = LABEL_BAND_Y[0] * sy
     y_max = LABEL_BAND_Y[1] * sy
+    prev = prev_centers or {}
 
     def _clamp_label(b: BBox) -> BBox:
         bw, bh = b.width, b.height
         ny0 = max(y_min, min(b.y0, y_max - bh))
+        if max_slew_px is not None and b.label_id in prev:
+            py = prev[b.label_id][1]
+            cy = max(py - max_slew_px, min(py + max_slew_px, ny0 + bh * 0.5))
+            ny0 = max(y_min, min(cy - bh * 0.5, y_max - bh))
         ny1 = ny0 + bh
         right_lim = max_right_x_for_band(ny0, ny1, width=width, height=height)
-        left_lim = LEFT_X * (float(width) / 1080.0)
+        left_lim = LEFT_X * sx
         nx0 = max(left_lim, min(b.x0, right_lim - bw))
         return BBox(x0=nx0, y0=ny0, x1=nx0 + bw, y1=ny1, kind=b.kind, label_id=b.label_id)
 
@@ -213,7 +221,16 @@ def _resolve_2d_collisions(
                 bx, by = b.center
                 overlap_x = min(a.x1, b.x1) - max(a.x0, b.x0) + min_gap
                 overlap_y = min(a.y1, b.y1) - max(a.y0, b.y0) + min_gap
-                if overlap_y <= overlap_x:
+
+                # Prefer horizontal separation when vertical slew budget is tight.
+                can_push_y = True
+                if max_slew_px is not None:
+                    if (a.label_id in prev and abs(ay - prev[a.label_id][1]) >= max_slew_px * 0.9) or (
+                        b.label_id in prev and abs(by - prev[b.label_id][1]) >= max_slew_px * 0.9
+                    ):
+                        can_push_y = False
+
+                if can_push_y and overlap_y <= overlap_x:
                     push = overlap_y * 0.5 + 0.5
                     sgn = -1.0 if ay <= by else 1.0
                     current[i] = _clamp_label(
@@ -229,33 +246,63 @@ def _resolve_2d_collisions(
                         BBox(a.x0 + sgn * push, a.y0, a.x1 + sgn * push, a.y1, a.kind, a.label_id)
                     )
                     current[j] = _clamp_label(
-                        BBox(b.x0 - sgn * push, b.y0, b.x1 - sgn * push, b.y1, b.kind, b.label_id)
+                        BBox(b.x0 - sgn * push, b.y0, b.x1 - sgn * push, b.y1, a.kind, b.label_id)
                     )
                 moved = True
         if not moved:
             break
 
-    # Deterministic fallback: if any pair still intersects, dock vertically with isotonic spacing.
+    # If dense clustering still leaves any conflict, resolve cleanly with constrained 1D spacing.
     has_conflict = any(
         current[i].intersects(current[j], margin=min_gap)
         for i in range(len(current))
         for j in range(i + 1, len(current))
     )
     if has_conflict and current:
-        order = sorted(range(len(current)), key=lambda k: (current[k].center[1], current[k].label_id))
-        ordered_boxes = [current[k] for k in order]
+        order = sorted(
+            range(len(current)),
+            key=lambda k: (
+                prev[current[k].label_id][1] if current[k].label_id in prev else current[k].center[1],
+                current[k].label_id,
+            ),
+        )
+        heights = [current[k].height for k in order]
         centers = _isotonic_space_1d(
-            [b.center[1] for b in ordered_boxes],
-            [b.height for b in ordered_boxes],
+            [current[k].center[1] for k in order],
+            heights,
             min_gap=min_gap,
             y_min=y_min,
             y_max=y_max,
         )
+        if max_slew_px is not None:
+            for _ in range(4):
+                changed = False
+                for idx, k in enumerate(order):
+                    lbl_id = current[k].label_id
+                    if lbl_id in prev:
+                        py = prev[lbl_id][1]
+                        if abs(centers[idx] - py) > max_slew_px:
+                            centers[idx] = py + max(
+                                -max_slew_px, min(max_slew_px, centers[idx] - py)
+                            )
+                            changed = True
+                if not changed:
+                    break
+                centers = _isotonic_space_1d(
+                    centers,
+                    heights,
+                    min_gap=min_gap,
+                    y_min=y_min,
+                    y_max=y_max,
+                )
         for idx, k in enumerate(order):
             b = current[k]
             bh = b.height
             ny0 = centers[idx] - bh * 0.5
-            current[k] = _clamp_label(BBox(b.x0, ny0, b.x1, ny0 + bh, b.kind, b.label_id))
+            right_lim = max_right_x_for_band(ny0, ny0 + bh, width=width, height=height)
+            left_lim = LEFT_X * sx
+            nx0 = max(left_lim, min(b.x0, right_lim - b.width))
+            current[k] = BBox(nx0, ny0, nx0 + b.width, ny0 + bh, b.kind, b.label_id)
 
     return current
 
@@ -477,6 +524,8 @@ class HudLayoutSolver:
             min_gap=self.min_gap_px,
             width=self.width,
             height=self.height,
+            prev_centers=prev,
+            max_slew_px=self.max_slew_px,
         )
         labels_rad: list[SolvedLabel] = []
         for a, box in zip(selected, resolved):

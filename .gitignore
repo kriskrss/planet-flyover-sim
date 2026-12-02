@@ -3,6 +3,7 @@ __pycache__/
 .pytest_cache/
 *.pyc
 .DS_Store
+out/
 films/*/out/
 data/de421.bsp
 data/hyg-repo/

@@ -100,8 +100,8 @@ def _check_script_requirements(script_text: str, spec: FilmSpec) -> list[str]:
 
     has_scale = bool(
         re.search(
-            r"\bscal(?:e|ed|ing)\b[^.\n]{0,80}\b(?:visib|readab|display|clarity)\b"
-            r"|\b(?:visib|readab|display|clarity)\b[^.\n]{0,80}\bscal(?:e|ed|ing)\b",
+            r"\bscal(?:e|ed|ing)\b[^.\n]{0,80}\b(?:visib[a-z]*|readab[a-z]*|display|clarity)\b"
+            r"|\b(?:visib[a-z]*|readab[a-z]*|display|clarity)\b[^.\n]{0,80}\bscal(?:e|ed|ing)\b",
             script_text,
             re.IGNORECASE,
         )

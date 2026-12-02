@@ -1,0 +1,219 @@
+"""Gate A verifier: schema validation, catalogue resolution, and channel wording lint."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from sim_core.catalogues import HYGCatalogue, JPLEphemeris
+from sim_core.constants import default_data_dir
+from sim_core.spec_schema import FilmSpec, load_spec
+
+_BANNED_AI_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
+    ("AI vocabulary 'delve'", re.compile(r"\bdelv(?:e|es|ed|ing)\b", re.IGNORECASE)),
+    ("AI vocabulary 'tapestry'", re.compile(r"\btapestr(?:y|ies)\b", re.IGNORECASE)),
+    ("AI vocabulary 'intricate'", re.compile(r"\bintricate(?:ly)?\b", re.IGNORECASE)),
+    ("AI vocabulary 'pivotal'", re.compile(r"\bpivotal\b", re.IGNORECASE)),
+    ("AI vocabulary 'underscore'", re.compile(r"\bunderscor(?:e|es|ed|ing)\b", re.IGNORECASE)),
+    ("AI vocabulary 'seamless'", re.compile(r"\bseamless(?:ly)?\b", re.IGNORECASE)),
+    ("AI vocabulary 'robust'", re.compile(r"\brobust(?:ly|ness)?\b", re.IGNORECASE)),
+    ("AI vocabulary 'vibrant'", re.compile(r"\bvibrant(?:ly)?\b", re.IGNORECASE)),
+    ("AI vocabulary 'leverage'", re.compile(r"\bleverag(?:e|es|ed|ing)\b", re.IGNORECASE)),
+    ("AI vocabulary 'serves as'", re.compile(r"\bserv(?:e|es|ed|ing)\s+as\b", re.IGNORECASE)),
+    ("AI vocabulary 'boasts'", re.compile(r"\bboast(?:s|ed|ing)?\b", re.IGNORECASE)),
+    (
+        "negative parallelism ('not just ... but')",
+        re.compile(r"\bnot\s+just\b[^.!?\n]{1,80}\bbut\b", re.IGNORECASE),
+    ),
+    (
+        "negative parallelism ('not merely ... but')",
+        re.compile(r"\bnot\s+merely\b[^.!?\n]{1,80}\bbut\b", re.IGNORECASE),
+    ),
+    (
+        "negative parallelism ('not X, it is Y')",
+        re.compile(
+            r"\bnot\b[^.!?\n]{1,50},\s*(?:it(?:'s|\s+is)|they(?:'re|\s+are))\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "announcement opener",
+        re.compile(
+            r"\b(?:here(?:'s|\s+is)\s+the\s+thing|let(?:'s|\s+us)\s+(?:dive\s+in|explore)|in\s+(?:this|today's)\s+video)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "figurative or inflation filler",
+        re.compile(
+            r"\b(?:highlighting\s+its\s+scale|testament\s+to|cosmic\s+dance|celestial\s+ballet|silent\s+symphony|eternal\s+waltz|mind-blowing|jaw-dropping|breathtaking)\b",
+            re.IGNORECASE,
+        ),
+    ),
+]
+
+
+@dataclass
+class GateAResult:
+    """Structured output of Gate A checks."""
+
+    passed: bool
+    errors: list[str] = field(default_factory=list)
+    resolved_stars: dict[str, int] = field(default_factory=dict)
+    resolved_planets: list[str] = field(default_factory=list)
+
+
+def lint_text(text: str, field_name: str = "text") -> list[str]:
+    """Check text against channel hard fails 12 and 13 (plain language, no AI slop or em dashes)."""
+    errors: list[str] = []
+    if "\u2014" in text:
+        errors.append(f"{field_name}: contains forbidden em dash (U+2014)")
+    if "\u2013" in text:
+        errors.append(f"{field_name}: contains forbidden en dash (U+2013)")
+
+    for label, pattern in _BANNED_AI_PATTERNS:
+        match = pattern.search(text)
+        if match:
+            errors.append(f"{field_name}: matched {label} -> '{match.group(0)}'")
+    return errors
+
+
+def _check_script_requirements(script_text: str, spec: FilmSpec) -> list[str]:
+    errors = lint_text(script_text, field_name="SCRIPT.md")
+
+    if spec.subjects.tracked_stars:
+        has_hyg = "hyg" in script_text.lower()
+        has_cc = "cc by-sa 4.0" in script_text.lower()
+        if not (has_hyg and has_cc):
+            errors.append(
+                "SCRIPT.md: missing required HYG dataset attribution ('HYG' and 'CC BY-SA 4.0')"
+            )
+
+    if spec.subjects.planets:
+        low = script_text.lower()
+        if "jpl" not in low and "nasa" not in low:
+            errors.append("SCRIPT.md: missing required NASA/JPL ephemeris attribution")
+
+    has_scale = bool(
+        re.search(
+            r"\bscal(?:e|ed|ing)\b[^.\n]{0,80}\b(?:visib|readab|display|clarity)\b"
+            r"|\b(?:visib|readab|display|clarity)\b[^.\n]{0,80}\bscal(?:e|ed|ing)\b",
+            script_text,
+            re.IGNORECASE,
+        )
+    )
+    if not has_scale:
+        errors.append(
+            "SCRIPT.md: missing plain-language scale disclosure (stating scaling for visibility)"
+        )
+    return errors
+
+
+def verify_spec(
+    spec_path: Path | str,
+    script_path: Path | str | None = None,
+    data_dir: Path | str | None = None,
+) -> GateAResult:
+    """Validate spec.yaml schema, wording rules, catalogue resolution, and optional SCRIPT.md."""
+    errors: list[str] = []
+    resolved_stars: dict[str, int] = {}
+    resolved_planets: list[str] = []
+
+    spec_file = Path(spec_path)
+    try:
+        spec = load_spec(spec_file)
+    except Exception as exc:
+        return GateAResult(passed=False, errors=[f"spec.yaml validation failed: {exc}"])
+
+    for idx, line in enumerate(spec.hook.lines):
+        errors.extend(lint_text(line, field_name=f"hook.lines[{idx}]"))
+    for idx, knot in enumerate(spec.epoch.clock_schedule):
+        errors.extend(lint_text(knot.label, field_name=f"epoch.clock_schedule[{idx}].label"))
+
+    resolved_data = Path(data_dir) if data_dir is not None else default_data_dir()
+
+    if spec.subjects.tracked_stars:
+        hyg = HYGCatalogue(resolved_data / "hyg_v44.csv.gz")
+        for star_name in spec.subjects.tracked_stars:
+            try:
+                rec = hyg.get_star(star_name, r0_kpc=spec.subjects.sun_galactic.r0_kpc)
+            except KeyError as exc:
+                errors.append(f"tracked_stars: {exc}")
+                continue
+            if not rec.has_complete_kinematics:
+                errors.append(
+                    f"tracked_stars: '{star_name}' (HYG {rec.hyg_id}) has incomplete/NaN 6D kinematics"
+                )
+                continue
+            if not (math.isfinite(rec.mag) and math.isfinite(rec.dist_ly)):
+                errors.append(f"tracked_stars: '{star_name}' has non-finite magnitude or distance")
+                continue
+            resolved_stars[star_name] = rec.hyg_id
+
+    if spec.subjects.planets:
+        jpl = JPLEphemeris(resolved_data / "de421.bsp")
+        try:
+            for planet_name in spec.subjects.planets:
+                try:
+                    pos_au, vel_au = jpl.state_ssb(planet_name, jd=spec.subjects.epoch_jd)
+                except KeyError as exc:
+                    errors.append(f"planets: {exc}")
+                    continue
+                if not (all(math.isfinite(x) for x in pos_au) and all(math.isfinite(x) for x in vel_au)):
+                    errors.append(f"planets: '{planet_name}' returned non-finite DE421 state")
+                    continue
+                resolved_planets.append(planet_name)
+        finally:
+            jpl.close()
+
+    resolved_script: Path | None = None
+    if script_path is not None:
+        resolved_script = Path(script_path)
+    else:
+        candidate = spec_file.parent / "SCRIPT.md"
+        if candidate.exists():
+            resolved_script = candidate
+
+    if resolved_script is not None:
+        if not resolved_script.exists():
+            errors.append(f"SCRIPT.md not found at {resolved_script}")
+        else:
+            script_text = resolved_script.read_text(encoding="utf-8")
+            errors.extend(_check_script_requirements(script_text, spec))
+
+    return GateAResult(
+        passed=len(errors) == 0,
+        errors=errors,
+        resolved_stars=resolved_stars,
+        resolved_planets=resolved_planets,
+    )
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Run Gate A verification on spec.yaml.")
+    parser.add_argument("spec", type=Path, help="Path to spec.yaml")
+    parser.add_argument("--script", type=Path, default=None, help="Optional path to SCRIPT.md")
+    parser.add_argument("--data-dir", type=Path, default=None, help="Override data directory")
+    args = parser.parse_args()
+
+    result = verify_spec(args.spec, script_path=args.script, data_dir=args.data_dir)
+    print(
+        json.dumps(
+            {
+                "passed": result.passed,
+                "errors": result.errors,
+                "resolved_stars": result.resolved_stars,
+                "resolved_planets": result.resolved_planets,
+            },
+            indent=2,
+        )
+    )
+    return 0 if result.passed else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

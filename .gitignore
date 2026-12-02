@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+.DS_Store
+films/*/out/
+data/de421.bsp
+data/hyg-repo/
+data/hyg_v44.csv.gz
+data/legacy/
+data/textures/
+data/soundfonts/
+data/fonts/

@@ -1,0 +1,22 @@
+[project]
+name = "planet-flyover-sim"
+version = "0.1.0"
+description = "Planet Flyover simulation base"
+requires-python = ">=3.12"
+dependencies = [
+  "numpy",
+  "scipy",
+  "astropy",
+  "skyfield",
+  "jplephem",
+  "astroquery",
+  "pillow",
+  "midiutil",
+  "soundfile",
+  "pyyaml",
+  "pydantic",
+  "pytest",
+]
+
+[tool.uv]
+package = false

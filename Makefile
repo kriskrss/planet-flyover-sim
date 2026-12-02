@@ -38,15 +38,19 @@ preview: verify-spec bake
 	@TEMPLATE=$$($(UV) run python -c "from sim_core.spec_schema import load_spec; print(load_spec('$(SPEC)').template)"); \
 	PYTHONPATH=. $(BLENDER) -b --python-use-system-env --python blender_kit/templates/$${TEMPLATE}.py -- --spec $(SPEC) --truth $(OUT_DIR)/truth_frames.npz --out $(OUT_DIR) --preview
 	$(UV) run python -m verify.verify_hud_bounds $(OUT_DIR)/screen_anchors.json --spec $(SPEC) --truth $(OUT_DIR)/truth_frames.npz
+	$(UV) run python -m hud_overlay.composite --spec $(SPEC) --truth $(OUT_DIR)/truth_frames.npz --anchors $(OUT_DIR)/screen_anchors.json --out $(OUT_DIR) --preview
 
 build: verify-spec bake score
 	@TEMPLATE=$$($(UV) run python -c "from sim_core.spec_schema import load_spec; print(load_spec('$(SPEC)').template)"); \
 	PYTHONPATH=. $(BLENDER) -b --python-use-system-env --python blender_kit/templates/$${TEMPLATE}.py -- --spec $(SPEC) --truth $(OUT_DIR)/truth_frames.npz --out $(OUT_DIR)
 	$(UV) run python -m verify.verify_hud_bounds $(OUT_DIR)/screen_anchors.json --spec $(SPEC) --truth $(OUT_DIR)/truth_frames.npz
-	$(UV) run python -m verify.verify_film $(OUT_DIR)/master.mp4 --spec $(SPEC) --frames-dir $(OUT_DIR)/frames_comp --extract-dir $(OUT_DIR)/gate_frames
+	$(UV) run python -m hud_overlay.composite --spec $(SPEC) --truth $(OUT_DIR)/truth_frames.npz --anchors $(OUT_DIR)/screen_anchors.json --audio $(OUT_DIR)/score.wav --out $(OUT_DIR)
+	$(UV) run python -m verify.verify_film $(OUT_DIR)/master.mp4 --spec $(SPEC) --frames-dir $(OUT_DIR)/frames_comp --ig-mp4 $(OUT_DIR)/ig.mp4 --extract-dir $(OUT_DIR)/gate_frames
 
 verify:
-	$(UV) run python -m verify.verify_film $(OUT_DIR)/master.mp4 --spec $(SPEC) --extract-dir $(OUT_DIR)/gate_frames
+	@IG_FLAG=""; \
+	if [ -f "$(OUT_DIR)/ig.mp4" ]; then IG_FLAG="--ig-mp4 $(OUT_DIR)/ig.mp4"; fi; \
+	$(UV) run python -m verify.verify_film $(OUT_DIR)/master.mp4 --spec $(SPEC) $$IG_FLAG --extract-dir $(OUT_DIR)/gate_frames
 
 sync:
 	@if [ ! -f scripts/sync_to_channel.sh ]; then \

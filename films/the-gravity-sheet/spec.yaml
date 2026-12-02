@@ -59,6 +59,7 @@ epoch:
       rate_yr_per_sec: 0.5
       label: "1 second = 6 months"
 subjects:
+  epoch_jd: 2455453.5
   planets:
     - Mercury
     - Venus

@@ -1,0 +1,223 @@
+"""Gate B2 verifier: 100%-frame HUD collision, safe-zone, slew, and truth checks."""
+
+from __future__ import annotations
+
+import argparse
+import json
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Sequence
+
+import numpy as np
+
+from blender_kit.project_2d import load_screen_anchors
+from hud_overlay.draw_hud import format_distance
+from hud_overlay.layout_solver import FrameLayout, HudLayoutSolver
+from hud_overlay.safe_zones import is_box_in_safe_zone
+from sim_core.spec_schema import load_spec
+
+
+@dataclass
+class GateB2Result:
+    """Structured output of Gate B2 HUD bounds verification."""
+
+    passed: bool
+    errors: list[str] = field(default_factory=list)
+    metrics: dict[str, Any] = field(default_factory=dict)
+
+
+def verify_hud_bounds(
+    anchors_or_path: dict[str, Any] | Path | str | None = None,
+    solved_layouts: Sequence[FrameLayout] | None = None,
+    truth_npz_path: Path | str | None = None,
+    spec_or_path: Any | Path | str | None = None,
+    min_margin_px: float = 6.0,
+    max_slew_px: float = 15.0,
+) -> GateB2Result:
+    """Verify zero box overlaps, 100% safe-zone compliance, smooth slew, and truth match."""
+    errors: list[str] = []
+    width = 1080
+    height = 1920
+
+    anchors_payload: dict[str, Any] | None = None
+    if anchors_or_path is not None:
+        if isinstance(anchors_or_path, (Path, str)):
+            anchors_payload = load_screen_anchors(anchors_or_path)
+        else:
+            anchors_payload = anchors_or_path
+        width = int(anchors_payload.get("width", 1080))
+        height = int(anchors_payload.get("height", 1920))
+
+    spec = (
+        load_spec(spec_or_path)
+        if isinstance(spec_or_path, (Path, str))
+        else spec_or_path
+    )
+
+    if solved_layouts is None:
+        if anchors_payload is None:
+            return GateB2Result(
+                passed=False,
+                errors=["Must supply either solved_layouts or anchors_or_path"],
+            )
+        hook_lines = list(spec.hook.lines) if spec is not None else ["Simulation", "Test"]
+        mode = spec.hud.star_label_mode if spec is not None else "right_column_docked"
+        max_labels = spec.hud.max_visible_labels if spec is not None else 14
+        unit = spec.hud.distance_unit if spec is not None else "ly"
+        decimals = spec.hud.distance_decimals if spec is not None else 1
+
+        solver = HudLayoutSolver(
+            mode=mode,
+            max_visible_labels=max_labels,
+            width=width,
+            height=height,
+        )
+        solved_layouts = solver.solve_sequence(
+            frames_anchors=anchors_payload["frames"],
+            hook_lines=hook_lines,
+            distance_unit=unit,
+            distance_decimals=decimals,
+        )
+
+    overlap_count = 0
+    safe_zone_violations = 0
+    behind_cam_labels = 0
+    max_observed_slew = 0.0
+    min_observed_gap = float("inf")
+    prev_centers: dict[str, tuple[float, float]] = {}
+
+    truth_data = None
+    if truth_npz_path is not None:
+        truth_data = np.load(Path(truth_npz_path), allow_pickle=False)
+
+    try:
+        truth_names: list[str] = []
+        truth_dists: np.ndarray | None = None
+        truth_t_yr: np.ndarray | None = None
+        if truth_data is not None:
+            if "tracked_names" in truth_data.files and "tracked_dist_ly" in truth_data.files:
+                truth_names = [str(x) for x in truth_data["tracked_names"]]
+                truth_dists = truth_data["tracked_dist_ly"]
+            if "t_yr" in truth_data.files:
+                truth_t_yr = truth_data["t_yr"]
+
+        name_to_idx = {n: i for i, n in enumerate(truth_names)}
+        decimals = spec.hud.distance_decimals if spec is not None else 1
+        unit = spec.hud.distance_unit if spec is not None else "ly"
+
+        for f_idx, layout in enumerate(solved_layouts):
+            anchor_map = (
+                anchors_payload["frames"][f_idx]["anchors"]
+                if anchors_payload is not None and f_idx < len(anchors_payload.get("frames", []))
+                else {}
+            )
+
+            all_boxes = [layout.hook_box, layout.clock_box] + [lbl.box for lbl in layout.labels]
+            for box in all_boxes:
+                ok, v_msgs = is_box_in_safe_zone(box, width=width, height=height)
+                if not ok:
+                    safe_zone_violations += 1
+                    if len(errors) < 25:
+                        errors.append(
+                            f"Frame {layout.frame} safe-zone violation for '{box.label_id}': {'; '.join(v_msgs)}"
+                        )
+
+            for i in range(len(all_boxes)):
+                for j in range(i + 1, len(all_boxes)):
+                    a, b = all_boxes[i], all_boxes[j]
+                    gap = a.min_distance(b)
+                    min_observed_gap = min(min_observed_gap, gap)
+                    if a.intersects(b, margin=min_margin_px):
+                        overlap_count += 1
+                        if len(errors) < 25:
+                            errors.append(
+                                f"Frame {layout.frame} box collision ({gap:.1f} px < {min_margin_px} px): "
+                                f"'{a.label_id}' vs '{b.label_id}'"
+                            )
+
+            cur_centers: dict[str, tuple[float, float]] = {}
+            for lbl in layout.labels:
+                if lbl.name in anchor_map and float(anchor_map[lbl.name].get("z_cam", 1.0)) <= 0.0:
+                    behind_cam_labels += 1
+                    errors.append(
+                        f"Frame {layout.frame} rendered label '{lbl.name}' while z_cam <= 0"
+                    )
+
+                cx, cy = lbl.box.center
+                cur_centers[lbl.name] = (cx, cy)
+                if lbl.name in prev_centers:
+                    dy = abs(cy - prev_centers[lbl.name][1])
+                    max_observed_slew = max(max_observed_slew, dy)
+                    if dy > max_slew_px + 1e-6:
+                        errors.append(
+                            f"Frame {layout.frame} label '{lbl.name}' jumped {dy:.2f} px > {max_slew_px} px"
+                        )
+
+                if truth_dists is not None and lbl.name in name_to_idx and f_idx < len(truth_dists):
+                    expected_str = format_distance(
+                        float(truth_dists[f_idx, name_to_idx[lbl.name]]),
+                        unit=unit,
+                        decimals=decimals,
+                    )
+                    if lbl.value_text != expected_str:
+                        errors.append(
+                            f"Frame {layout.frame} truth mismatch for '{lbl.name}': "
+                            f"'{lbl.value_text}' != '{expected_str}'"
+                        )
+
+            if truth_t_yr is not None and f_idx < len(truth_t_yr):
+                if abs(layout.t_yr - float(truth_t_yr[f_idx])) > 1e-6:
+                    errors.append(
+                        f"Frame {layout.frame} clock t_yr mismatch: {layout.t_yr} != {truth_t_yr[f_idx]}"
+                    )
+
+            prev_centers = cur_centers
+    finally:
+        if truth_data is not None:
+            truth_data.close()
+
+    if min_observed_gap == float("inf"):
+        min_observed_gap = 0.0
+
+    metrics = {
+        "frames_checked": len(solved_layouts),
+        "overlap_count": overlap_count,
+        "safe_zone_violations": safe_zone_violations,
+        "behind_cam_labels": behind_cam_labels,
+        "min_box_gap_px": round(min_observed_gap, 3),
+        "max_slew_px": round(max_observed_slew, 3),
+    }
+    return GateB2Result(passed=len(errors) == 0, errors=errors, metrics=metrics)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Run Gate B2 100%-frame HUD geometry checks.")
+    parser.add_argument("anchors", type=Path, help="Path to screen_anchors.json")
+    parser.add_argument("--spec", type=Path, default=None, help="Optional spec.yaml")
+    parser.add_argument("--truth", type=Path, default=None, help="Optional truth_frames.npz")
+    parser.add_argument("--min-margin", type=float, default=6.0, help="Minimum gap between boxes (px)")
+    parser.add_argument("--max-slew", type=float, default=15.0, help="Maximum vertical jump per frame (px)")
+    args = parser.parse_args()
+
+    result = verify_hud_bounds(
+        anchors_or_path=args.anchors,
+        truth_npz_path=args.truth,
+        spec_or_path=args.spec,
+        min_margin_px=args.min_margin,
+        max_slew_px=args.max_slew,
+    )
+    print(
+        json.dumps(
+            {
+                "passed": result.passed,
+                "errors": result.errors,
+                "metrics": result.metrics,
+            },
+            indent=2,
+        )
+    )
+    return 0 if result.passed else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

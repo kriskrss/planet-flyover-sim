@@ -1,51 +1,52 @@
 # Phase 0 and Phase 1 status report
 
-**Date:** December 1, 2026
-**Branch:** `phase0-setup` (branched from `main` at `df581b9`)
-**Status:** Phase 0 exit gate **FAILED (blocked by Blender 5.3.0 hang)**. Phase 1 was **NOT STARTED** because Step 2 requires the Phase 0 exit gate to pass first.
-
-## What was built
-
-All non-Blender Phase 0 groundwork is complete and committed on branch `phase0-setup`:
-
-1. **Git baseline and branch setup (`.gitignore`, `main`, `phase0-setup`):**
-   - Created `.gitignore` excluding `.venv/`, caches, `films/*/out/`, and large binary data directories (`data/de421.bsp`, `data/hyg-repo/`, `data/hyg_v44.csv.gz`, `data/legacy/`, `data/textures/`, `data/soundfonts/`, `data/fonts/`).
-   - Committed `pyproject.toml`, `uv.lock`, and `.gitignore` on `main`, then created feature branch `phase0-setup`.
-2. **Approved rubrics in repo root:**
-   - Copied `simulation-rubric.md` to `SIMULATION-RUBRIC.md`.
-   - Copied `simulation-verification-rubric.md` to `SIMULATION-VERIFICATION.md`.
-3. **HYG v4.4 star database (`data/hyg_v44.csv.gz`):**
-   - `data/hyg-repo/data/hyg/CURRENT/hyg_v44.csv.gz` is a 133-byte Git LFS pointer because `git-lfs` is not installed on this Mac.
-   - Downloaded the full `hyg_v44.csv.gz` archive directly from Codeberg (`https://codeberg.org/astronexus/hyg/media/branch/main/data/hyg/CURRENT/hyg_v44.csv.gz`).
-   - Verified size (`13,636,362` bytes), SHA-256 (`00b349893b9a53106dd488d8371e8d2fa586043e500bb3cdb8bff3931682197d`, matching the Git LFS pointer), and line count (`119,615` lines: 1 header row plus 119,614 star rows starting with `Sol`).
-4. **Textures (`data/textures/`):**
-   - Copied all 14 texture files from `data/legacy/blender-prototype/textures/` into `data/textures/` (`2k_mercury.jpg`, `2k_venus_surface.jpg`, `2k_earth_daymap.jpg`, `2k_mars.jpg`, `2k_jupiter.jpg`, `2k_saturn.jpg`, `2k_saturn_ring_alpha.png`, `2k_uranus.jpg`, `2k_neptune.jpg`, `2k_sun.jpg`, `2k_sun_bright.jpg`, `2k_stars.jpg`, `galaxy_disk.png`, `galaxy_glow.png`).
-5. **UprightPianoKW CC0 SoundFont (`data/soundfonts/`):**
-   - Fetched `UprightPianoKW-SF2-20220221.7z` from FreePats (`https://freepats.zenvoid.org/Piano/UprightPianoKW/UprightPianoKW-SF2-20220221.7z`) and extracted it with `bsdtar`.
-   - Saved `UprightPianoKW-20220221.sf2` (`57,377,848` bytes), `UprightPianoKW-cc0.txt` (`7,048` bytes), and `UprightPianoKW-readme.txt` (`896` bytes) in `data/soundfonts/`, then removed the `.7z` archive.
-6. **Data credits and SHA-256 checksums:**
-   - Wrote `data/SOURCES.md` with HYG v4.4 (`CC BY-SA 4.0`), JPL `de421.bsp` (public domain), fonts (`OFL 1.1`), textures, and SoundFont (`CC0 1.0`) credits.
-   - Generated `data/checksums.sha256` covering all 20 pinned files (`de421.bsp`, `hyg_v44.csv.gz`, 3 fonts, 14 textures, and `UprightPianoKW-20220221.sf2`) and verified all 20 entries report `OK` via `shasum -a 256 -c checksums.sha256`.
+**Date:** December 1, 2026  
+**Branches:** `phase0-setup` (commit `0a30f38`), `phase1` (branched from `phase0-setup`)  
+**Status:** Phase 0 exit gate **PASS**. Phase 1 exit gate **PASS**.
 
 ## Phase 0 exit gate results
 
 | Check | Outcome | Measured output |
 |---|---|---|
-| `blender --version` prints 5.x arm64 | **FAIL (HUNG)** | `/opt/homebrew/bin/blender` resolves to `/Applications/Blender.app/Contents/MacOS/Blender` (`Mach-O 64-bit executable arm64`, `210,043,328` bytes). Process `PID 22912` (`--version`) sat in `Ss+` state with `0:00.01` CPU and `32 KB` RSS and produced zero output before cancellation after ~84 seconds. |
-| `uv run pytest` collects cleanly | **PASS (0 tests)** | `uv run pytest --collect-only` ran on Python `3.12.16` (`pytest 9.2.0`) and reported `collected 0 items in 0.01s` (exit code 5 because no test files exist before Phase 1). Core packages verified: `numpy 2.5.5`, `scipy 1.18.1`, `astropy 8.0.3`, `skyfield 1.55`, `pydantic 2.14.4`. `fluidsynth --version` prints `FluidSynth runtime version 2.6.3`. |
-| 10-frame 1080x1920 EEVEE + Fog Glow benchmark (`BENCHMARK.md`, `< 20 s` with visible bloom) | **NOT RUN (BLOCKED)** | Blocked by the `blender --version` hang above. Per instructions, stopped without looping on Blender. |
+| `blender -b --version` prints 5.x arm64 | **PASS** | `Blender 5.3.0` (`hash 02f0899d78e3`); `/Applications/Blender.app/Contents/MacOS/Blender` confirmed `Mach-O 64-bit executable arm64`. |
+| `uv run pytest` collects cleanly | **PASS** | Added `[tool.pytest.ini_options]` (`pythonpath = ["."]`, `testpaths = ["tests"]`) to `pyproject.toml`; `uv run pytest --collect-only` ran cleanly on Python `3.12.16` (`pytest 9.2.0`), collecting 0 items before Phase 1 and 13 tests after Phase 1. |
+| 10-frame `1080x1920` EEVEE + Compositor `Fog Glow` benchmark (`BENCHMARK.md`, `< 20 s` with visible bloom) | **PASS** | Rendered 10 frames via `scripts/benchmark_eevee_metal.py` (`BLENDER_EEVEE`, `taa_render_samples = 16`, `AgX - High Contrast`, `compositor_device = 'GPU'`, `CompositorNodeGlare` `Fog Glow`) in **`4.0530 s` total** (`0.4052 s` mean, `0.3737 s` min, `0.5032 s` max). Comparing `frame_0000.png` against muted-glare `control_no_glare.png` measured `661,614` halo pixels on the dark background with `+63.16` mean luminance boost. |
+
+Per-frame timings (`BENCHMARK.md`):
+- Frame 0: `0.5032 s`, Frame 1: `0.4358 s`, Frame 2: `0.3937 s`, Frame 3: `0.3976 s`, Frame 4: `0.3950 s`
+- Frame 5: `0.3737 s`, Frame 6: `0.3811 s`, Frame 7: `0.3939 s`, Frame 8: `0.3922 s`, Frame 9: `0.3858 s`
 
 ## Phase 1 exit gate results
 
-- **NOT RUN (BLOCKED):** Phase 1 (`sim_core/`, `verify/verify_spec.py`, `verify/verify_truth.py`, and `tests/`) was not started because Step 2 is gated on the Phase 0 exit gate passing.
+All tests pass cleanly (`uv run pytest tests/test_sim_core.py -v`: **7 passed in 8.93 s**; full `uv run pytest -v`: **13 passed in 17.04 s**):
 
-## Blocked items and next step to unblock
+| Exit gate check | Outcome | Measured output |
+|---|---|---|
+| Frame-0 distances for the 20 brightest named HYG stars within `0.05 ly` of standard values | **PASS** | Maximum deviation across all 20 stars: `0.0491 ly` (`Rigil Kentaurus` / `Alpha Centauri` = `4.321 ly` vs `4.37 ly`; remaining 19 stars within `0.0051 ly`, including `Sirius = 8.601 ly`, `Vega = 25.045 ly`, `Arcturus = 36.717 ly`, `Canopus = 309.153 ly`, `Deneb = 1411.932 ly`). |
+| Earth-Sun 100-orbit Velocity-Verlet (`|dE / E0| < 1e-6`, period `365.256 +- 0.02 days`) | **PASS** | Step `0.25 days` (`0.25 / 365.25 yr`): `max |dE / E0| = 3.097e-07`, `max |dL / L0| = 6.446e-14`, mean orbital period across 100 crossings = `365.258697 days` (`+0.0027 d` from `365.256 d`). |
+| Arcturus propagated to `+6.81 Myr` lands near `2,750 +- 100 ly` | **PASS** | Integrated Sun and Arcturus from Astropy 6D Galactocentric vectors in `MilkyWayPotential`: separation at `+6.81 Myr` = **`2,748.93 ly`**, `max |dE / E0| = 1.562e-10`, `max |dLz / Lz0| = 4.197e-15`. |
+| Extended Phase 1 suite (`test_catalogues.py` + `test_integrators.py`) | **PASS** | 25 benchmark stars and all 8 DE421 planets verified; 1,000-orbit Kepler Verlet (`< 1e-5`) and Yoshida4 (`< 1e-8`) pass; 8-planet Solar System Yoshida4 matches DE421 swept angles and period ratios within `0.1%`; 100-Myr Milky Way orbit holds `|dE / E0| < 1e-4` and `|dLz / Lz0| < 1e-6`. |
 
-1. **Primary blocker: Blender 5.3.0 hangs on launch in this non-interactive session.**
-   - Observed state on macOS `27.2.1` (Build `26B131`, Apple M4 Max):
-     - `codesign -dvv /Applications/Blender.app`: valid (`org.blenderfoundation.blender`, `Developer ID Application: Stichting Blender Foundation (68UA947AUU)`).
-     - `spctl -a -vv /Applications/Blender.app`: `accepted`, `source=Notarized Developer ID`.
-     - `xattr -r /Applications/Blender.app`: `com.apple.quarantine` is already absent (only `com.apple.macl` is present on `/Applications/Blender.app`).
-     - Despite cleared quarantine and valid notarization, invoking `/Applications/Blender.app/Contents/MacOS/Blender --version` from this headless agent shell stalled immediately at `32 KB` RSS with no stdout or stderr.
-   - **Action needed to unblock:** Open `/Applications/Blender.app` once interactively in the logged-in macOS GUI session (via Finder or GUI Terminal `open -a Blender`), let macOS complete its first-launch verification, quit Blender, and verify `blender --version` returns `Blender 5.3.0` cleanly in Terminal before resuming Phase 0 benchmark and Phase 1.
-2. **Minor environment note (`git-lfs`):** `git-lfs` is not installed, so `data/hyg-repo/` contains 133-byte LFS pointers. `data/hyg_v44.csv.gz` has already been fetched directly and SHA-256 verified, so Phase 1 catalogue loading does not depend on `git-lfs`.
+## What was built
+
+1. **Phase 0 benchmark (`phase0-setup`):**
+   - `pyproject.toml`: added pytest `pythonpath` and `testpaths`.
+   - `scripts/benchmark_eevee_metal.py`: headless Blender 5.3 Metal EEVEE + GPU Compositor `Fog Glow` 10-frame benchmark (`1080x1920`).
+   - `BENCHMARK.md`: recorded per-frame render times and pixel-level bloom verification.
+2. **Physics core (`sim_core/` on `phase1`):**
+   - `sim_core/constants.py`: Astropy-derived unit conversions (`PC_TO_LY`, `G_AU_YR_MSUN`, `G_KPC_MYR_MSUN`, `KMS_TO_KPC_PER_MYR`), planetary mass ratios, galactic defaults, and Observatory Dark `PALETTE`.
+   - `sim_core/catalogues.py`: `HYGCatalogue` (HYG v4.4 loader with alias/Gliese/Bayer/HIP resolution and Astropy `SkyCoord` 6D `Galactocentric` transforms) and `JPLEphemeris` (offline `de421.bsp` state vectors).
+   - `sim_core/integrators.py`: N-body `velocity_verlet_nbody`, 4th-order `yoshida4_nbody`, `integrate_nbody_at_times`, and 3-component `MilkyWayPotential` (Hernquist bulge, Miyamoto-Nagai disk, NFW halo) with `integrate_galactic_orbits`.
+   - `sim_core/scale_maps.py`: registered `galactic_neighborhood_v1`, `solar_system_log_v1`, and `linear_v1` mappings.
+   - `sim_core/time_curves.py`: smooth C1 Star Clock rate interpolation and 8-point Gauss-Legendre per-frame integration.
+   - `sim_core/spec_schema.py`: Pydantic v2 `FilmSpec` validator and `load_spec`.
+   - `sim_core/bake.py`: Pass 1 CLI and `bake_film` writer producing checksummed `truth_frames.npz` and `truth_summary.json`.
+3. **Gate A and Gate B1 verifiers (`verify/` on `phase1`):**
+   - `verify/verify_spec.py`: Gate A `spec.yaml` + `SCRIPT.md` validator enforcing catalogue resolution, dataset attributions, scale disclosures, and channel hard fails 12 and 13 (`lint_text` banning em/en dashes, AI vocabulary, negative parallelisms, announcement openers, and figurative filler).
+   - `verify/verify_truth.py`: Gate B1 `truth_frames.npz` + `truth_summary.json` verifier checking SHA-256 integrity, zero NaNs, monotonic time, conservation laws, and frame-0 star distance accuracy.
+4. **Automated tests (`tests/` on `phase1`):**
+   - `tests/test_sim_core.py` (7 tests), `tests/test_catalogues.py` (3 tests), and `tests/test_integrators.py` (3 tests).
+
+## Blocked items
+
+None. Phase 2 has not been started, as instructed.

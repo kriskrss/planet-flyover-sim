@@ -14,6 +14,7 @@ from astropy.coordinates import Galactocentric, SkyCoord
 
 from sim_core.catalogues import HYGCatalogue, JPLEphemeris, sun_galactocentric_state
 from sim_core.constants import PC_TO_LY, PLANET_MASSES_MSUN, default_data_dir
+from sim_core.helical import bake_helical
 from sim_core.integrators import (
     MilkyWayPotential,
     integrate_galactic_orbits,
@@ -288,7 +289,7 @@ def bake_film(
         summary["bg_stars_count"] = int(len(bg_scene_xyz))
         summary["credits"].append("Star data: HYG Database (Astronexus), CC BY-SA 4.0.")
 
-    if spec.subjects.planets:
+    if spec.subjects.planets and spec.template != "helical_system":
         jpl = JPLEphemeris(resolved_data / "de421.bsp")
         try:
             body_names = ["Sun"] + [b for b in spec.subjects.planets if b.strip().lower() != "sun"]
@@ -349,6 +350,9 @@ def bake_film(
             summary["angmom_drift_max"] = float(nbody_sim["max_angmom_drift"])
         summary["planets"] = body_names
         summary["credits"].append("Ephemerides: NASA JPL.")
+
+    if spec.template == "helical_system":
+        bake_helical(spec, out_path, resolved_data, time_curve, npz_payload, summary)
 
     npz_path = out_path / "truth_frames.npz"
     np.savez_compressed(npz_path, **npz_payload)

@@ -416,7 +416,13 @@ class HudLayoutSolver:
                     raw_y = py + step
                 desired_y.append(raw_y)
 
-            order = sorted(range(len(selected)), key=lambda i: (desired_y[i], selected[i].name))
+            order = sorted(
+                range(len(selected)),
+                key=lambda i: (
+                    prev[selected[i].name][1] if selected[i].name in prev else desired_y[i],
+                    selected[i].name,
+                ),
+            )
             ord_anchors = [selected[i] for i in order]
             ord_sizes = [sizes[i] for i in order]
             ord_desired = [desired_y[i] for i in order]
@@ -431,7 +437,7 @@ class HudLayoutSolver:
             )
 
             # Enforce slew-rate bound for labels present on the previous frame via alternating projection.
-            for _ in range(4):
+            for _ in range(8):
                 changed = False
                 for idx, a in enumerate(ord_anchors):
                     if a.name in prev:

@@ -15,17 +15,17 @@
   - Vega: `25.0 ly` at `NOW (+0 YR)`
   - Arcturus: `36.7 ly` at `NOW (+0 YR)`
   - Deneb: `1,412 ly` at `NOW (+0 YR)`
-- Over millions of years, small velocity differences accumulate and pull those stars apart. At `+6,819,303 YR`, Arcturus moves from `36.7 ly` to `2,754 ly` away because of its steep inclined orbit through the galactic disk.
+- Over millions of years, small velocity differences accumulate and pull those stars apart. At `+6,819,303 YR`, Arcturus moves from `36.7 ly` to `2,753 ly` away because of its steep inclined orbit through the galactic disk.
 
 ## Tracked star distances from physics bake
 
-| Star | HYG ID | Start (`+0 YR`) | Mid (`+178,763 YR`) | End (`+6,819,303 YR`) |
+| Star | HYG ID | Start (`+0 YR`) | Mid (`+202,204 YR`) | End (`+6,819,303 YR`) |
 |---|---|---|---|---|
-| Sirius | 32263 | 8.60 ly | 10.67 ly | 417.56 ly |
-| Alpha Centauri | 71456 | 4.32 ly | 18.21 ly | 790.26 ly |
-| Vega | 90979 | 25.04 ly | 19.51 ly | 351.83 ly |
-| Arcturus | 69451 | 36.72 ly | 80.54 ly | 2754.47 ly |
-| Deneb | 101767 | 1411.93 ly | 1408.92 ly | 1291.37 ly |
+| Sirius | 32263 | 8.60 ly | 11.52 ly | 428.23 ly |
+| Alpha Centauri | 71456 | 4.32 ly | 20.62 ly | 795.75 ly |
+| Vega | 90979 | 25.04 ly | 18.95 ly | 382.76 ly |
+| Arcturus | 69451 | 36.72 ly | 88.54 ly | 2752.73 ly |
+| Deneb | 101767 | 1411.93 ly | 1408.54 ly | 1276.13 ly |
 
 ## Metadata pack
 

@@ -231,6 +231,7 @@ def build_point_cloud_starfield(
     ico = ng.nodes.new("GeometryNodeMeshIcoSphere")
     ico.inputs["Subdivisions"].default_value = int(subdivisions)
     ico.inputs["Radius"].default_value = 1.0
+    smooth = ng.nodes.new("GeometryNodeSetShadeSmooth")
 
     rad_in = ng.nodes.new("GeometryNodeInputNamedAttribute")
     rad_in.data_type = "FLOAT"
@@ -242,7 +243,8 @@ def build_point_cloud_starfield(
     set_mat.inputs["Material"].default_value = material
 
     ng.links.new(gi.outputs["Geometry"], inst.inputs["Points"])
-    ng.links.new(ico.outputs["Mesh"], inst.inputs["Instance"])
+    ng.links.new(ico.outputs["Mesh"], smooth.inputs["Geometry"])
+    ng.links.new(smooth.outputs["Geometry"], inst.inputs["Instance"])
     ng.links.new(rad_in.outputs["Attribute"], inst.inputs["Scale"])
     ng.links.new(inst.outputs["Instances"], real.inputs["Geometry"])
     ng.links.new(real.outputs["Geometry"], set_mat.inputs["Geometry"])
@@ -364,6 +366,8 @@ def build_procedural_galaxy(
     include_sgr_a: bool = True,
     include_cyan_waves: bool = True,
     seed: int = 42,
+    star_subdivisions: int = 2,
+    star_radius_scale: float = 0.60,
 ) -> Any:
     """Build a procedural Observatory Dark golden spiral galaxy with Sgr A* and cyan waves."""
     b = _require_bpy()
@@ -386,10 +390,10 @@ def build_procedural_galaxy(
     starfield = build_point_cloud_starfield(
         name=f"{name}_SpiralStars",
         positions=pts["positions"],
-        radii=pts["radii"],
+        radii=pts["radii"] * float(star_radius_scale),
         colors_linear=pts["colors"],
         strengths=pts["strengths"],
-        subdivisions=1,
+        subdivisions=int(star_subdivisions),
     )
     starfield.parent = root
 

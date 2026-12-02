@@ -36,10 +36,10 @@ subjects:
     - Procyon
     - Achernar
     - Betelgeuse
-    - Hadar
     - Altair
-    - Acrux
     - Aldebaran
+    - Hadar
+    - Acrux
     - Antares
     - Spica
     - Pollux
@@ -50,18 +50,18 @@ scale_map:
   scheme: galactic_neighborhood_v1
   galaxy_radius_units: 42.0
   galaxy_radius_kpc: 15.0
-  local_bubble_exaggeration: 45.0
-  local_bubble_radius_kpc: 0.08
-  trail_thickness_units: 0.18
+  local_bubble_exaggeration: 65.0
+  local_bubble_radius_kpc: 0.10
+  trail_thickness_units: 0.11
 
 camera:
   rig: continuous_orbit_pullback
   keyframes:
-    - { t_sec: 0.0,  dist: 14.0,  elev_deg: 18.0, azim_deg: -162.0, target: sun }
-    - { t_sec: 4.5,  dist: 18.0,  elev_deg: 24.0, azim_deg: -132.0, target: sun }
-    - { t_sec: 10.5, dist: 38.0,  elev_deg: 48.0, azim_deg: -92.0,  target: sun }
-    - { t_sec: 17.5, dist: 82.0,  elev_deg: 66.0, azim_deg: -52.0,  target: galactic_center }
-    - { t_sec: 26.0, dist: 115.0, elev_deg: 56.0, azim_deg: -20.0,  target: galactic_center }
+    - { t_sec: 0.0,  dist: 18.0,  elev_deg: 18.0, azim_deg: -162.0, target: sun }
+    - { t_sec: 4.5,  dist: 22.0,  elev_deg: 24.0, azim_deg: -132.0, target: sun }
+    - { t_sec: 10.5, dist: 46.0,  elev_deg: 48.0, azim_deg: -92.0,  target: sun }
+    - { t_sec: 17.5, dist: 96.0,  elev_deg: 66.0, azim_deg: -58.0,  target: galactic_center }
+    - { t_sec: 26.0, dist: 118.0, elev_deg: 56.0, azim_deg: -25.0,  target: galactic_center }
 
 hud:
   star_label_mode: right_column_docked

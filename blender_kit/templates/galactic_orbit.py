@@ -114,6 +114,8 @@ def render_galactic_orbit_scene(
         include_sgr_a=True,
         include_cyan_waves=True,
         seed=42,
+        star_subdivisions=2,
+        star_radius_scale=0.58,
     )
 
     hyg_starfield_obj = None
@@ -128,10 +130,10 @@ def render_galactic_orbit_scene(
                 bg_mag,
                 bg_ci,
                 mag_limit=9.5,
-                min_radius=0.025,
-                max_radius=0.085,
-                min_strength=0.35,
-                max_strength=2.8,
+                min_radius=0.012,
+                max_radius=0.042,
+                min_strength=0.25,
+                max_strength=2.2,
             )
             hyg_starfield_obj = build_point_cloud_starfield(
                 name="HYG_Starfield",
@@ -139,16 +141,16 @@ def render_galactic_orbit_scene(
                 radii=bg_attrs["radii"],
                 colors_linear=bg_attrs["colors"],
                 strengths=bg_attrs["strengths"],
-                subdivisions=2,
+                subdivisions=3,
             )
 
     sun0 = sun_scene_xyz[0]
-    sun_obj = make_hero_planet("Sun", radius=0.45, location=tuple(sun0), segments=48, rings=24)
+    sun_obj = make_hero_planet("Sun", radius=0.20, location=tuple(sun0), segments=48, rings=24)
 
     n_tracked = len(tracked_names)
     t_col = np.ones((n_tracked, 4), dtype=np.float32)
     mag_norm = np.clip((2.5 - tracked_mags) / 4.0, 0.0, 1.0)
-    t_rad = (0.13 + 0.08 * mag_norm).astype(np.float32)
+    t_rad = (0.06 + 0.05 * mag_norm).astype(np.float32)
     t_str = (2.8 + 1.4 * mag_norm).astype(np.float32)
     for idx in range(n_tracked):
         r, g, b = bv_to_linear_rgb(float(tracked_cis[idx]))
@@ -160,7 +162,7 @@ def render_galactic_orbit_scene(
         radii=t_rad,
         colors_linear=t_col,
         strengths=t_str,
-        subdivisions=2,
+        subdivisions=3,
     )
 
     init_trail_pts = _subsample_trail_points(sun_past_scene_xyz, sun_scene_xyz[:1])

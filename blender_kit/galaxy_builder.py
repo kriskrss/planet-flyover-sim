@@ -1,0 +1,419 @@
+"""Point-cloud starfield instancer, procedural golden spiral galaxy, Sgr A*, and cyan wave curves."""
+
+from __future__ import annotations
+
+import math
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from blender_kit.compat_53 import (
+    PALETTE_HEX,
+    ensure_node_tree,
+    hex_to_linear_rgba,
+    set_material_render_method,
+)
+from blender_kit.materials import (
+    build_tapered_trail_ribbon,
+    bv_to_linear_rgb,
+    default_textures_dir,
+    make_emissive_material,
+    make_star_attribute_material,
+)
+
+try:
+    import bpy
+except ImportError:
+    bpy = None  # type: ignore[assignment]
+
+
+def _require_bpy() -> Any:
+    if bpy is None:
+        raise RuntimeError("This function must run inside Blender (bpy is unavailable).")
+    return bpy
+
+
+def starfield_attributes_from_hyg(
+    pos_xyz: np.ndarray,
+    mag: np.ndarray,
+    ci: np.ndarray,
+    mag_limit: float = 6.5,
+    min_radius: float = 0.035,
+    max_radius: float = 0.20,
+    min_strength: float = 0.35,
+    max_strength: float = 4.5,
+) -> dict[str, np.ndarray]:
+    """Compute per-star positions, radii, linear RGBA colors, and emission strengths from HYG arrays."""
+    pos = np.asarray(pos_xyz, dtype=np.float32)
+    mags = np.asarray(mag, dtype=np.float64)
+    cis = np.asarray(ci, dtype=np.float64)
+
+    mask = np.isfinite(mags) & (mags <= float(mag_limit)) & np.all(np.isfinite(pos), axis=1)
+    pos = pos[mask]
+    mags = mags[mask]
+    cis = cis[mask]
+
+    # Map bright magnitudes (-1.5 .. mag_limit) smoothly to [0, 1].
+    mag_span = max(float(mag_limit) - (-1.5), 1.0)
+    brightness = np.clip((float(mag_limit) - mags) / mag_span, 0.0, 1.0)
+    radii = (min_radius + (max_radius - min_radius) * (brightness ** 1.4)).astype(np.float32)
+    # Keep faint stars below the Fog Glow threshold (~0.85) so only bright stars bloom.
+    strengths = (min_strength + (max_strength - min_strength) * (brightness ** 2.1)).astype(np.float32)
+
+    colors = np.ones((len(pos), 4), dtype=np.float32)
+    for i, c_val in enumerate(cis):
+        r, g, b = bv_to_linear_rgb(float(c_val))
+        colors[i, 0] = r
+        colors[i, 1] = g
+        colors[i, 2] = b
+    return {
+        "positions": pos,
+        "radii": radii,
+        "colors": colors,
+        "strengths": strengths,
+    }
+
+
+def generate_spiral_galaxy_points(
+    n_stars: int = 7000,
+    n_arms: int = 4,
+    radius_units: float = 42.0,
+    arm_pitch_deg: float = 14.0,
+    core_radius: float = 4.2,
+    thickness_units: float = 1.4,
+    seed: int = 42,
+) -> dict[str, np.ndarray]:
+    """Generate a procedural Observatory Dark golden spiral galaxy point distribution."""
+    rng = np.random.default_rng(int(seed))
+    n_total = int(n_stars)
+    n_bulge = int(round(n_total * 0.26))
+    n_arms_pts = int(round(n_total * 0.56))
+    n_disk = n_total - n_bulge - n_arms_pts
+
+    gold_core = np.array(hex_to_linear_rgba(PALETTE_HEX["core_gold"])[:3], dtype=np.float64)
+    white_core = np.array(hex_to_linear_rgba(PALETTE_HEX["core_white"])[:3], dtype=np.float64)
+    cool_arm = np.array(bv_to_linear_rgb(-0.08), dtype=np.float64)
+
+    # 1. Central golden bulge with inner exclusion zone around Sgr A*.
+    r_excl = max(0.85, core_radius * 0.22)
+    r_bulge = r_excl + rng.exponential(scale=core_radius * 0.62, size=n_bulge)
+    r_bulge = np.clip(r_bulge, r_excl, radius_units * 0.36)
+    theta_b = rng.uniform(0.0, 2.0 * math.pi, size=n_bulge)
+    z_b = rng.normal(0.0, thickness_units * 0.65, size=n_bulge) * np.exp(-r_bulge / (core_radius * 1.8))
+    bulge_xyz = np.column_stack([r_bulge * np.cos(theta_b), r_bulge * np.sin(theta_b), z_b])
+
+    # 2. Logarithmic spiral arms.
+    pitch_tan = math.tan(math.radians(arm_pitch_deg))
+    r_arm = rng.uniform(core_radius * 0.45, radius_units * 0.98, size=n_arms_pts)
+    arm_idx = rng.integers(0, max(1, int(n_arms)), size=n_arms_pts)
+    arm_offset = (2.0 * math.pi * arm_idx) / max(1, int(n_arms))
+    spiral_angle = np.log(np.maximum(r_arm / max(core_radius * 0.35, 0.5), 1.0)) / max(pitch_tan, 0.1)
+    scatter = rng.normal(0.0, 0.26, size=n_arms_pts) * (0.55 + 0.65 * (r_arm / radius_units))
+    theta_a = arm_offset + spiral_angle + scatter
+    z_a = rng.normal(0.0, thickness_units * 0.28, size=n_arms_pts) * (0.4 + 0.6 * (1.0 - r_arm / radius_units))
+    arm_xyz = np.column_stack([r_arm * np.cos(theta_a), r_arm * np.sin(theta_a), z_a])
+
+    # 3. Sparse outer field disk stars.
+    r_disk = np.sqrt(rng.uniform(0.0, 1.0, size=n_disk)) * radius_units
+    r_disk = np.maximum(r_disk, r_excl)
+    theta_d = rng.uniform(0.0, 2.0 * math.pi, size=n_disk)
+    z_d = rng.normal(0.0, thickness_units * 0.35, size=n_disk)
+    disk_xyz = np.column_stack([r_disk * np.cos(theta_d), r_disk * np.sin(theta_d), z_d])
+
+    positions = np.vstack([bulge_xyz, arm_xyz, disk_xyz]).astype(np.float32)
+    radii_xy = np.hypot(positions[:, 0], positions[:, 1])
+    norm_r = np.clip(radii_xy / max(radius_units, 1e-6), 0.0, 1.0)
+
+    # Blend warm white/gold in core toward cooler pale gold/blue-white in outer arms.
+    colors = np.ones((n_total, 4), dtype=np.float32)
+    for i in range(n_total):
+        t = float(norm_r[i])
+        if t < 0.25:
+            mix = t / 0.25
+            rgb = (1.0 - mix) * white_core + mix * gold_core
+        else:
+            mix = min(1.0, (t - 0.25) / 0.75)
+            rgb = (1.0 - 0.65 * mix) * gold_core + (0.65 * mix) * cool_arm
+        colors[i, :3] = rgb.astype(np.float32)
+
+    star_radii = rng.uniform(0.045, 0.14, size=n_total) * (1.25 - 0.45 * norm_r)
+    strengths = (0.45 + 1.85 * ((1.0 - norm_r) ** 1.8)) * rng.uniform(0.65, 1.25, size=n_total)
+    # Keep outermost disk stars subtle so typography and foreground trails stay crisp.
+    strengths[:n_bulge] *= 1.35
+    return {
+        "positions": positions,
+        "radii": star_radii.astype(np.float32),
+        "colors": colors,
+        "strengths": strengths.astype(np.float32),
+    }
+
+
+def generate_cyan_wave_curves(
+    radius_units: float = 42.0,
+    solar_radius_units: float = 22.9,
+    wave_amp_units: float = 1.3,
+    wave_cycles: int = 4,
+    ring_radii_fracs: tuple[float, ...] = (0.28, 0.545, 0.82),
+    points_per_curve: int = 160,
+) -> dict[str, np.ndarray]:
+    """Generate cyan (#4CC9F0) galactic reference rings and vertical oscillation wave curve."""
+    curves: dict[str, np.ndarray] = {}
+    angles = np.linspace(0.0, 2.0 * math.pi, int(points_per_curve), endpoint=True)
+
+    for idx, frac in enumerate(ring_radii_fracs):
+        r = float(radius_units) * float(frac)
+        ring = np.column_stack(
+            [
+                r * np.cos(angles),
+                r * np.sin(angles),
+                np.zeros_like(angles),
+            ]
+        )
+        curves[f"CyanRing_{idx}"] = ring
+
+    wave_z = float(wave_amp_units) * np.sin(float(wave_cycles) * angles)
+    wave = np.column_stack(
+        [
+            float(solar_radius_units) * np.cos(angles),
+            float(solar_radius_units) * np.sin(angles),
+            wave_z,
+        ]
+    )
+    curves["CyanSolarWave"] = wave
+    return curves
+
+
+def build_point_cloud_starfield(
+    name: str,
+    positions: np.ndarray,
+    radii: np.ndarray,
+    colors_linear: np.ndarray,
+    strengths: np.ndarray,
+    subdivisions: int = 1,
+    material: Any = None,
+) -> Any:
+    """Build a Geometry-Nodes instanced point-cloud starfield mesh with per-star attributes."""
+    b = _require_bpy()
+    pos = np.asarray(positions, dtype=np.float32)
+    rad = np.asarray(radii, dtype=np.float32)
+    col = np.asarray(colors_linear, dtype=np.float32)
+    str_arr = np.asarray(strengths, dtype=np.float32)
+
+    mesh = b.data.meshes.new(f"{name}_Mesh")
+    mesh.from_pydata(pos.tolist(), [], [])
+    mesh.update()
+
+    attr_col = mesh.attributes.new("star_color", "FLOAT_COLOR", "POINT")
+    attr_col.data.foreach_set("color", col.reshape(-1))
+
+    attr_rad = mesh.attributes.new("star_radius", "FLOAT", "POINT")
+    attr_rad.data.foreach_set("value", rad.reshape(-1))
+
+    attr_str = mesh.attributes.new("star_strength", "FLOAT", "POINT")
+    attr_str.data.foreach_set("value", str_arr.reshape(-1))
+
+    obj = b.data.objects.new(name, mesh)
+    b.context.scene.collection.objects.link(obj)
+
+    if material is None:
+        material = make_star_attribute_material(name=f"{name}_Mat")
+
+    mod = obj.modifiers.new("StarFieldInstances", "NODES")
+    ng = b.data.node_groups.new(f"{name}_GeoNodes", "GeometryNodeTree")
+    ng.interface.new_socket("Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
+    ng.interface.new_socket("Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
+    mod.node_group = ng
+
+    gi = ng.nodes.new("NodeGroupInput")
+    go = ng.nodes.new("NodeGroupOutput")
+
+    ico = ng.nodes.new("GeometryNodeMeshIcoSphere")
+    ico.inputs["Subdivisions"].default_value = int(subdivisions)
+    ico.inputs["Radius"].default_value = 1.0
+
+    rad_in = ng.nodes.new("GeometryNodeInputNamedAttribute")
+    rad_in.data_type = "FLOAT"
+    rad_in.inputs["Name"].default_value = "star_radius"
+
+    inst = ng.nodes.new("GeometryNodeInstanceOnPoints")
+    real = ng.nodes.new("GeometryNodeRealizeInstances")
+    set_mat = ng.nodes.new("GeometryNodeSetMaterial")
+    set_mat.inputs["Material"].default_value = material
+
+    ng.links.new(gi.outputs["Geometry"], inst.inputs["Points"])
+    ng.links.new(ico.outputs["Mesh"], inst.inputs["Instance"])
+    ng.links.new(rad_in.outputs["Attribute"], inst.inputs["Scale"])
+    ng.links.new(inst.outputs["Instances"], real.inputs["Geometry"])
+    ng.links.new(real.outputs["Geometry"], set_mat.inputs["Geometry"])
+    ng.links.new(set_mat.outputs["Geometry"], go.inputs["Geometry"])
+    return obj
+
+
+def build_sgr_a_marker(
+    name: str = "SgrAStar",
+    core_radius: float = 0.55,
+    ring_radius: float = 0.92,
+    ring_tube: float = 0.06,
+) -> Any:
+    """Create the dark Sgr A* central sphere surrounded by a crisp golden photon ring."""
+    b = _require_bpy()
+    b.ops.mesh.primitive_uv_sphere_add(
+        segments=48,
+        ring_count=24,
+        radius=float(core_radius),
+        location=(0.0, 0.0, 0.0),
+    )
+    bh_obj = b.context.active_object
+    bh_obj.name = name
+    for poly in bh_obj.data.polygons:
+        poly.use_smooth = True
+
+    black_mat = b.data.materials.new(f"{name}_BlackHoleMat")
+    nt = ensure_node_tree(black_mat)
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    bsdf.inputs["Base Color"].default_value = (0.0, 0.0, 0.0, 1.0)
+    bsdf.inputs["Roughness"].default_value = 1.0
+    if "Specular IOR Level" in bsdf.inputs:
+        bsdf.inputs["Specular IOR Level"].default_value = 0.0
+    nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+    bh_obj.data.materials.append(black_mat)
+
+    ring_angles = np.linspace(0.0, 2.0 * math.pi, 96, endpoint=True)
+    ring_pts = np.column_stack(
+        [
+            float(ring_radius) * np.cos(ring_angles),
+            float(ring_radius) * np.sin(ring_angles),
+            np.zeros_like(ring_angles),
+        ]
+    )
+    ring_mat = make_emissive_material(f"{name}_RingMat", PALETTE_HEX["core_gold"], strength=7.5)
+    ring_obj = build_tapered_trail_ribbon(
+        name=f"{name}_PhotonRing",
+        points_xyz=ring_pts,
+        radius=float(ring_tube),
+        radial_segments=8,
+        taper_tail_ratio=1.0,
+        smooth_subdivisions=1,
+        material=ring_mat,
+    )
+    ring_obj.parent = bh_obj
+    return bh_obj
+
+
+def _build_galaxy_disk_plane(
+    name: str,
+    radius_units: float,
+    textures_dir: Path | str | None = None,
+    emission_strength: float = 0.42,
+) -> Any | None:
+    b = _require_bpy()
+    tex_root = Path(textures_dir) if textures_dir is not None else default_textures_dir()
+    disk_tex = tex_root / "galaxy_disk.png"
+    if not disk_tex.exists():
+        return None
+
+    b.ops.mesh.primitive_plane_add(size=float(radius_units) * 2.0, location=(0.0, 0.0, -0.08))
+    plane = b.context.active_object
+    plane.name = name
+
+    mat = b.data.materials.new(f"{name}_Mat")
+    nt = ensure_node_tree(mat)
+    nt.nodes.clear()
+
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    tex = nt.nodes.new("ShaderNodeTexImage")
+    tex.image = b.data.images.load(str(disk_tex), check_existing=True)
+
+    tint = nt.nodes.new("ShaderNodeMix")
+    tint.data_type = "RGBA"
+    tint.blend_type = "MULTIPLY"
+    tint.inputs["Factor"].default_value = 0.72
+    tint.inputs[7].default_value = hex_to_linear_rgba(PALETTE_HEX["core_gold"], alpha=1.0)
+    nt.links.new(tex.outputs["Color"], tint.inputs[6])
+
+    alpha_mul = nt.nodes.new("ShaderNodeMath")
+    alpha_mul.operation = "MULTIPLY"
+    alpha_mul.inputs[1].default_value = 0.45
+    nt.links.new(tex.outputs["Alpha"], alpha_mul.inputs[0])
+
+    trans = nt.nodes.new("ShaderNodeBsdfTransparent")
+    emit = nt.nodes.new("ShaderNodeEmission")
+    emit.inputs["Strength"].default_value = float(emission_strength)
+    nt.links.new(tint.outputs[2], emit.inputs["Color"])
+
+    mix = nt.nodes.new("ShaderNodeMixShader")
+    nt.links.new(alpha_mul.outputs["Value"], mix.inputs["Fac"])
+    nt.links.new(trans.outputs["BSDF"], mix.inputs[1])
+    nt.links.new(emit.outputs["Emission"], mix.inputs[2])
+    nt.links.new(mix.outputs["Shader"], out.inputs["Surface"])
+
+    set_material_render_method(mat, "BLENDED")
+    plane.data.materials.append(mat)
+    return plane
+
+
+def build_procedural_galaxy(
+    name: str = "MilkyWay",
+    radius_units: float = 42.0,
+    n_stars: int = 7000,
+    solar_radius_units: float = 22.9,
+    textures_dir: Path | str | None = None,
+    include_sgr_a: bool = True,
+    include_cyan_waves: bool = True,
+    seed: int = 42,
+) -> Any:
+    """Build a procedural Observatory Dark golden spiral galaxy with Sgr A* and cyan waves."""
+    b = _require_bpy()
+    root = b.data.objects.new(name, None)
+    b.context.scene.collection.objects.link(root)
+
+    disk_plane = _build_galaxy_disk_plane(
+        name=f"{name}_DiskPlane",
+        radius_units=radius_units,
+        textures_dir=textures_dir,
+    )
+    if disk_plane is not None:
+        disk_plane.parent = root
+
+    pts = generate_spiral_galaxy_points(
+        n_stars=n_stars,
+        radius_units=radius_units,
+        seed=seed,
+    )
+    starfield = build_point_cloud_starfield(
+        name=f"{name}_SpiralStars",
+        positions=pts["positions"],
+        radii=pts["radii"],
+        colors_linear=pts["colors"],
+        strengths=pts["strengths"],
+        subdivisions=1,
+    )
+    starfield.parent = root
+
+    if include_sgr_a:
+        sgr_a = build_sgr_a_marker(name=f"{name}_SgrA")
+        sgr_a.parent = root
+
+    if include_cyan_waves:
+        curves = generate_cyan_wave_curves(
+            radius_units=radius_units,
+            solar_radius_units=solar_radius_units,
+        )
+        cyan_mat = make_emissive_material(f"{name}_CyanWaveMat", PALETTE_HEX["cyan_wave"], strength=1.5)
+        for curve_name, curve_pts in curves.items():
+            ribbon_rad = 0.08 if "Wave" in curve_name else 0.045
+            c_obj = build_tapered_trail_ribbon(
+                name=f"{name}_{curve_name}",
+                points_xyz=curve_pts,
+                radius=ribbon_rad,
+                radial_segments=6,
+                taper_tail_ratio=1.0,
+                smooth_subdivisions=1,
+                material=cyan_mat,
+            )
+            c_obj.parent = root
+
+    return root

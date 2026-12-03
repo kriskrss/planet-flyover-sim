@@ -85,7 +85,7 @@ def test_seating_gap_within_tolerance():
         # Seating is on the full sheet, the body's own well included: the
         # sphere rests in the dent its own weight makes.
         z_bg, normals = gs.evaluate_sheet_height_and_normals(xy[i : i + 1], wells)
-        expected = np.array([xy[i, 0], xy[i, 1], z_bg[0]]) + 0.92 * radii[i] * normals[0]
+        expected = np.array([xy[i, 0], xy[i, 1], z_bg[0] + 0.92 * radii[i] * normals[0, 2]])
         assert np.allclose(centres[i], expected, atol=1e-9)
         # The sphere centre rests just above the sheet surface at its centre.
         assert centres[i, 2] - z_bg[0] > 0.8 * radii[i]

@@ -78,7 +78,7 @@ J2000_SATELLITE_ELEMENTS: dict[str, dict[str, Any]] = {
         "a_ref_km": 421700.0,
         "period_days": 1.769138,
         "mean_anom_deg": 106.0,
-        "mass_msun": 4.490e-5,
+        "mass_msun": 4.490e-8,
         "radius_km": 1821.6,
         "anchor_base_units": 0.62,
     },
@@ -88,7 +88,7 @@ J2000_SATELLITE_ELEMENTS: dict[str, dict[str, Any]] = {
         "a_ref_km": 421700.0,
         "period_days": 3.551181,
         "mean_anom_deg": 23.0,
-        "mass_msun": 2.410e-5,
+        "mass_msun": 2.410e-8,
         "radius_km": 1560.8,
         "anchor_base_units": 0.62,
     },
@@ -98,7 +98,7 @@ J2000_SATELLITE_ELEMENTS: dict[str, dict[str, Any]] = {
         "a_ref_km": 421700.0,
         "period_days": 7.154553,
         "mean_anom_deg": 328.0,
-        "mass_msun": 7.430e-5,
+        "mass_msun": 7.430e-8,
         "radius_km": 2634.1,
         "anchor_base_units": 0.62,
     },
@@ -108,7 +108,7 @@ J2000_SATELLITE_ELEMENTS: dict[str, dict[str, Any]] = {
         "a_ref_km": 421700.0,
         "period_days": 16.689018,
         "mean_anom_deg": 172.0,
-        "mass_msun": 5.450e-5,
+        "mass_msun": 5.450e-8,
         "radius_km": 2410.3,
         "anchor_base_units": 0.62,
     },
@@ -118,7 +118,7 @@ J2000_SATELLITE_ELEMENTS: dict[str, dict[str, Any]] = {
         "a_ref_km": 1221870.0,
         "period_days": 15.945,
         "mean_anom_deg": 0.0,
-        "mass_msun": 6.750e-5,
+        "mass_msun": 6.750e-8,
         "radius_km": 2574.7,
         "anchor_base_units": 0.62,
     },
@@ -298,8 +298,15 @@ def seat_spheres_on_sheet(
         drop = set(exclude[i]) if exclude is not None else set()
         others = [w for j, w in enumerate(wells) if j not in drop]
         z_bg, normals = evaluate_sheet_height_and_normals(xy[i : i + 1], others, throat=throat)
-        centre = np.array([xy[i, 0], xy[i, 1], z_bg[0]], dtype=np.float64)
-        centre = centre + etas[i] * radii[i] * normals[0]
+        # Lift along z only, by eta * R * n_z: the centre keeps the body's
+        # true xy, so every body stays centred over its own well. The old
+        # full-normal offset pushed big bodies sideways off their wells
+        # (the Sun sat 0.27 units off its funnel centre in v6) and the
+        # verifier's seating-gap check is written against this z form.
+        centre = np.array(
+            [xy[i, 0], xy[i, 1], z_bg[0] + etas[i] * radii[i] * normals[0, 2]],
+            dtype=np.float64,
+        )
         centres[i] = centre
     return centres
 
@@ -600,9 +607,9 @@ def bake_gravity_sheet(spec, out_path, resolved_data, time_curve, npz_payload, s
         wells_f.append(body_well("Sun", xy_f[0, 0], xy_f[0, 1]))
         for i, name in enumerate(planet_names[1:], start=1):
             wells_f.append(body_well(name, xy_f[i, 0], xy_f[i, 1]))
-        for j, name in enumerate(moon_names):
+        for j, mname in enumerate(moon_names):
             idx = 1 + len(planet_names) - 1 + j
-            wells_f.append(body_well(name, xy_f[idx, 0], xy_f[idx, 1]))
+            wells_f.append(body_well(mname, xy_f[idx, 0], xy_f[idx, 1]))
         # Sun, planets, moons seat on the full sheet (own well in).
         # A planet also seats without its moons' wells (see the docstring).
         n_welled = len(wells_f)
@@ -623,7 +630,8 @@ def bake_gravity_sheet(spec, out_path, resolved_data, time_curve, npz_payload, s
                 xy_f[idx : idx + 1], wells_f, throat=throat_cfg
             )
             centre = np.array([xy_f[idx, 0], xy_f[idx, 1], z_bg[0]])
-            seated_xyz[f, idx] = centre + SEAT_ETA * radii[idx] * normals[0]
+            centre[2] += SEAT_ETA * radii[idx] * normals[0, 2]
+            seated_xyz[f, idx] = centre
 
     moon_start = 1 + len(planet_names) - 1
     # True Kepler positions, not the seated slice: the Gate B1 Laplace

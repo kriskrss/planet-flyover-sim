@@ -309,7 +309,7 @@ def _build_galaxy_disk_plane(
     name: str,
     radius_units: float,
     textures_dir: Path | str | None = None,
-    emission_strength: float = 0.52,
+    emission_strength: float = 0.6,
 ) -> Any | None:
     b = _require_bpy()
     tex_root = Path(textures_dir) if textures_dir is not None else default_textures_dir()
@@ -332,7 +332,7 @@ def _build_galaxy_disk_plane(
     tint = nt.nodes.new("ShaderNodeMix")
     tint.data_type = "RGBA"
     tint.blend_type = "MULTIPLY"
-    tint.inputs["Factor"].default_value = 0.72
+    tint.inputs["Factor"].default_value = 0.2
     tint.inputs[7].default_value = hex_to_linear_rgba(PALETTE_HEX["core_gold"], alpha=1.0)
     nt.links.new(tex.outputs["Color"], tint.inputs[6])
 

@@ -160,11 +160,11 @@ def render_gravity_grid_scene(
     if _bsdf is not None:
         _bsdf.inputs["Base Color"].default_value = (0.012, 0.014, 0.018, 1.0)
         _bsdf.inputs["Roughness"].default_value = 1.0
-    grid_line_mat = make_emissive_material("Mat_GridLine", "#A9CFE8", strength=1.15)
+    grid_line_mat = make_emissive_material("Mat_GridLine", "#A9CFE8", strength=0.9)
     grid_obj, grid_uv = create_sheet_object("GravityGridLines", 96, grid_base_mat)
     grid_obj.data.materials.append(grid_line_mat)
     wire_mod = grid_obj.modifiers.new("GridWire", "WIREFRAME")
-    wire_mod.thickness = 0.02
+    wire_mod.thickness = 0.014
     wire_mod.use_replace = False
     wire_mod.material_offset = 1
 

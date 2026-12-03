@@ -77,12 +77,6 @@ subjects:
       - Europa
       - Ganymede
       - Callisto
-  compact_objects:
-    - name: Black Hole
-      kind: black_hole
-      mass_msun: 10.0
-      center_xy: [62.0, 0.0]
-      test_orbits_rs: [6.5, 4.2, 2.85]
 scale_map:
   scheme: gravity_sheet_v1
   r_min_clear: 1.6
@@ -90,7 +84,7 @@ scale_map:
   log_base: 1.0
 sheet:
   palette: matte_grey
-  grid_lines: true
+  grid_lines: false
   contour_lines: false
   grid_res: 384
   half_extent_units: 95.0
@@ -230,16 +224,11 @@ camera:
       elev_deg: 46.0
       azim_deg: -65.0
       target: neptune
-    - t_sec: 51.0
-      dist: 10.5
-      elev_deg: 34.0
-      azim_deg: -80.0
-      target: black_hole
-    - t_sec: 56.0
-      dist: 10.5
-      elev_deg: 34.0
-      azim_deg: -70.0
-      target: black_hole
+    - t_sec: 52.0
+      dist: 28.0
+      elev_deg: 42.0
+      azim_deg: -71.0
+      target: sun
     - t_sec: 58.5
       dist: 34.0
       elev_deg: 42.0

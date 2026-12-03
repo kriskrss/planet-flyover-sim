@@ -25,8 +25,11 @@ from blender_kit.compat_53 import (
     setup_observatory_world,
     update_scene_frame,
 )
+from blender_kit.galaxy_builder import build_point_cloud_starfield
 from blender_kit.materials import (
+    bv_to_linear_rgb,
     make_black_hole_throat_material,
+    make_emissive_material,
     make_hero_planet,
     make_moon_material,
     make_silicone_sheet_material,
@@ -102,15 +105,20 @@ def render_gravity_grid_scene(
     radii: dict[str, float] = layout["sphere_radii"]
     sun_w = float(layout["sun_well_weight"])
     gamma = float(layout["mass_exponent"])
-    bh_center = layout["bh_center_xy"]
-    throat_cfg = {
-        "x": float(bh_center[0]),
-        "y": float(bh_center[1]),
-        "rh": float(layout["rh_units"]),
-        "core_depth": float(layout["bh_throat_depth"]),
-        "r_cut": 30.0,
-        "w_bh": 2.4,
-    }
+    bh_center = layout.get("bh_center_xy", [62.0, 0.0])
+    has_bh = bool(summary.get("compact_objects"))
+    throat_cfg = (
+        {
+            "x": float(bh_center[0]),
+            "y": float(bh_center[1]),
+            "rh": float(layout["rh_units"]),
+            "core_depth": float(layout["bh_throat_depth"]),
+            "r_cut": 30.0,
+            "w_bh": 2.4,
+        }
+        if has_bh
+        else None
+    )
 
     with np.load(truth_path, allow_pickle=False) as truth:
         seated_names = [str(n) for n in truth["seated_names"]]
@@ -118,6 +126,11 @@ def render_gravity_grid_scene(
         planet_names = [str(n) for n in truth["planet_names"]]
         planet_scene_xyz = truth["planet_scene_xyz"].astype(np.float64)
         moon_names = [str(n) for n in truth["moons_names"]]
+        orbit_xy = {
+            key[len("orbit_xy_"):]: truth[key].astype(np.float64)
+            for key in truth.files
+            if key.startswith("orbit_xy_")
+        }
 
     sheet_params = _spec_sheet_params(spec_path)
 
@@ -127,6 +140,7 @@ def render_gravity_grid_scene(
     setup_fog_glow_compositor(scene, threshold=1.1, strength=0.5, size=0.7)
 
     sheet_mat = make_silicone_sheet_material(
+        base_hex="#33373E",
         grid_lines=bool(sheet_params["grid_lines"]),
         half_extent=float(sheet_params["half_extent_units"]),
     )
@@ -134,20 +148,83 @@ def render_gravity_grid_scene(
         "GravitySheet", int(sheet_params["grid_res"]), sheet_mat
     )
 
+    # Wireframe grid overlay (Sai's reference images, Dec 2, 2026): a
+    # coarse copy of the same sheet carrying glowing grid lines, so the
+    # wells read by line convergence, not shading alone. The fine sheet
+    # stays beneath as the shadowed surface.
+    import bpy as _bpy
+
+    grid_base_mat = _bpy.data.materials.new("Mat_GridBase")
+    grid_base_mat.use_nodes = True
+    _bsdf = grid_base_mat.node_tree.nodes.get("Principled BSDF")
+    if _bsdf is not None:
+        _bsdf.inputs["Base Color"].default_value = (0.012, 0.014, 0.018, 1.0)
+        _bsdf.inputs["Roughness"].default_value = 1.0
+    grid_line_mat = make_emissive_material("Mat_GridLine", "#A9CFE8", strength=1.15)
+    grid_obj, grid_uv = create_sheet_object("GravityGridLines", 96, grid_base_mat)
+    grid_obj.data.materials.append(grid_line_mat)
+    wire_mod = grid_obj.modifiers.new("GridWire", "WIREFRAME")
+    wire_mod.thickness = 0.02
+    wire_mod.use_replace = False
+    wire_mod.material_offset = 1
+
+    # Orbit lines: one flat strip per planet, draped on the sheet each
+    # frame (xy baked, z follows the sheet surface + 0.05).
+    orbit_objs: dict[str, Any] = {}
+    orbit_mat = make_emissive_material("Mat_OrbitLine", "#8FA9C4", strength=0.55)
+    for oname, oxy in orbit_xy.items():
+        n_pts = len(oxy)
+        tang = np.roll(oxy, -1, axis=0) - np.roll(oxy, 1, axis=0)
+        tlen = np.linalg.norm(tang, axis=1, keepdims=True)
+        perp = np.stack([-tang[:, 1], tang[:, 0]], axis=1) / np.maximum(tlen, 1e-9)
+        verts = np.zeros((2 * n_pts, 3), dtype=np.float64)
+        verts[0::2, :2] = oxy + perp * 0.035
+        verts[1::2, :2] = oxy - perp * 0.035
+        faces = []
+        for i in range(n_pts):
+            j = (i + 1) % n_pts
+            faces.append((2 * i, 2 * j, 2 * j + 1, 2 * i + 1))
+        omesh = _bpy.data.meshes.new(f"Orbit_{oname}_Mesh")
+        omesh.from_pydata(verts.tolist(), [], faces)
+        omesh.update()
+        omesh.materials.append(orbit_mat)
+        oobj = _bpy.data.objects.new(f"Orbit_{oname}", omesh)
+        _bpy.context.scene.collection.objects.link(oobj)
+        orbit_objs[oname] = (oobj, oxy, verts.copy())
+
+    # Backdrop stars, as in Sai's reference frames: a dim shell of
+    # points far behind the sheet.
+    rng_stars = np.random.default_rng(99)
+    dirs = rng_stars.normal(size=(2200, 3))
+    dirs = dirs / np.linalg.norm(dirs, axis=1, keepdims=True)
+    star_pos = (dirs * rng_stars.uniform(500.0, 900.0, size=(2200, 1))).astype(np.float32)
+    star_col = np.ones((2200, 4), dtype=np.float32)
+    for i in range(2200):
+        star_col[i, :3] = bv_to_linear_rgb(float(rng_stars.uniform(-0.2, 0.6)))
+    build_point_cloud_starfield(
+        "BackdropStars",
+        star_pos,
+        rng_stars.uniform(0.7, 1.8, size=2200).astype(np.float32),
+        star_col,
+        rng_stars.uniform(0.3, 1.1, size=2200).astype(np.float32),
+        subdivisions=1,
+    )
+
     # Black hole throat: an open black shaft lining the sheet's funnel core.
     # The top sits at z -5.8, just below the sheet surface at the shaft's
     # radius (the sheet is at -5.57 there; -17.0 at the centre), so the
     # shaft reads as a hole, never as a pillar rising out of the sheet.
-    bpy.ops.mesh.primitive_cylinder_add(
-        radius=float(layout["rh_units"]),
-        depth=17.0,
-        vertices=48,
-        end_fill_type="NOTHING",
-        location=(float(bh_center[0]), float(bh_center[1]), -14.3),
-    )
-    throat_obj = bpy.context.active_object
-    throat_obj.name = "BlackHoleThroat"
-    throat_obj.data.materials.append(make_black_hole_throat_material())
+    if has_bh:
+        bpy.ops.mesh.primitive_cylinder_add(
+            radius=float(layout["rh_units"]),
+            depth=17.0,
+            vertices=48,
+            end_fill_type="NOTHING",
+            location=(float(bh_center[0]), float(bh_center[1]), -14.3),
+        )
+        throat_obj = bpy.context.active_object
+        throat_obj.name = "BlackHoleThroat"
+        throat_obj.data.materials.append(make_black_hole_throat_material())
 
     body_objs: dict[str, Any] = {}
     seated_index = {name: i for i, name in enumerate(seated_names)}
@@ -282,14 +359,33 @@ def render_gravity_grid_scene(
 
         target = m_frame["cam_target"]
         place_lights((float(target[0]), float(target[1]), float(target[2])))
+        wells_f = frame_wells(f_idx)
         update_sheet(
             sheet_obj,
             sheet_uv,
             center_xy=(float(target[0]), float(target[1])),
             half_extent=float(sheet_params["half_extent_units"]),
-            wells=frame_wells(f_idx),
+            wells=wells_f,
             throat=throat_cfg,
         )
+        update_sheet(
+            grid_obj,
+            grid_uv,
+            center_xy=(float(target[0]), float(target[1])),
+            half_extent=float(sheet_params["half_extent_units"]),
+            wells=wells_f,
+            throat=throat_cfg,
+        )
+        grid_obj.location = (float(target[0]), float(target[1]), 0.03)
+        for oname, (oobj, oxy, overts) in orbit_objs.items():
+            z_line, _n = _core.evaluate_sheet_height_and_normals(
+                oxy, wells_f, throat=throat_cfg
+            )
+            overts[0::2, 2] = z_line + 0.05
+            overts[1::2, 2] = z_line + 0.05
+            omesh = oobj.data
+            omesh.vertices.foreach_set("co", overts.astype(np.float32).ravel())
+            omesh.update()
 
         apply_camera_pose(cam, m_frame["cam_pos"], m_frame["cam_target"])
         update_scene_frame(scene, f_idx)

@@ -160,11 +160,15 @@ def verify_truth(
                 names = [str(n) for n in data["seated_names"]]
                 seated = data["seated_xyz"]
                 radii = np.array([gs.SPHERE_RADII.get(n, 0.06) for n in names])
-                throat = {
-                    "x": layout["bh_center_xy"][0], "y": layout["bh_center_xy"][1],
-                    "rh": layout["rh_units"], "core_depth": layout["bh_throat_depth"],
-                    "r_cut": 30.0, "w_bh": 2.4,
-                }
+                throat = (
+                    {
+                        "x": layout["bh_center_xy"][0], "y": layout["bh_center_xy"][1],
+                        "rh": layout["rh_units"], "core_depth": layout["bh_throat_depth"],
+                        "r_cut": 30.0, "w_bh": 2.4,
+                    }
+                    if summary.get("compact_objects")
+                    else None
+                )
                 planet_names_all = [str(n) for n in data["planet_names"]]
                 for f in (0, len(t_yr) // 2, len(t_yr) - 1):
                     wells_f = []
@@ -235,7 +239,7 @@ def verify_truth(
                         errors.append(f"Galilean Laplace residual too large: {laplace:.3e}")
                     metrics["galilean_laplace_rel"] = float(abs(laplace) / abs(rates["Io"]))
             # Black hole test spheres: stable pair, monotonic plunge.
-            if "bh_test_r_rs" in data.files:
+            if "bh_test_r_rs" in data.files and data["bh_test_r_rs"].shape[1] >= 3:
                 r_rs = data["bh_test_r_rs"]
                 for k in (0, 1):
                     if np.min(r_rs[:, k]) <= 3.0 or np.max(r_rs[:, k]) >= 8.0:

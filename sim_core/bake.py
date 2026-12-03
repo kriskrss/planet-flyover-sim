@@ -330,10 +330,12 @@ def bake_film(
         else:
             planet_scene_xyz = helio_au
 
+        helio_vel = nbody_sim["vel"] - nbody_sim["vel"][:, 0:1, :]
         npz_payload.update(
             {
                 "planet_names": np.asarray(body_names),
                 "planet_helio_au": helio_au,
+                "planet_helio_vel_au_yr": helio_vel,
                 "planet_dist_au": planet_dist_au,
                 "planet_scene_xyz": planet_scene_xyz,
                 "planet_energy_drift_max": np.asarray(

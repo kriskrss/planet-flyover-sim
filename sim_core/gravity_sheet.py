@@ -429,6 +429,46 @@ def moon_offset_units(moon_name: str) -> float:
 BH_GEOM_TIME_PER_SEC = 30.0
 
 
+
+def kepler_orbit_scene_xy(
+    r0: np.ndarray,
+    v0: np.ndarray,
+    mu: float,
+    r_min_clear: float,
+    inner_scale: float,
+    log_base: float,
+    n_points: int = 256,
+) -> np.ndarray:
+    """One planet's orbit line in scene xy.
+
+    The osculating Kepler ellipse from the frame-0 heliocentric state
+    (AU, AU/yr, mu in AU^3/yr^2), mapped through the gravity_sheet_v1
+    rule the sheet itself uses: azimuth stays true, radius compresses
+    as r_min + inner * log1p(r_au / log_base), height drops to the
+    sheet plane. The template drapes the line on the sheet surface.
+    """
+    r0 = np.asarray(r0, dtype=np.float64)
+    v0 = np.asarray(v0, dtype=np.float64)
+    r_norm = float(np.linalg.norm(r0))
+    h = np.cross(r0, v0)
+    h_hat = h / float(np.linalg.norm(h))
+    e_vec = np.cross(v0, h) / float(mu) - r0 / r_norm
+    e = float(np.linalg.norm(e_vec))
+    energy = float(np.dot(v0, v0)) / 2.0 - float(mu) / r_norm
+    a = -float(mu) / (2.0 * energy)
+    p_axis = r0 / r_norm if e < 1e-6 else e_vec / e
+    q_axis = np.cross(h_hat, p_axis)
+    p = a * (1.0 - e * e)
+    nu = np.linspace(0.0, 2.0 * np.pi, int(n_points), endpoint=False)
+    r_nu = p / (1.0 + e * np.cos(nu))
+    pts = (r_nu * np.cos(nu))[:, None] * p_axis[None, :] \
+        + (r_nu * np.sin(nu))[:, None] * q_axis[None, :]
+    az = np.arctan2(pts[:, 1], pts[:, 0])
+    r_au = np.linalg.norm(pts, axis=1)
+    r_scene = float(r_min_clear) + float(inner_scale) * np.log1p(r_au / float(log_base))
+    return np.stack([r_scene * np.cos(az), r_scene * np.sin(az)], axis=1)
+
+
 def bake_gravity_sheet(spec, out_path, resolved_data, time_curve, npz_payload, summary):
     """Pass 1 bake for gravity_grid / gravity_sheet films.
 
@@ -476,22 +516,29 @@ def bake_gravity_sheet(spec, out_path, resolved_data, time_curve, npz_payload, s
         moon_xy[:, j, 1] = parent_xy[:, 1] + off * np.sin(angle)
 
     # Black hole test spheres: GR integration, sampled during Act 3.
-    bh_spec = spec.subjects.compact_objects[0]
-    bh_center = np.asarray(bh_spec.center_xy, dtype=np.float64)
+    # Optional since Dec 2, 2026: Sai cut the black hole from this film;
+    # the ladder film uses wells of its own. No compact object in the
+    # spec means no throat, no test spheres, no black hole anchor.
+    bh_spec = spec.subjects.compact_objects[0] if spec.subjects.compact_objects else None
+    bh_center = (np.asarray(bh_spec.center_xy, dtype=np.float64)
+                 if bh_spec is not None else np.array([62.0, 0.0]))
     rh_units = 0.55
     # The black hole act starts at the first camera keyframe that targets
     # it; the spec's camera plan owns the timing, not a constant here.
-    act3_start = min(
-        float(k.t_sec) for k in spec.camera.keyframes if k.target == "black_hole"
-    )
-    act3_end = float(spec.duration_sec)
-    geom_duration = (act3_end - act3_start) * BH_GEOM_TIME_PER_SEC
-    bh_sim = integrate_schwarzschild_orbits(
-        list(bh_spec.test_orbits_rs), duration_geom=geom_duration
-    )
-    bh_xy = np.zeros((n_frames, len(bh_spec.test_orbits_rs), 3), dtype=np.float64)
-    bh_r_rs = np.zeros((n_frames, len(bh_spec.test_orbits_rs)), dtype=np.float64)
-    for k, orbit in enumerate(bh_sim["orbits"]):
+    n_bh = len(bh_spec.test_orbits_rs) if bh_spec is not None else 0
+    bh_xy = np.zeros((n_frames, n_bh, 3), dtype=np.float64)
+    bh_r_rs = np.zeros((n_frames, n_bh), dtype=np.float64)
+    bh_sim = None
+    if bh_spec is not None:
+        act3_start = min(
+            float(k.t_sec) for k in spec.camera.keyframes if k.target == "black_hole"
+        )
+        act3_end = float(spec.duration_sec)
+        geom_duration = (act3_end - act3_start) * BH_GEOM_TIME_PER_SEC
+        bh_sim = integrate_schwarzschild_orbits(
+            list(bh_spec.test_orbits_rs), duration_geom=geom_duration
+        )
+    for k, orbit in enumerate(bh_sim["orbits"] if bh_sim is not None else []):
         geom_t = np.clip((t_sec - act3_start) * BH_GEOM_TIME_PER_SEC, 0.0, geom_duration)
         xs = np.interp(geom_t, bh_sim["t_geom"], orbit["x_rs"])
         ys = np.interp(geom_t, bh_sim["t_geom"], orbit["y_rs"])
@@ -521,17 +568,22 @@ def bake_gravity_sheet(spec, out_path, resolved_data, time_curve, npz_payload, s
             "r_cut": 30.0 if name == "Sun" else 8.0,
         }
 
-    throat_cfg = {
-        "x": float(bh_center[0]),
-        "y": float(bh_center[1]),
-        "rh": rh_units,
-        "core_depth": float(sheet.bh_throat_depth),
-        "r_cut": 30.0,
-        "w_bh": 2.4,
-    }
+    throat_cfg = (
+        {
+            "x": float(bh_center[0]),
+            "y": float(bh_center[1]),
+            "rh": rh_units,
+            "core_depth": float(sheet.bh_throat_depth),
+            "r_cut": 30.0,
+            "w_bh": 2.4,
+        }
+        if bh_spec is not None
+        else None
+    )
 
     # Seat every body on the sheet, frame by frame.
-    seated_names = ["Sun"] + planet_names[1:] + moon_names + ["BH test 1", "BH test 2", "BH test 3"]
+    seated_names = (["Sun"] + planet_names[1:] + moon_names
+                    + [f"BH test {k + 1}" for k in range(n_bh)])
     n_bodies = len(seated_names)
     seated_xyz = np.zeros((n_frames, n_bodies, 3), dtype=np.float64)
     radii = np.asarray([SPHERE_RADII.get(n, 0.06) for n in seated_names], dtype=np.float64)
@@ -542,7 +594,7 @@ def bake_gravity_sheet(spec, out_path, resolved_data, time_curve, npz_payload, s
             xy_f[i] = planet_scene_xyz[f, i, :2]
         for j in range(len(moon_names)):
             xy_f[1 + len(planet_names) - 1 + j] = moon_xy[f, j, :2]
-        for k in range(3):
+        for k in range(n_bh):
             xy_f[1 + len(planet_names) - 1 + len(moon_names) + k] = bh_xy[f, k, :2]
         wells_f: list[dict[str, Any]] = []
         wells_f.append(body_well("Sun", xy_f[0, 0], xy_f[0, 1]))
@@ -565,7 +617,7 @@ def bake_gravity_sheet(spec, out_path, resolved_data, time_curve, npz_payload, s
             exclude=exclude,
         )
         # BH test spheres have no well of their own; seat on the full sheet.
-        for k in range(3):
+        for k in range(n_bh):
             idx = n_welled + k
             z_bg, normals = evaluate_sheet_height_and_normals(
                 xy_f[idx : idx + 1], wells_f, throat=throat_cfg
@@ -581,6 +633,31 @@ def bake_gravity_sheet(spec, out_path, resolved_data, time_curve, npz_payload, s
     moons_scene_xyz = moon_xy
     bh_tests_scene_xyz = seated_xyz[:, moon_start + len(moon_names) :, :]
 
+    # Orbit lines (Sai, Dec 2, 2026): one Kepler ellipse per planet
+    # from its frame-0 heliocentric state, in scene xy. The template
+    # drapes each line on the sheet so the wide frames read at once.
+    orbit_payload: dict[str, Any] = {}
+    orbit_names: list[str] = []
+    if "planet_helio_au" in npz_payload and "planet_helio_vel_au_yr" in npz_payload:
+        from sim_core.integrators import G_AU_YR_MSUN
+
+        helio = np.asarray(npz_payload["planet_helio_au"], dtype=np.float64)
+        helio_v = np.asarray(npz_payload["planet_helio_vel_au_yr"], dtype=np.float64)
+        for i, name in enumerate(planet_names):
+            if i == sun_idx:
+                continue
+            mu = float(G_AU_YR_MSUN) * (1.0 + masses[name])
+            orbit_payload[f"orbit_xy_{name}"] = kepler_orbit_scene_xy(
+                helio[0, i],
+                helio_v[0, i],
+                mu,
+                float(spec.scale_map.r_min_clear),
+                float(spec.scale_map.inner_scale),
+                float(spec.scale_map.log_base),
+            ).astype(np.float32)
+            orbit_names.append(name)
+    summary["orbit_paths"] = orbit_names
+
     npz_payload.update(
         {
             "seated_names": np.asarray(seated_names),
@@ -589,6 +666,7 @@ def bake_gravity_sheet(spec, out_path, resolved_data, time_curve, npz_payload, s
             "moons_scene_xyz": moons_scene_xyz,
             "bh_tests_scene_xyz": bh_tests_scene_xyz,
             "bh_test_r_rs": bh_r_rs,
+            **orbit_payload,
         }
     )
 
@@ -599,9 +677,10 @@ def bake_gravity_sheet(spec, out_path, resolved_data, time_curve, npz_payload, s
         name.lower(): planet_scene_xyz[:, i, :]
         for i, name in enumerate(planet_names)
     }
-    anchor_map["black_hole"] = np.tile(
-        np.array([bh_center[0], bh_center[1], 0.0]), (n_frames, 1)
-    )
+    if bh_spec is not None:
+        anchor_map["black_hole"] = np.tile(
+            np.array([bh_center[0], bh_center[1], 0.0]), (n_frames, 1)
+        )
     cam_interp = CameraAnchorInterpolator(spec.camera.keyframes)
     camera_poses = cam_interp.evaluate_sequence(t_sec, anchor_map)
     manifest = build_frame_manifest(
@@ -635,17 +714,21 @@ def bake_gravity_sheet(spec, out_path, resolved_data, time_curve, npz_payload, s
                         gamma=sheet.mass_exponent)
         well_depths[name] = well_depth(w, well_eps(name, w))
     summary["moons"] = moon_names
-    summary["compact_objects"] = [
-        {
-            "name": bh_spec.name,
-            "kind": bh_spec.kind,
-            "mass_msun": bh_spec.mass_msun,
-            "center_xy": [float(bh_center[0]), float(bh_center[1])],
-            "test_orbits_rs": list(bh_spec.test_orbits_rs),
-            "schwarzschild_radius_km": schwarzschild_radius_km(bh_spec.mass_msun),
-            "isco_rs": 3.0,
-        }
-    ]
+    summary["compact_objects"] = (
+        [
+            {
+                "name": bh_spec.name,
+                "kind": bh_spec.kind,
+                "mass_msun": bh_spec.mass_msun,
+                "center_xy": [float(bh_center[0]), float(bh_center[1])],
+                "test_orbits_rs": list(bh_spec.test_orbits_rs),
+                "schwarzschild_radius_km": schwarzschild_radius_km(bh_spec.mass_msun),
+                "isco_rs": 3.0,
+            }
+        ]
+        if bh_spec is not None
+        else []
+    )
     summary["sheet_layout"] = {
         "sun_center_xy": [0.0, 0.0],
         "bh_center_xy": [float(bh_center[0]), float(bh_center[1])],

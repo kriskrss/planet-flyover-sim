@@ -377,7 +377,7 @@ def render_scene_package(
                         _cb.build_cosmic_web_filament(radius, name=f"{aid}_CosmicWeb")
                 elif kind == "curve_cloud":
                     from blender_kit.curve_cloud_builder import build_curve_cloud, curve_cloud_polylines
-                                        build_curve_cloud(aid, curve_cloud_polylines(actor.get("curves", [])))
+                    build_curve_cloud(aid, curve_cloud_polylines(actor.get("curves", [])))
                 elif kind == "fov_frame":
                     from blender_kit.curve_cloud_builder import build_fov_frame
                     build_fov_frame(aid, actor, float(actor.get("distance", 20.0)))

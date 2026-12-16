@@ -65,12 +65,15 @@ actors:
 - id: helio
   kind: cosmic_structure
   structure: heliosphere_shell
+  scene_radius: 4.0
 - id: galactic
   kind: cosmic_structure
   structure: galactic_structure
+  scene_radius: 8.0
 - id: local-group
   kind: cosmic_structure
   structure: local_group_field
+  scene_radius: 11.0
 scale_map:
   scheme: cosmic_zoom_v1
   inner_scale: 3.0

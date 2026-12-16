@@ -48,9 +48,11 @@ actors:
 - id: local-group
   kind: cosmic_structure
   structure: local_group_field
+  scene_radius: 9.0
 - id: web
   kind: cosmic_structure
   structure: cosmic_web_filament
+  scene_radius: 12.0
 scale_map:
   scheme: cosmic_zoom_v1
   inner_scale: 3.0

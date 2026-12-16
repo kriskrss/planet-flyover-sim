@@ -264,10 +264,8 @@ def render_card_image(card: dict, truth: dict, size: tuple[int, int] = (1080, 19
 
     if preset == "hook_payoff_card":
         headline = card.get("headline") or card.get("header") or ""
-        if isinstance(headline, (list, tuple)):
-            lines = [str(line) for line in headline]
-        else:
-            lines = _wrap(draw, str(headline), font(54, bold=True), box_w - 56 * scale)
+        headline_text = " ".join(str(line) for line in headline) if isinstance(headline, (list, tuple)) else str(headline)
+        lines = _wrap(draw, headline_text, font(54, bold=True), box_w - 56 * scale)
         counter = counter_text(card, truth)
         counter_label = str(card.get("counter_label") or "")
         line_h = 66 * scale

@@ -2568,6 +2568,11 @@ class LookSpec(BaseModel):
     # Explicit visual-craft occupancy waiver (line-art orbit systems
     # cannot meet the hero-disc floor); counted in gate metrics.
     occupancy_waiver_reason: str | None = None
+    # TPDF dither amplitude at master encode, in 8-bit LSB. House
+    # default +-4 (hud_overlay.composite encode contract). A film
+    # whose dark gradient still bands at +-4 declares a stronger
+    # amplitude here; the composite reads it, nothing else does.
+    dither_amplitude_lsb: float = Field(default=4.0, ge=0.0, le=8.0)
 
     @model_validator(mode="after")
     def sync_legacy_bloom_alias(self) -> LookSpec:

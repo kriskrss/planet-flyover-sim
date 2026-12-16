@@ -319,6 +319,45 @@ def build_hook_report(spec_path: Path, out_dir: Path,
                 poses[-1]["cam_pos"], poses[-1]["cam_target"],
                 poses[-1].get("cam_up"))),
         ]
+        if seamless:
+            # Loop closure is measured at the endpoint pose
+            # (t = duration, the frame that would follow the last
+            # rendered frame), not at the last rendered frame one
+            # step earlier: a moving camera can never match frame 0
+            # at duration - 1/fps. Evaluate the rig over the
+            # manifest times plus the endpoint, with target bodies
+            # at their final baked positions.
+            try:
+                from blender_kit.camera_rigs import ContinuousOrbitRig
+
+                lookup: dict[str, np.ndarray] = {
+                    "origin": np.zeros(3), "centre": np.zeros(3),
+                    "center": np.zeros(3), "focus": np.zeros(3),
+                }
+                if truth_path.exists():
+                    with np.load(truth_path) as truth:
+                        for actor in actors:
+                            pos_key = actor.get("pos_key")
+                            if not pos_key or pos_key not in truth.files:
+                                continue
+                            arr = truth[pos_key].astype(np.float64)
+                            if arr.ndim == 2:
+                                arr = arr[:, None, :]
+                            for idx, name in enumerate(actor.get("names") or []):
+                                if idx < arr.shape[1]:
+                                    lookup[str(name)] = arr[-1, idx]
+                                    lookup[str(name).lower()] = arr[-1, idx]
+                rig = ContinuousOrbitRig.from_spec_camera(
+                    cam_spec, width=width, height=height)
+                times = [float(p["t_sec"]) for p in poses] + [duration]
+                seq = rig.evaluate_sequence(times, lookup)
+                end_pos, _end_aim, end_x, end_y, end_z = seq[-1]
+                cam_pos[1] = [float(v) for v in end_pos]
+                cam_quat[1] = _quat_wxyz_from_basis(end_x, end_y, end_z)
+            except Exception:
+                # Keep the manifest last pose; Gate B3 then fails
+                # on the seam honestly rather than passing.
+                pass
     frame_diff, diff_source = _frame_diff(out_dir)
 
     return {

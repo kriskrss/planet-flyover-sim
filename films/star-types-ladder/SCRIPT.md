@@ -2,7 +2,7 @@
 
 Stephenson 2-18 spans about 136 million Crab Pulsars laid side by side. That ratio uses the pinned central sizes. The Crab Pulsar is about 20 to 24 kilometres wide. Stephenson 2-18 is about 2.6 to 3.0 billion kilometres wide, from a radius range of 1,900 to 2,150 Suns. The Sun sits between them at 1.39 million kilometres wide.
 
-Star radii and temperatures come from the pinned scale ladder catalogue, with a citation on every record. Rungs appear in size order. Rung sizes are log-compressed for visibility. Readouts show true widths. Procedural shaders represent morphological class and physical scale, not photographs.
+Star radii and temperatures come from the pinned scale ladder catalogue, with a citation on every record. Rungs appear in size order. Rung sizes are scaled for visibility, log-compressed so every rung fits. Readouts show true widths. Procedural shaders represent morphological class and physical scale, not photographs.
 
 Surface color follows each pinned temperature. Stellar color caps at 45,000 K, so the Crab Pulsar renders at the cap color, not its true million-degree color. Limb darkening, granulation, and corona shells are display parameters from sim_core.phase2_truth. Granulation cells draw larger than true scale so they read on a phone. Star glare sits before the text cards, so the cards stay readable.
 

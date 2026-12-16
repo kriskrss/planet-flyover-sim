@@ -93,6 +93,10 @@ camera:
   shot:
     preset: periapsis_skim_to_system_reveal
     hero: origin
+    # Resolved secondary anchor for Gate B0: the opening ladder
+    # rung, ghost-visible all film at its drawn radius (1.5 units).
+    # TON 618 itself enters at u 0.58 as the engulf reveal.
+    secondary: Gaia BH2
     hero_radius_units: 2.598
     fill_frac: 0.58
     zoom_ratio: 5.2

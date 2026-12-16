@@ -128,9 +128,16 @@ camera:
     preset: periapsis_skim_to_system_reveal
     hero: "Black hole"
     secondary: "White dwarf"
-    hero_radius_units: 2.2
-    fill_frac: 0.58
-    zoom_ratio: 4.8
+    # Hero extent is the drawn shadow disc (0.55 units) plus its
+    # lens rim, not the 2.2-unit system extent: at 2.2 the camera
+    # sat 7.4 units out and frame-0 occupancy measured 0.47
+    # percent with thumbnail contrast under floor on the Mac.
+    # Zoom 12x from the tight skim still ends about 25 units out,
+    # wide enough to reveal the triple and the tidal stream.
+    hero_radius_units: 0.7
+    fill_frac: 0.66
+    zoom_ratio: 12.0
+    periapsis_u: 0.05
     elev_start_deg: 16.0
     elev_end_deg: 34.0
     azim_start_deg: -70.0

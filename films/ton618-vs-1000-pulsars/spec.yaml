@@ -180,5 +180,8 @@ score:
 look:
   surface_style: observatory_physical
   bg_hex: "#05070B"
-  black_hole_jets: ["TON 618"]
-  black_hole_jets_citation: "Shemmer et al. 2004; Ge et al. 2019 (ultraluminous quasar)"
+  # No black_hole_jets declaration: jets draw only on a
+  # black_holes ladder rung (scene_runner guard), and this film's
+  # TON 618 is a kepler_bodies capture sink, not a ladder rung.
+  # SCRIPT.md makes no jet claim. Drawing jets here needs runner
+  # support for a non-ladder black hole plus a shot review.

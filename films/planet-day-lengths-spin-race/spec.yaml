@@ -111,17 +111,25 @@ scale_map:
 camera:
   rig: continuous_orbit
   dist_interp: log
+  # Periapsis skim to system reveal: tight on Jupiter at frame 0,
+  # pullback reveals the full eight-planet lineup. The old
+  # scale_engulf 6.0x log pullback (70 mm) left mid-film occupancy
+  # at 2.79 percent on the Mac, under the 4.5 percent floor; the
+  # 35 mm periapsis reveal holds the lineup larger at mid-film
+  # while still fitting all eight at the end (dist about 19,
+  # frame width about 19.8 units against the 18.2-unit lineup).
   shot:
-    preset: scale_engulf_pullback
+    preset: periapsis_skim_to_system_reveal
     hero: Jupiter
     hero_radius_units: 1.2
     fill_frac: 0.58
-    zoom_ratio: 6.0
-    zoom_curve: log_exp_cruise
+    zoom_ratio: 4.8
+    zoom_curve: periapsis_hyperbolic
     elev_start_deg: 20.0
     elev_end_deg: 24.0
     azim_start_deg: -35.0
     orbit_deg: 72.0
+    foreground_element: Saturn ring edge in the lineup
 hud:
   format: five_cards_v1
   max_visible_labels: 4

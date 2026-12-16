@@ -64,21 +64,27 @@ scale_map:
 camera:
   rig: continuous_orbit
   dist_interp: log
-  raw_keyframe_waiver_reason: "legacy v3 raw keyframes zoom 1.14x, re-shot in Rig v6 Phase 2/3"
+  # Camera holds 22..25 units: at the old 14..16 the translucent
+  # magnetopause shell and solar-wind streaks filled the frame
+  # (occupancy 86 percent on the Mac, ceiling 58). The shield
+  # standoff disc (5.67 RE at 0.8 units per RE) still fills about
+  # 0.34 of frame width at 22 units. Zoom stays 1.14x by design:
+  # the storm squeeze is the motion, not a camera pullback.
+  raw_keyframe_waiver_reason: "Earth shield hold shot zoom 1.14x by design; distance set so shell occupancy stays under the visual-craft ceiling; re-shot in Rig v6 Phase 2/3"
   keyframes:
   - t_sec: 0.0
     target: origin
-    dist: 14.0
+    dist: 22.0
     elev_deg: 20.0
     azim_deg: -40.0
   - t_sec: 22.5
     target: origin
-    dist: 16.0
+    dist: 25.0
     elev_deg: 14.0
     azim_deg: 0.0
   - t_sec: 45.0
     target: origin
-    dist: 14.0
+    dist: 22.0
     elev_deg: 24.0
     azim_deg: 40.0
 hud:

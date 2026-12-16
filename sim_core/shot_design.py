@@ -468,7 +468,17 @@ def compile_shot(
         zoom = r["zoom_ratio"]
         if preset.direction == "push_pull":
             end_ratio = r["fill_frac"] / 0.54  # settle at 0.54 width for Card 5
-            ratios = [1.0, 1.0, 1.0 / 1.25, 1.0 / zoom, math.sqrt(end_ratio / zoom), end_ratio, end_ratio]
+            # Closest approach caps hero fill at 0.90 of frame width.
+            # The uncapped 1/zoom ratio at the preset defaults
+            # (fill 0.63, zoom 1.65) puts fill at 1.04, so the globe
+            # disc clips both frame edges for hundreds of frames
+            # (inside-europa-ocean 327, gravity-no-down-prem-earth
+            # 222 on the Mac). The cap keeps the push-in dramatic
+            # and inside the frame; max/min zoom still clears the
+            # preset floor via the end_ratio settle.
+            closest_ratio = max(1.0 / zoom, r["fill_frac"] / 0.90)
+            ratios = [1.0, 1.0, 1.0 / 1.25, closest_ratio,
+                      math.sqrt(end_ratio * closest_ratio), end_ratio, end_ratio]
             dists = [dist_start * x for x in ratios]
         elif preset.direction == "loop":
             ratios = [1.0, 1.0, 1.0 / 1.45, 1.0 / (zoom * 0.86), 1.0 / zoom, 1.0 / 1.6, 1.0]
@@ -509,6 +519,14 @@ def compile_shot(
                 "screen_uv": uv,
             }
         )
+
+    if preset.direction == "loop" and keyframes:
+        # Loop closure includes framing: the last keyframe reuses the
+        # frame-0 screen_uv, not the open-window uv, so a seamless
+        # loop's camera position closes exactly when dist, elevation
+        # and azimuth (orbit a whole number of turns) also close.
+        # The hook/open uv difference alone left a 0.08-unit seam.
+        keyframes[-1]["screen_uv"] = keyframes[0]["screen_uv"]
 
     errors = check_shot_keyframes(
         preset.name,

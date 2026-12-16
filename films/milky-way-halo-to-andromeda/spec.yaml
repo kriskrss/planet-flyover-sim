@@ -87,6 +87,9 @@ camera:
   shot:
     preset: home_anchor_horizon_widening
     hero: origin
+    # Resolved secondary anchor for Gate B0: the home galaxy disc
+    # drawn at the origin (disk_radius_units in halo_scene_radii).
+    secondary: Milky Way
     hero_radius_units: 2.1654
     fill_frac: 0.60
     zoom_ratio: 5.0

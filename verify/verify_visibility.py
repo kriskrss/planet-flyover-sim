@@ -239,6 +239,23 @@ def _extract_hero_targets(
             radii[key] = float(truth["star_radius_units"]) if "star_radius_units" in truth.files else 0.24
             aliases.setdefault("focus", ([key], "group"))
             aliases.setdefault("center", ([key], "group"))
+            # Sun-at-focus variant (Halley): the focus point carries
+            # the drawn Sun disc, so "focus" resolves to the Sun at
+            # focus_scene_xyz with its baked radius, not to the
+            # comet. The comet disc (0.15 units at dist ~150) is
+            # under the hero floor by design; the Sun at the focus
+            # is the featured disc the camera holds.
+            if (
+                "sun_at_focus" in truth.files
+                and float(np.asarray(truth["sun_at_focus"]).reshape(-1)[0]) > 0.5
+                and "sun_radius_units" in truth.files
+            ):
+                if "focus_scene_xyz" in truth.files:
+                    positions["sun"] = truth["focus_scene_xyz"].astype(np.float64)
+                else:
+                    positions["sun"] = np.zeros_like(positions[key])
+                radii["sun"] = float(truth["sun_radius_units"])
+                aliases["focus"] = (["sun"], "group")
 
     # pluto_charon: Pluto + Charon around their barycenter
     if "pluto_scene_xyz" in truth.files and "charon_scene_xyz" in truth.files:
@@ -485,15 +502,48 @@ def _extract_hero_targets(
             else:
                 names = [f"body_{i}" for i in range(xyz.shape[1])]
             radii_map = actor.get("radii_units", {})
+            # Scale-journey rungs draw at the baked log-compressed
+            # radii in the actor record (1.5..11 units), not the
+            # 0.22 default, and each rung is visible only in its
+            # runner window: first/home/Sgr A* ghost all film, last
+            # rung from u 0.58, middle rungs for two segments.
+            # Mirror blender_kit.scene_runner so B0 measures the
+            # disc actually on screen, when it is on screen.
+            rung_radii = actor.get("radii") if kind == "scale_journey" else None
+            is_home = actor.get("is_home") or []
             for idx, name in enumerate(names):
                 if idx >= xyz.shape[1]:
                     break
                 key = name.lower()
                 if key not in positions:
                     positions[key] = xyz[:, idx, :]
-                if key not in radii:
+                if rung_radii and idx < len(rung_radii):
+                    radii[key] = float(rung_radii[idx])
+                elif key not in radii:
                     r_val = radii_map.get(name, radii_map.get(key, 0.22))
                     radii[key] = float(r_val)
+                if kind == "scale_journey" and n_frames_hint:
+                    n_rungs = len(names)
+                    ghost = (
+                        idx == 0
+                        or str(name) in ("Sagittarius A*", "Sgr A*")
+                        or (idx < len(is_home) and bool(is_home[idx]))
+                    )
+                    if ghost:
+                        start_f, end_f = 0, n_frames_hint - 1
+                    elif idx == n_rungs - 1:
+                        start_f = int(0.58 * n_frames_hint)
+                        end_f = n_frames_hint - 1
+                    else:
+                        start_f = int(idx * n_frames_hint / n_rungs)
+                        end_f = min(
+                            n_frames_hint - 1,
+                            int((idx + 2) * n_frames_hint / n_rungs) - 1,
+                        )
+                    mask = np.zeros(n_frames_hint, dtype=bool)
+                    if end_f >= start_f:
+                        mask[start_f : end_f + 1] = True
+                    presence[key] = mask
 
     # Static v5 actors (interior, magnetosphere) draw at the origin
     # with no body track; without a hero target Gate B0 checked zero
@@ -514,6 +564,17 @@ def _extract_hero_targets(
             # Hero is the shield standoff disc: r0 RE at the builder
             # display scale 0.8 units per RE.
             radii.setdefault(key, float(actor.get("r0_re", 10.0)) * 0.8)
+        elif kind == "cosmic_structure" and actor.get("structure") == "local_group_field":
+            # The home galaxy draws at the origin with the baked
+            # disk radius (halo_scene_radii from the bake, tenfold
+            # disk exaggeration disclosed in the spec). Without
+            # this anchor an origin hero with a Milky Way secondary
+            # could never resolve, however honest the spec.
+            halo = actor.get("halo_scene_radii") or summary.get("halo_scene_radii") or {}
+            disk_radius = halo.get("disk_radius_units")
+            if disk_radius:
+                positions.setdefault("milky way", np.zeros((_n_static, 3)))
+                radii.setdefault("milky way", float(disk_radius))
 
     if int(getattr(spec, "schema_version", 1)) >= 3 and positions:
         # v3 proof films orbit the origin; featured heroes are the
@@ -1067,6 +1128,7 @@ def verify_visibility(
         feat_indices: list[int] = []
         feat_tgts: list[str] = []
         feat_modes: list[str] = []
+        feat_wide: list[bool] = []
         feat_body_pos: list[np.ndarray] = []
         feat_radii: list[float] = []
         feat_cam_pos: list[np.ndarray] = []
@@ -1091,8 +1153,14 @@ def verify_visibility(
             row_only = all(mode == "row" for _, mode in members)
             if row_only and f_idx not in kf_frames_by_target.get(tgt_key, set()):
                 continue
-            if not row_only and float(fr.get("cam_dist", 0.0)) >= wide_exempt_dist:
-                continue
+            # Wide shots (cam_dist >= wide_exempt_dist) are exempt
+            # from the hero diameter floor and sheet occlusion: a
+            # system-wide frame legitimately draws the hero small.
+            # They are not exempt from clipping. Skipping wide
+            # frames outright checked zero frames on Halley
+            # (dist 148..160 for the whole orbit), so the focus
+            # target resolved to nothing B0 ever measured.
+            wide = not row_only and float(fr.get("cam_dist", 0.0)) >= wide_exempt_dist
             for member_key, mode in members:
                 pmask = presence.get(member_key)
                 if pmask is not None and not bool(pmask[min(f_idx, len(pmask) - 1)]):
@@ -1102,6 +1170,7 @@ def verify_visibility(
                 feat_indices.append(f_idx)
                 feat_tgts.append(member_key)
                 feat_modes.append(mode)
+                feat_wide.append(wide)
                 feat_body_pos.append(body_pos)
                 feat_radii.append(float(radii.get(member_key, 0.2)))
                 feat_cam_pos.append(np.asarray(fr["cam_pos"], dtype=np.float64))
@@ -1179,9 +1248,11 @@ def verify_visibility(
                         )
                 continue
 
-            min_diam_px = min(min_diam_px, d_px)
+            wide_k = feat_wide[k]
+            if not wide_k:
+                min_diam_px = min(min_diam_px, d_px)
             eff_min_px = float(min_px_override.get(tgt_key, min_hero_px))
-            if d_px < eff_min_px:
+            if not wide_k and d_px < eff_min_px:
                 if len(errors) < 20:
                     errors.append(
                         f"Frame {f_idx} ({frames[f_idx]['t_sec']:.2f}s): hero '{tgt_key}' diameter {d_px:.2f} px < {eff_min_px} px"
@@ -1194,7 +1265,7 @@ def verify_visibility(
                         f"Frame {f_idx} ({frames[f_idx]['t_sec']:.2f}s): hero '{tgt_key}' clipped at ({u:.1f}, {v:.1f}, r={r_px:.1f} px)"
                     )
 
-            if sheet_occludes:
+            if sheet_occludes and not wide_k:
                 # Sight line runs to the sphere's crown (centre + r * z),
                 # not its centre: a body is visible when any part of it is
                 # visible, and a body seated in its own funnel always has

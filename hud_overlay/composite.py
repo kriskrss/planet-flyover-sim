@@ -653,13 +653,16 @@ def _composite_no_hud(args: argparse.Namespace, spec: Any) -> int:
     if not audio_wav.exists():
         raise FileNotFoundError(f"Score WAV not found: {audio_wav}")
     master_mp4 = args.out / "master.mp4"
-    encode_master_mp4(
+    encode_frames_dir_dithered(
         frames_dir=frames_comp_dir,
         audio_wav=audio_wav,
         out_mp4=master_mp4,
         fps=spec.fps,
         width=width,
         height=height,
+        dither_amplitude_lsb=float(getattr(
+            getattr(spec, "look", None), "dither_amplitude_lsb", 4.0)
+            or 4.0),
     )
     ig_mp4 = args.out / "ig.mp4"
     encode_ig_mp4(
@@ -672,7 +675,8 @@ def _composite_no_hud(args: argparse.Namespace, spec: Any) -> int:
 
 
 def encode_master_pipe(frame_images, audio_wav, out_mp4, fps=30, width=1080,
-                       height=1920, crf=MASTER_CRF, dither=True):
+                       height=1920, crf=MASTER_CRF, dither=True,
+                       dither_amplitude_lsb=4.0):
     """Direct-pipe compositor encode (Rig v3 F1.2, v6 Phase 1 depth).
 
     Streams RGB24 frames into ffmpeg stdin. No intermediate PNG
@@ -704,7 +708,9 @@ def encode_master_pipe(frame_images, audio_wav, out_mp4, fps=30, width=1080,
     try:
         for img in frame_images:
             if isinstance(img, _np.ndarray) and img.dtype == _np.float32:
-                frame = (tpdf_dither_rgb24(img, seed=count) if dither
+                frame = (tpdf_dither_rgb24(
+                    img, seed=count,
+                    amplitude_lsb=float(dither_amplitude_lsb)) if dither
                          else _np.clip(_np.round(img * 255.0), 0, 255)
                          .astype(_np.uint8))
                 proc.stdin.write(frame.tobytes())
@@ -721,6 +727,32 @@ def encode_master_pipe(frame_images, audio_wav, out_mp4, fps=30, width=1080,
         raise RuntimeError(f"ffmpeg pipe encode failed rc={proc.returncode}")
     print(f"Pipe-encoded {count} frames into {out_path}")
     return out_path
+
+
+def encode_frames_dir_dithered(frames_dir, audio_wav, out_mp4, fps=30,
+                               width=1080, height=1920,
+                               dither_amplitude_lsb=4.0):
+    """Encode a composited PNG sequence through the dither pipe.
+
+    The legacy and no-HUD paths used to hand quantized PNGs straight
+    to ffmpeg, so dark gradients encoded as Mach terraces with no
+    TPDF dither at all (same-stars-every-night banding 0.0354
+    against the 0.02 ceiling). Reading each frame back as float
+    (16-bit depth preserved where the PNG carries it) and piping
+    through encode_master_pipe applies the house dither contract
+    on every path.
+    """
+    pngs = sorted(Path(frames_dir).glob("frame_*.png"))
+    if not pngs:
+        raise FileNotFoundError(f"No frame_*.png in {frames_dir}")
+
+    def frame_iter():
+        for png in pngs:
+            yield _base_float(png, width, height)
+
+    return encode_master_pipe(
+        frame_iter(), audio_wav, out_mp4, fps=fps, width=width,
+        height=height, dither_amplitude_lsb=float(dither_amplitude_lsb))
 
 
 def _sha256_file(path: Path) -> str | None:
@@ -1489,8 +1521,12 @@ def _composite_five_cards(args, spec) -> int:
             yield frame_f
 
     master_mp4 = args.out / "master.mp4"
-    encode_master_pipe(frame_iter(), audio_wav, master_mp4,
-                       fps=spec.fps, width=width, height=height)
+    encode_master_pipe(
+        frame_iter(), audio_wav, master_mp4,
+        fps=spec.fps, width=width, height=height,
+        dither_amplitude_lsb=float(getattr(
+            getattr(spec, "look", None), "dither_amplitude_lsb", 4.0)
+            or 4.0))
     ig_mp4 = args.out / "ig.mp4"
     if master_mp4.stat().st_size <= 80 * 1024 * 1024:
         import shutil
@@ -1678,13 +1714,16 @@ def main() -> int:
         raise FileNotFoundError(f"Score WAV not found: {audio_wav}")
 
     master_mp4 = args.out / "master.mp4"
-    encode_master_mp4(
+    encode_frames_dir_dithered(
         frames_dir=frames_comp_dir,
         audio_wav=audio_wav,
         out_mp4=master_mp4,
         fps=spec.fps,
         width=width,
         height=height,
+        dither_amplitude_lsb=float(getattr(
+            getattr(spec, "look", None), "dither_amplitude_lsb", 4.0)
+            or 4.0),
     )
     ig_mp4 = args.out / "ig.mp4"
     encode_ig_mp4(

@@ -669,6 +669,8 @@ def make_hero_planet(
     insolation_factor: float = 1.0,
     sun_direction: tuple[float, float, float] | None = None,
     ambient_emission: float = 0.01,
+    hero_world_texture: bool | None = None,
+    dem_slope_gain: float = 1.0,
 ) -> Any:
     """Build a 2K-textured smooth UV sphere planet/moon with real axial tilt and optional rings.
 
@@ -676,7 +678,31 @@ def make_hero_planet(
     (bake ``sun_dir_scene``); the declared fallback is +X. It drives the
     atmosphere-rim NdotL mask, the ring umbra, and Earth's night mask,
     and scene_runner rewrites every ``SunDirection`` node per frame.
+
+    ``hero_world_texture`` is the Rig v6 Phase 3 declaration
+    scene_runner passes for every known body. This builder is the
+    textured hero body by construction, so True, False (explicit
+    undeclared) and None all keep the legacy texture stack; False
+    must not strip textures from films that never declared the
+    feature. The Sun keeps its star surface material either way:
+    in the eclipse film the declaration is for the Earth hero, and
+    the Sun body built first must not fail on the kwarg.
+    ``dem_slope_gain`` scales the relief normal strength
+    (0.35 at gain 1.0) where a normal map exists.
     """
+    if hero_world_texture is not None and not isinstance(
+            hero_world_texture, bool):
+        raise ValueError(
+            f"hero_world_texture must be true or false, "
+            f"got {hero_world_texture!r}")
+    if isinstance(dem_slope_gain, bool) or not isinstance(
+            dem_slope_gain, (int, float)) \
+            or not math.isfinite(float(dem_slope_gain)) \
+            or float(dem_slope_gain) <= 0.0:
+        raise ValueError(
+            f"dem_slope_gain must be a positive number, "
+            f"got {dem_slope_gain!r}")
+    normal_strength = 0.35 * float(dem_slope_gain)
     b = _require_bpy()
     b.ops.mesh.primitive_uv_sphere_add(
         segments=int(segments),
@@ -708,6 +734,7 @@ def make_hero_planet(
                 f"Mat_{canonical}_Regolith",
                 albedo_path=tex_file if tex_file.exists() else None,
                 normal_path=norm_file if (norm_file is not None and norm_file.exists()) else None,
+                normal_strength=normal_strength,
                 insolation_factor=insolation_factor,
                 ambient_emission=ambient_emission,
             )
@@ -718,6 +745,7 @@ def make_hero_planet(
                 sun_direction=eff_sun_dir,
                 insolation_factor=insolation_factor,
                 ambient_emission=ambient_emission,
+                normal_strength=normal_strength,
             )
     elif surface_style == "schematic_matte":
         mat = make_planet_pbr_material(
@@ -736,6 +764,7 @@ def make_hero_planet(
             sun_direction=eff_sun_dir,
             insolation_factor=insolation_factor,
             ambient_emission=ambient_emission,
+            normal_strength=normal_strength,
         )
     obj.data.materials.append(mat)
 

@@ -126,7 +126,7 @@ hud:
     header: TON 618
     rows:
     - label: Mass
-      value: about 40 to 66 billion Suns
+      value: about 40-66 billion Suns
     - label: Shadow
       value: about 24 to 39 light-days
   - id: c5_ref

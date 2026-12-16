@@ -40,6 +40,32 @@ def test_winding_fill_keeps_counter_hole_empty():
     assert mask[5, 5] == 0        # outside stays empty
 
 
+def test_winding_fill_same_direction_counter_is_a_hole():
+    from hud_overlay.indic_render import (
+        normalize_contour_winding, polygon_signed_area,
+        rasterize_contours_mask)
+
+    # The Mac bootstrapped variable Noto fonts yield glyphs whose
+    # contour areas are all positive: the counter winds the same
+    # way as its outer contour, so direction alone fills it solid
+    # (winding 2). Containment depth must mark it as the counter.
+    outer = [(10, 10), (90, 10), (90, 90), (10, 90)]
+    inner = [(35, 35), (65, 35), (65, 65), (35, 65)]  # same winding
+    assert polygon_signed_area(outer) > 0
+    assert polygon_signed_area(inner) > 0
+    fixed = normalize_contour_winding([outer, inner])
+    assert polygon_signed_area(fixed[0]) > 0 > polygon_signed_area(fixed[1])
+    mask = np.asarray(rasterize_contours_mask([outer, inner], 100, 100))
+    assert mask[50, 50] == 0      # counter punched out, not solid
+    assert mask[20, 50] == 255    # ring stays ink
+    # An island inside the counter is outer again (depth 2).
+    island = [(45, 45), (55, 45), (55, 55), (45, 55)]
+    mask = np.asarray(
+        rasterize_contours_mask([outer, inner, island], 100, 100))
+    assert mask[50, 50] == 255    # island ink
+    assert mask[40, 50] == 0      # counter around it still a hole
+
+
 def test_winding_fill_overlapping_outers_stay_ink():
     from hud_overlay.indic_render import rasterize_contours_mask
 
@@ -62,6 +88,46 @@ def _find_font(*names):
     return None
 
 
+def _enclosed_hole_px(mask):
+    """Empty pixels the border flood fill cannot reach: true holes.
+
+    This proves a counter geometrically, whatever contour
+    construction made it: an opposite-winding inner contour, a
+    same-direction counter, or a gap between overlapping
+    composite parts. Signed areas alone prove none of those: the
+    Mac variable Noto fonts give all-positive areas for glyphs
+    whose counters are still enclosed holes.
+    """
+    from collections import deque
+
+    empty = mask <= 128
+    seen = np.zeros(empty.shape, dtype=bool)
+    queue = deque()
+    h, w = empty.shape
+    for x in range(w):
+        for y in (0, h - 1):
+            if empty[y, x] and not seen[y, x]:
+                seen[y, x] = True
+                queue.append((y, x))
+    for y in range(h):
+        for x in (0, w - 1):
+            if empty[y, x] and not seen[y, x]:
+                seen[y, x] = True
+                queue.append((y, x))
+    while queue:
+        y, x = queue.popleft()
+        # 8-connected background: a diagonal ink touch between
+        # strokes must not seal an open bay into a fake hole.
+        for ny, nx in ((y - 1, x - 1), (y - 1, x), (y - 1, x + 1),
+                       (y, x - 1), (y, x + 1),
+                       (y + 1, x - 1), (y + 1, x), (y + 1, x + 1)):
+            if 0 <= ny < h and 0 <= nx < w and empty[ny, nx] \
+                    and not seen[ny, nx]:
+                seen[ny, nx] = True
+                queue.append((ny, nx))
+    return int((empty & ~seen).sum())
+
+
 @pytest.mark.parametrize("font_names,char", [
     (("NotoSansDevanagari.ttf", "NotoSansDevanagari-Regular.ttf"), "ख"),
     (("NotoSansDevanagari.ttf", "NotoSansDevanagari-Regular.ttf"), "०"),
@@ -80,13 +146,14 @@ def test_real_glyph_counter_is_a_hole(font_names, char):
     tt = TTFont(str(font))
     gid = tt.getGlyphOrder().index(tt.getBestCmap()[ord(char)])
     polys = _glyph_polygons(tt, gid, 0.1, 5, 110)
-    areas = [polygon_signed_area(p) for p in polys]
-    assert any(a > 0 for a in areas) and any(a < 0 for a in areas), areas
+    areas = [round(polygon_signed_area(p), 1) for p in polys]
     mask = np.asarray(rasterize_contours_mask(polys, 160, 140))
-    inner = min(polys, key=lambda p: abs(polygon_signed_area(p)))
-    cx = int(sum(p[0] for p in inner) / len(inner))
-    cy = int(sum(p[1] for p in inner) / len(inner))
-    assert mask[cy, cx] == 0, f"{char} counter filled solid"
+    # No signed-area assertion: contour direction is font
+    # construction, not the contract. The contract is an enclosed
+    # empty counter inside drawn ink, proven by flood fill.
+    hole = _enclosed_hole_px(mask)
+    assert hole >= 20, \
+        f"{char} counter is not an enclosed hole: {hole} px, areas {areas}"
     assert (mask > 128).sum() > 200  # the glyph itself still draws
 
 

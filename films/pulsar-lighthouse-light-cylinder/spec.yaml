@@ -95,7 +95,10 @@ camera:
     elev_start_deg: 14.0
     elev_end_deg: 14.0
     azim_start_deg: -50.0
-    orbit_deg: 72.0
+    # Seamless loop claim: one full turn, so azimuth closes at
+    # -50 + 360. The old 72 deg orbit left B3 loop position error
+    # 10.4 units and orientation error 69 deg on the Mac.
+    orbit_deg: 360.0
     foreground_element: beam cone edge
 hud:
   format: five_cards_v1

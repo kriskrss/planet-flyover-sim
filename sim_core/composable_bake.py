@@ -1054,9 +1054,15 @@ def bake_composable_film(
             if actor.orientation == "iau_2018":
                 from sim_core import orientation as iau_orient
 
-                subsolar_lat_arr = np.full((n_frames, len(b_names)), np.nan, dtype=np.float64)
-                subsolar_lon_arr = np.full((n_frames, len(b_names)), np.nan, dtype=np.float64)
-                ring_open_arr = np.full((n_frames, len(b_names)), np.nan, dtype=np.float64)
+                # Undefined entries stay 0.0, never NaN: the Sun has
+                # no subsolar point, Earth's ring opening as seen
+                # from Earth is undefined, and a body without IAU
+                # elements has no column values. Truth arrays must
+                # be finite (verify_truth rejects non-finite), and
+                # the aggregate columns stay aligned with b_names.
+                subsolar_lat_arr = np.zeros((n_frames, len(b_names)), dtype=np.float64)
+                subsolar_lon_arr = np.zeros((n_frames, len(b_names)), dtype=np.float64)
+                ring_open_arr = np.zeros((n_frames, len(b_names)), dtype=np.float64)
                 sidereal_rot_arr = np.zeros((n_frames, len(b_names)), dtype=np.float64)
                 solar_days_arr = np.zeros((n_frames, len(b_names)), dtype=np.float64)
                 damped_rate = spec.frame.damped_spin_rev_per_sec if eff_spin_mode == "damped_visual" else None

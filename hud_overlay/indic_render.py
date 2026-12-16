@@ -19,7 +19,10 @@ to its outer contour: the hole in ख, ०, అ) was painted solid instead
 of punched out, and composite glyphs (addComponent, common in
 Telugu) crashed the pen. rasterize_contours_mask is the fill;
 _glyph_polygons now resolves components and quadratic chains with
-implied on-curve midpoints.
+implied on-curve midpoints. When a glyph's contours carry no
+opposite-winding counter at all (the bootstrapped variable Noto
+fonts on the Mac), normalize_contour_winding marks counters by
+containment depth instead of authored direction.
 """
 from __future__ import annotations
 
@@ -83,6 +86,76 @@ def polygon_signed_area(poly) -> float:
     return total / 2.0
 
 
+def _point_in_polygon(pt, poly) -> bool:
+    """Winding-number point test; boundary points count as inside."""
+    x, y = pt
+    winding = 0
+    for i, (x0, y0) in enumerate(poly):
+        x1, y1 = poly[(i + 1) % len(poly)]
+        # On-segment (within tolerance) is inside: a counter that
+        # touches its outer contour is still contained by it.
+        cross = (x - x0) * (y1 - y0) - (y - y0) * (x1 - x0)
+        if abs(cross) <= 1e-9 \
+                and min(x0, x1) - 1e-9 <= x <= max(x0, x1) + 1e-9 \
+                and min(y0, y1) - 1e-9 <= y <= max(y0, y1) + 1e-9:
+            return True
+        if y0 <= y:
+            if y1 > y and cross > 0:
+                winding += 1
+        elif y1 <= y and cross < 0:
+            winding -= 1
+    return winding != 0
+
+
+def _fully_contained(inner, outer) -> bool:
+    """True when every sampled vertex of inner lies inside outer.
+
+    Full containment, not mere overlap: a composite part that
+    crosses its neighbour's boundary is an outer contour, however
+    much of it sits inside. The bbox check rejects most pairs
+    before any point test runs.
+    """
+    ix = [p[0] for p in inner]
+    iy = [p[1] for p in inner]
+    ox = [p[0] for p in outer]
+    oy = [p[1] for p in outer]
+    if min(ix) < min(ox) or max(ix) > max(ox) \
+            or min(iy) < min(oy) or max(iy) > max(oy):
+        return False
+    step = max(1, len(inner) // 32)
+    return all(_point_in_polygon(p, outer) for p in inner[::step])
+
+
+def normalize_contour_winding(contours):
+    """Restore counter holes when no contour winds against another.
+
+    Authored direction is trusted whenever a glyph carries an
+    opposite-winding contour: that is the TrueType convention and
+    the nonzero fill already punches the hole. But the
+    bootstrapped variable Noto fonts on the Mac yield glyphs whose
+    contour areas are all positive, so direction alone cannot
+    mark the counter. For those glyphs, containment depth
+    decides: a contour fully inside an even number of others is
+    outer (positive area in image coordinates), inside an odd
+    number it is a counter and is reversed so the fill cancels
+    to zero there. A counter formed by overlapping composite
+    parts has no fully contained contour, so nothing reverses
+    and the overlap gap stays the hole.
+    """
+    polys = [list(p) for p in contours]
+    areas = [polygon_signed_area(p) for p in polys]
+    if len(polys) < 2 or any(a < 0 for a in areas):
+        return polys
+    out = []
+    for i, poly in enumerate(polys):
+        depth = sum(1 for j, other in enumerate(polys)
+                    if j != i and _fully_contained(poly, other))
+        if depth % 2 == 1 and areas[i] > 0:
+            poly = poly[::-1]
+        out.append(poly)
+    return out
+
+
 def rasterize_contours_mask(contours, width: int, height: int,
                             supersample: int = 4):
     """Fill all contours of one glyph as a nonzero-winding path.
@@ -97,11 +170,14 @@ def rasterize_contours_mask(contours, width: int, height: int,
     Scanline over supersampled rows: each edge crossing contributes
     +1 or -1 by direction, spans between crossings accumulate the
     winding, and only nonzero spans are ink. The supersampled mask
-    downscales with BOX, which is exact area coverage.
+    downscales with BOX, which is exact area coverage. Contours
+    first pass normalize_contour_winding, so a counter authored
+    with its outer contour's direction still punches a hole.
     """
     import numpy as np
     from PIL import Image
 
+    contours = normalize_contour_winding(contours)
     width, height = int(width), int(height)
     ss = max(1, int(supersample))
     edges = []

@@ -295,12 +295,6 @@ class CameraAnchorInterpolator:
         across polar crossings (elev = +/-90 deg).
         """
         t_vals = np.asarray(t_sec_arr, dtype=np.float64)
-        cur_idx = [0]
-
-        def _iter_t():
-            for i, tv in enumerate(t_vals):
-                cur_idx[0] = i
-                yield float(tv)
 
         def _lookup(name: str, _t: float) -> np.ndarray:
             if name not in anchors_by_name:
@@ -308,10 +302,19 @@ class CameraAnchorInterpolator:
             arr = np.asarray(anchors_by_name[name], dtype=np.float64)
             if arr.ndim == 1:
                 return arr
-            clamped = max(0, min(len(arr) - 1, cur_idx[0]))
+            # Index by time, not by iteration state: the rig may
+            # materialize the time sequence (closed-loop endpoint
+            # handling) before evaluating poses, which would leave
+            # a generator-side counter parked on the last frame and
+            # aim every frame at the final body position.
+            idx = int(np.searchsorted(t_vals, float(_t)))
+            if idx > 0 and (idx >= len(t_vals)
+                            or abs(t_vals[idx - 1] - _t) <= abs(t_vals[idx] - _t)):
+                idx -= 1
+            clamped = max(0, min(len(arr) - 1, idx))
             return arr[clamped]
 
-        poses = self.rig.evaluate_sequence(_iter_t(), _lookup)
+        poses = self.rig.evaluate_sequence([float(tv) for tv in t_vals], _lookup)
         frames: list[dict[str, Any]] = []
         for idx, (cam_pos, cam_target, _xr, y_up, _zb) in enumerate(poses):
             dist, elev_deg, azim_deg = self.rig.evaluate_spherical(float(t_vals[idx]))

@@ -2,7 +2,7 @@
 
 The TON 618 shadow spans about 31 light-days. Its mass range, about 40 to 66 billion Suns, puts the shadow at about 24 to 39 light-days wide. The first shadow in the film, Gaia BH2, is about 137 kilometres wide. Sagittarius A*, our own centre, weighs 4.3 million Suns.
 
-Black hole masses come from the pinned scale ladder catalogue, with a citation on every record. Shadow radius is 2.598 Schwarzschild radii. Spin is not pinned per rung, so the drawn geometry stays Schwarzschild. Rung sizes are log-compressed for visibility. Readouts show true masses and shadow widths. Procedural shaders represent morphological class and physical scale, not photographs.
+Black hole masses come from the pinned scale ladder catalogue, with a citation on every record. Shadow radius is 2.598 Schwarzschild radii. Spin is not pinned per rung, so the drawn geometry stays Schwarzschild. Rung sizes are scaled for visibility, log-compressed so every rung fits. Readouts show true masses and shadow widths. Procedural shaders represent morphological class and physical scale, not photographs.
 
 The disc temperature ramp is normalized. Absolute disc temperature needs an accretion rate, and the ladder does not pin one. The ramp, the Doppler brightening on the approaching side, and the far-side disc lensed over the shadow follow sim_core.phase2_truth.
 

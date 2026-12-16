@@ -74,3 +74,10 @@ score:
   key: D_minor
   bpm: 72
   pulse_tick: true
+
+look:
+  # Galactic glow gradient banded at the house +-4 LSB TPDF dither
+  # (Mach score 0.0354 against the 0.02 ceiling on the Mac).
+  # Stronger dither breaks the terraces at encode; the gate
+  # ceiling is unchanged.
+  dither_amplitude_lsb: 6.0

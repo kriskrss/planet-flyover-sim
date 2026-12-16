@@ -501,11 +501,41 @@ class ContinuousOrbitRig:
         forward-vector arc instead, so over-the-pole shots keep a continuous
         roll. The screen_uv aim shift is recomputed with the transported axes
         so the subject still lands on the requested screen point.
+
+        Closed paths (seamless loops: dist, elevation, azimuth modulo
+        360 and screen_uv all return to their start values at the
+        final keyframe) get a periodic twist correction. Parallel
+        transport around a full orbit accumulates holonomy, so the
+        transported up vector ends rotated against its start even
+        though the spherical pose closes; without correction the
+        loop seam jumps in roll and aim (pulsar lighthouse: 1.9
+        units of camera position at the seam). The holonomy is
+        measured at the endpoint and distributed linearly over the
+        sequence, so roll stays continuous and closes exactly.
+        Open paths are unchanged.
         """
+        t_list = [float(t) for t in t_vals]
+        t_end = float(self._t[-1]) if len(self._t) else None
+        closed = False
+        if t_list and t_end is not None and t_end >= t_list[-1] - 1e-9:
+            d0, e0, a0 = self.evaluate_spherical(t_list[0])
+            d1, e1, a1 = self.evaluate_spherical(t_end)
+            uv0 = self.evaluate_screen_uv(t_list[0])
+            uv1 = self.evaluate_screen_uv(t_end)
+            az_diff = abs((a1 - a0 + 180.0) % 360.0 - 180.0)
+            closed = (
+                abs(d1 / d0 - 1.0) < 1e-6
+                and abs(e1 - e0) < 1e-6
+                and az_diff < 1e-6
+                and abs(uv1[0] - uv0[0]) < 1e-9
+                and abs(uv1[1] - uv0[1]) < 1e-9
+                and self.waypoints[0].target == self.waypoints[-1].target
+            )
+        walk = t_list + [t_end] if closed and t_end > t_list[-1] + 1e-9 else t_list
         out: list[tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = []
         prev_fwd: np.ndarray | None = None
         prev_up: np.ndarray | None = None
-        for t in t_vals:
+        for t in walk:
             t_f = float(t)
             cam_pos, aim_target, x_right, y_up, z_back = self.evaluate_full(t_f, target_lookup)
             fwd = -z_back
@@ -528,6 +558,38 @@ class ContinuousOrbitRig:
                     x_right, y_up = x_t, y_t
             out.append((cam_pos, aim_target, x_right, y_up, z_back))
             prev_fwd, prev_up = fwd, y_up
+        if closed and len(out) >= 2:
+            y_start = out[0][3]
+            y_end = out[-1][3]
+            z_end = out[-1][4]
+            holonomy = math.atan2(
+                float(np.dot(np.cross(y_start, y_end), z_end)),
+                float(np.dot(y_start, y_end)),
+            )
+            if abs(holonomy) > 1e-12:
+                t0 = walk[0]
+                span = max(float(t_end) - t0, 1e-12)
+                corrected = []
+                for t_f, (cam_pos, aim_target, x_right, y_up, z_back) in zip(walk, out):
+                    angle = -holonomy * (t_f - t0) / span
+                    cos_a, sin_a = math.cos(angle), math.sin(angle)
+
+                    def _rot(v: np.ndarray) -> np.ndarray:
+                        return v * cos_a + np.cross(z_back, v) * sin_a
+
+                    x_c, y_c = _rot(x_right), _rot(y_up)
+                    u_s, v_s = self.evaluate_screen_uv(t_f)
+                    if abs(u_s - 0.5) > 1e-9 or abs(v_s - 0.5) > 1e-9:
+                        dist, _el, _az = self.evaluate_spherical(t_f)
+                        target_pos = self.evaluate_target(t_f, target_lookup)
+                        half_w = dist * math.tan(self._fov_x_rad * 0.5)
+                        half_h = dist * math.tan(self._fov_y_rad * 0.5)
+                        shift = (0.5 - u_s) * 2.0 * half_w * x_c + (v_s - 0.5) * 2.0 * half_h * y_c
+                        aim_target = target_pos + shift
+                        cam_pos = aim_target + dist * z_back
+                    corrected.append((cam_pos, aim_target, x_c, y_c, z_back))
+                out = corrected
+            out = out[: len(t_list)]
         return out
 
 

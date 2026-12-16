@@ -189,6 +189,83 @@ def cosmic_web_nodes(
     return nodes, sorted(edges)
 
 
+
+# ---------------------------------------------------------------------------
+# Rig v6 Phase 2 part A: luminous Local Group galaxies.
+# Spirals get disk+glow planes and a 3D star cloud; dwarfs get a
+# flattened star cloud. No flat cream ovals anywhere in the field.
+# ---------------------------------------------------------------------------
+
+
+def galaxy_visual_kind(diameter_ly: float, name: str = "") -> str:
+    """Visual class for a Local Group galaxy by pinned diameter.
+
+    >= 50,000 ly: luminous spiral (Milky Way, M31, M33). 15,000 to
+    50,000 ly: irregular cloud (LMC, SMC). Below: dwarf spheroidal
+    cloud. Name hints win for the Magellanic Clouds at any size.
+    """
+    lowered = str(name).lower()
+    if "lmc" in lowered or "smc" in lowered or "magellanic" in lowered:
+        return "irregular"
+    d = float(diameter_ly)
+    if d >= 50_000.0:
+        return "spiral"
+    if d >= 15_000.0:
+        return "irregular"
+    return "dwarf_spheroidal"
+
+
+def dwarf_galaxy_attributes(
+    n_stars: int = 700,
+    radius_scene: float = 1.0,
+    seed: int = 11,
+    kind: str = "dwarf_spheroidal",
+) -> dict[str, np.ndarray]:
+    """Flattened dwarf/irregular star-cloud attributes, pure.
+
+    Sersic-like concentrated falloff for spheroidals; offset knots for
+    irregulars. Warm gold core to pale cyan rim, dimmer than spirals
+    so the big spirals stay the luminous heroes of the field.
+    """
+    if n_stars < 10 or radius_scene <= 0:
+        raise ValueError("n_stars >= 10 and radius_scene > 0 required")
+    rng = np.random.default_rng(int(seed))
+    n = int(n_stars)
+    if kind == "irregular":
+        centres = np.array([[0.0, 0.0], [0.42, 0.26], [-0.34, -0.3]])
+        pick = rng.integers(0, len(centres), n)
+        xy = centres[pick] * radius_scene + rng.normal(
+            0.0, 0.30 * radius_scene, size=(n, 2)
+        )
+        z = rng.normal(0.0, 0.10 * radius_scene, n)
+        positions = np.column_stack([xy, z]).astype(np.float32)
+    else:
+        dirs = rng.normal(size=(n, 3))
+        dirs /= np.linalg.norm(dirs, axis=1, keepdims=True)
+        r = radius_scene * rng.random(n) ** 0.42
+        positions = (dirs * r[:, None]).astype(np.float32)
+        positions[:, 2] *= 0.55  # flattened spheroid, not a ball
+    norm_r = np.clip(
+        np.linalg.norm(positions[:, :2], axis=1) / float(radius_scene), 0.0, 1.0
+    )
+    core = np.array([1.0, 0.84, 0.55])
+    rim = np.array([0.62, 0.80, 0.95])
+    mix = np.clip(norm_r / 0.6, 0.0, 1.0)[:, None]
+    colors = np.column_stack([(1.0 - mix) * core + mix * rim, np.ones(n)])
+    strengths = (0.35 + 1.15 * (1.0 - norm_r) ** 1.6).astype(np.float32)
+    radii = np.clip(
+        rng.uniform(0.004, 0.010, n) * radius_scene,
+        radius_scene * 0.003,
+        radius_scene * 0.012,
+    ).astype(np.float32)
+    return {
+        "positions": positions,
+        "radii": radii,
+        "colors": colors.astype(np.float32),
+        "strengths": strengths,
+        "norm_r": norm_r.astype(np.float32),
+    }
+
 # ---------------------------------------------------------------------------
 # Materials.
 # ---------------------------------------------------------------------------
@@ -376,30 +453,63 @@ def build_local_group_field(
     diameter_scene_for_ly: Any,
     name: str = "LocalGroupField",
 ) -> list[Any]:
-    """Galaxy disks/clouds at shell-mapped Local Group placements.
+    """Luminous galaxies at shell-mapped Local Group placements.
 
     ``placements`` comes from ``local_group_placements``;
     ``diameter_scene_for_ly`` maps a pinned diameter in ly to scene
-    units at the current scale. Each galaxy is a flattened emissive
-    ellipsoid, gold for spirals and the home galaxy, pale cyan for
-    dwarfs. Schematic disks, disclosed per D7.
+    units at the current scale. Rig v6 Phase 2: spirals (Milky Way,
+    M31, M33) build as layered luminous spiral systems via
+    galaxy_builder.build_luminous_spiral_galaxy, Magellanic Clouds as
+    irregular star clouds, and dwarfs as flattened spheroidal clouds.
+    No flat cream ovals. Schematic sizes, disclosed per D7.
     """
-    _require_bpy()
-    gold = _emissive_material(f"{name}GoldMat", GALAXY_GOLD, strength=1.4)
-    pale = _emissive_material(f"{name}PaleMat", HELIO_CYAN, strength=0.9)
+    b = _require_bpy()
+    from blender_kit.galaxy_builder import (
+        build_luminous_spiral_galaxy,
+        build_point_cloud_starfield,
+    )
+
     objects: list[Any] = []
-    for placement in placements:
-        diameter_scene = max(float(diameter_scene_for_ly(placement["diameter_ly"])), MIN_GALAXY_DIAMETER_SCENE)
-        r = diameter_scene * 0.5
-        mat = gold if placement["diameter_ly"] >= 50_000.0 else pale
-        obj = _add_uv_sphere(
-            f"{name}_{placement['name'].replace(' ', '_')}",
-            tuple(placement["position_scene"]),
-            (r, r, r * 0.22),
-            mat,
-            segments=32,
-            rings=16,
+    for i, placement in enumerate(placements):
+        diameter_scene = max(
+            float(diameter_scene_for_ly(placement["diameter_ly"])),
+            MIN_GALAXY_DIAMETER_SCENE,
         )
+        r = diameter_scene * 0.5
+        kind = galaxy_visual_kind(placement["diameter_ly"], placement["name"])
+        obj_name = f"{name}_{placement['name'].replace(' ', '_')}"
+        position = tuple(float(v) for v in placement["position_scene"])
+        # Deterministic varied tilts so disks read in 3D from one camera.
+        tilt = (0.45 + 0.35 * math.sin(1.7 * i), 0.25 * math.cos(2.3 * i),
+                0.8 * i)
+        if kind == "spiral":
+            n_stars = 3200 if placement["diameter_ly"] >= 100_000.0 else 2000
+            obj = build_luminous_spiral_galaxy(
+                name=obj_name,
+                radius_units=r,
+                location=position,
+                rotation_euler=tilt,
+                n_stars=n_stars,
+                seed=100 + i,
+                arms=2,
+            )
+        else:
+            attrs = dwarf_galaxy_attributes(
+                n_stars=900 if kind == "irregular" else 650,
+                radius_scene=r,
+                seed=200 + i,
+                kind=kind,
+            )
+            obj = build_point_cloud_starfield(
+                name=obj_name,
+                positions=attrs["positions"],
+                radii=attrs["radii"],
+                colors_linear=attrs["colors"],
+                strengths=attrs["strengths"],
+                subdivisions=1,
+            )
+            obj.location = position
+            obj.rotation_euler = tilt
         objects.append(obj)
     return objects
 

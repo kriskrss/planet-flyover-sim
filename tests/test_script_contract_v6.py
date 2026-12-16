@@ -189,7 +189,7 @@ def test_legacy_raw_five_card_warns_only():
 
 
 def test_existing_five_card_specs_stay_green():
-    """All 14 v3 five-card specs pass; only legacy raw ones warn."""
+    """All v3 five-card specs pass; only legacy raw ones warn."""
     from verify.verify_claims import check_script_contract
 
     checked = 0
@@ -203,7 +203,7 @@ def test_existing_five_card_specs_stay_green():
             spec, script.read_text() if script.exists() else None)
         assert errors == [], (spec_path, errors)
         assert all("warn-only" in w for w in warnings)
-    assert checked == 14
+    assert checked >= 14
 
 
 def test_legacy_spec_skips_contract():

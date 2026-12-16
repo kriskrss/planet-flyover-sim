@@ -393,6 +393,70 @@ def check_script_contract(spec: dict,
                 for f in findings]
 
 
+# --- Rig v6 Phase 2 look guards ---------------------------------------------
+#
+# Raw-spec mirror of the LookSpec/FilmSpec guards, so Gate A2 catches
+# a spec that bypassed schema load. All three features are opt-in, so
+# these are hard errors with no legacy warn-only path: Milky Way band
+# peak luma capped, star glare awe only, jets/dust torus only on the
+# pinned active black holes with a citation (D2/D6).
+
+MILKY_WAY_BAND_PEAK_LUMA_MAX = 0.045
+ACTIVE_JET_BLACK_HOLES = ("M87*", "TON 618")
+_JET_NAME_ALIASES = {
+    "m87*": "M87*", "m87": "M87*", "messier 87*": "M87*",
+    "ton 618": "TON 618", "ton618": "TON 618",
+}
+
+
+def check_phase2_look_guards(spec: dict) -> list[str]:
+    """Errors for Phase 2 look declarations. Empty means clean."""
+    errors: list[str] = []
+    spec = spec or {}
+    look = spec.get("look") or {}
+    if not isinstance(look, dict):
+        return ["look must be a mapping"]
+    packaging = spec.get("packaging") or {}
+
+    peak = look.get("milky_way_band_peak_luma")
+    if peak is not None:
+        if not _is_number(peak) or float(peak) <= 0:
+            errors.append(
+                f"look.milky_way_band_peak_luma must be positive, got {peak!r}")
+        elif float(peak) > MILKY_WAY_BAND_PEAK_LUMA_MAX:
+            errors.append(
+                f"look.milky_way_band_peak_luma {float(peak):g} exceeds "
+                f"the {MILKY_WAY_BAND_PEAK_LUMA_MAX:g} cap (Rig v6 D2)")
+
+    if look.get("star_glare") and not (
+            isinstance(packaging, dict) and packaging.get("awe_film")):
+        errors.append(
+            "look.star_glare is awe films only: declare "
+            "packaging.awe_film: true or turn star_glare off")
+
+    for field in ("black_hole_jets", "black_hole_dust_torus"):
+        names = look.get(field) or []
+        if not isinstance(names, list):
+            errors.append(f"look.{field} must be a list of black hole names")
+            continue
+        for name in names:
+            canon = _JET_NAME_ALIASES.get(
+                " ".join(str(name).strip().split()).lower(),
+                " ".join(str(name).strip().split()))
+            if canon not in ACTIVE_JET_BLACK_HOLES:
+                errors.append(
+                    f"look.{field} names {name!r}: jets and dust torus "
+                    f"are only allowed on the pinned active black holes "
+                    f"{list(ACTIVE_JET_BLACK_HOLES)} (Rig v6 D6); "
+                    "dormant black holes and Sgr A* get no jets")
+    if look.get("black_hole_jets") and not str(
+            look.get("black_hole_jets_citation") or "").strip():
+        errors.append(
+            "look.black_hole_jets needs look.black_hole_jets_citation: "
+            "jets are cited active-AGN physics, not decoration (D6)")
+    return errors
+
+
 def _load_spec(path: Path) -> dict:
     text = path.read_text(encoding="utf-8")
     if path.suffix.lower() == ".json":
@@ -423,6 +487,7 @@ def main(argv: list[str] | None = None) -> int:
         spec, script_text=script_text)
     errors.extend(contract_errors)
     warnings.extend(contract_warnings)
+    errors.extend(check_phase2_look_guards(spec))
     if int(spec.get("schema_version", 1) or 1) >= 3 and not (packaging.get("claims") or []):
         errors.append("schema v3 film declares no packaging claims; Gate A2 has nothing to check")
     for warning in warnings:

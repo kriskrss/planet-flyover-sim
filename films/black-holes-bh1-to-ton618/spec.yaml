@@ -15,6 +15,13 @@ packaging:
   topic_class: superlative_scale
   is_news_peg: false
   series_id: scale_journey
+  script_contract: v6
+  hero_object: TON 618
+  hero_number: 31
+  comparison: false
+  time_compression:
+    factor: 1577880
+    disclosure: Time runs 1,577,880 times faster than real time.
   claims:
   - label: Gaia BH2 shadow about 137 km wide
     truth_key: black_holes_first_shadow_diameter_km
@@ -24,10 +31,14 @@ packaging:
     truth_key: black_holes_first_rung_size
     expected: 8.9
     tol: 0.1
-  - label: TON 618 mass about 53 billion Suns
+  - label: TON 618 mass about 40 to 66 billion Suns
     truth_key: black_holes_last_rung_size
     expected: 53000000000.0
     tol: 1000000000.0
+  - label: TON 618 shadow about 31 light-days wide
+    truth_key: black_holes_last_shadow_diameter_km
+    expected: 813338084016.0
+    tol: 210000000000.0
 hook_opening:
   mode: payoff_frame_zero
   trail_preroll_yr: 1.0
@@ -55,23 +66,23 @@ scale_map:
 camera:
   rig: continuous_orbit
   dist_interp: log
-  raw_keyframe_waiver_reason: "legacy v3 raw keyframes zoom 1.19x, re-shot in Rig v6 Phase 2/3"
-  keyframes:
-  - t_sec: 0.0
-    target: origin
-    dist: 32.0
-    elev_deg: 16.0
-    azim_deg: 35.0
-  - t_sec: 27.0
-    target: origin
-    dist: 38.0
-    elev_deg: 10.0
-    azim_deg: 75.0
-  - t_sec: 54.0
-    target: origin
-    dist: 34.0
-    elev_deg: 20.0
-    azim_deg: 115.0
+  # Rig v6 Phase 2 proof: scale engulf pullback across the drawn
+  # rung radius band, 1.5 to 11 scene units (scale_journey_radii).
+  # Zoom 7.33x is that band ratio, so TON 618 ends at the same fill
+  # Gaia BH2 starts at. Continuous log cruise under the card-read
+  # dex cap.
+  shot:
+    preset: scale_engulf_pullback
+    hero: origin
+    hero_radius_units: 1.5
+    fill_frac: 0.58
+    zoom_ratio: 7.33
+    zoom_curve: log_exp_cruise
+    elev_start_deg: 20.0
+    elev_end_deg: 24.0
+    azim_start_deg: 35.0
+    orbit_deg: 86.4
+    foreground_element: Gaia BH2 shadow edge
 hud:
   format: five_cards_v1
   max_visible_labels: 4
@@ -86,8 +97,8 @@ hud:
     u_start: 0.0
     u_end: 0.16
     headline:
-    - The first shadow here is 137 km wide
-    - The last one eats a light-day
+    - TON 618 shadow spans
+    - 31 light-days
   - id: c2_beat
     preset: beat_card
     u_start: 0.21
@@ -96,6 +107,8 @@ hud:
     rows:
     - label: Mass
       value: about 8.9 Suns
+    - label: Jet
+      value: none drawn, dormant
   - id: c3_beat
     preset: beat_card
     u_start: 0.41000000000000003
@@ -104,6 +117,8 @@ hud:
     rows:
     - label: Mass
       value: 4.3 million Suns
+    - label: Jet
+      value: none drawn
   - id: c4_beat
     preset: beat_card
     u_start: 0.61
@@ -112,6 +127,8 @@ hud:
     rows:
     - label: Mass
       value: about 40 to 66 billion Suns
+    - label: Shadow
+      value: about 24 to 39 light-days
   - id: c5_ref
     preset: reference_end_card
     u_start: 0.82
@@ -130,4 +147,13 @@ score:
   loop_turnaround: true
 look:
   surface_style: observatory_physical
+  # Jets and dust torus only on the cited active rungs. Dormant
+  # rungs and Sagittarius A* draw neither (Rig v6 D6).
+  black_hole_jets:
+  - M87*
+  - TON 618
+  black_hole_dust_torus:
+  - M87*
+  - TON 618
+  black_hole_jets_citation: 'M87*: Event Horizon Telescope Collaboration 2019, ApJ 875, L6. TON 618: Shemmer et al. 2004, ApJ 614, L81; Ge et al. 2019, ApJ 871, 144.'
   bg_hex: '#05070B'

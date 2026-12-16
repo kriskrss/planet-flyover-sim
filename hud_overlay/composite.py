@@ -94,15 +94,63 @@ def tpdf_dither_rgb24(rgb_f32, seed: int = 0, amplitude_lsb: float = 4.0):
     return _np.clip(_np.round((arr + noise) * 255.0), 0, 255).astype(_np.uint8)
 
 
+def _streak_axis(excess, axis: int, tau_px: float):
+    """Exponential streak of a threshold-excess image along one axis.
+
+    FFT convolution with exp(-|x|/tau), normalized so a uniform field
+    passes through unchanged; wrap-around is negligible at frame size
+    because the kernel decays to ~0 well inside the frame.
+    """
+    n = excess.shape[axis]
+    x = _np.arange(n, dtype=_np.float64)
+    dist = _np.minimum(x, n - x)
+    kernel = _np.exp(-dist / max(float(tau_px), 1e-6))
+    kernel /= kernel.sum()
+    spec = _np.fft.rfft(excess, axis=axis)
+    kspec = _np.fft.rfft(kernel)
+    kspec = kspec.reshape(-1, 1, 1) if axis == 0 else kspec.reshape(1, -1, 1)
+    return _np.fft.irfft(spec * kspec, n=n, axis=axis)
+
+
+def apply_star_glare(rgb_f32, threshold: float = 0.85,
+                     strength: float = 0.35, length_px: float = 64.0):
+    """Four-point star streaks from pixels above threshold (Rig v6 P2).
+
+    Applied to the 3D base BEFORE HUD layers blend, so cards and
+    labels stay crisp: glare belongs to the scene, never to the text.
+    Awe films only; the schema and the five-card path enforce that.
+    strength 0 or no pixel above threshold returns the base unchanged.
+    """
+    arr = _np.asarray(rgb_f32, dtype=_np.float32)
+    if float(strength) <= 0.0:
+        return arr
+    excess = _np.clip(arr - float(threshold), 0.0, None).astype(_np.float64)
+    if not excess.any():
+        return arr
+    streaks = (_streak_axis(excess, axis=1, tau_px=length_px)
+               + _streak_axis(excess, axis=0, tau_px=length_px))
+    out = arr.astype(_np.float64) + float(strength) * streaks
+    return _np.clip(out, 0.0, 1.0).astype(_np.float32)
+
+
 def composite_layers_float(base_rgb_f32, layers,
-                           vignette_strength: float = DEFAULT_VIGNETTE_STRENGTH):
+                           vignette_strength: float = DEFAULT_VIGNETTE_STRENGTH,
+                           star_glare: dict | None = None):
     """Vignette the 3D base, then alpha-blend RGBA HUD layers, float32.
 
     base_rgb_f32 is HxWx3 in [0, 1] (16-bit PNG precision preserved
     via read_png_float). layers are PIL RGBA images at frame size.
     Returns HxWx3 float32 in [0, 1]; dither happens at rgb24 encode.
+    star_glare (awe films only) streaks the base before any HUD
+    layer blends; None, the default, is byte-identical to before.
     """
     out = apply_vignette(base_rgb_f32, vignette_strength).astype(_np.float32)
+    if star_glare:
+        out = apply_star_glare(
+            out,
+            threshold=float(star_glare.get("threshold", 0.85)),
+            strength=float(star_glare.get("strength", 0.35)),
+            length_px=float(star_glare.get("length_px", 64.0)))
     for layer in layers:
         hud = _np.asarray(layer.convert("RGBA"), dtype=_np.float32) / 255.0
         alpha = hud[..., 3:4]
@@ -917,6 +965,22 @@ def _composite_five_cards(args, spec) -> int:
     vignette_strength = float(getattr(
         getattr(spec, "look", None), "vignette_composite_strength",
         0.0) or 0.0)
+    # Rig v6 Phase 2 star glare: awe films only, streaks the 3D base
+    # before HUD layers blend. Schema enforces the awe declaration;
+    # re-check here so a hand-built spec object cannot skip it.
+    star_glare = None
+    _look = getattr(spec, "look", None)
+    if bool(getattr(_look, "star_glare", False)):
+        if not bool(getattr(getattr(spec, "packaging", None),
+                            "awe_film", False)):
+            raise ValueError(
+                "look.star_glare is awe films only: declare "
+                "packaging.awe_film: true or turn star_glare off")
+        star_glare = {
+            "threshold": float(getattr(_look, "star_glare_threshold", 0.85)),
+            "strength": float(getattr(_look, "star_glare_strength", 0.35)),
+            "length_px": float(getattr(_look, "star_glare_length_px", 64.0)),
+        }
 
     def overlay_for(frame_idx, t_sec):
         truth = frame_truth(truth_summary, truth_arrays, frame_idx, cards)
@@ -978,7 +1042,8 @@ def _composite_five_cards(args, spec) -> int:
             base_f = _base_float(png, width, height)
             frame_f = composite_layers_float(
                 base_f, overlay_for(frame_idx, t_sec),
-                vignette_strength=vignette_strength)
+                vignette_strength=vignette_strength,
+                star_glare=star_glare)
             out_png = dst_dir / png.name
             Image.fromarray(_np.clip(_np.round(frame_f * 255.0), 0, 255)
                             .astype(_np.uint8)).save(out_png)
@@ -1023,7 +1088,8 @@ def _composite_five_cards(args, spec) -> int:
             base_f = _base_float(png, width, height)
             frame_f = composite_layers_float(
                 base_f, overlay_for(idx, t_sec),
-                vignette_strength=vignette_strength)
+                vignette_strength=vignette_strength,
+                star_glare=star_glare)
             if idx in preview_idx:
                 Image.fromarray(
                     _np.clip(_np.round(frame_f * 255.0), 0, 255)

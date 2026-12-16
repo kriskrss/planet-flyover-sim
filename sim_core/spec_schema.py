@@ -14,6 +14,42 @@ from sim_core.shot_design import ANGULAR_CAP_DEG_S, compile_shot as _compile_sho
 
 _HEX_COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
+# Rig v6 Phase 2 (proposal Phase 2 + D2/D6): the Milky Way band is
+# opt-in with a hard peak-luma cap, star glare is awe films only, and
+# black-hole jets / dust torus exist only on the pinned active
+# objects. Dormant holes and Sgr A* never get cosmetic jets.
+MILKY_WAY_BAND_PEAK_LUMA_MAX = 0.045
+ACTIVE_JET_BLACK_HOLES = ("M87*", "TON 618")
+_JET_NAME_ALIASES = {
+    "m87*": "M87*",
+    "m87": "M87*",
+    "messier 87*": "M87*",
+    "ton 618": "TON 618",
+    "ton618": "TON 618",
+}
+
+
+def normalize_black_hole_name(name: str) -> str:
+    """Canonical pinned name for a black hole, alias-resolved."""
+    text = " ".join(str(name).strip().split())
+    return _JET_NAME_ALIASES.get(text.lower(), text)
+
+
+def check_active_jet_names(names: list[str], field: str) -> list[str]:
+    """Normalized jet/dust-torus names, or ValueError naming the guard."""
+    out: list[str] = []
+    for name in names or []:
+        canon = normalize_black_hole_name(name)
+        if canon not in ACTIVE_JET_BLACK_HOLES:
+            raise ValueError(
+                f"look.{field} names {name!r}: jets and dust torus are "
+                f"only allowed on the pinned active black holes "
+                f"{list(ACTIVE_JET_BLACK_HOLES)} (Rig v6 D6); dormant "
+                "black holes and Sgr A* get no jets")
+        if canon not in out:
+            out.append(canon)
+    return out
+
 
 class HookSpec(BaseModel):
     """Top-center hook lines and color."""
@@ -2097,6 +2133,26 @@ class LookSpec(BaseModel):
     bloom_halo_threshold: float = Field(default=0.9, gt=0.0)
     bloom_halo_strength: float = Field(default=0.35, ge=0.0)
     vignette_strength: float = Field(default=0.15, ge=0.0, le=0.6)
+    # Rig v6 Phase 2, all opt-in so existing films render unchanged.
+    # Milky Way band (D2): off by default, peak luma hard-capped.
+    milky_way_band: bool = False
+    milky_way_band_peak_luma: float = Field(
+        default=0.04, gt=0.0, le=MILKY_WAY_BAND_PEAK_LUMA_MAX)
+    milky_way_band_width_deg: float = Field(default=12.0, gt=0.0, le=45.0)
+    # Star glare: streaks applied to the 3D base before the HUD
+    # (hud_overlay.composite), awe films only. FilmSpec enforces the
+    # awe declaration; the parameters only shape the streaks.
+    star_glare: bool = False
+    star_glare_threshold: float = Field(default=0.85, ge=0.0, le=1.0)
+    star_glare_strength: float = Field(default=0.35, ge=0.0, le=2.0)
+    star_glare_length_px: float = Field(default=64.0, gt=0.0, le=512.0)
+    # Black-hole jets / dust torus (D6): names of pinned active
+    # objects only (M87*, TON 618), citation required for jets.
+    # Declared here, not on the actor, so the declaration rides the
+    # scene package look block to blender_kit.scene_runner.
+    black_hole_jets: list[str] = Field(default_factory=list)
+    black_hole_dust_torus: list[str] = Field(default_factory=list)
+    black_hole_jets_citation: str = ""
     bg_hex: str = "#05070B"
     # Explicit visual-craft occupancy waiver (line-art orbit systems
     # cannot meet the hero-disc floor); counted in gate metrics.
@@ -2116,6 +2172,16 @@ class LookSpec(BaseModel):
             self.bloom_strength = self.bloom_core_strength
         elif "bloom_strength" in fields:
             self.bloom_core_strength = self.bloom_strength
+        # Rig v6 Phase 2 guards (also mirrored in verify_claims for
+        # raw specs and in scene_runner for hand-edited packages).
+        self.black_hole_jets = check_active_jet_names(
+            self.black_hole_jets, "black_hole_jets")
+        self.black_hole_dust_torus = check_active_jet_names(
+            self.black_hole_dust_torus, "black_hole_dust_torus")
+        if self.black_hole_jets and not self.black_hole_jets_citation.strip():
+            raise ValueError(
+                "look.black_hole_jets needs look.black_hole_jets_citation: "
+                "jets are cited active-AGN physics, not decoration (D6)")
         return self
 
     @field_validator("bg_hex")
@@ -2345,6 +2411,9 @@ class PackagingSpec(BaseModel):
 
     title: str = ""
     topic_class: str = ""
+    # Rig v6 Phase 2: an awe film is declared, not inferred. It is
+    # the only class allowed look.star_glare.
+    awe_film: bool = False
     is_news_peg: bool = False
     peg_lag_hours: float | None = None
     series_id: str = ""
@@ -2538,6 +2607,16 @@ class FilmSpec(BaseModel):
         if v[0] <= 0 or v[1] <= 0:
             raise ValueError("resolution dimensions must be positive")
         return v
+
+    @model_validator(mode="after")
+    def check_phase2_look_guards(self) -> FilmSpec:
+        # Star glare is awe films only (Rig v6 Phase 2). The band
+        # luma cap and the jets active guard live on LookSpec.
+        if self.look.star_glare and not self.packaging.awe_film:
+            raise ValueError(
+                "look.star_glare is awe films only: declare "
+                "packaging.awe_film: true or turn star_glare off")
+        return self
 
     @model_validator(mode="after")
     def check_timeline_coverage(self) -> FilmSpec:

@@ -1,0 +1,156 @@
+schema_version: 3
+slug: milky-way-halo-to-andromeda
+template: composable
+mode: silent_sim
+duration_sec: 45.0
+fps: 30
+resolution:
+- 1080
+- 1920
+variants:
+- 30.0
+- 45.0
+packaging:
+  title: Milky Way Halo Reaches 950,000 Light-Years
+  topic_class: superlative_scale
+  is_news_peg: false
+  series_id: cosmic_address
+  script_contract: v6
+  hero_object: Milky Way
+  hero_number: 950000
+  comparison: false
+  time_compression:
+    factor: 1577880
+    disclosure: Time runs 1,577,880 times faster than real time.
+  claims:
+  - label: Milky Way halo edge display radius about 950,000 ly, virial definition
+    truth_key: milky_way_halo_display_radius_ly
+    expected: 950000.0
+    tol: 5000.0
+  - label: Milky Way virial radius about 936,000 ly
+    truth_key: milky_way_halo_virial_radius_ly
+    expected: 936069.0
+    tol: 10000.0
+  - label: Halo edge about 950,000 ly, measured range stated in record
+    truth_key: milky_way_halo_edge_radius_range_ly
+    expected: 950000.0
+    tol: 5000.0
+  - label: Stellar halo outer slope about 4.6 to 6
+    truth_key: stellar_halo_outer_slope_range
+    expected: 4.6
+    tol: 0.1
+  - label: Andromeda distance about 2,540,000 ly
+    truth_key: andromeda_distance_ly
+    expected: 2540000.0
+    tol: 10000.0
+  - label: Local Group members shown
+    truth_key: local_group_member_count
+    expected: 10.0
+    tol: 0.1
+hook_opening:
+  mode: payoff_frame_zero
+  trail_preroll_yr: 0.0
+loop:
+  seamless: false
+series_id: cosmic_address
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+  - t_sec: 0.0
+    rate_yr_per_sec: 0.05
+    label: SIM TIME
+  - t_sec: 45.0
+    rate_yr_per_sec: 0.05
+    label: SIM TIME
+actors:
+- id: local-group
+  kind: cosmic_structure
+  structure: local_group_field
+  scene_radius: 11.0
+  disclosure: Galaxy disks drawn tenfold enlarged against separations. Halo edge drawn at true radius against the Andromeda separation. Halo edge is the virial radius, not a surface. Stellar halo density falls steeply, outer slope 4.6 to 6.
+scale_map:
+  scheme: cosmic_zoom_v1
+  r_ref: 3.0
+  log_field_radius_au: 0.3
+  alpha: 1.0
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  # Rig v6 Phase 2 proof: home anchor widening from the disk to the
+  # halo edge and Andromeda. Hero radius is the drawn disk radius at
+  # scene_radius 11 with the disclosed tenfold disk exaggeration:
+  # sim_core.phase2_truth.halo_scene_radii(11) disk_radius_units.
+  # If the builder changes disk scale, update hero_radius_units from
+  # that dict, not by eye. Halo edge sits at 4.12 scene units and
+  # Andromeda at 11 scene units in the same scale.
+  shot:
+    preset: home_anchor_horizon_widening
+    hero: origin
+    hero_radius_units: 2.1654
+    fill_frac: 0.60
+    zoom_ratio: 5.0
+    elev_start_deg: 28.0
+    elev_end_deg: 34.0
+    azim_start_deg: -70.0
+    orbit_deg: 80.0
+    foreground_element: Milky Way disk edge
+hud:
+  format: five_cards_v1
+  max_visible_labels: 4
+  min_card_gap_sec: 1.8
+  cards:
+  - id: c1_hook
+    preset: hook_payoff_card
+    u_start: 0.0
+    u_end: 0.16
+    headline:
+    - Milky Way halo reaches
+    - 950,000 light-years out
+  - id: c2_beat
+    preset: beat_card
+    u_start: 0.21
+    u_end: 0.36
+    header: MILKY WAY DISK
+    rows:
+    - label: Width
+      value: 100,000 ly
+  - id: c3_beat
+    preset: beat_card
+    u_start: 0.41
+    u_end: 0.56
+    header: STELLAR HALO
+    rows:
+    - label: Outer falloff
+      value: slope 4.6 to 6
+    - label: Break radius
+      value: about 88,000 ly
+  - id: c4_beat
+    preset: beat_card
+    u_start: 0.61
+    u_end: 0.76
+    header: HALO EDGE
+    rows:
+    - label: Radius
+      value: about 950,000 ly
+    - label: Definition
+      value: virial radius
+  - id: c5_ref
+    preset: reference_end_card
+    u_start: 0.82
+    u_end: 0.98
+    header: MILKY WAY TO ANDROMEDA
+    rows:
+    - label: Disk
+      value: 100,000 ly wide
+    - label: Halo edge
+      value: about 950,000 ly out
+    - label: Andromeda
+      value: 2,540,000 ly away
+    takeaway: HALO EDGE IS A VIRIAL RADIUS
+score:
+  style: pedal_drone_swell
+  loop_turnaround: true
+look:
+  surface_style: observatory_physical
+  bg_hex: '#05070B'

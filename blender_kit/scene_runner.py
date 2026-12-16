@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import inspect
 import json
 import math
 import sys
@@ -75,6 +76,178 @@ SUN_FALLBACK_DIRECTION = (1.0, 0.0, 0.0)
 SUN_LIGHT_ENERGY = 3.0        # directional SUN, matches template lamps
 SUN_POINT_ENERGY = 2500.0     # point light at a drawn Sun body
 SUN_FILL_ENERGY = 0.06        # cold bounce fill, terminator stays dark
+
+# Rig v6 Phase 2 wiring. The runner stays zero-dependency (package
+# JSON in, no sim_core import), so the Phase 2 constants are mirrored
+# here and asserted equal to the schema's in tests. Schema and Gate
+# A2 enforce them first; the runner re-checks so a hand-edited
+# package cannot smuggle a bright band or cosmetic jets into a render.
+MILKY_WAY_BAND_PEAK_LUMA_MAX = 0.045
+MILKY_WAY_BAND_RADIUS_UNITS = 950.0   # behind the 900-unit HYG sphere
+ACTIVE_JET_BLACK_HOLES = ("M87*", "TON 618")
+_JET_NAME_ALIASES = {
+    "m87*": "M87*", "m87": "M87*", "messier 87*": "M87*",
+    "ton 618": "TON 618", "ton618": "TON 618",
+}
+# Warm galactic tint, linear RGB before luma normalization.
+_BAND_TINT_LINEAR = (1.0, 0.82, 0.62)
+
+
+def _normalize_bh_name(name: Any) -> str:
+    text = " ".join(str(name).strip().split())
+    return _JET_NAME_ALIASES.get(text.lower(), text)
+
+
+def _phase2_look_config(look_cfg: dict[str, Any]) -> dict[str, Any]:
+    """Validated Phase 2 look declarations from the package.
+
+    Defaults are all off/empty, so pre-Phase-2 packages render
+    unchanged. Raises ValueError on a cap or guard violation.
+    """
+    peak = float(look_cfg.get("milky_way_band_peak_luma", 0.04))
+    if not (0.0 < peak <= MILKY_WAY_BAND_PEAK_LUMA_MAX):
+        raise ValueError(
+            f"look.milky_way_band_peak_luma {peak:g} outside "
+            f"(0, {MILKY_WAY_BAND_PEAK_LUMA_MAX:g}] (Rig v6 D2 cap)")
+    jets = [_normalize_bh_name(n)
+            for n in look_cfg.get("black_hole_jets") or []]
+    dust = [_normalize_bh_name(n)
+            for n in look_cfg.get("black_hole_dust_torus") or []]
+    for field, names in (("black_hole_jets", jets),
+                         ("black_hole_dust_torus", dust)):
+        bad = [n for n in names if n not in ACTIVE_JET_BLACK_HOLES]
+        if bad:
+            raise ValueError(
+                f"look.{field} names {bad}: jets and dust torus are "
+                f"only allowed on the pinned active black holes "
+                f"{list(ACTIVE_JET_BLACK_HOLES)} (Rig v6 D6); dormant "
+                "black holes and Sgr A* get no jets")
+    if jets and not str(look_cfg.get("black_hole_jets_citation") or "").strip():
+        raise ValueError(
+            "look.black_hole_jets needs look.black_hole_jets_citation "
+            "(Rig v6 D6: cited, not decoration)")
+    return {
+        "milky_way_band": bool(look_cfg.get("milky_way_band", False)),
+        "milky_way_band_peak_luma": peak,
+        "milky_way_band_width_deg": float(
+            look_cfg.get("milky_way_band_width_deg", 12.0)),
+        "black_hole_jets": jets,
+        "black_hole_dust_torus": dust,
+    }
+
+
+def _band_emission_rgb(peak_luma: float) -> tuple[float, float, float]:
+    """Linear RGB whose Rec. 709 luma is exactly peak_luma.
+
+    The band shader multiplies this by a falloff in [0, 1], so the
+    rendered band peak luma can never exceed the declared cap.
+    """
+    r, g, b = _BAND_TINT_LINEAR
+    luma = 0.2126 * r + 0.7152 * g + 0.0722 * b
+    scale = float(peak_luma) / luma
+    return (r * scale, g * scale, b * scale)
+
+
+def _bh_builder_kwargs(builder: Any, rung_name: str,
+                       jets: list[str], dust: list[str]) -> dict[str, Any]:
+    """Explicit jets/dust kwargs for morphology.build_black_hole.
+
+    The declaration in look is the only switch: a rung gets jets or
+    a dust torus exactly when look names it (already restricted to
+    M87* / TON 618). Explicit False matters because the Phase 2
+    builder auto-enables both on active objects when the flag is
+    None; undeclared films must render as before. A declared jet
+    the builder cannot draw raises instead of silently dropping it.
+    """
+    want = {
+        "include_jets": _normalize_bh_name(rung_name) in jets,
+        "include_dust_torus": _normalize_bh_name(rung_name) in dust,
+    }
+    # Older/alternate builder spellings map onto the same switch.
+    aliases = {"include_jets": "jets", "include_dust_torus": "dust_torus"}
+    params = inspect.signature(builder).parameters
+    accepts_any = any(p.kind is inspect.Parameter.VAR_KEYWORD
+                      for p in params.values())
+    kwargs: dict[str, Any] = {}
+    for key, enabled in want.items():
+        if key in params:
+            kwargs[key] = enabled
+        elif aliases[key] in params:
+            kwargs[aliases[key]] = enabled
+        elif accepts_any:
+            kwargs[key] = enabled
+        elif enabled:
+            raise RuntimeError(
+                f"look declares {key} for {rung_name!r} but "
+                "morphology.build_black_hole does not accept it yet; "
+                "land the Phase 2 builder before enabling it in a spec")
+    if "object_id" in params:
+        # Bare pinned name, so the builder's own active guard checks
+        # the rung itself, not the aid-prefixed scene object name.
+        kwargs["object_id"] = str(rung_name)
+    return kwargs
+
+
+def _build_milky_way_band(peak_luma: float, width_deg: float) -> Any:
+    """Faint galactic band shell, opt-in only (Rig v6 Phase 2, D2).
+
+    Inside-out sphere behind the HYG starfield. Emission is the
+    luma-capped tint times exp(-(lat/width)^2) in object space, so
+    the peak sits on the galactic plane at exactly peak_luma and
+    falls off smoothly. Tilted so the band crosses the frame
+    diagonally instead of hugging the equator.
+    """
+    import bpy
+
+    bpy.ops.mesh.primitive_uv_sphere_add(
+        segments=64, ring_count=32,
+        radius=MILKY_WAY_BAND_RADIUS_UNITS, location=(0.0, 0.0, 0.0))
+    obj = bpy.context.active_object
+    obj.name = "MilkyWayBand"
+    obj.rotation_euler = (math.radians(63.0), 0.0, math.radians(24.0))
+    if hasattr(obj.data, "flip_normals"):
+        obj.data.flip_normals()
+
+    mat = bpy.data.materials.new("Mat_MilkyWayBand")
+    mat.use_nodes = True
+    if hasattr(mat, "use_backface_culling"):
+        mat.use_backface_culling = False
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    emit = nt.nodes.new("ShaderNodeEmission")
+    emit.name = "MilkyWayBandEmission"
+    r, g, b = _band_emission_rgb(peak_luma)
+    emit.inputs["Color"].default_value = (r, g, b, 1.0)
+    # falloff = exp(-(z / (R * sin(width)))^2) in object space.
+    coord = nt.nodes.new("ShaderNodeTexCoord")
+    sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+    nt.links.new(coord.outputs["Object"], sep.inputs["Vector"])
+    norm = nt.nodes.new("ShaderNodeMath")
+    norm.operation = "DIVIDE"
+    norm.inputs[1].default_value = (
+        MILKY_WAY_BAND_RADIUS_UNITS
+        * math.sin(math.radians(max(float(width_deg), 0.1))))
+    nt.links.new(sep.outputs["Z"], norm.inputs[0])
+    sq = nt.nodes.new("ShaderNodeMath")
+    sq.operation = "MULTIPLY"
+    nt.links.new(norm.outputs["Value"], sq.inputs[0])
+    nt.links.new(norm.outputs["Value"], sq.inputs[1])
+    neg = nt.nodes.new("ShaderNodeMath")
+    neg.operation = "MULTIPLY"
+    neg.inputs[1].default_value = -1.0
+    nt.links.new(sq.outputs["Value"], neg.inputs[0])
+    falloff = nt.nodes.new("ShaderNodeMath")
+    falloff.name = "MilkyWayBandFalloff"
+    falloff.operation = "POWER"
+    falloff.inputs[0].default_value = math.e
+    nt.links.new(neg.outputs["Value"], falloff.inputs[1])
+    nt.links.new(falloff.outputs["Value"], emit.inputs["Strength"])
+    nt.links.new(emit.outputs["Emission"], out.inputs["Surface"])
+    # Opaque emission: the shell replaces the world background, the
+    # HYG stars at 900 units stay in front of it.
+    obj.data.materials.append(mat)
+    return obj
 
 
 def _setup_look_compositor(scene: Any, look_cfg: dict[str, Any]) -> None:
@@ -369,6 +542,9 @@ def render_scene_package(
     n_frames = len(frames_meta)
 
     look_cfg = pkg.get("look", {})
+    # Phase 2 declarations validated before any geometry builds, so
+    # a guard violation fails the render instead of shipping.
+    phase2_cfg = _phase2_look_config(look_cfg)
     surface_style = str(look_cfg.get("surface_style", "observatory_physical"))
     tex_dir_str = pkg.get("textures_dir")
     tex_dir = Path(tex_dir_str) if tex_dir_str and Path(tex_dir_str).exists() else None
@@ -409,6 +585,12 @@ def render_scene_package(
                     subdivisions=1,
                 )
 
+    # Milky Way band is opt-in (D2); peak luma already cap-checked.
+    if phase2_cfg["milky_way_band"]:
+        _build_milky_way_band(
+            phase2_cfg["milky_way_band_peak_luma"],
+            phase2_cfg["milky_way_band_width_deg"])
+
     cam_settings = camera_settings_from_manifest(manifest, lens_mm)
     cam = create_camera(scene, clip_start=0.05, clip_end=2500.0, **cam_settings)
     fov_x_deg = float(cam_settings.get("fov_x_deg") or math.degrees(cam.data.angle_x))
@@ -424,6 +606,7 @@ def render_scene_package(
     # fallback point. start_f/end_f bound rung segment visibility.
     static_anchors: list[dict[str, Any]] = []
     sun_body_obj = None
+    bh_rungs_seen: set[str] = set()
 
     import bpy
 
@@ -600,11 +783,20 @@ def render_scene_package(
                             frac = r_i / max(n_rungs - 1, 1)
                             radius = 1.5 + 9.5 * frac
                         if ladder == "black_holes":
+                            bh_rungs_seen.add(_normalize_bh_name(r_name))
                             # Dormant Gaia holes have no bright disc.
                             dormant = str(r_name).startswith("Gaia BH")
+                            # Jets/dust torus only where look declares
+                            # them, which the Phase 2 guard already
+                            # restricted to M87* / TON 618 (D6).
+                            bh_kwargs = _bh_builder_kwargs(
+                                _morph.build_black_hole, str(r_name),
+                                phase2_cfg["black_hole_jets"],
+                                phase2_cfg["black_hole_dust_torus"])
                             _morph.build_black_hole(
                                 name=f"{aid}_{r_name}", rs_units=radius / 2.598,
-                                disc_strength=0.06 if dormant else 0.35, tilt_deg=72.0 - 2.0 * r_i)
+                                disc_strength=0.06 if dormant else 0.35, tilt_deg=72.0 - 2.0 * r_i,
+                                **bh_kwargs)
                         elif ladder == "stars":
                             teff = float(teffs[r_i]) if r_i < len(teffs) and teffs[r_i] else 5778.0
                             _morph.build_star(teff, name=f"{aid}_{r_name}", radius=radius)
@@ -861,6 +1053,15 @@ def render_scene_package(
                     material=vmat,
                 )
                 vector_tracks.append({"obj": aobj, "origin": orig_arr, "dir": dir_arr})
+
+    # Declared jets/dust for a rung this film never draws would
+    # silently render nothing; fail loud instead.
+    for _field in ("black_hole_jets", "black_hole_dust_torus"):
+        _missing = [n for n in phase2_cfg[_field] if n not in bh_rungs_seen]
+        if _missing:
+            raise RuntimeError(
+                f"look.{_field} declares {_missing} but no black_holes "
+                "ladder rung draws them in this package")
 
     # SunLight always present, drawn Sun or not (Rig v6 Phase 1).
     sun_light_obj, sun_fill_obj = _ensure_sun_lights(

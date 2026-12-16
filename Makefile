@@ -73,13 +73,16 @@ build: verify-spec verify-data bake score
 	@FRAMES_FLAG=""; \
 	if [ -d "$(OUT_DIR)/frames_comp" ]; then FRAMES_FLAG="--frames-dir $(OUT_DIR)/frames_comp"; fi; \
 	$(UV) run python -m verify.verify_film $(OUT_DIR)/master.mp4 --spec $(SPEC) $$FRAMES_FLAG --ig-mp4 $(OUT_DIR)/ig.mp4 --extract-dir $(OUT_DIR)/gate_frames
+	$(UV) run python -m verify.verify_pixel_gate $(OUT_DIR)/master.mp4 --spec $(SPEC)
 	@$(MAKE) --no-print-directory verify-hook SLUG=$(SLUG) $(if $(VARIANT),VARIANT=$(VARIANT),)
+	$(UV) run python -m tools.scratch_gc --slug $(SLUG) --apply
 
 verify:
 	@IG_FLAG=""; FRAMES_FLAG=""; \
 	if [ -f "$(OUT_DIR)/ig.mp4" ]; then IG_FLAG="--ig-mp4 $(OUT_DIR)/ig.mp4"; fi; \
 	if [ -d "$(OUT_DIR)/frames_comp" ]; then FRAMES_FLAG="--frames-dir $(OUT_DIR)/frames_comp"; fi; \
 	$(UV) run python -m verify.verify_film $(OUT_DIR)/master.mp4 --spec $(SPEC) $$IG_FLAG $$FRAMES_FLAG --extract-dir $(OUT_DIR)/gate_frames
+	$(UV) run python -m verify.verify_pixel_gate $(OUT_DIR)/master.mp4 --spec $(SPEC)
 	@$(MAKE) --no-print-directory verify-hook SLUG=$(SLUG) $(if $(VARIANT),VARIANT=$(VARIANT),)
 
 sync:

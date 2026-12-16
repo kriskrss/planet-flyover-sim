@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 
 from sim_core.constants import G_AU_YR_MSUN
+from tests.blender_env import require_blender_ok
 from sim_core.integrators import C_AU_PER_YR, PrimaryPhysics, orbital_elements
 from sim_core.particles import (
     DISCLOSURE_LINE,
@@ -280,7 +281,7 @@ def test_blender_particle_points_build(tmp_path: Path):
         text=True,
         timeout=600,
     )
-    assert proc.returncode == 0, proc.stdout[-2000:] + proc.stderr[-2000:]
+    require_blender_ok(proc, "Blender particles")
     assert "PARTICLE_BUILD_OK" in proc.stdout
 
 
@@ -406,6 +407,6 @@ def test_particle_swarm_end_to_end_bake_gate_a_and_scene_runner(tmp_path: Path):
         check=False,
         timeout=600,
     )
-    assert proc.returncode == 0, proc.stdout[-2000:] + proc.stderr[-2000:]
+    require_blender_ok(proc, "Blender particles")
     assert (out_dir / "frames_3d" / "frame_0000.png").exists()
     assert (out_dir / "frames_3d" / "frame_0001.png").exists()

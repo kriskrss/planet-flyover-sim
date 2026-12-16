@@ -406,11 +406,13 @@ def make_planet_pbr_material(
             dot.operation = "DOT_PRODUCT"
             nt.links.new(geo.outputs["Normal"], dot.inputs[0])
             nt.links.new(sun_xyz.outputs["Vector"], dot.inputs[1])
-            # dot > 0.12 (day) -> 0; dot < -0.18 (night) -> 1; smooth between.
+            # Terminator band from sim_core.stellar_color (Rig v5):
+            # night_side_factor softness 0.08, so dot >= 0.08 is day (0)
+            # and dot <= -0.08 is night (1), smooth between.
             night_mask = nt.nodes.new("ShaderNodeMapRange")
             night_mask.clamp = True
-            night_mask.inputs["From Min"].default_value = 0.12
-            night_mask.inputs["From Max"].default_value = -0.18
+            night_mask.inputs["From Min"].default_value = 0.08
+            night_mask.inputs["From Max"].default_value = -0.08
             night_mask.inputs["To Min"].default_value = 0.0
             night_mask.inputs["To Max"].default_value = 1.0
             nt.links.new(dot.outputs["Value"], night_mask.inputs["Value"])
@@ -1401,25 +1403,30 @@ def make_test_sphere_material() -> Any:
 
 
 def blackbody_rgb(teff_k: float) -> tuple[float, float, float]:
-    """Approximate blackbody tint (RGB, 0..1) for a star of the given
-    effective temperature, Tanner Helland's Planckian-locus fit,
-    clamped to 1500-12000 K. 3000 K reads orange-red, 5778 K warm
-    white, 10000 K blue-white."""
-    t = float(min(max(float(teff_k), 1500.0), 12000.0)) / 100.0
-    if t <= 66.0:
-        r = 255.0
-        g = 99.4708025861 * math.log(t) - 161.1195681661
-    else:
-        r = 329.698727446 * (t - 60.0) ** -0.1332047592
-        g = 288.1221695283 * (t - 60.0) ** -0.0755148492
-    if t >= 66.0:
-        bl = 255.0
-    elif t <= 19.0:
-        bl = 0.0
-    else:
-        bl = 138.5177312231 * math.log(t - 10.0) - 305.0447927307
-    clamp = lambda v: float(min(max(v, 0.0), 255.0) / 255.0)
-    return (clamp(r), clamp(g), clamp(bl))
+    """Blackbody tint from the single source, linear RGB in [0, 1].
+
+    Delegates to sim_core.stellar_color (Rig v5 Phase 1): the 1,200 to
+    45,000 K cap and its disclosure live there. 3000 K reads orange-red,
+    5778 K warm white, 10000 K blue-white. Linear RGB suits the
+    ShaderNodeEmission color input at the material boundary.
+    """
+    from sim_core.stellar_color import blackbody_linear_rgb
+
+    return blackbody_linear_rgb(teff_k)
+
+
+def night_side_mask(dot_normal_sun: float, softness: float = 0.08) -> float:
+    """Night-side mask for a surface point, from the terminator helper.
+
+    1 on the night side, 0 on the day side. Delegates to
+    sim_core.stellar_color.night_side_factor so the Blender node
+    thresholds and the CPU helper cannot drift.
+    """
+    from sim_core.stellar_color import night_side_factor
+
+    d = min(max(float(dot_normal_sun), -1.0), 1.0)
+    rest = (1.0 - d * d) ** 0.5
+    return night_side_factor((1.0, 0.0, 0.0), (d, rest, 0.0), softness=softness)
 
 
 def make_star_surface_material(

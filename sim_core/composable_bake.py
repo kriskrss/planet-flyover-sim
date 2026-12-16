@@ -1547,6 +1547,71 @@ def bake_composable_film(
             })
 
 
+    # Sky-dome readout (Rig v5): observer alt-az truth from baked
+    # heliocentric positions. Cards and claims read these arrays.
+    if getattr(spec, "sky_dome", None) is not None:
+        from datetime import datetime, timezone
+
+        from sim_core.sky_dome import heliocentric_to_alt_az
+
+        sd = spec.sky_dome
+        target_pos = phys_pos_map.get(sd.target.lower())
+        earth_pos = phys_pos_map.get("earth")
+        if target_pos is None or earth_pos is None:
+            raise ValueError(
+                f"sky_dome target {sd.target!r} needs baked positions for "
+                f"{sd.target!r} and 'Earth'; have {sorted(phys_pos_map)}")
+        jd_arr = tc["jd"] if "jd" in tc else None
+        alt = np.zeros(n_frames)
+        az = np.zeros(n_frames)
+        ra = np.zeros(n_frames)
+        dec = np.zeros(n_frames)
+        for i in range(n_frames):
+            if jd_arr is not None:
+                when = datetime.fromtimestamp(
+                    (float(jd_arr[i]) - 2440587.5) * 86400.0, tz=timezone.utc)
+            else:
+                when = datetime.fromtimestamp(
+                    float(t_sec[i]), tz=timezone.utc)
+            got = heliocentric_to_alt_az(
+                np.asarray(target_pos[i], dtype=float),
+                np.asarray(earth_pos[i], dtype=float),
+                float(sd.lat_deg), float(sd.lon_deg), when)
+            alt[i], az[i] = got["alt_deg"], got["az_deg"]
+            ra[i], dec[i] = got["ra_deg"], got["dec_deg"]
+        npz_payload["sky_alt_deg"] = alt
+        npz_payload["sky_az_deg"] = az
+        npz_payload["sky_ra_deg"] = ra
+        npz_payload["sky_dec_deg"] = dec
+        summary["sky_alt_first_deg"] = float(alt[0])
+        summary["sky_alt_last_deg"] = float(alt[-1])
+        summary["sky_target"] = sd.target
+
+    # Mission segment timing (Rig v5): validated segments drive the
+    # per-frame segment truth array the runner and cards read.
+    if getattr(spec, "mission_segments", None):
+        from sim_core.mission_segments import MissionSegment, validate_segments
+
+        segs = validate_segments(
+            [MissionSegment(label=s.label, color_hex=s.color_hex,
+                            t_end_sec=s.t_end_sec)
+             for s in spec.mission_segments],
+            duration_sec=float(spec.duration_sec))
+        idx = np.zeros(n_frames, dtype=np.int64)
+        for i, t in enumerate(t_sec):
+            for j, seg in enumerate(segs):
+                if seg.t_end_sec is not None and float(t) <= seg.t_end_sec:
+                    idx[i] = j
+                    break
+            else:
+                idx[i] = len(segs) - 1
+        npz_payload["mission_segment_index"] = idx
+        npz_payload["mission_segment_labels"] = np.asarray(
+            [s.label for s in segs])
+        summary["mission_segment_count"] = len(segs)
+        summary["mission_first_segment"] = segs[0].label
+        summary["mission_last_segment"] = segs[-1].label
+
     # Apply co-rotating frame transform when requested on v2 spec (A4 hooks in here)
     if spec.frame.kind == "corotating":
         if spec.frame.blend_start_sec is not None:

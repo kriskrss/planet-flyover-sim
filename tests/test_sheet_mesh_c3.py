@@ -9,6 +9,7 @@ import numpy as np
 from PIL import Image
 
 from blender_kit.sheet_mesh import build_uniform_sheet_grid, uv_warp_multi_well
+from tests.blender_env import require_blender_ok
 from sim_core.gravity_sheet import resolve_wells_at_frame
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -128,7 +129,7 @@ for palette, out_path in (("matte_grey", {str(matte_png)!r}), ("neon", {str(neon
         text=True,
         check=False,
     )
-    assert proc.returncode == 0, f"Blender C3 check failed:\n{proc.stdout}\n{proc.stderr}"
+    require_blender_ok(proc, "Blender C3 check")
     for p in (matte_png, neon_png):
         assert p.exists()
         arr = np.asarray(Image.open(p).convert("RGB"), dtype=np.float32)

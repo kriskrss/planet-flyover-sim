@@ -83,6 +83,9 @@ def test_keyframe_smart_previews_and_annotated_sheet(tmp_path: Path) -> None:
 
 
 def test_sharded_render_jobs2_and_sync_dry_run(tmp_path: Path) -> None:
+    from tests.blender_env import skip_without_metal_render
+
+    skip_without_metal_render()
     film_dir = REPO_ROOT / "films" / "the-gravity-sheet"
     src_manifest = json.loads((film_dir / "out" / "frame_manifest.json").read_text(encoding="utf-8"))
     sub_manifest = dict(src_manifest)

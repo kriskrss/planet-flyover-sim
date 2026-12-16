@@ -31,15 +31,22 @@ def _dir_stats(path: Path) -> tuple[int, int, float]:
 
 
 def scan(root: Path, max_age_hours: float = 72.0,
-         now: float | None = None) -> list[dict]:
-    """Candidate scratch dirs older than the window, largest first."""
+         now: float | None = None, slug: str | None = None) -> list[dict]:
+    """Candidate scratch dirs older than the window, largest first.
+
+    With slug set, only that film's out tree is scanned (build-end GC
+    scoped to the built film, Rig v5). Global purge stays manual.
+    """
     now = time.time() if now is None else now
     cutoff = now - max_age_hours * 3600.0
     found = []
     films = root / "films"
     if not films.is_dir():
         return found
-    for out in sorted(films.glob("*/out")):
+    outs = sorted(films.glob("*/out"))
+    if slug:
+        outs = [o for o in outs if o.parent.name == slug]
+    for out in outs:
         for cand in sorted(out.rglob("*")):
             if not cand.is_dir() or cand.name not in SCRATCH_DIRS:
                 continue
@@ -81,8 +88,10 @@ def main(argv=None) -> int:
     ap.add_argument("--max-age-hours", type=float, default=72.0)
     ap.add_argument("--apply", action="store_true",
                     help="actually delete (default is dry-run report only)")
+    ap.add_argument("--slug", default=None,
+                    help="only scan this film's out tree (build-end scope)")
     args = ap.parse_args(argv)
-    candidates = scan(args.root, args.max_age_hours)
+    candidates = scan(args.root, args.max_age_hours, slug=args.slug)
     report = {
         "dry_run": not args.apply,
         "max_age_hours": args.max_age_hours,

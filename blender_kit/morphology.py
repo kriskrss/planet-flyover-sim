@@ -48,26 +48,15 @@ def doppler_brightness(angle_rad: float, beta: float) -> float:
 
 
 def blackbody_rgb(teff_k: float) -> tuple[float, float, float]:
-    """Approximate blackbody color as linear-ish RGB in [0, 1].
+    """Blackbody color from the single source, linear RGB in [0, 1].
 
-    Tanner Helland Planckian fit, clamped to 1000..40000 K. 2400 K is
-    deep crimson, 5778 K solar gold-white, 9940 K Sirius blue-white.
+    Delegates to sim_core.stellar_color (Rig v5 Phase 1): the 1,200 to
+    45,000 K cap and its disclosure live there. 2400 K is deep crimson,
+    5778 K solar gold-white, 9940 K Sirius blue-white.
     """
-    t = min(40000.0, max(1000.0, float(teff_k))) / 100.0
-    if t <= 66.0:
-        r = 255.0
-        g = 99.4708025861 * math.log(t) - 161.1195681661
-    else:
-        r = 329.698727446 * ((t - 60.0) ** -0.1332047592)
-        g = 288.1221695283 * ((t - 60.0) ** -0.0755148492)
-    if t >= 66.0:
-        b = 255.0
-    elif t <= 19.0:
-        b = 0.0
-    else:
-        b = 138.5177312231 * math.log(t - 10.0) - 305.0447927307
-    clamp = lambda v: min(1.0, max(0.0, v / 255.0))
-    return (clamp(r), clamp(g), clamp(b))
+    from sim_core.stellar_color import blackbody_linear_rgb
+
+    return blackbody_linear_rgb(teff_k)
 
 
 def spiral_points(n_points: int, radius: float, arms: int = 2,

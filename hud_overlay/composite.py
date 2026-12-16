@@ -567,11 +567,76 @@ def encode_master_pipe(frame_images, audio_wav, out_mp4, fps=30, width=1080, hei
     return out_path
 
 
+_PHRASE_CACHE: dict[str, list] = {}
+
+
+def _load_phrases_for(spec: Any, args: Any) -> list:
+    """Phrase sidecar for a narrated film: captions.json beside the spec."""
+    spec_path = getattr(args, "spec", None)
+    key = str(spec_path) if spec_path else getattr(spec, "slug", "?")
+    if key in _PHRASE_CACHE:
+        return _PHRASE_CACHE[key]
+    phrases: list = []
+    candidates = []
+    if spec_path:
+        candidates.append(Path(spec_path).parent / "captions.json")
+    out_dir = getattr(args, "out", None)
+    if out_dir:
+        candidates.append(Path(out_dir) / "captions.json")
+    for cand in candidates:
+        if cand.exists():
+            from hud_overlay.phrase_captions import load_phrases, validate_mode
+
+            validate_mode(str(getattr(spec, "mode", "silent_sim")))
+            phrases = load_phrases(cand)
+            break
+    _PHRASE_CACHE[key] = phrases
+    return phrases
+
+
+def _phrase_caption_layers(phrases: list, spec: Any, cards: list, t_sec: float,
+                           frame_idx: int, width: int, height: int) -> list:
+    """Draw the active phrase pill, collision-solved against cards.
+
+    Returns [] when no phrase is active or no clear slot exists (the
+    phrase is dropped, never drawn over a card).
+    """
+    from hud_overlay.five_cards import active_card, card_box
+    from hud_overlay.phrase_captions import active_phrase, place_caption
+
+    if not phrases:
+        return []
+    active = active_phrase(phrases, float(t_sec))
+    if active is None:
+        return []
+    boxes = []
+    card = active_card(cards, float(t_sec), float(spec.duration_sec))
+    if card is not None:
+        boxes.append(card_box(card, {}, size=(width, height)))
+    placed = place_caption(boxes, width=width, height=height)
+    if placed is None:
+        return []
+    from PIL import ImageDraw
+
+    from hud_overlay.five_cards import _load_font
+
+    layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(layer)
+    x0, y0, x1, y1 = placed
+    draw.rounded_rectangle([x0, y0, x1, y1], radius=16,
+                           fill=(8, 12, 20, 200), outline=(76, 201, 240, 140), width=2)
+    font = _load_font(30)
+    tw = draw.textlength(active["text"], font=font)
+    draw.text((x0 + (x1 - x0 - tw) / 2, y0 + (y1 - y0) / 2 - 16),
+              active["text"], font=font, fill=(244, 247, 250, 255))
+    return [layer]
+
+
 def _composite_five_cards(args, spec) -> int:
     """Five-card sparse HUD path (Rig v3 Phase 1). Direct pipe, no PNGs."""
     from hud_overlay.five_cards import (
         active_card, card_alpha, frame_truth, render_card_image,
-        render_labels_image, validate_card_truth,
+        render_labels_image, sparkline_layer, validate_card_truth,
     )
 
     width, height = spec.resolution
@@ -599,6 +664,8 @@ def _composite_five_cards(args, spec) -> int:
         anchors_path = fallback if fallback.exists() else None
     if anchors_path is not None and Path(anchors_path).exists():
         anchors_frames = load_screen_anchors(anchors_path).get("frames", [])
+    phrases = (_load_phrases_for(spec, args)
+               if getattr(spec, "mode", "silent_sim") == "narrated_sim" else [])
     home_pin = dict(getattr(spec.hud, "home_pin", {}) or {})
     show_labels = bool(getattr(spec.hud, "show_labels", True))
     max_labels = min(5, int(getattr(spec.hud, "max_visible_labels", 5)))
@@ -620,6 +687,18 @@ def _composite_five_cards(args, spec) -> int:
                 a = overlay.split()[3].point(lambda v: int(v * alpha))
                 overlay.putalpha(a)
             layers.append(overlay)
+            spark = getattr(spec.hud, "sparkline", None)
+            if spark is not None and cards.index(card) == int(spark.card_index):
+                layers.append(sparkline_layer(
+                    card, spark.model_dump(), truth_arrays, frame_idx,
+                    size=(width, height),
+                    total_frames=int(round(float(spec.duration_sec)
+                                           * float(spec.fps)))))
+        # Phrase captions: narrated exceptions only (Rig v5). Silent
+        # films never reach this branch.
+        if phrases:
+            layers.extend(_phrase_caption_layers(phrases, spec, cards, t_sec,
+                                                 frame_idx, width, height))
         return layers
 
     if args.preview:
@@ -682,6 +761,10 @@ def _composite_five_cards(args, spec) -> int:
     else:
         encode_ig_mp4(master_mp4=master_mp4, out_ig_mp4=ig_mp4,
                       duration_sec=spec.duration_sec)
+    if phrases:
+        from hud_overlay.phrase_captions import to_srt
+
+        (args.out / "captions.srt").write_text(to_srt(phrases), encoding="utf-8")
     print(f"Encoded {master_mp4} and {ig_mp4}")
     return 0
 

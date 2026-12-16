@@ -546,6 +546,8 @@ def generate_score(
     warmth: bool = False,
     sync_events: list[float] | None = None,
     loop_turnaround: bool = False,
+    swell_params: Any = None,
+    swell_peak_sec: float | None = None,
 ) -> Path:
     """Render an original minimalist piano + warm organ pad (+ optional pulse tick) 48 kHz WAV.
 
@@ -679,6 +681,10 @@ def generate_score(
     if reverb:
         mixed = apply_hall_reverb(mixed)
 
+    if swell_params is not None:
+        peak = float(swell_peak_sec) if swell_peak_sec is not None else 0.82 * float(duration_sec)
+        mixed = apply_slow_swell(mixed, float(duration_sec), peak, swell_params)
+
     # Clean loop-friendly fade-in (25 ms) and fade-out (100 ms) so there are zero edge clicks.
     fade_in = min(int(0.025 * SAMPLE_RATE), target_samples // 8)
     fade_out = min(int(0.100 * SAMPLE_RATE), target_samples // 4)
@@ -696,6 +702,80 @@ def generate_score(
 
     sf.write(out_path, mixed, SAMPLE_RATE, subtype="PCM_24")
     return out_path
+
+
+def apply_slow_swell(
+    audio: np.ndarray,
+    duration_sec: float,
+    t_peak_sec: float,
+    params: Any,
+    sample_rate: int = SAMPLE_RATE,
+) -> np.ndarray:
+    """Apply the slow-swell envelope, filter sweep, and loop-tail fold.
+
+    Uses audio_kit/slow_swell.py helpers (Rig v5 Phase 1 wiring). The
+    envelope rides the mix, a one-pole lowpass sweeps from
+    cutoff_start_hz to cutoff_peak_hz, and the reverb tail folds onto
+    the start so the score loops without an amplitude notch.
+    """
+    from audio_kit.slow_swell import circular_loop_fold, cutoff_hz, swell_envelope
+
+    x = np.asarray(audio, dtype=np.float64)
+    if x.ndim == 1:
+        x = np.column_stack([x, x])
+    n = len(x)
+    t = np.arange(n, dtype=np.float64) / float(sample_rate)
+    env = swell_envelope(t, float(duration_sec), float(t_peak_sec))
+    cut = cutoff_hz(t, float(duration_sec), float(t_peak_sec), params)
+    alpha = 1.0 - np.exp(-2.0 * math.pi * cut / float(sample_rate))
+    out = np.zeros_like(x)
+    block = 1024
+    for ch in range(x.shape[1]):
+        col = x[:, ch] * env
+        y = np.zeros(n, dtype=np.float64)
+        acc = 0.0
+        for s in range(0, n, block):
+            e = min(n, s + block)
+            a = float(alpha[min(e - 1, n - 1)])
+            seg = col[s:e]
+            # One-pole recursion inside the block (short, vector tail).
+            for i in range(len(seg)):
+                acc += a * (seg[i] - acc)
+                y[s + i] = acc
+        out[:, ch] = y
+    # Loop-tail fold: extend with a decaying echo of the ending, then
+    # fold the tail onto the opening (no end fade, no notch).
+    tail = int(round(float(params.reverb_decay_sec) * sample_rate))
+    if 0 < tail < n:
+        decay = np.exp(-np.arange(tail, dtype=np.float64) / float(sample_rate) / 1.0)
+        for ch in range(out.shape[1]):
+            ext = np.concatenate([out[:, ch], out[-tail:, ch] * decay])
+            out[:, ch] = circular_loop_fold(ext, sample_rate,
+                                            float(duration_sec),
+                                            float(params.reverb_decay_sec))
+    return out
+
+
+def swell_params_from_spec(spec: Any) -> tuple[Any, float] | None:
+    """(SwellParams, t_peak_sec) from a loaded spec, or None.
+
+    None means the spec declares no swell block and the score keeps
+    the current behaviour exactly (Rig v5 D3 default).
+    """
+    swell = getattr(getattr(spec, "score", None), "swell", None)
+    if swell is None:
+        return None
+    from audio_kit.slow_swell import SwellParams
+
+    params = SwellParams(
+        texture=str(swell.texture),
+        pulse_tick=bool(swell.pulse_tick),
+        cutoff_start_hz=float(swell.cutoff_start_hz),
+        cutoff_peak_hz=float(swell.cutoff_peak_hz),
+        reverb_decay_sec=float(swell.reverb_decay_sec),
+        target_lufs=float(swell.target_lufs),
+    ).validate()
+    return params, float(swell.peak_u) * float(spec.duration_sec)
 
 
 def _read_truth_events(spec_path: Path | str) -> list[float]:
@@ -752,6 +832,7 @@ def generate_score_from_spec(
             if not deduped or abs(t_ev - deduped[-1]) > 1e-6:
                 deduped.append(t_ev)
         sync_list = deduped
+    swell = swell_params_from_spec(spec)
     return generate_score(
         out_wav=out_wav,
         duration_sec=spec.duration_sec,
@@ -767,6 +848,8 @@ def generate_score_from_spec(
         warmth=spec.score.warmth,
         sync_events=sync_list,
         loop_turnaround=spec.score.loop_turnaround,
+        swell_params=swell[0] if swell else None,
+        swell_peak_sec=swell[1] if swell else None,
     )
 
 

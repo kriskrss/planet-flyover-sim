@@ -419,6 +419,45 @@ def render_card_image(card: dict, truth: dict, size: tuple[int, int] = (1080, 19
     return image
 
 
+def sparkline_layer(card: dict, sparkline: dict, arrays: dict,
+                    frame_idx: int, size: tuple[int, int] = (1080, 1920),
+                    total_frames: int | None = None) -> Image.Image:
+    """Full-frame layer with the sparkline inside the host card box.
+
+    The trace comes from the truth array named by sparkline[truth_key].
+    Per-frame arrays take the cursor at frame_idx; shorter traces
+    (a ladder's rung sizes) map the frame onto the trace in order.
+    Raises when the key is missing so Gate A2 has something to check.
+    """
+    from hud_overlay.sparkline import render_sparkline
+
+    key = str(sparkline.get("truth_key") or "")
+    values = (arrays or {}).get(key)
+    if values is None and "." in key:
+        values = (arrays or {}).get(key.rsplit(".", 1)[-1])
+    if values is None:
+        raise ValueError(f"sparkline truth key {key!r} missing from truth arrays")
+    import numpy as _np
+
+    vals = _np.asarray(values, dtype=float)
+    if vals.ndim > 1:
+        vals = vals[:, 0]
+    cursor = int(frame_idx)
+    if total_frames and len(vals) != int(total_frames) and len(vals) > 1:
+        cursor = int(round(int(frame_idx) / max(int(total_frames) - 1, 1)
+                           * (len(vals) - 1)))
+    cursor = min(max(cursor, 0), len(vals) - 1)
+    height_px = int(sparkline.get("height_px", 96))
+    box = card_box(card, {}, size=size)
+    width_px = max(120, int(box[2] - box[0] - 68 * (size[0] / 1080.0)))
+    spark = render_sparkline(vals, cursor, size=(width_px, height_px))
+    layer = Image.new("RGBA", (int(size[0]), int(size[1])), (0, 0, 0, 0))
+    x = int(box[0] + 34 * (size[0] / 1080.0))
+    y = int(box[3] - height_px - 18 * (size[0] / 1080.0))
+    layer.alpha_composite(spark, (x, max(int(box[1]) + 8, y)))
+    return layer
+
+
 # --- Tracked labels, home pin, live counters (production craft) ---
 
 MAX_FIVE_CARD_LABELS = 5

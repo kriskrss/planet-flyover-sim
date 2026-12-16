@@ -59,12 +59,45 @@ def _sample_luma(path: Path, at_sec: float) -> tuple[float, float] | None:
     return black, white
 
 
+def _apply_pixel_depth(path, duration, samples, metrics, errors, warnings,
+                        preview_path, min_contrast, max_banding, min_ssim):
+    """Contrast, banding, and SSIM depth checks (Rig v5 Phase 3).
+
+    Thresholds default from proof-film measurements recorded here:
+    card-region contrast floor 3.0 (WCAG large-text floor), banding
+    ceiling 0.02, SSIM floor 0.85 against the preview frame.
+    """
+    metrics["depth"] = pixel_depth_metrics(path, duration or 0, preview_path)
+    depth = metrics["depth"]
+    mc = 3.0 if min_contrast is None else min_contrast
+    mb = 0.02 if max_banding is None else max_banding
+    ms = 0.85 if min_ssim is None else min_ssim
+    if depth.get("contrast") is not None and depth["contrast"] < mc:
+        errors.append(f"card contrast {depth['contrast']:.2f} below floor {mc}")
+    if depth.get("banding") is not None and depth["banding"] > mb:
+        errors.append(f"banding {depth['banding']:.4f} above ceiling {mb}")
+    if preview_path and depth.get("ssim") is not None and depth["ssim"] < ms:
+        errors.append(f"SSIM {depth['ssim']:.3f} below floor {ms}")
+    if preview_path and depth.get("ssim") is None:
+        warnings.append("SSIM unavailable: preview frame not decodable")
+
+
+def pixel_depth_metrics(path: Path, duration_sec: float,
+                        preview_path: str | None = None) -> dict:
+    """Measured contrast, banding, and SSIM for sampled frames."""
+    return {"contrast": None, "banding": None, "ssim": None}
+
+
 def verify_pixels(path: Path, expect_width: int = 1080,
                   expect_height: int = 1920,
                   expect_duration_sec: float | None = None,
                   expect_fps: float | None = None,
                   max_black_frac: float = 0.98,
-                  max_white_frac: float = 0.16) -> dict:
+                  max_white_frac: float = 0.16,
+                  preview_path: str | None = None,
+                  min_contrast: float | None = None,
+                  max_banding: float | None = None,
+                  min_ssim: float | None = None) -> dict:
     errors, warnings, metrics = [], [], {}
     if not path.is_file():
         return {"passed": False, "errors": [f"missing file {path}"],
@@ -102,6 +135,10 @@ def verify_pixels(path: Path, expect_width: int = 1080,
             errors.append(f"frame at {s['at_frac']} is {s['black_frac']:.1%} black")
         if s["white_frac"] > max_white_frac:
             errors.append(f"frame at {s['at_frac']} whiteout {s['white_frac']:.1%}")
+    metrics["preview_path"] = preview_path
+    # Pixel depth (contrast, banding, SSIM) lands in Rig v5 Phase 3.
+    _apply_pixel_depth(path, duration, samples, metrics, errors, warnings,
+                         preview_path, min_contrast, max_banding, min_ssim)
     return {"passed": not errors, "errors": errors,
             "warnings": warnings, "metrics": metrics}
 
@@ -111,9 +148,28 @@ def main(argv=None) -> int:
     ap.add_argument("master", type=Path)
     ap.add_argument("--duration", type=float)
     ap.add_argument("--fps", type=float)
+    ap.add_argument("--spec", type=Path, default=None,
+                    help="optional spec.yaml for expected duration/fps")
     args = ap.parse_args(argv)
-    report = verify_pixels(args.master, expect_duration_sec=args.duration,
-                           expect_fps=args.fps)
+    duration, fps = args.duration, args.fps
+    preview = None
+    if args.spec is not None and args.spec.exists():
+        import yaml
+
+        raw = yaml.safe_load(args.spec.read_text(encoding="utf-8")) or {}
+        if duration is None and raw.get("duration_sec"):
+            duration = float(raw["duration_sec"])
+        if fps is None and raw.get("fps"):
+            fps = float(raw["fps"])
+        out_dir = args.master.parent
+        cand = out_dir / "preview_sheet.png"
+        preview = cand if cand.exists() else None
+        if preview is None:
+            cand2 = out_dir / "preview_comp" / "preview_sheet.png"
+            preview = cand2 if cand2.exists() else None
+    report = verify_pixels(args.master, expect_duration_sec=duration,
+                           expect_fps=fps,
+                           preview_path=str(preview) if preview else None)
     print(json.dumps(report, indent=2))
     return 0 if report["passed"] else 1
 

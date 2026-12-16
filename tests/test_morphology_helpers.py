@@ -58,9 +58,9 @@ def test_blackbody_rgb_classes():
     assert sirius[2] == 1.0 and sirius[2] > sirius[0]
     # Sun sits between.
     assert cool[2] < sun[2] < sirius[2] or sun[2] <= sirius[2]
-    # Clamped outside the fit range, never crashes.
-    assert blackbody_rgb(100.0) == blackbody_rgb(1000.0)
-    assert blackbody_rgb(90000.0) == blackbody_rgb(40000.0)
+    # Clamped to the single-source cap (1,200 to 45,000 K, Rig v5).
+    assert blackbody_rgb(100.0) == blackbody_rgb(1200.0)
+    assert blackbody_rgb(90000.0) == blackbody_rgb(45000.0)
 
 
 def test_shadow_factor():

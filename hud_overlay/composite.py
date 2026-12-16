@@ -582,7 +582,7 @@ def _composite_five_cards(args, spec) -> int:
         truth_summary = json.loads(summary_path.read_text(encoding="utf-8"))
     # Live counters: per-frame truth arrays overlay the summary.
     truth_arrays = {}
-    truth_path = getattr(args, "truth", None)
+    truth_path = getattr(args, "truth", None) or (args.out / "truth_frames.npz")
     if truth_path is not None and Path(truth_path).exists():
         with _np.load(truth_path) as _z:
             for _k in _z.files:

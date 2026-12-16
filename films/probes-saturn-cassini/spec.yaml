@@ -1,0 +1,137 @@
+schema_version: 3
+slug: probes-saturn-cassini
+template: composable
+mode: silent_sim
+duration_sec: 45.0
+fps: 30
+resolution:
+- 1080
+- 1920
+packaging:
+  title: Cassini Dove Through the Rings at Last
+  topic_class: franchise_episode
+  is_news_peg: false
+  series_id: planet_probes
+  claims:
+  - label: Mission segments in this cut
+    truth_key: mission_segment_count
+    expected: 3.0
+    tol: 0.0
+hook_opening:
+  mode: payoff_frame_zero
+  trail_preroll_yr: 1.0
+loop:
+  seamless: false
+series_id: planet_probes
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+  - t_sec: 0.0
+    rate_yr_per_sec: 0.05
+    label: SIM TIME
+  - t_sec: 45.0
+    rate_yr_per_sec: 0.05
+    label: SIM TIME
+actors:
+- id: sys
+  kind: trajectory_bodies
+  trails: true
+  bodies:
+  - name: Saturn
+    semi_major_au: 9.537
+    eccentricity: 0.054
+    m0_deg: 40.0
+    radius_units: 1.2
+    color_hex: '#EAD6A6'
+  - name: Cassini
+    semi_major_au: 9.537
+    eccentricity: 0.02
+    m0_deg: 120.0
+    radius_units: 0.2
+    color_hex: '#FFD166'
+scale_map:
+  scheme: solar_system_log_v1
+  inner_scale: 3.0
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  keyframes:
+  - t_sec: 0.0
+    target: origin
+    dist: 30.0
+    elev_deg: 20.0
+    azim_deg: -40.0
+  - t_sec: 22.5
+    target: origin
+    dist: 36.0
+    elev_deg: 14.0
+    azim_deg: 0.0
+  - t_sec: 45.0
+    target: origin
+    dist: 32.0
+    elev_deg: 24.0
+    azim_deg: 40.0
+hud:
+  format: five_cards_v1
+  max_visible_labels: 4
+  min_card_gap_sec: 1.8
+  cards:
+  - id: c1_hook
+    preset: hook_payoff_card
+    u_start: 0.0
+    u_end: 0.16
+    headline:
+    - A spacecraft ends by diving
+    - through the rings it mapped
+  - id: c2_beat
+    preset: beat_card
+    u_start: 0.21
+    u_end: 0.36
+    header: CRUISE
+    rows:
+    - label: Segments
+      truth_key: mission_segment_count
+      fmt: '{:.0f}'
+  - id: c3_beat
+    preset: beat_card
+    u_start: 0.41
+    u_end: 0.56
+    header: TOUR
+    rows:
+    - label: Now in
+      value: segment tour
+  - id: c4_beat
+    preset: beat_card
+    u_start: 0.61
+    u_end: 0.76
+    header: GRAND FINALE
+    rows:
+    - label: Finale
+      value: ring dive
+  - id: c5_ref
+    preset: reference_end_card
+    u_start: 0.82
+    u_end: 0.98
+    header: CASSINI AT SATURN
+    rows:
+    - label: Segments
+      truth_key: mission_segment_count
+      fmt: '{:.0f}'
+    takeaway: MISSION SEGMENTS DRIVE THIS CUT
+score:
+  style: pedal_drone_swell
+  loop_turnaround: true
+look:
+  surface_style: observatory_physical
+  bg_hex: '#05070B'
+mission_segments:
+- label: CRUISE
+  color_hex: '#4CC9F0'
+  t_end_sec: 15.0
+- label: TOUR
+  color_hex: '#A8E6CF'
+  t_end_sec: 30.0
+- label: GRAND FINALE
+  color_hex: '#FFD27D'
+  t_end_sec: 45.0

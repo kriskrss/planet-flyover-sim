@@ -1,0 +1,127 @@
+schema_version: 3
+slug: sky-eclipse-track
+template: composable
+mode: silent_sim
+duration_sec: 45.0
+fps: 30
+resolution:
+- 1080
+- 1920
+packaging:
+  title: The Moon Shadow Races Across the Land
+  topic_class: franchise_episode
+  is_news_peg: false
+  series_id: sky_this_month
+  claims:
+  - label: Totality path about 217 km wide
+    truth_key: eclipse_cone_path_width_km
+    expected: 217.23852444863678
+    tol: 2.0
+  - label: Moon altitude at first frame
+    truth_key: sky_alt_first_deg
+    expected: 59.82527963096831
+    tol: 0.5
+hook_opening:
+  mode: payoff_frame_zero
+  trail_preroll_yr: 1.0
+loop:
+  seamless: false
+series_id: sky_this_month
+timeline:
+  kind: calendar_utc
+  start_yr: 2024.0
+  start_utc: '2024-04-08T17:00:00'
+  end_utc: '2024-04-08T20:00:00'
+  label: APR 8 2024
+actors:
+- id: sol
+  kind: ephemeris_bodies
+  bodies:
+  - Sun
+  - Earth
+  - Moon
+  kernel: de421
+- id: cone
+  kind: eclipse
+  moon_distance_km: 356500.0
+scale_map:
+  scheme: solar_system_log_v1
+  inner_scale: 3.0
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  keyframes:
+  - t_sec: 0.0
+    target: origin
+    dist: 30.0
+    elev_deg: 20.0
+    azim_deg: -40.0
+  - t_sec: 22.5
+    target: origin
+    dist: 36.0
+    elev_deg: 14.0
+    azim_deg: 0.0
+  - t_sec: 45.0
+    target: origin
+    dist: 32.0
+    elev_deg: 24.0
+    azim_deg: 40.0
+hud:
+  format: five_cards_v1
+  max_visible_labels: 4
+  min_card_gap_sec: 1.8
+  cards:
+  - id: c1_hook
+    preset: hook_payoff_card
+    u_start: 0.0
+    u_end: 0.16
+    headline:
+    - For a few minutes the day
+    - turns dark at noon
+  - id: c2_beat
+    preset: beat_card
+    u_start: 0.21
+    u_end: 0.36
+    header: UMBRA
+    rows:
+    - label: Umbra km wide
+      truth_key: eclipse_cone_path_width_km
+      fmt: '{:,.0f}'
+  - id: c3_beat
+    preset: beat_card
+    u_start: 0.41
+    u_end: 0.56
+    header: SKY
+    rows:
+    - label: Moon alt deg
+      truth_key: sky_alt_first_deg
+      fmt: '{:.1f}'
+  - id: c4_beat
+    preset: beat_card
+    u_start: 0.61
+    u_end: 0.76
+    header: TOTAL
+    rows:
+    - label: Path km
+      truth_key: eclipse_cone_path_width_km
+      fmt: '{:,.0f}'
+  - id: c5_ref
+    preset: reference_end_card
+    u_start: 0.82
+    u_end: 0.98
+    header: ECLIPSE MODEL
+    rows:
+    - label: Umbra km
+      truth_key: eclipse_cone_path_width_km
+      fmt: '{:,.0f}'
+    takeaway: CONE MODEL, NOT BESSELIAN
+score:
+  style: pedal_drone_swell
+  loop_turnaround: true
+look:
+  surface_style: observatory_physical
+  bg_hex: '#05070B'
+sky_dome:
+  target: Moon
+  lat_deg: 39.0
+  lon_deg: -98.0

@@ -56,9 +56,38 @@ def wedge_sphere_points(radius: float, wedge_deg: float,
     return np.array(pts)
 
 
+def _cut_wedge(obj, wedge_deg: float) -> None:
+    """Delete faces whose centre sits inside the wedge sector.
+
+    The sector is centred on +x with total angle wedge_deg, matching
+    wedge_sphere_points. Cut faces leave the layer stack open so the
+    shells underneath read as a cutaway (Rig v5 Phase 3).
+    """
+    import bmesh
+
+    half = math.radians(wedge_deg) / 2.0
+    mesh = obj.data
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    doomed = []
+    for face in bm.faces:
+        c = face.calc_center_median()
+        if abs(math.atan2(c.y, c.x)) < half and c.length > 1e-9:
+            doomed.append(face)
+    bmesh.ops.delete(bm, geom=doomed, context="FACES")
+    bm.to_mesh(mesh)
+    bm.free()
+    mesh.update()
+
+
 def build_interior_cutaway(model, radius_units: float = 6.0,
                            wedge_deg: float = 105.0, name: str = "interior"):
-    """Concentric layer spheres, outer layers wedge-cut toward +x."""
+    """Concentric layer spheres with a wedge cut toward +x (Rig v5).
+
+    Every layer loses the same sector, so the stack reads as one
+    cutaway instead of nested closed balls. Layer colours and the
+    declared display scaling stay as the model declares.
+    """
     bpy = _require_bpy()
     objects = []
     for layer in model.layers:
@@ -66,6 +95,8 @@ def build_interior_cutaway(model, radius_units: float = 6.0,
         bpy.ops.mesh.primitive_uv_sphere_add(radius=r, segments=64, ring_count=32)
         obj = bpy.context.active_object
         obj.name = f"{name}_{layer.kind}"
+        if wedge_deg > 0:
+            _cut_wedge(obj, wedge_deg)
         obj.data.materials.append(_material(
             bpy, obj.name + "_mat",
             LAYER_COLORS.get(layer.kind, (0.8, 0.8, 0.8, 1.0))))

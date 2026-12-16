@@ -1,0 +1,126 @@
+schema_version: 3
+slug: inside-europa-ocean
+template: composable
+mode: silent_sim
+duration_sec: 45.0
+fps: 30
+resolution:
+- 1080
+- 1920
+packaging:
+  title: Inside Europa There Is a Hidden Ocean
+  topic_class: franchise_episode
+  is_news_peg: false
+  series_id: inside_worlds
+  claims:
+  - label: Europa radius about 1,561 km
+    truth_key: interior_cut_body_radius_km
+    expected: 1560.8
+    tol: 1.0
+  - label: Ocean top at 1,541 km from centre
+    truth_key: interior_cut_subsurface_ocean_r_km
+    expected: 1540.8
+    tol: 1.0
+  - label: Four interior layers in the model
+    truth_key: interior_cut_layer_count
+    expected: 4.0
+    tol: 0.0
+hook_opening:
+  mode: payoff_frame_zero
+  trail_preroll_yr: 1.0
+loop:
+  seamless: false
+series_id: inside_worlds
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+  - t_sec: 0.0
+    rate_yr_per_sec: 0.05
+    label: SIM TIME
+  - t_sec: 45.0
+    rate_yr_per_sec: 0.05
+    label: SIM TIME
+actors:
+- id: cut
+  kind: interior
+  body: europa
+  wedge_deg: 105.0
+  radius_units: 6.0
+scale_map:
+  scheme: solar_system_log_v1
+  inner_scale: 3.0
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  keyframes:
+  - t_sec: 0.0
+    target: origin
+    dist: 30.0
+    elev_deg: 20.0
+    azim_deg: -40.0
+  - t_sec: 22.5
+    target: origin
+    dist: 36.0
+    elev_deg: 14.0
+    azim_deg: 0.0
+  - t_sec: 45.0
+    target: origin
+    dist: 32.0
+    elev_deg: 24.0
+    azim_deg: 40.0
+hud:
+  format: five_cards_v1
+  max_visible_labels: 4
+  min_card_gap_sec: 1.8
+  cards:
+  - id: c1_hook
+    preset: hook_payoff_card
+    u_start: 0.0
+    u_end: 0.16
+    headline:
+    - Cut Europa open and the ice
+    - gives way to a deep ocean
+  - id: c2_beat
+    preset: beat_card
+    u_start: 0.21
+    u_end: 0.36
+    header: ICE CRUST
+    rows:
+    - label: Ice top at km
+      truth_key: interior_cut_ice_crust_r_km
+      fmt: '{:,.0f}'
+  - id: c3_beat
+    preset: beat_card
+    u_start: 0.41
+    u_end: 0.56
+    header: OCEAN
+    rows:
+    - label: Ocean top at km
+      truth_key: interior_cut_subsurface_ocean_r_km
+      fmt: '{:,.0f}'
+  - id: c4_beat
+    preset: beat_card
+    u_start: 0.61
+    u_end: 0.76
+    header: ROCK AND IRON
+    rows:
+    - label: Layers
+      truth_key: interior_cut_layer_count
+      fmt: '{:.0f}'
+  - id: c5_ref
+    preset: reference_end_card
+    u_start: 0.82
+    u_end: 0.98
+    header: EUROPA INSIDE
+    rows:
+    - label: Radius km
+      truth_key: interior_cut_body_radius_km
+      fmt: '{:,.0f}'
+    takeaway: MODEL LAYERS, RANGES IN SCRIPT
+score:
+  style: pedal_drone_swell
+  loop_turnaround: true
+look:
+  surface_style: observatory_physical
+  bg_hex: '#05070B'

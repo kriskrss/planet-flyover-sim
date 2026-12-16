@@ -64,6 +64,44 @@ def plan_compilation(episodes: list[dict], aspect: str = "9:16") -> dict:
                      "timestamps; episode audio stems muted in concat"}
 
 
+def render_bridge_card(next_slug: str, next_title: str = "",
+                       size: tuple[int, int] = (1080, 1920)):
+    """Bridge card image in the five-card house style (Rig v5).
+
+    Rendered with hud_overlay/five_cards so a compilation bridge has
+    the same pill, palette, and safe zone as a single film's cards.
+    Returns a PIL RGBA image at size.
+    """
+    from hud_overlay.five_cards import render_card_image
+
+    title = (next_title or next_slug).strip()
+    card = {
+        "id": "bridge", "preset": "beat_card",
+        "header": f"NEXT: {title.upper()}",
+        "rows": [{"label": "Up next", "value": next_slug}],
+        "u_start": 0.0, "u_end": 1.0,
+    }
+    return render_card_image(card, {}, size=size)
+
+
+def write_bridge_cards(plan: dict, out_dir: str | Path) -> list[str]:
+    """Write one bridge PNG per bridge segment. Returns paths."""
+    from pathlib import Path as _P
+
+    out = _P(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    written = []
+    for seg in plan["segments"]:
+        if seg["kind"] != "bridge":
+            continue
+        img = render_bridge_card(seg["next_slug"])
+        path = out / f"bridge_to_{seg['next_slug']}.png"
+        img.convert("RGBA").save(path)
+        seg["card_path"] = str(path)
+        written.append(str(path))
+    return written
+
+
 def ffmpeg_command(plan: dict, out_path: str | Path):
     """Concat-demuxer command for episode masters (bridges are title
     cards rendered by the caller; dry-run lists them in the plan)."""

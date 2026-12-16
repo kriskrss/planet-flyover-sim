@@ -13,6 +13,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from PIL import Image
+
 
 def _ffprobe(path: Path) -> dict | None:
     if not shutil.which("ffprobe"):
@@ -82,10 +84,80 @@ def _apply_pixel_depth(path, duration, samples, metrics, errors, warnings,
         warnings.append("SSIM unavailable: preview frame not decodable")
 
 
+def _frame_gray(path: Path, at_sec: float, w: int = 270, h: int = 480):
+    """Decoded gray frame as a float array in [0, 1], or None."""
+    import subprocess as _sp
+
+    import numpy as _np
+
+    if not shutil.which("ffmpeg"):
+        return None
+    out = _sp.run(
+        ["ffmpeg", "-v", "error", "-ss", str(at_sec), "-i", str(path),
+         "-frames:v", "1", "-vf", f"scale={w}:{h}", "-f", "rawvideo",
+         "-pix_fmt", "gray", "-"],
+        capture_output=True, timeout=120)
+    if len(out.stdout) != w * h:
+        return None
+    return _np.frombuffer(out.stdout, dtype=_np.uint8).reshape(h, w).astype(float) / 255.0
+
+
+def _ssim(a, b) -> float:
+    """Global SSIM between two same-shape gray arrays in [0, 1]."""
+    import numpy as _np
+
+    a = _np.asarray(a, dtype=float)
+    b = _np.asarray(b, dtype=float)
+    if a.shape != b.shape:
+        b = _np.array(Image.fromarray((b * 255).astype("uint8")).resize(
+            (a.shape[1], a.shape[0]))) / 255.0
+    mu_a, mu_b = float(a.mean()), float(b.mean())
+    va, vb = float(a.var()), float(b.var())
+    cov = float(((a - mu_a) * (b - mu_b)).mean())
+    c1, c2 = 0.01 ** 2, 0.03 ** 2
+    return float(((2 * mu_a * mu_b + c1) * (2 * cov + c2))
+                 / ((mu_a ** 2 + mu_b ** 2 + c1) * (va + vb + c2)))
+
+
 def pixel_depth_metrics(path: Path, duration_sec: float,
                         preview_path: str | None = None) -> dict:
-    """Measured contrast, banding, and SSIM for sampled frames."""
-    return {"contrast": None, "banding": None, "ssim": None}
+    """Measured contrast, banding, and SSIM for sampled frames.
+
+    Contrast is the WCAG-style ratio between the 90th and 10th
+    percentile luminance in the card band (top of frame). Banding is
+    the share of row steps in dark smooth rows that sit at one code
+    step, where smooth gradients stair instead of sweeping. SSIM
+    compares the mid master frame against the preview frame at the
+    same timestamp when preview_path names a single frame image.
+    """
+    import numpy as _np
+
+    dur = float(duration_sec or 0)
+    frame = _frame_gray(path, dur * 0.5) if dur else None
+    if frame is None:
+        return {"contrast": None, "banding": None, "ssim": None}
+    card = frame[: max(10, int(frame.shape[0] * 0.35)), :]
+    hi, lo = float(_np.percentile(card, 90)), float(_np.percentile(card, 10))
+    # A flat band carries no card to measure; depth floors judge cards.
+    contrast = ((hi + 0.05) / (lo + 0.05)) if hi - lo > 0.02 else None
+    rows = frame.mean(axis=1)
+    steps = _np.abs(_np.diff(rows))
+    smooth = steps[(steps > 0) & (steps < 0.02)]
+    banding = float(len(smooth[smooth <= (1.5 / 255.0)]) / max(len(steps), 1))
+    ssim = None
+    if preview_path and Path(preview_path).is_file():
+        try:
+            prev = Image.open(preview_path).convert("L")
+            prev_a = _np.asarray(prev, dtype=float) / 255.0
+            # Only a full-frame preview compares; contact sheets skip.
+            if abs(prev_a.shape[0] / max(prev_a.shape[1], 1)
+                   - frame.shape[0] / frame.shape[1]) < 0.05:
+                ssim = _ssim(frame, prev_a)
+        except Exception:
+            ssim = None
+    return {"contrast": (round(contrast, 3) if contrast is not None else None),
+            "banding": round(banding, 4),
+            "ssim": (round(ssim, 4) if ssim is not None else None)}
 
 
 def verify_pixels(path: Path, expect_width: int = 1080,

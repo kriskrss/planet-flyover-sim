@@ -45,6 +45,16 @@ URL_MANIFEST: dict[str, str] = {
     "fonts/JetBrainsMono-Medium.ttf": (
         "https://github.com/JetBrains/JetBrainsMono/raw/master/fonts/variable/JetBrainsMono%5Bwght%5D.ttf"
     ),
+    # Noto Indic (OFL) for the uharfbuzz shaping renderer (Rig v5).
+    # Variable fonts upstream, so the pinned hash decides, as with Play.
+    "fonts/NotoSansDevanagari.ttf": (
+        "https://github.com/google/fonts/raw/main/ofl/notosansdevanagari/"
+        "NotoSansDevanagari%5Bwdth%2Cwght%5D.ttf"
+    ),
+    "fonts/NotoSansTelugu.ttf": (
+        "https://github.com/google/fonts/raw/main/ofl/notosanstelugu/"
+        "NotoSansTelugu%5Bwdth%2Cwght%5D.ttf"
+    ),
 }
 for _name in (
     "2k_earth_daymap.jpg", "2k_jupiter.jpg", "2k_mars.jpg", "2k_mercury.jpg",
@@ -54,6 +64,49 @@ for _name in (
     "2k_earth_nightmap.jpg",
 ):
     URL_MANIFEST[f"textures/{_name}"] = f"{_SSS}/{_name}"
+
+# DEM and moon products (Rig v5 Phase 3). PDS/USGS identifiers from
+# data/DEM_SOURCES.md. Binaries land outside git (data/dem, data/moons)
+# and pin by SHA-256 in data/checksums.sha256 at first verified fetch.
+DEM_PRODUCTS: list[dict[str, str]] = [
+    {"path": "dem/mars_mola.img", "product_id": "MGS MOLA MEGDR (PDS Geosciences Node)",
+     "url": "https://pds-geosciences.wustl.edu/mgs/mgs-m-mola-5-megdr-l3-v1/"},
+    {"path": "dem/mercury_mdis.img", "product_id": "MESSENGER MLA/MDIS global DEM (PDS Geosciences Node)",
+     "url": "https://pds-geosciences.wustl.edu/messenger/"},
+    {"path": "dem/venus_magellan.img", "product_id": "Magellan global radar altimetry (PDS Geosciences Node)",
+     "url": "https://pds-geosciences.wustl.edu/mgn/"},
+    {"path": "moons/moon_wac.jpg", "product_id": "LROC WAC global mosaic (USGS Astrogeology)",
+     "url": "https://astrogeology.usgs.gov/search/map/Moon/"},
+    {"path": "moons/europa_mosaic.jpg", "product_id": "Voyager/Galileo Europa mosaic (USGS Astrogeology)",
+     "url": "https://astrogeology.usgs.gov/search/map/Europa/"},
+    {"path": "moons/titan_mosaic.jpg", "product_id": "Cassini ISS Titan mosaic (USGS Astrogeology)",
+     "url": "https://astrogeology.usgs.gov/search/map/Titan/"},
+]
+
+
+def dem_status(data_dir: str | Path = DEFAULT_DATA_DIR,
+               checksums_path: str | Path | None = None) -> list[dict]:
+    """Per-product state: PINNED_OK, PINNED_MISSING, PINNED_MISMATCH,
+    or UNPINNED (no checksum line yet, nothing verified)."""
+    data = Path(data_dir)
+    pinned = parse_checksums(checksums_path or data / "checksums.sha256")
+    rows = []
+    for prod in DEM_PRODUCTS:
+        rel = prod["path"]
+        target = data / rel
+        expected = pinned.get(rel)
+        if expected is None:
+            status = "UNPINNED"
+        elif not target.exists():
+            status = "PINNED_MISSING"
+        elif sha256_file(target) == expected:
+            status = "PINNED_OK"
+        else:
+            status = "PINNED_MISMATCH"
+        rows.append({**prod, "status": status,
+                     "sha256": sha256_file(target) if target.exists() else None})
+    return rows
+
 
 # Deterministic procedural files and the script that builds them.
 # paint_galaxy.py uses rng seed 710 and writes data/textures/galaxy_disk.png

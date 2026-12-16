@@ -2317,6 +2317,35 @@ class MissionSegmentSpec(BaseModel):
 
 
 
+class InteriorActorSpec(BaseModel):
+    """Planetary interior cutaway (Rig v5 Phase 3)."""
+
+    kind: Literal["interior"]
+    id: str = Field(min_length=1)
+    body: Literal["europa", "earth"] = "europa"
+    wedge_deg: float = Field(default=105.0, ge=0.0, le=180.0)
+    radius_units: float = Field(default=6.0, gt=0.0)
+
+
+class EclipseActorSpec(BaseModel):
+    """Analytic eclipse shadow cone (Rig v5 Phase 3)."""
+
+    kind: Literal["eclipse"]
+    id: str = Field(min_length=1)
+    moon_distance_km: float = Field(default=384400.0, gt=0.0)
+    sun_distance_km: float = Field(default=149597870.7, gt=0.0)
+
+
+class MagnetosphereActorSpec(BaseModel):
+    """Shue 1998 magnetosphere (Rig v5 Phase 3)."""
+
+    kind: Literal["magnetosphere"]
+    id: str = Field(min_length=1)
+    density_cm3: float = Field(default=5.0, ge=0.0)
+    speed_km_s: float = Field(default=400.0, ge=0.0)
+    bz_nt: float = 0.0
+
+
 ActorSpec = Annotated[
     Union[
         EphemerisBodiesActorSpec,
@@ -2332,6 +2361,9 @@ ActorSpec = Annotated[
         FovFrameActorSpec,
         CosmicStructureActorSpec,
         ScaleJourneyActorSpec,
+        InteriorActorSpec,
+        EclipseActorSpec,
+        MagnetosphereActorSpec,
     ],
     Field(discriminator="kind"),
 ]

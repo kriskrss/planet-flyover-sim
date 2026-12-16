@@ -1,0 +1,122 @@
+schema_version: 3
+slug: g5-solar-storm
+template: composable
+mode: silent_sim
+duration_sec: 45.0
+fps: 30
+resolution:
+- 1080
+- 1920
+packaging:
+  title: A G5 Storm Squeezes Earth Shield Shut
+  topic_class: franchise_episode
+  is_news_peg: false
+  series_id: space_this_week
+  claims:
+  - label: Storm pressure about 28 nPa
+    truth_key: magnetosphere_shield_p_dyn_npa
+    expected: 28.225125
+    tol: 0.5
+  - label: Shield standoff about 5.7 Earth radii
+    truth_key: magnetosphere_shield_r0_re
+    expected: 5.672864061965951
+    tol: 0.1
+hook_opening:
+  mode: payoff_frame_zero
+  trail_preroll_yr: 1.0
+loop:
+  seamless: false
+series_id: space_this_week
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+  - t_sec: 0.0
+    rate_yr_per_sec: 0.05
+    label: SIM TIME
+  - t_sec: 45.0
+    rate_yr_per_sec: 0.05
+    label: SIM TIME
+actors:
+- id: shield
+  kind: magnetosphere
+  density_cm3: 30.0
+  speed_km_s: 750.0
+  bz_nt: -35.0
+scale_map:
+  scheme: solar_system_log_v1
+  inner_scale: 3.0
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  keyframes:
+  - t_sec: 0.0
+    target: origin
+    dist: 30.0
+    elev_deg: 20.0
+    azim_deg: -40.0
+  - t_sec: 22.5
+    target: origin
+    dist: 36.0
+    elev_deg: 14.0
+    azim_deg: 0.0
+  - t_sec: 45.0
+    target: origin
+    dist: 32.0
+    elev_deg: 24.0
+    azim_deg: 40.0
+hud:
+  format: five_cards_v1
+  max_visible_labels: 4
+  min_card_gap_sec: 1.8
+  cards:
+  - id: c1_hook
+    preset: hook_payoff_card
+    u_start: 0.0
+    u_end: 0.16
+    headline:
+    - The strongest storms push
+    - our magnetic shield inward
+  - id: c2_beat
+    preset: beat_card
+    u_start: 0.21
+    u_end: 0.36
+    header: PRESSURE
+    rows:
+    - label: Push nPa
+      truth_key: magnetosphere_shield_p_dyn_npa
+      fmt: '{:.1f}'
+  - id: c3_beat
+    preset: beat_card
+    u_start: 0.41
+    u_end: 0.56
+    header: STANDOFF
+    rows:
+    - label: Shield RE
+      truth_key: magnetosphere_shield_r0_re
+      fmt: '{:.1f}'
+  - id: c4_beat
+    preset: beat_card
+    u_start: 0.61
+    u_end: 0.76
+    header: AURORA
+    rows:
+    - label: Oval deg
+      truth_key: magnetosphere_shield_oval_lat_deg
+      fmt: '{:.0f}'
+  - id: c5_ref
+    preset: reference_end_card
+    u_start: 0.82
+    u_end: 0.98
+    header: G5 STORM MODEL
+    rows:
+    - label: Standoff RE
+      truth_key: magnetosphere_shield_r0_re
+      fmt: '{:.1f}'
+    takeaway: SHUE 1998 MODEL VALUES
+score:
+  style: pedal_drone_swell
+  loop_turnaround: true
+look:
+  surface_style: observatory_physical
+  bg_hex: '#05070B'

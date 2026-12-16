@@ -1549,6 +1549,71 @@ def bake_composable_film(
                 "home_reference": actor.home_reference,
                 "trails": False,
             })
+        elif actor.kind == "interior":
+            from sim_core.interior import get_model
+
+            model = get_model(actor.body)
+            fracs = model.fractions()
+            summary[f"interior_{aid}_layer_count"] = len(model.layers)
+            summary[f"interior_{aid}_body_radius_km"] = float(model.radius_km)
+            for layer, frac in zip(model.layers, fracs):
+                key = layer.kind.replace(" ", "_")
+                summary[f"interior_{aid}_{key}_r_km"] = float(layer.r_outer_km)
+                summary[f"interior_{aid}_{key}_frac"] = float(frac)
+            summary.setdefault("disclosures", []).append(
+                {"actor": aid, "structure": "interior",
+                 "text": model.disclosure()})
+            actors_meta.append({
+                "id": aid, "kind": "interior", "body": actor.body,
+                "wedge_deg": float(actor.wedge_deg),
+                "radius_units": float(actor.radius_units),
+                "layers": [{"name": l.name, "kind": l.kind,
+                            "r_outer_km": float(l.r_outer_km)}
+                           for l in model.layers],
+                "body_radius_km": float(model.radius_km),
+            })
+        elif actor.kind == "eclipse":
+            from sim_core.eclipse import disclosure as _ec_dis
+            from sim_core.eclipse import earth_eclipse, ground_track_width_km
+
+            cone = earth_eclipse(float(actor.moon_distance_km),
+                                 float(actor.sun_distance_km))
+            summary[f"eclipse_{aid}_umbra_radius_km"] = float(cone.umbra_radius_km)
+            summary[f"eclipse_{aid}_penumbra_radius_km"] = float(cone.penumbra_radius_km)
+            summary[f"eclipse_{aid}_path_width_km"] = float(
+                ground_track_width_km(cone))
+            summary[f"eclipse_{aid}_total"] = bool(cone.total)
+            summary.setdefault("disclosures", []).append(
+                {"actor": aid, "structure": "eclipse", "text": _ec_dis()})
+            actors_meta.append({
+                "id": aid, "kind": "eclipse",
+                "moon_distance_km": float(actor.moon_distance_km),
+                "umbra_radius_km": float(cone.umbra_radius_km),
+                "penumbra_radius_km": float(cone.penumbra_radius_km),
+            })
+        elif actor.kind == "magnetosphere":
+            from sim_core.magnetosphere import (
+                auroral_oval_latitude_deg, dynamic_pressure_npa, shue98)
+
+            p_dyn = dynamic_pressure_npa(float(actor.density_cm3),
+                                         float(actor.speed_km_s))
+            r0, alpha = shue98(p_dyn, float(actor.bz_nt))
+            summary[f"magnetosphere_{aid}_p_dyn_npa"] = float(p_dyn)
+            summary[f"magnetosphere_{aid}_r0_re"] = float(r0)
+            summary[f"magnetosphere_{aid}_alpha"] = float(alpha)
+            summary[f"magnetosphere_{aid}_oval_lat_deg"] = float(
+                auroral_oval_latitude_deg(p_dyn, float(actor.bz_nt)))
+            summary.setdefault("disclosures", []).append(
+                {"actor": aid, "structure": "magnetosphere",
+                 "text": "Magnetopause from Shue et al. 1998 for the "
+                         "stated solar-wind pressure and IMF Bz. "
+                         "Auroral oval latitude is a declared empirical "
+                         "approximation."})
+            actors_meta.append({
+                "id": aid, "kind": "magnetosphere",
+                "p_dyn_npa": float(p_dyn), "r0_re": float(r0),
+                "alpha": float(alpha), "bz_nt": float(actor.bz_nt),
+            })
 
 
     # Sky-dome readout (Rig v5): observer alt-az truth from baked

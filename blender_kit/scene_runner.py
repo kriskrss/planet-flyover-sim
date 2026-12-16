@@ -492,6 +492,42 @@ def render_scene_package(
             except Exception as exc:
                 raise RuntimeError(f"v3 actor {aid} ({kind}) build failed: {exc}") from exc
 
+        elif kind in ("interior", "eclipse", "magnetosphere"):
+            try:
+                from blender_kit import v4_builders as _v4
+
+                if kind == "interior":
+                    from types import SimpleNamespace as _SN
+
+                    layers = tuple(
+                        _SN(name=l.get("name", ""), r_outer_km=float(l["r_outer_km"]),
+                            kind=l.get("kind", ""), note="")
+                        for l in actor.get("layers", []))
+                    model = _SN(body=str(actor.get("body", "europa")),
+                                radius_km=float(actor.get("body_radius_km", 1560.8)),
+                                layers=layers)
+                    _v4.build_interior_cutaway(
+                        model, radius_units=float(actor.get("radius_units", 6.0)),
+                        wedge_deg=float(actor.get("wedge_deg", 105.0)),
+                        name=f"{aid}_Interior")
+                elif kind == "eclipse":
+                    from types import SimpleNamespace as _SN
+
+                    cone = _SN(
+                        umbra_radius_km=float(actor.get("umbra_radius_km", 0.0)),
+                        penumbra_radius_km=float(actor.get("penumbra_radius_km", 0.0)))
+                    _v4.build_eclipse_cone(cone, name=f"{aid}_Eclipse")
+                else:
+                    _v4.build_magnetosphere_shell(
+                        float(actor.get("r0_re", 10.0)),
+                        float(actor.get("alpha", 0.5)),
+                        name=f"{aid}_Magnetosphere")
+                static_anchors.append({
+                    "name": aid, "radius": 6.0, "start_f": 0,
+                    "end_f": n_frames - 1})
+            except Exception as exc:
+                raise RuntimeError(f"v5 actor {aid} ({kind}) build failed: {exc}") from exc
+
         elif kind == "particle_swarm":
             p_file = actor.get("particles_file")
             if p_file:

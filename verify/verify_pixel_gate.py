@@ -353,7 +353,16 @@ def pixel_depth_metrics(path: Path, duration_sec: float,
             frame = _frame_gray_native(path, at_sec, width, height)
             if frame is None:
                 continue
-            box = card_box(card, truth or {}, size=(width, height))
+            # Counter cards grow 78px when counter truth is present;
+            # truth_summary may not carry the live counter key, and
+            # a truncated box scored card-pill background as scene
+            # banding (Voyager 0.0354, tiles inside the real card).
+            card_truth = dict(truth or {})
+            for key in ("counter_key", "truth_key", "counter_unit_key"):
+                name = card.get(key)
+                if name and name not in card_truth:
+                    card_truth[name] = 0
+            box = card_box(card, card_truth, size=(width, height))
             x0, y0 = int(max(0, box[0])), int(max(0, box[1]))
             x1, y1 = int(min(width, box[2])), int(min(height, box[3]))
             got = card_contrast_ratio(frame[y0:y1, x0:x1])

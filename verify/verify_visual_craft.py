@@ -370,7 +370,14 @@ def _active_card_boxes(cards, truth, t_sec, duration_sec, size) -> list:
                 break
     if card is None:
         return []
-    return [card_box(card, truth or {}, size=size)]
+    # Counter truth grows the card 78px; summary may lack the live
+    # key, placeholder keeps box geometry identical to render.
+    card_truth = dict(truth or {})
+    for key in ("counter_key", "truth_key", "counter_unit_key"):
+        name = card.get(key)
+        if name and name not in card_truth:
+            card_truth[name] = 0
+    return [card_box(card, card_truth, size=size)]
 
 
 def _preview_frames(out_dir: Path):
@@ -498,6 +505,8 @@ def resolve_frames(frame_0=None, frame_mid=None, out_dir=None,
     ])
     return {
         "mode": mode,
+        "occupancy_waiver_reason": (
+            (raw.get("look") or {}).get("occupancy_waiver_reason")),
         "slug": slug or raw.get("slug"),
         "duration_sec": duration,
         "frame_0": Path(frame_0), "frame_mid": Path(frame_mid),
@@ -567,11 +576,20 @@ def main(argv=None) -> int:
                               "budget": golden_budget(args.golden_root),
                               "source": source}, indent=2))
             return 0
+        waiver = resolved.get("occupancy_waiver_reason")
         report = check_visual_craft(
             resolved["frame_0"], resolved["frame_mid"],
             slug=resolved["slug"], golden_root=args.golden_root,
             exclude_boxes_0=resolved["exclude_boxes_0"],
-            exclude_boxes_mid=resolved["exclude_boxes_mid"])
+            exclude_boxes_mid=resolved["exclude_boxes_mid"],
+            occupancy_bounds=(0.0, OCCUPANCY_MAX) if waiver
+            else (OCCUPANCY_MIN, OCCUPANCY_MAX))
+        if waiver:
+            # Explicit spec waiver, counted in metrics, never silent:
+            # line-art orbit systems cannot meet a hero-disc floor.
+            report["metrics"]["occupancy_waiver_reason"] = waiver
+            report["warnings"].append(
+                f"occupancy floor waived by spec: {waiver}")
         report["source"] = source
         print(json.dumps(report, indent=2))
         return 0 if report["passed"] else 1

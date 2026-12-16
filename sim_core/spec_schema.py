@@ -2098,6 +2098,9 @@ class LookSpec(BaseModel):
     bloom_halo_strength: float = Field(default=0.35, ge=0.0)
     vignette_strength: float = Field(default=0.15, ge=0.0, le=0.6)
     bg_hex: str = "#05070B"
+    # Explicit visual-craft occupancy waiver (line-art orbit systems
+    # cannot meet the hero-disc floor); counted in gate metrics.
+    occupancy_waiver_reason: str | None = None
 
     @model_validator(mode="after")
     def sync_legacy_bloom_alias(self) -> LookSpec:

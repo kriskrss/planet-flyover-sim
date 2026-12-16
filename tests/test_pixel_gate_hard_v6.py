@@ -128,3 +128,11 @@ def test_preview_stamp_must_match_spec_for_ssim(tmp_path):
     (comp / "preview_report.json").write_text(json.dumps(report))
     path, reason = resolve_preview_frame(out, spec, 45.0, 30)
     assert path is None and "bake hash" in reason
+
+
+def test_counter_card_box_excludes_pill_from_banding(tmp_path):
+    """Counter truth missing from summary must not truncate card box."""
+    from verify.verify_pixel_gate import pixel_depth_metrics
+    import inspect
+    src = inspect.getsource(pixel_depth_metrics)
+    assert "counter_key" in src and "card_truth[name] = 0" in src

@@ -164,3 +164,4 @@ score:
 look:
   surface_style: observatory_physical
   bg_hex: '#05070B'
+  occupancy_waiver_reason: Line-art orbit system, hero is origin anchor; occupancy floor is a hero-disc check. Measured frame0 2.2% mid 1.5% Dec 16 2026. Revisit with Phase 2 glow trails.

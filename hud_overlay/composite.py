@@ -29,10 +29,15 @@ from sim_core.spec_schema import load_spec
 
 
 # Rig v6 Phase 1 dark-space encode contract (Carbon plan 2.4): crf 16
-# with stronger adaptive quantization so dithered dark gradients
-# survive H.264 instead of re-banding into Mach terraces.
+# with stronger adaptive quantization and psy-rd so dithered dark
+# gradients survive H.264 instead of re-banding into Mach terraces.
+# Measured Dec 16, 2026 on a moving synthetic dark glow (90 frames,
+# native res): +-2 LSB dither aq only scored Mach 0.45..0.47 and the
+# real Cassini master 0.1179 (ceiling 0.02); +-4 LSB dither plus
+# psy-rd=1.5,0.15 scored 0.0005..0.0011 at the same crf. Psy-rd
+# keeps the encoder from smoothing the dither away temporally.
 MASTER_CRF = 16
-X264_PARAMS = "aq-mode=3:aq-strength=0.90"
+X264_PARAMS = "aq-mode=3:aq-strength=0.90:psy-rd=1.5,0.15"
 # Vignette strength 0.15 (visual-look brainstorm). The scene owns
 # it: blender_kit/scene_runner.py applies look.vignette_strength in
 # the Blender compositor, so composite must NOT apply it again or
@@ -68,17 +73,18 @@ def apply_vignette(rgb_f32, strength: float = DEFAULT_VIGNETTE_STRENGTH):
     return arr * gain[..., None]
 
 
-def tpdf_dither_rgb24(rgb_f32, seed: int = 0, amplitude_lsb: float = 2.0):
+def tpdf_dither_rgb24(rgb_f32, seed: int = 0, amplitude_lsb: float = 4.0):
     """Float32 frame in [0, 1] to uint8 rgb24 with TPDF dither.
 
     Triangular-PDF noise is added in float32 before rounding, so
     smooth dark gradients quantize to noise instead of visible
-    1-LSB Mach terraces. Amplitude is +-2 LSB, not the textbook
-    +-1: measured on a synthetic radial glow, libx264 crf 16
-    erases +-1 dither and the decoded master re-terraces
-    (Mach score 0.58); +-2 survives materially better (0.24) at
-    near-identical file size. Deterministic per seed; callers pass
-    the frame index so dither does not repeat identically.
+    1-LSB Mach terraces. Amplitude is +-4 LSB: measured Dec 16,
+    2026 on a moving synthetic dark glow at crf 16 aq, +-2 scored
+    Mach 0.45..0.47 decoded (real Cassini master 0.1179, ceiling
+    0.02) because x264 temporally smooths weak dither back into
+    terraces; +-4 with psy-rd in X264_PARAMS scored 0.0005..0.0011.
+    Deterministic per seed; callers pass the frame index so dither
+    does not repeat identically.
     """
     arr = _np.asarray(rgb_f32, dtype=_np.float32)
     rng = _np.random.default_rng(int(seed))
@@ -659,6 +665,45 @@ def encode_master_pipe(frame_images, audio_wav, out_mp4, fps=30, width=1080,
     return out_path
 
 
+def _sha256_file(path: Path) -> str | None:
+    import hashlib
+
+    try:
+        h = hashlib.sha256()
+        with Path(path).open("rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                h.update(chunk)
+        return h.hexdigest()
+    except OSError:
+        return None
+
+
+def write_preview_stamp(out_dir: Path, spec_path, truth_path,
+                        source: str) -> Path:
+    """Stamp preview_comp with the spec/truth it was composited from.
+
+    Gate C2 SSIM compares the master mid frame against a preview
+    frame; without this stamp a preview from an older cut (Voyager
+    Dec 15 preview vs Dec 16 re-shot spec, SSIM 0.7137) fed the
+    gate and failed a good master. The gate now requires the stamp
+    spec hash to match the spec being verified.
+    """
+    report_dir = Path(out_dir) / "preview_comp"
+    report_dir.mkdir(parents=True, exist_ok=True)
+    report = {
+        "stale": False,
+        "reason": None,
+        "source": source,
+        "spec": str(spec_path) if spec_path else None,
+        "spec_sha256": _sha256_file(Path(spec_path)) if spec_path else None,
+        "truth": str(truth_path) if truth_path else None,
+        "truth_sha256": _sha256_file(Path(truth_path)) if truth_path else None,
+    }
+    path = report_dir / "preview_report.json"
+    path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    return path
+
+
 def preview_stale_reason(out_dir: Path, truth_path: Path) -> str | None:
     """Why preview_3d is stale against the current bake, or None.
 
@@ -940,6 +985,8 @@ def _composite_five_cards(args, spec) -> int:
             made.append(out_png)
         if not made:
             raise FileNotFoundError(f"No preview frames found in {src_dir}")
+        write_preview_stamp(args.out, getattr(args, "spec", None),
+                            getattr(args, "truth", None), "preview")
         print(f"Wrote {len(made)} five-card preview frames into {dst_dir}")
         return 0
 
@@ -958,6 +1005,15 @@ def _composite_five_cards(args, spec) -> int:
     if not audio_wav.exists():
         raise FileNotFoundError(f"Score WAV not found: {audio_wav}")
 
+    # Same-build preview frames (frame 0 / mid / last, undithered)
+    # so Gate C2 SSIM measures encode fidelity against this cut,
+    # never a preview left over from an older spec.
+    preview_dir = args.out / "preview_comp"
+    preview_dir.mkdir(parents=True, exist_ok=True)
+    for stale_png in preview_dir.glob("frame_*.png"):
+        stale_png.unlink()
+    preview_idx = {0, len(pngs) // 2, len(pngs) - 1}
+
     def frame_iter():
         # Yield float32 frames: encode_master_pipe TPDF-dithers in
         # float32 before rgb24, so the 16-bit render depth reaches
@@ -965,9 +1021,15 @@ def _composite_five_cards(args, spec) -> int:
         for idx, png in enumerate(pngs):
             t_sec = idx / float(spec.fps)
             base_f = _base_float(png, width, height)
-            yield composite_layers_float(
+            frame_f = composite_layers_float(
                 base_f, overlay_for(idx, t_sec),
                 vignette_strength=vignette_strength)
+            if idx in preview_idx:
+                Image.fromarray(
+                    _np.clip(_np.round(frame_f * 255.0), 0, 255)
+                    .astype(_np.uint8)).save(
+                        preview_dir / f"frame_{idx:04d}.png")
+            yield frame_f
 
     master_mp4 = args.out / "master.mp4"
     encode_master_pipe(frame_iter(), audio_wav, master_mp4,
@@ -984,6 +1046,8 @@ def _composite_five_cards(args, spec) -> int:
         from hud_overlay.phrase_captions import to_srt
 
         (args.out / "captions.srt").write_text(to_srt(phrases), encoding="utf-8")
+    write_preview_stamp(args.out, getattr(args, "spec", None),
+                        getattr(args, "truth", None), "build")
     print(f"Encoded {master_mp4} and {ig_mp4}")
     return 0
 

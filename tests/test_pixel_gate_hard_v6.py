@@ -89,3 +89,42 @@ def test_no_decoded_card_frames_contrast_is_error():
     errors, _ = _run(_depth(0.0, contrast_rows=[]),
                      cards=[{"id": "c1"}])
     assert any("contrast unmeasurable" in e for e in errors)
+
+
+def test_preview_stamp_must_match_spec_for_ssim(tmp_path):
+    """Older-cut preview must not feed SSIM (Voyager 0.7137)."""
+    import json
+
+    from PIL import Image
+
+    from hud_overlay.composite import write_preview_stamp
+    from verify.verify_pixel_gate import resolve_preview_frame
+
+    spec = tmp_path / "spec.yaml"
+    spec.write_text("slug: x\n", encoding="utf-8")
+    out = tmp_path / "out"
+    comp = out / "preview_comp"
+    comp.mkdir(parents=True)
+    Image.new("RGB", (108, 192)).save(comp / "frame_0675.png")
+
+    # No stamp: stale error, no SSIM input.
+    path, reason = resolve_preview_frame(out, spec, 45.0, 30)
+    assert path is None and "no stamp" in reason
+
+    # Stamp for this spec: resolves the mid frame.
+    write_preview_stamp(out, spec, None, "build")
+    path, reason = resolve_preview_frame(out, spec, 45.0, 30)
+    assert reason is None and path.name == "frame_0675.png"
+
+    # Spec changes after preview: stale again.
+    spec.write_text("slug: y\n", encoding="utf-8")
+    path, reason = resolve_preview_frame(out, spec, 45.0, 30)
+    assert path is None and "older cut" in reason
+
+    # Explicit stale flag wins.
+    report = json.loads((comp / "preview_report.json").read_text())
+    report["stale"] = True
+    report["reason"] = "bake hash changed"
+    (comp / "preview_report.json").write_text(json.dumps(report))
+    path, reason = resolve_preview_frame(out, spec, 45.0, 30)
+    assert path is None and "bake hash" in reason

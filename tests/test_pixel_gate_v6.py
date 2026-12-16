@@ -35,7 +35,9 @@ def test_mach_detector_passes_tpdf_dithered_gradient():
     rgb = np.stack([glow] * 3, axis=-1)
     dithered = tpdf_dither_rgb24(rgb, seed=7)[..., 0]
     got = mach_banding_score(dithered)
-    assert got["score"] is not None and got["score"] < 0.008
+    # +-4 LSB dither leaves no smooth tiles (score None) or a
+    # score far under the 0.02 ceiling.
+    assert got["score"] is None or got["score"] < 0.008
 
 
 def test_mach_detector_ignores_flat_field_and_stars():
@@ -118,22 +120,24 @@ def test_pixel_depth_with_cards_on_synthetic_master(tmp_path: Path):
                 frame.paste(layer, (0, 0), layer)
         frame.save(frames_dir / f"frame_{idx:04d}.png")
     vid = tmp_path / "master.mp4"
+    from hud_overlay.composite import MASTER_CRF, X264_PARAMS
+
     subprocess.run(
         ["ffmpeg", "-y", "-v", "error", "-framerate", str(fps),
          "-i", str(frames_dir / "frame_%04d.png"),
-         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "16",
-         "-preset", "ultrafast",
-         "-x264-params", "aq-mode=3:aq-strength=0.90", str(vid)],
+         "-c:v", "libx264", "-pix_fmt", "yuv420p",
+         "-crf", str(MASTER_CRF),
+         "-preset", "medium",
+         "-x264-params", X264_PARAMS, str(vid)],
         check=True, timeout=300)
     depth = pixel_depth_metrics(vid, duration, cards=cards, truth=truth)
     assert depth["contrast_source"] == "card_boxes_wcag"
     assert len(depth["card_contrast"]) == 5
     assert all(r["contrast"] is not None and r["contrast"] >= 4.5
                for r in depth["card_contrast"]), depth["card_contrast"]
-    # Decoded-master banding is reported per card frame; libx264
-    # re-terraces smooth glow, so the provisional hard ceiling is
-    # staircase-level (see HARD_BANDING). Contrast is the hard gate.
-    assert depth["banding"] is not None
+    # Production encode contract (+-4 dither, psy-rd) keeps decoded
+    # banding under the 0.02 hard ceiling; None = no smooth tiles.
+    assert depth["banding"] is None or depth["banding"] <= 0.02
     assert len(depth["banding_frames"]) == 5
 
 

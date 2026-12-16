@@ -279,11 +279,13 @@ def test_tpdf_dither_breaks_terraces_and_is_deterministic():
     b = tpdf_dither_rgb24(rgb, seed=5)
     c = tpdf_dither_rgb24(rgb, seed=6)
     assert np.array_equal(a, b) and not np.array_equal(a, c)
-    assert mach_banding_score(a[..., 0])["score"] < 0.008
-    # Dither stays within +-2 LSB of the rounded value (amplitude
-    # chosen so crf16 does not erase it; see composite docstring).
+    score = mach_banding_score(a[..., 0])["score"]
+    # None = no smooth tiles left to terrace; either passes ceiling.
+    assert score is None or score < 0.008
+    # Dither stays within +-4 LSB of the rounded value (amplitude
+    # chosen so crf16 + psy-rd does not erase it; see docstring).
     plain = np.clip(np.round(rgb * 255), 0, 255)
-    assert np.abs(a.astype(int) - plain.astype(int)).max() <= 2
+    assert np.abs(a.astype(int) - plain.astype(int)).max() <= 4
 
 
 def test_vignette_corners_fall_center_untouched():
@@ -306,7 +308,13 @@ def test_dark_space_encode_contract():
     from hud_overlay import composite
 
     assert composite.MASTER_CRF == 16
-    assert composite.X264_PARAMS == "aq-mode=3:aq-strength=0.90"
+    # psy-rd keeps x264 from smoothing +-4 LSB dither into terraces
+    # (moving-glow Mach 0.0005..0.0011 vs 0.45..0.47 at +-2 aq only).
+    assert composite.X264_PARAMS == \
+        "aq-mode=3:aq-strength=0.90:psy-rd=1.5,0.15"
+    assert inspect.signature(
+        composite.tpdf_dither_rgb24).parameters[
+            "amplitude_lsb"].default == 4.0
     assert inspect.signature(
         composite.encode_master_mp4).parameters["crf"].default == 16
     assert inspect.signature(

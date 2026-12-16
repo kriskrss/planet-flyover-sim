@@ -75,15 +75,15 @@ MIN_CARD_CONTRAST = 4.5   # WCAG AA, inside each active card box
 MAX_BANDING = 0.02        # iso-terrace ceiling share, native res
 # The ceiling is a hard gate, not a target (Spark review Dec 16,
 # 2026: a provisional 0.60 hard ceiling passed a 0.55 staircase).
-# Calibration measured Dec 16, 2026 on synthetic radial glows,
-# encoded libx264 crf 16 aq-mode=3:aq-strength=0.90 preset medium
-# (the master encode contract) and decoded native-res: quantized
-# staircase 0.78..0.81, TPDF-dithered glow 0.000..0.002, dithered
-# glow plus planet disc and 1,600 stars 0.000..0.002. The detector
-# separates the failure it exists to catch from the dithered dark
-# space the composite produces, with two orders of magnitude of
-# headroom under the 0.02 ceiling. A caller passing a stricter
-# max_banding gets that stricter value enforced as an error.
+# Calibration measured Dec 16, 2026, decoded native-res:
+# quantized staircase 0.78..0.81. Moving synthetic dark glow at
+# crf 16 aq: +-2 LSB dither 0.45..0.47 and the real Cassini
+# master 0.1179, both above ceiling, because x264 temporally
+# smooths weak dither into terraces (static-frame calibration
+# missed this). Encode contract fixed same day: +-4 LSB dither
+# plus psy-rd=1.5,0.15 scored 0.0005..0.0011 on the same moving
+# glow. A caller passing a stricter max_banding gets that
+# stricter value enforced as an error.
 HARD_BANDING = MAX_BANDING
 MIN_SSIM = 0.85
 
@@ -458,6 +458,58 @@ def verify_pixels(path: Path, expect_width: int = 1080,
             "warnings": warnings, "metrics": metrics}
 
 
+def resolve_preview_frame(out_dir: Path, spec_path: Path | None,
+                          duration: float | None, fps: float | None):
+    """(preview_path, stale_reason) for the SSIM reference frame.
+
+    The preview must carry a stamp whose spec hash matches the
+    spec being verified. A preview from an older cut, or with no
+    stamp at all, is stale: Voyager Dec 15 preview frames against
+    the Dec 16 re-shot spec scored SSIM 0.7137 and failed a good
+    master. Stale is an error naming the fix, never an SSIM input.
+    """
+    import hashlib
+
+    comp_dir = Path(out_dir) / "preview_comp"
+    if not comp_dir.is_dir():
+        return None, None
+    frames = sorted(comp_dir.glob("frame_*.png"))
+    if not frames:
+        return None, None
+    report_path = comp_dir / "preview_report.json"
+    if not report_path.exists():
+        return None, ("preview frames have no stamp "
+                      "(preview_report.json missing); re-run make "
+                      "preview or make build so SSIM compares "
+                      "against this cut")
+    try:
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None, "preview stamp unreadable; re-run make preview"
+    if report.get("stale"):
+        return None, (f"preview stale: {report.get('reason')}; "
+                      "re-run make preview")
+    if spec_path is not None and Path(spec_path).exists():
+        h = hashlib.sha256(Path(spec_path).read_bytes()).hexdigest()
+        if report.get("spec_sha256") != h:
+            return None, ("preview spec hash does not match the "
+                          "spec being verified (older cut); re-run "
+                          "make preview or make build")
+    if duration and fps:
+        want = int(round(duration * fps * 0.5))
+
+        def _idx(q):
+            tail = q.stem.split("_")[-1]
+            return int(tail) if tail.isdigit() else 10 ** 9
+
+        cand = min(frames, key=lambda q: abs(_idx(q) - want))
+        if abs(_idx(cand) - want) > max(30, int(duration * fps * 0.1)):
+            return None, ("nearest preview frame is not near the "
+                          "master mid frame; re-run make preview")
+        return cand, None
+    return frames[len(frames) // 2], None
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("master", type=Path)
@@ -490,44 +542,20 @@ def main(argv=None) -> int:
                 except (OSError, json.JSONDecodeError):
                     truth = None
         out_dir = args.master.parent
-        # SSIM needs a full preview frame at the master mid timestamp,
-        # not the contact sheet (Rig v5 review: the sheet aspect made
-        # SSIM skip silently in the build path). Preview frames are
-        # preview_comp/frame_NNNNN.png from make preview.
-        preview = None
-        comp_dir = out_dir / "preview_comp"
-        if comp_dir.is_dir():
-            frames = sorted(comp_dir.glob("frame_*.png"))
-            report_path = comp_dir / "preview_report.json"
-            if report_path.exists():
-                try:
-                    stale = json.loads(
-                        report_path.read_text()).get("stale")
-                except (OSError, json.JSONDecodeError):
-                    stale = True
-                if stale:
-                    frames = []  # stale preview must not feed SSIM
-            if frames:
-                if duration and fps:
-                    want = int(round(duration * fps * 0.5))
-                    cand = min(
-                        frames,
-                        key=lambda q: abs(
-                            int(q.stem.split("_")[-1]) - want)
-                        if q.stem.split("_")[-1].isdigit() else 10 ** 9)
-                    # Cap: nearest preview frame must sit near the
-                    # master mid frame, else it is another cut.
-                    cand_idx = cand.stem.split("_")[-1]
-                    if cand_idx.isdigit() and abs(
-                            int(cand_idx) - want) <= max(
-                                30, int(duration * fps * 0.1)):
-                        preview = cand
-                else:
-                    preview = frames[len(frames) // 2]
+        # SSIM needs a full preview frame at the master mid timestamp
+        # from this cut (stamp spec hash must match), not the
+        # contact sheet and not an older preview.
+        preview, preview_stale = resolve_preview_frame(
+            out_dir, args.spec, duration, fps)
+    else:
+        preview, preview_stale = None, None
     report = verify_pixels(args.master, expect_duration_sec=duration,
                            expect_fps=fps,
                            preview_path=str(preview) if preview else None,
                            cards=cards, truth=truth)
+    if preview_stale:
+        report["errors"].append(f"SSIM reference stale: {preview_stale}")
+        report["passed"] = False
     print(json.dumps(report, indent=2))
     return 0 if report["passed"] else 1
 

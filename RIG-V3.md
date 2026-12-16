@@ -66,3 +66,9 @@ earth-in-the-cosmic-web. Each passes Gate A and Gate A2 after bake.
 Truth numbers come from the bake or pinned catalogue records.
 Display scaling is declared in the spec and disclosed in SCRIPT.md.
 Large data and rendered masters stay out of git.
+
+## Production clearance, Dec 15, 2026
+
+Spark review BLOCKED at 3021e4a, re-review BLOCKED twice on narrowing items, final items fixed and re-previewed. Mac suite 702 passed. All seven proof previews pass Gate A, A2, B0, B2, B3. Voyager full build passed Gate C/D, master 5,323,766 bytes.
+
+Deferred to first use, written down: pinned catalogue contradictions (SMC, Fornax, M87 sizes across files, termination shock range vs Voyager 2 crossing), stale preview_3d frames compositing as current, Gate B2 not measuring label/pin boxes, runner radii computed inline (formula test-pinned to scale_journey_radii), dead inner_scale spec field.

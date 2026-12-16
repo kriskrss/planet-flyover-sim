@@ -27,3 +27,9 @@ data/experiment_ledger.jsonl
 data/dem/
 data/moons/
 data/pinned/
+
+# Rig v6 Phase 3 DEM/mosaic derived products (pins in data/dem_manifest.json)
+data/dem/*.png
+data/moons/*.jpg
+data/dem/*.part
+data/moons/*.part

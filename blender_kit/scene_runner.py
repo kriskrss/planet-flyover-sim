@@ -92,6 +92,54 @@ _JET_NAME_ALIASES = {
 # Warm galactic tint, linear RGB before luma normalization.
 _BAND_TINT_LINEAR = (1.0, 0.82, 0.62)
 
+# Rig v6 Phase 3 wiring (hero worlds + DEM). Same pattern as
+# Phase 2: declarations ride the package look block (actor-level
+# declarations sync into look at spec load), defaults are all
+# off/neutral so pre-Phase-3 packages render unchanged, and a
+# declared feature the builder cannot draw raises instead of
+# silently dropping it. Constants mirrored from spec_schema and
+# asserted equal in tests.
+DEM_SLOPE_GAIN_MAX = 4.0
+PHASE3_BOOL_FEATURES = (
+    "hero_world_texture",
+    "solid_cutaway_walls",
+    "aurora_ovals",
+    "dipole_loops",
+    "magnetopause_bow_edge",
+    "solar_wind_streaks",
+    "eclipse_umbra_track",
+)
+PHASE3_FEATURE_ACTOR_KINDS = {
+    "solid_cutaway_walls": "interior",
+    "aurora_ovals": "magnetosphere",
+    "dipole_loops": "magnetosphere",
+    "magnetopause_bow_edge": "magnetosphere",
+    "solar_wind_streaks": "magnetosphere",
+    "eclipse_umbra_track": "eclipse",
+}
+# Builder kwarg spellings per declared feature, canonical first.
+_PHASE3_KWARG_ALIASES = {
+    "hero_world_texture": ("hero_world_texture", "hero_texture",
+                           "hero_world", "earth_hero_texture"),
+    "dem_slope_gain": ("dem_slope_gain", "slope_gain",
+                       "normal_slope_gain"),
+    "solid_cutaway_walls": ("solid_cutaway_walls", "solid_walls",
+                            "cross_section_walls", "cutaway_walls"),
+    "aurora_ovals": ("aurora_ovals", "auroral_ovals", "aurora",
+                     "show_aurora_ovals", "show_aurora"),
+    "dipole_loops": ("dipole_loops", "glowing_dipole_loops",
+                     "dipole_field_lines", "field_lines"),
+    "magnetopause_bow_edge": ("magnetopause_bow_edge", "bow_edge",
+                              "magnetopause_bow", "show_bow_edge"),
+    "solar_wind_streaks": ("solar_wind_streaks", "wind_streaks",
+                           "solar_wind", "show_solar_wind_streaks"),
+    "aurora_oval_lat_deg": ("aurora_oval_lat_deg", "oval_lat_deg",
+                            "auroral_oval_lat_deg"),
+    "eclipse_umbra_track": ("eclipse_umbra_track", "umbra_track",
+                            "umbra_ground_track", "ground_track",
+                            "show_umbra_track"),
+}
+
 
 def _normalize_bh_name(name: Any) -> str:
     text = " ".join(str(name).strip().split())
@@ -186,6 +234,84 @@ def _bh_builder_kwargs(builder: Any, rung_name: str,
         # the rung itself, not the aid-prefixed scene object name.
         kwargs["object_id"] = str(rung_name)
     return kwargs
+
+
+def _phase3_look_config(look_cfg: dict[str, Any]) -> dict[str, Any]:
+    """Validated Phase 3 declarations from the package look block.
+
+    Defaults off/neutral, so pre-Phase-3 packages render unchanged.
+    Raises ValueError on a non-boolean feature or a slope gain
+    outside (0, DEM_SLOPE_GAIN_MAX].
+    """
+    cfg: dict[str, Any] = {}
+    for feature in PHASE3_BOOL_FEATURES:
+        value = look_cfg.get(feature, False)
+        if not isinstance(value, bool):
+            raise ValueError(
+                f"look.{feature} must be true or false, got {value!r}")
+        cfg[feature] = value
+    gain = look_cfg.get("dem_slope_gain", 1.0)
+    if isinstance(gain, bool) or not isinstance(gain, (int, float)):
+        raise ValueError(f"look.dem_slope_gain must be a number, got {gain!r}")
+    gain = float(gain)
+    if not (0.0 < gain <= DEM_SLOPE_GAIN_MAX):
+        raise ValueError(
+            f"look.dem_slope_gain {gain:g} outside "
+            f"(0, {DEM_SLOPE_GAIN_MAX:g}] (Rig v6 Phase 3 cap)")
+    cfg["dem_slope_gain"] = gain
+    return cfg
+
+
+def _phase3_builder_kwargs(builder: Any, features: dict[str, Any],
+                           label: str) -> dict[str, Any]:
+    """Explicit Phase 3 kwargs for a builder, by declared feature.
+
+    A feature the builder accepts is always passed explicitly, True
+    or False, so a builder that auto-enables on None cannot change
+    an undeclared film. A declared feature (True, or slope gain
+    other than 1.0) the builder cannot draw raises instead of
+    silently dropping it; an undeclared one the builder lacks is
+    simply omitted, which is the legacy render.
+    """
+    params = inspect.signature(builder).parameters
+    accepts_any = any(p.kind is inspect.Parameter.VAR_KEYWORD
+                      for p in params.values())
+    kwargs: dict[str, Any] = {}
+    for feature, value in features.items():
+        declared = value is True or (
+            feature == "dem_slope_gain" and float(value) != 1.0)
+        spellings = _PHASE3_KWARG_ALIASES.get(feature, (feature,))
+        name = next((s for s in spellings if s in params), None)
+        if name is not None:
+            kwargs[name] = value
+        elif accepts_any:
+            kwargs[spellings[0]] = value
+        elif declared:
+            raise RuntimeError(
+                f"{label} declares {feature}={value!r} but "
+                f"{getattr(builder, '__name__', builder)} does not "
+                "accept it yet; land the Phase 3 builder before "
+                "enabling it in a spec")
+    return kwargs
+
+
+def _phase3_actor_features(kind: str, actor: dict[str, Any],
+                          phase3_cfg: dict[str, Any]) -> dict[str, Any]:
+    """Declared Phase 3 features for one actor branch.
+
+    Package look declarations are the base; an actor record that
+    carries its own declaration (newer bake) wins per feature.
+    """
+    relevant = [f for f in PHASE3_BOOL_FEATURES
+                if f == "hero_world_texture"
+                or PHASE3_FEATURE_ACTOR_KINDS.get(f) == kind]
+    features: dict[str, Any] = {}
+    for feature in relevant:
+        value = actor.get(feature, phase3_cfg.get(feature, False))
+        features[feature] = bool(value)
+    gain = actor.get("dem_slope_gain", phase3_cfg.get("dem_slope_gain", 1.0))
+    features["dem_slope_gain"] = float(gain)
+    return features
 
 
 def _build_milky_way_band(peak_luma: float, width_deg: float) -> Any:
@@ -414,12 +540,22 @@ def _build_body_object(
     actor_kind: str = "",
     sun_direction: tuple[float, float, float] | None = None,
     ambient_emission: float = 0.01,
+    phase3_cfg: dict[str, Any] | None = None,
 ) -> Any:
     import bpy
 
     known = {k.lower(): k for k in PLANET_TEXTURES}
     low = name.strip().lower()
     if low in known:
+        cfg = phase3_cfg or {}
+        # Hero texture / DEM slope gain ride the same declaration
+        # path as the Phase 3 actors; undeclared stays explicit
+        # False / 1.0 where the builder accepts it.
+        hero_kwargs = _phase3_builder_kwargs(
+            make_hero_planet,
+            {"hero_world_texture": bool(cfg.get("hero_world_texture", False)),
+             "dem_slope_gain": float(cfg.get("dem_slope_gain", 1.0))},
+            f"hero body {name}")
         return make_hero_planet(
             name,
             radius=float(radius),
@@ -430,6 +566,7 @@ def _build_body_object(
             surface_style=surface_style,
             sun_direction=sun_direction if surface_style == "observatory_physical" else None,
             ambient_emission=float(ambient_emission),
+            **hero_kwargs,
         )
 
     if surface_style == "observatory_physical" and low in ("black hole", "sgr a*", "sagittarius a*", "m87*", "bh"):
@@ -545,6 +682,7 @@ def render_scene_package(
     # Phase 2 declarations validated before any geometry builds, so
     # a guard violation fails the render instead of shipping.
     phase2_cfg = _phase2_look_config(look_cfg)
+    phase3_cfg = _phase3_look_config(look_cfg)
     surface_style = str(look_cfg.get("surface_style", "observatory_physical"))
     tex_dir_str = pkg.get("textures_dir")
     tex_dir = Path(tex_dir_str) if tex_dir_str and Path(tex_dir_str).exists() else None
@@ -607,6 +745,7 @@ def render_scene_package(
     static_anchors: list[dict[str, Any]] = []
     sun_body_obj = None
     bh_rungs_seen: set[str] = set()
+    phase3_kinds_seen: set[str] = set()
 
     import bpy
 
@@ -640,6 +779,7 @@ def render_scene_package(
                     actor_kind=str(kind),
                     sun_direction=sun_dir0,
                     ambient_emission=ambient_emission,
+                    phase3_cfg=phase3_cfg,
                 )
                 quat_key = f"actor_{aid}_quat_wxyz_{b_name}"
                 quat_arr = truth_data[quat_key].astype(np.float64) if quat_key in truth_data else None
@@ -850,6 +990,8 @@ def render_scene_package(
             try:
                 from blender_kit import v4_builders as _v4
 
+                phase3_kinds_seen.add(str(kind))
+                _p3 = _phase3_actor_features(str(kind), actor, phase3_cfg)
                 if kind == "interior":
                     from types import SimpleNamespace as _SN
 
@@ -863,7 +1005,10 @@ def render_scene_package(
                     _v4.build_interior_cutaway(
                         model, radius_units=float(actor.get("radius_units", 6.0)),
                         wedge_deg=float(actor.get("wedge_deg", 105.0)),
-                        name=f"{aid}_Interior")
+                        name=f"{aid}_Interior",
+                        **_phase3_builder_kwargs(
+                            _v4.build_interior_cutaway, _p3,
+                            f"interior actor {aid}"))
                 elif kind == "eclipse":
                     moon_xyz = actor.get("moon_display_xyz") or actor.get("moon_scene_xyz")
                     earth_xyz = actor.get("earth_scene_xyz")
@@ -877,12 +1022,24 @@ def render_scene_package(
                         umbra_units=float(actor.get("display_umbra_units", 0.16)),
                         penumbra_units=float(
                             actor.get("display_penumbra_units", 0.42)),
-                        name=f"{aid}_Eclipse")
+                        name=f"{aid}_Eclipse",
+                        **_phase3_builder_kwargs(
+                            _v4.build_eclipse_cone_between, _p3,
+                            f"eclipse actor {aid}"))
                 else:
+                    # Aurora oval latitude is baked truth when the
+                    # bake carries it; pass it through declaratively.
+                    _p3_mag = dict(_p3)
+                    if actor.get("oval_lat_deg") is not None:
+                        _p3_mag["aurora_oval_lat_deg"] = float(
+                            actor["oval_lat_deg"])
                     _v4.build_magnetosphere_shell(
                         float(actor.get("r0_re", 10.0)),
                         float(actor.get("alpha", 0.5)),
-                        name=f"{aid}_Magnetosphere")
+                        name=f"{aid}_Magnetosphere",
+                        **_phase3_builder_kwargs(
+                            _v4.build_magnetosphere_shell, _p3_mag,
+                            f"magnetosphere actor {aid}"))
                 # Anchor radius is the drawn subject size, not a
                 # blanket 6.0: a 6-unit eclipse anchor put its label
                 # outside the safe zone in Gate B2 (Rig v5 previews).
@@ -1062,6 +1219,14 @@ def render_scene_package(
             raise RuntimeError(
                 f"look.{_field} declares {_missing} but no black_holes "
                 "ladder rung draws them in this package")
+
+    # A declared Phase 3 feature whose actor kind never built would
+    # silently render nothing; fail loud instead.
+    for _feature, _kind in PHASE3_FEATURE_ACTOR_KINDS.items():
+        if phase3_cfg[_feature] and _kind not in phase3_kinds_seen:
+            raise RuntimeError(
+                f"look.{_feature} is declared but no {_kind} actor "
+                "draws it in this package")
 
     # SunLight always present, drawn Sun or not (Rig v6 Phase 1).
     sun_light_obj, sun_fill_obj = _ensure_sun_lights(

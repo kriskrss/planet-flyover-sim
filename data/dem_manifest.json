@@ -1,0 +1,148 @@
+{
+  "budget": {
+    "max_total_bytes": 26214400,
+    "note": "About 25 MiB total for all derived 2K products (D7). No multi-GB raw DEM downloads on the VM; fetch aborts past a product max_bytes cap."
+  },
+  "description": "Rig v6 Phase 3 pinned DEM normal maps and USGS moon mosaics. Binaries are gitignored; this manifest is the pin record. sha256 null means UNPINNED: no binary has been fetched and verified yet, and no spec may claim a real surface map for that body. First fetch pins the digest via tools/fetch_dem.py fetch --pin.",
+  "products": [
+    {
+      "body": "Mars",
+      "height": 1024,
+      "id": "mars_mola_normal_2k",
+      "kind": "dem_normal",
+      "local_path": "data/dem/mars_mola_normal_2k.png",
+      "max_bytes": 4194304,
+      "pin": {
+        "download_url": null,
+        "retrieved_on": null,
+        "sha256": null,
+        "size_bytes": null
+      },
+      "slope_gain": 1.5,
+      "slope_gain_disclosure": "Slope gain 1.5: height gradients are multiplied by 1.5 before tangent-space normal encoding, so rendered relief slopes read 1.5x steeper than the DEM gradient per pixel. Display exaggeration only, not measured topography.",
+      "source": {
+        "agency": "NASA PDS Geosciences Node",
+        "landing_url": "https://pds-geosciences.wustl.edu/mgs/mgs-m-mola-5-megdr-l3-v1/",
+        "license": "Public domain (NASA)",
+        "product_id": "MGS MOLA MEGDR (PDS Geosciences Node)"
+      },
+      "width": 2048
+    },
+    {
+      "body": "Mercury",
+      "height": 1024,
+      "id": "mercury_mdis_normal_2k",
+      "kind": "dem_normal",
+      "local_path": "data/dem/mercury_mdis_normal_2k.png",
+      "max_bytes": 4194304,
+      "pin": {
+        "download_url": null,
+        "retrieved_on": null,
+        "sha256": null,
+        "size_bytes": null
+      },
+      "slope_gain": 1.5,
+      "slope_gain_disclosure": "Slope gain 1.5: height gradients are multiplied by 1.5 before tangent-space normal encoding, so rendered relief slopes read 1.5x steeper than the DEM gradient per pixel. Display exaggeration only, not measured topography.",
+      "source": {
+        "agency": "NASA PDS Geosciences Node",
+        "landing_url": "https://pds-geosciences.wustl.edu/messenger/",
+        "license": "Public domain (NASA)",
+        "product_id": "MESSENGER MLA/MDIS global DEM (PDS Geosciences Node)"
+      },
+      "width": 2048
+    },
+    {
+      "body": "Venus",
+      "height": 1024,
+      "id": "venus_magellan_normal_2k",
+      "kind": "dem_normal",
+      "local_path": "data/dem/venus_magellan_normal_2k.png",
+      "max_bytes": 4194304,
+      "pin": {
+        "download_url": null,
+        "retrieved_on": null,
+        "sha256": null,
+        "size_bytes": null
+      },
+      "slope_gain": 2.0,
+      "slope_gain_disclosure": "Slope gain 2.0: height gradients are multiplied by 2.0 before tangent-space normal encoding, so rendered relief slopes read 2.0x steeper than the DEM gradient per pixel. Display exaggeration only, not measured topography.",
+      "source": {
+        "agency": "NASA PDS Geosciences Node",
+        "landing_url": "https://pds-geosciences.wustl.edu/mgn/",
+        "license": "Public domain (NASA)",
+        "product_id": "Magellan global radar altimetry (PDS Geosciences Node)"
+      },
+      "width": 2048
+    },
+    {
+      "body": "Moon",
+      "height": 1024,
+      "id": "moon_wac_2k",
+      "kind": "mosaic",
+      "local_path": "data/moons/moon_wac_2k.jpg",
+      "max_bytes": 4194304,
+      "pin": {
+        "download_url": null,
+        "retrieved_on": null,
+        "sha256": null,
+        "size_bytes": null
+      },
+      "slope_gain": null,
+      "slope_gain_disclosure": null,
+      "source": {
+        "agency": "USGS Astrogeology",
+        "landing_url": "https://astrogeology.usgs.gov/search/map/Moon/",
+        "license": "Public domain (NASA/USGS)",
+        "product_id": "LROC WAC global mosaic (USGS Astrogeology)"
+      },
+      "width": 2048
+    },
+    {
+      "body": "Europa",
+      "height": 1024,
+      "id": "europa_mosaic_2k",
+      "kind": "mosaic",
+      "local_path": "data/moons/europa_mosaic_2k.jpg",
+      "max_bytes": 4194304,
+      "pin": {
+        "download_url": null,
+        "retrieved_on": null,
+        "sha256": null,
+        "size_bytes": null
+      },
+      "slope_gain": null,
+      "slope_gain_disclosure": null,
+      "source": {
+        "agency": "USGS Astrogeology",
+        "landing_url": "https://astrogeology.usgs.gov/search/map/Europa/",
+        "license": "Public domain (NASA/USGS)",
+        "product_id": "Voyager/Galileo Europa mosaic (USGS Astrogeology)"
+      },
+      "width": 2048
+    },
+    {
+      "body": "Titan",
+      "height": 1024,
+      "id": "titan_mosaic_2k",
+      "kind": "mosaic",
+      "local_path": "data/moons/titan_mosaic_2k.jpg",
+      "max_bytes": 4194304,
+      "pin": {
+        "download_url": null,
+        "retrieved_on": null,
+        "sha256": null,
+        "size_bytes": null
+      },
+      "slope_gain": null,
+      "slope_gain_disclosure": null,
+      "source": {
+        "agency": "USGS Astrogeology",
+        "landing_url": "https://astrogeology.usgs.gov/search/map/Titan/",
+        "license": "Public domain (NASA/USGS)",
+        "product_id": "Cassini ISS Titan mosaic (USGS Astrogeology)"
+      },
+      "width": 2048
+    }
+  ],
+  "schema_version": 1
+}

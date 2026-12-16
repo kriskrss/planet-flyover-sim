@@ -12,6 +12,13 @@ packaging:
   topic_class: franchise_episode
   is_news_peg: false
   series_id: space_this_week
+  script_contract: v6
+  hero_object: Earth
+  hero_number: 5.7
+  comparison: false
+  time_compression:
+    factor: 1577880
+    disclosure: Time runs 1,577,880 times faster than real time.
   claims:
   - label: Storm pressure about 28 nPa
     truth_key: magnetosphere_shield_p_dyn_npa
@@ -43,6 +50,14 @@ actors:
   density_cm3: 30.0
   speed_km_s: 750.0
   bz_nt: -35.0
+  # Rig v6 Phase 3 hero Earth: aurora ovals, glowing dipole loops,
+  # magnetopause bow edge, solar wind streaks, hero texture.
+  aurora_ovals: true
+  dipole_loops: true
+  magnetopause_bow_edge: true
+  solar_wind_streaks: true
+  hero_world_texture: true
+  dem_slope_gain: 1.5
 scale_map:
   scheme: solar_system_log_v1
   inner_scale: 3.0
@@ -76,8 +91,8 @@ hud:
     u_start: 0.0
     u_end: 0.16
     headline:
-    - The strongest storms push
-    - our magnetic shield inward
+    - Earth shield shrinks
+    - to 5.7 radii
   - id: c2_beat
     preset: beat_card
     u_start: 0.21

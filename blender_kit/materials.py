@@ -2301,3 +2301,320 @@ def make_luminous_spiral_disk_material(
         nt, out, arm_mix.outputs[2], strength_socket, alpha
     )
     return mat
+
+
+
+# ---------------------------------------------------------------------------
+# Rig v6 Phase 3 part B: hero worlds. Earth hero texture stack, Europa
+# cutaway surface and walls, aurora curtains, glowing dipole loops,
+# magnetopause bow edge, solar-wind streaks, eclipse umbra track.
+# Pure helpers first; bpy builders below stay lazy through _require_bpy.
+# ---------------------------------------------------------------------------
+
+#: Earth hero texture stack, role -> file in data/textures. Day map,
+#: cloud deck, ocean specular, relief normal and night lights are the
+#: five layers make_planet_pbr_material already composites; the hero
+#: material pins them on with hero roughness and reports any missing
+#: layer instead of silently dropping to a flat blue ball.
+EARTH_HERO_TEXTURE_ROLES: dict[str, str] = {
+    "day": PLANET_TEXTURES["Earth"],
+    "clouds": PLANET_AUX_TEXTURES["Earth"]["clouds"],
+    "specular": PLANET_AUX_TEXTURES["Earth"]["specular"],
+    "normal": PLANET_AUX_TEXTURES["Earth"]["normal"],
+    "night": PLANET_AUX_TEXTURES["Earth"]["night"],
+}
+
+#: Aurora curtain colours, linear RGB: green oxygen base, teal
+#: mid-curtain, violet nitrogen top.
+AURORA_COLOR_STOPS: tuple[tuple[float, tuple[float, float, float]], ...] = (
+    (0.00, (0.10, 1.00, 0.38)),
+    (0.45, (0.10, 0.85, 0.70)),
+    (1.00, (0.52, 0.28, 1.00)),
+)
+
+
+def earth_hero_texture_plan(
+    textures_dir: Path | str | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Role -> {file, path, exists} for the Earth hero texture stack."""
+    tex_root = Path(textures_dir) if textures_dir is not None \
+        else default_textures_dir()
+    return {
+        role: {"file": fname, "path": str(tex_root / fname),
+               "exists": (tex_root / fname).exists()}
+        for role, fname in EARTH_HERO_TEXTURE_ROLES.items()
+    }
+
+
+def earth_hero_missing_textures(
+    textures_dir: Path | str | None = None,
+) -> list[str]:
+    """Hero roles with no file on disk; empty means the stack is whole."""
+    return [role for role, info in earth_hero_texture_plan(textures_dir).items()
+            if not info["exists"]]
+
+
+def aurora_color(
+    height_frac: float, storm: float = 0.0,
+) -> tuple[float, float, float]:
+    """Aurora colour at curtain height 0 (base) to 1 (top).
+
+    Green base through teal to violet top. ``storm`` in [0, 1] pulls
+    the violet down the curtain (storm aurora shows more purple at
+    lower altitude) by remapping height before the ramp.
+    """
+    h = min(max(float(height_frac), 0.0), 1.0)
+    s = min(max(float(storm), 0.0), 1.0)
+    h = min(1.0, h * (1.0 + 0.45 * s))
+    stops = AURORA_COLOR_STOPS
+    for (p0, c0), (p1, c1) in zip(stops, stops[1:]):
+        if h <= p1:
+            frac = 0.0 if p1 == p0 else (h - p0) / (p1 - p0)
+            return tuple(c0[i] + (c1[i] - c0[i]) * frac  # type: ignore[return-value]
+                         for i in range(3))
+    return stops[-1][1]
+
+
+def aurora_alpha(height_frac: float) -> float:
+    """Curtain alpha profile: bright base, fading top.
+
+    Matches the per-vertex aurora_alpha morphology bakes (base ray
+    factor times this profile, top row at 0.12 of base).
+    """
+    h = min(max(float(height_frac), 0.0), 1.0)
+    return (1.0 - h) ** 1.5 * 0.88 + 0.12
+
+
+def dipole_glow_strength(l_shell: float) -> float:
+    """Emission strength for a dipole loop at L shell.
+
+    Inner loops glow brightest (2.6 at L 2, above the bloom core so
+    loops read as light, the Phase 3 fix for invisible dipole lines);
+    outer loops fall as 1/sqrt(L) so the cage does not white out.
+    """
+    if l_shell < 1.0:
+        raise ValueError("l_shell must be >= 1")
+    return min(2.8, max(0.7, 2.6 * math.sqrt(2.0 / float(l_shell))))
+
+
+def bow_edge_alpha(theta_deg: float) -> float:
+    """Magnetopause shell alpha by angle from the Sun-Earth line.
+
+    Faint at the nose (the Earth and loops stay readable through it),
+    brightest near the terminator flank where the bow edge ring sits,
+    fading down the tail.
+    """
+    theta = min(max(float(theta_deg), 0.0), 180.0)
+    return 0.06 + 0.30 * math.exp(-((theta - 82.0) / 38.0) ** 2)
+
+
+def solar_wind_streak_strength(speed_km_s: float) -> float:
+    """Streak emission by wind speed: 0.8 at 300 km/s, 2.2 at 900."""
+    v = min(max(float(speed_km_s), 300.0), 900.0)
+    return 0.8 + 1.4 * (v - 300.0) / 600.0
+
+
+def make_earth_hero_material(
+    name: str = "Mat_Earth_Hero",
+    textures_dir: Path | str | None = None,
+    sun_direction: tuple[float, float, float] | None = (1.0, 0.0, 0.0),
+    ambient_emission: float = 0.01,
+    night_emission_strength: float = 0.85,
+    normal_strength: float = 0.45,
+) -> Any:
+    """Textured hero Earth: day map, clouds, ocean spec, relief, night.
+
+    Raises FileNotFoundError naming every missing hero layer rather
+    than degrading to the flat blue sphere the magnetosphere builder
+    used before Phase 3. Ocean roughness comes from the specular map
+    (0.42 water, 0.90 land), clouds blend at 0.72, night lights mask
+    to the dark side of ``sun_direction``.
+    """
+    missing = earth_hero_missing_textures(textures_dir)
+    if missing:
+        raise FileNotFoundError(
+            f"Earth hero texture stack incomplete, missing roles: {missing}")
+    mat = make_planet_pbr_material(
+        "Earth", textures_dir=textures_dir, roughness=0.62,
+        ambient_emission=ambient_emission, use_normal_map=True,
+        normal_strength=float(normal_strength), use_cloud_layer=True,
+        use_night_lights=True,
+        night_emission_strength=night_emission_strength,
+        sun_direction=sun_direction)
+    mat.name = name
+    return mat
+
+
+def make_europa_cutaway_material(
+    name: str = "Mat_Europa_Cutaway",
+    textures_dir: Path | str | None = None,
+    ambient_emission: float = 0.03,
+) -> Any:
+    """Cracked-ice Europa surface for the cutaway's outer shell.
+
+    Uses the pinned 2k Europa mosaic through the planet PBR stack
+    when present; the cutaway mesh UVs keep the texture seam inside
+    the removed wedge. Falls back to pale emissive ice only when the
+    texture file is absent, so a missing asset never renders black.
+    """
+    tex_root = Path(textures_dir) if textures_dir is not None \
+        else default_textures_dir()
+    if (tex_root / PLANET_TEXTURES["Europa"]).exists():
+        mat = make_planet_pbr_material(
+            "Europa", textures_dir=textures_dir, roughness=0.55,
+            ambient_emission=ambient_emission, use_cloud_layer=False,
+            use_night_lights=False)
+        mat.name = name
+        return mat
+    return make_emissive_material(name, (0.82, 0.89, 1.0), strength=0.35)
+
+
+def make_cutaway_wall_material(
+    name: str,
+    rgba: tuple[float, float, float, float],
+    emission: float = 0.35,
+    roughness: float = 0.38,
+) -> Any:
+    """Cross-section wall material: lit solid with a low self-glow.
+
+    Walls are real planar faces, so they take the SunLight like any
+    surface; the small emission keeps the ocean and core readable
+    when the wall turns away from the Sun. Ocean walls pass a low
+    roughness for a wet glisten, core walls a higher emission.
+    """
+    b = _require_bpy()
+    mat = b.data.materials.new(name)
+    nt = ensure_node_tree(mat)
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    bsdf.inputs["Base Color"].default_value = tuple(float(v) for v in rgba)
+    bsdf.inputs["Roughness"].default_value = float(roughness)
+    bsdf.inputs["Emission Color"].default_value = tuple(float(v) for v in rgba)
+    bsdf.inputs["Emission Strength"].default_value = float(emission)
+    nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+    return mat
+
+
+def make_aurora_curtain_material(
+    name: str = "Mat_Aurora",
+    strength: float = 2.4,
+    storm: float = 0.0,
+) -> Any:
+    """Aurora curtain: green-to-violet emission by vertex height.
+
+    Reads morphology's aurora_height / aurora_alpha attributes. The
+    colour ramp stops are aurora_color's stops, with the storm remap
+    baked as a height scale before the ramp.
+    """
+    b = _require_bpy()
+    mat = b.data.materials.new(name)
+    mat.use_nodes = True
+    set_material_render_method(mat, "BLENDED")
+    if hasattr(mat, "use_backface_culling"):
+        mat.use_backface_culling = False
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    attr_height = nt.nodes.new("ShaderNodeAttribute")
+    attr_height.attribute_name = "aurora_height"
+    attr_height.attribute_type = "GEOMETRY"
+    attr_alpha = nt.nodes.new("ShaderNodeAttribute")
+    attr_alpha.attribute_name = "aurora_alpha"
+    attr_alpha.attribute_type = "GEOMETRY"
+    height = _math_node(
+        nt, "MULTIPLY",
+        [attr_height.outputs["Fac"], 1.0 + 0.45 * min(max(float(storm), 0.0), 1.0)],
+        clamp=True)
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    elems = ramp.color_ramp.elements
+    elems[0].position = AURORA_COLOR_STOPS[0][0]
+    elems[0].color = (*AURORA_COLOR_STOPS[0][1], 1.0)
+    elems[1].position = AURORA_COLOR_STOPS[-1][0]
+    elems[1].color = (*AURORA_COLOR_STOPS[-1][1], 1.0)
+    mid = elems.new(AURORA_COLOR_STOPS[1][0])
+    mid.color = (*AURORA_COLOR_STOPS[1][1], 1.0)
+    nt.links.new(height, ramp.inputs["Fac"])
+    alpha = _math_node(nt, "MULTIPLY", [attr_alpha.outputs["Fac"], 0.85],
+                       clamp=True)
+    _transparent_emission_mix(
+        nt, out, ramp.outputs["Color"], float(strength), alpha)
+    return mat
+
+
+def make_dipole_loop_material(
+    name: str,
+    l_shell: float = 2.0,
+    color: tuple[float, float, float] = (0.35, 0.80, 1.00),
+) -> Any:
+    """Glowing dipole loop emission, strength by L shell."""
+    return make_emissive_material(
+        name, color, strength=dipole_glow_strength(l_shell))
+
+
+def make_magnetopause_bow_material(
+    name: str = "Mat_MagnetopauseBow",
+    strength: float = 1.15,
+    color: tuple[float, float, float] = (0.30, 0.76, 0.94),
+) -> Any:
+    """Translucent magnetopause shell with a readable bow edge.
+
+    Fresnel-facing alpha: near-transparent face-on at the nose so
+    Earth and the dipole cage stay crisp, luminous at the silhouette
+    where the shell turns to the flank. The bow-edge ring curve drawn
+    on the surface carries the hard readable edge.
+    """
+    b = _require_bpy()
+    mat = b.data.materials.new(name)
+    mat.use_nodes = True
+    set_material_render_method(mat, "BLENDED")
+    if hasattr(mat, "use_backface_culling"):
+        mat.use_backface_culling = False
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    layer = nt.nodes.new("ShaderNodeLayerWeight")
+    layer.inputs["Blend"].default_value = 0.5
+    rim = _math_node(nt, "POWER", [layer.outputs["Facing"], 2.0], clamp=True)
+    alpha = _math_node(nt, "MULTIPLY_ADD", [rim, 0.42, 0.05], clamp=True)
+    _transparent_emission_mix(
+        nt, out, (float(color[0]), float(color[1]), float(color[2]), 1.0),
+        float(strength), alpha)
+    return mat
+
+
+def make_solar_wind_streak_material(
+    name: str = "Mat_SolarWind",
+    speed_km_s: float = 400.0,
+    color: tuple[float, float, float] = (1.00, 0.86, 0.55),
+) -> Any:
+    """Solar-wind streak emission, brighter in a fast storm wind."""
+    return make_emissive_material(
+        name, color, strength=solar_wind_streak_strength(speed_km_s))
+
+
+def make_umbra_track_material(
+    name: str = "Mat_UmbraTrack",
+    darkness: float = 0.02,
+) -> Any:
+    """Eclipse shadow spot: near-black where umbra_alpha is 1.
+
+    Mixes transparency to a near-black emission by the spot mesh's
+    umbra_alpha attribute, so the spot darkens the textured Earth
+    under it with a hard umbra edge and a soft penumbra halo from the
+    wider cap.
+    """
+    b = _require_bpy()
+    mat = b.data.materials.new(name)
+    mat.use_nodes = True
+    set_material_render_method(mat, "BLENDED")
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    attr = nt.nodes.new("ShaderNodeAttribute")
+    attr.attribute_name = "umbra_alpha"
+    attr.attribute_type = "GEOMETRY"
+    d = min(max(float(darkness), 0.0), 0.2)
+    _transparent_emission_mix(
+        nt, out, (d, d, d * 1.4, 1.0), 1.0, attr.outputs["Fac"])
+    return mat

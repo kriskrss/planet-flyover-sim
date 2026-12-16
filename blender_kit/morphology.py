@@ -788,3 +788,377 @@ def build_black_hole(name: str = "black_hole", rs_units: float = 1.0,
         objects["dust_points"] = dust
 
     return objects
+
+
+# ------------------------------------------------- Rig v6 Phase 3 part B
+# Solid Europa cutaway shells, aurora curtains, glowing dipole loops,
+# solar-wind streaks and eclipse umbra spots. Pure mesh/curve data
+# first (headless-testable); builders below stay lazy-bpy.
+
+
+def cutaway_shell_mesh_data(
+    r_inner: float,
+    r_outer: float,
+    wedge_deg: float = 105.0,
+    n_lat: int = 36,
+    n_lon: int = 72,
+    n_radial: int = 6,
+) -> dict:
+    """Watertight solid annular sector: one cutaway layer.
+
+    The wedge (centred on +x) is removed, leaving outer and inner
+    spherical surfaces joined by two planar semicircular-annulus
+    cross-section walls at lon = +/-wedge/2. This replaces the old
+    face-deletion cutaway, whose open shells flattened to 2D circles
+    from oblique angles: here every layer is a closed solid with real
+    walls, so an oblique orbit always shows a planar wall turned
+    toward the camera (sim_core.interior.cutaway_wall_visibility).
+
+    Vertices are duplicated between surfaces (coincident, not shared)
+    so walls shade flat against the smooth sphere and carry their own
+    UVs; the solid is watertight by coordinates, which the tests check
+    by pairing every edge. ``face_material`` is 0 outer, 1 inner,
+    2 wall; ``face_smooth`` is True only on the spherical surfaces.
+    r_inner = 0 gives the solid core sector (half-disc walls, no inner
+    surface).
+    """
+    if r_inner < 0 or r_outer <= r_inner:
+        raise ValueError("require 0 <= r_inner < r_outer")
+    if not 0.0 < wedge_deg < 360.0:
+        raise ValueError("wedge_deg must be in (0, 360)")
+    if n_lat < 4 or n_lon < 8 or n_radial < 1:
+        raise ValueError("n_lat >= 4, n_lon >= 8, n_radial >= 1 required")
+    half = math.radians(float(wedge_deg)) / 2.0
+    lons = np.linspace(half, 2.0 * math.pi - half, int(n_lon) + 1)
+    # Interior latitude rings; poles are single vertices per surface.
+    lats = np.linspace(-math.pi / 2, math.pi / 2, int(n_lat) + 1)[1:-1]
+
+    verts: list[tuple[float, float, float]] = []
+    uvs: list[tuple[float, float]] = []
+    faces: list[tuple[int, ...]] = []
+    face_material: list[int] = []
+    face_smooth: list[bool] = []
+
+    def add_vert(p, uv) -> int:
+        verts.append((float(p[0]), float(p[1]), float(p[2])))
+        uvs.append((float(uv[0]), float(uv[1])))
+        return len(verts) - 1
+
+    def sphere_surface(radius: float, material: int, flip: bool) -> None:
+        south = add_vert((0.0, 0.0, -radius), (0.5, 0.0))
+        rings = []
+        for lat in lats:
+            ring = []
+            for lon in lons:
+                ring.append(add_vert(
+                    (radius * math.cos(lat) * math.cos(lon),
+                     radius * math.cos(lat) * math.sin(lon),
+                     radius * math.sin(lat)),
+                    (lon / (2.0 * math.pi), (lat + math.pi / 2) / math.pi)))
+            rings.append(ring)
+        north = add_vert((0.0, 0.0, radius), (0.5, 1.0))
+
+        def emit(face) -> None:
+            faces.append(tuple(reversed(face)) if flip else tuple(face))
+            face_material.append(material)
+            face_smooth.append(True)
+
+        for j in range(len(lons) - 1):
+            emit((south, rings[0][j + 1], rings[0][j]))
+        for i in range(len(rings) - 1):
+            for j in range(len(lons) - 1):
+                emit((rings[i][j], rings[i][j + 1],
+                      rings[i + 1][j + 1], rings[i + 1][j]))
+        for j in range(len(lons) - 1):
+            emit((north, rings[-1][j], rings[-1][j + 1]))
+
+    sphere_surface(float(r_outer), 0, flip=False)
+    if r_inner > 0:
+        sphere_surface(float(r_inner), 1, flip=True)
+
+    # Planar walls. Alpha sweeps the meridian semicircle south to
+    # north; radial rows run r_inner..r_outer. The start wall
+    # (lon +half) faces into the wedge with reversed winding, the end
+    # wall (lon -half) with forward winding.
+    alphas = np.linspace(-math.pi / 2, math.pi / 2, int(n_lat) + 1)
+    radii = np.linspace(float(r_inner), float(r_outer), int(n_radial) + 1)
+    for lon, flip in ((half, True), (2.0 * math.pi - half, False)):
+        u = np.array([math.cos(lon), math.sin(lon), 0.0])
+        grid = []
+        for k, radius in enumerate(radii):
+            row = []
+            for alpha in alphas:
+                direction = math.cos(alpha) * u + np.array(
+                    [0.0, 0.0, math.sin(alpha)])
+                row.append(add_vert(
+                    radius * direction,
+                    (k / int(n_radial), (alpha + math.pi / 2) / math.pi)))
+            grid.append(row)
+        for k in range(len(radii) - 1):
+            for i in range(len(alphas) - 1):
+                face = (grid[k][i], grid[k][i + 1],
+                        grid[k + 1][i + 1], grid[k + 1][i])
+                faces.append(tuple(reversed(face)) if flip else face)
+                face_material.append(2)
+                face_smooth.append(False)
+
+    return {
+        "verts": np.array(verts, dtype=np.float64),
+        "faces": faces,
+        "face_material": np.array(face_material, dtype=np.int64),
+        "face_smooth": np.array(face_smooth, dtype=bool),
+        "uvs": np.array(uvs, dtype=np.float64),
+    }
+
+
+def cutaway_rim_points(
+    radius: float,
+    wedge_deg: float = 105.0,
+    side: str = "start",
+    n: int = 65,
+) -> np.ndarray:
+    """Meridian arc along one cut wall's outer edge (the bevel rim).
+
+    Drawn as a bevelled curve it gives the cross-section wall a crisp
+    lit edge where wall meets outer surface, south pole to north pole
+    at lon = +half (start) or -half (end).
+    """
+    if radius <= 0 or not 0.0 < wedge_deg < 360.0:
+        raise ValueError("radius > 0 and wedge_deg in (0, 360) required")
+    if side not in ("start", "end"):
+        raise ValueError("side must be 'start' or 'end'")
+    half = math.radians(float(wedge_deg)) / 2.0
+    lon = half if side == "start" else -half
+    lat = np.linspace(-math.pi / 2, math.pi / 2, int(n))
+    return np.column_stack([
+        radius * np.cos(lat) * math.cos(lon),
+        radius * np.cos(lat) * math.sin(lon),
+        radius * np.sin(lat),
+    ])
+
+
+def aurora_curtain_mesh_data(
+    latitude_deg: float,
+    hemisphere: str = "north",
+    radius: float = 1.0,
+    height: float = 0.16,
+    n: int = 160,
+    ray_count: int = 36,
+    seed_phase: float = 0.0,
+) -> dict:
+    """Aurora curtain ribbon standing on one auroral oval.
+
+    Bottom ring sits on the oval at ``radius`` (scene units, Earth
+    radius = radius / 1.02 by the caller's convention), top ring rises
+    ``height`` radially and shifts 2 deg poleward, the way curtains
+    lean. Per-vertex ``aurora_height`` (0 base, 1 top) and
+    ``aurora_alpha`` (bright base fading up, striped by ray) drive
+    materials.make_aurora_curtain_material. Geometry comes from
+    sim_core.magnetosphere.auroral_oval_points so the curtain, the
+    dipole footpoints and the latitude model cannot drift apart.
+    """
+    if radius <= 0 or height <= 0 or n < 16:
+        raise ValueError("radius/height > 0 and n >= 16 required")
+    try:
+        from sim_core.magnetosphere import auroral_oval_points
+    except ImportError:  # standalone module load inside Blender
+        import importlib.util
+        from pathlib import Path
+
+        path = Path(__file__).resolve().parents[1] / "sim_core" / "magnetosphere.py"
+        spec = importlib.util.spec_from_file_location("magnetosphere_core", path)
+        assert spec is not None and spec.loader is not None
+        core = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(core)
+        auroral_oval_points = core.auroral_oval_points
+
+    # Oval helper works in Earth radii at radius_re; scale to scene.
+    bottom = auroral_oval_points(latitude_deg, hemisphere,
+                                 radius_re=1.0, n=int(n)) * float(radius)
+    top_lat = min(abs(float(latitude_deg)) + 2.0, 89.0)
+    top = auroral_oval_points(top_lat, hemisphere, radius_re=1.0,
+                              n=int(n)) * (float(radius) + float(height))
+    verts = np.vstack([bottom, top])
+    m = int(n) + 1
+    faces = [(j, j + 1, m + j + 1, m + j) for j in range(int(n))]
+    azimuth = np.linspace(0.0, 2.0 * math.pi, m)
+    rays = 0.55 + 0.45 * np.sin(ray_count * azimuth + seed_phase) ** 2
+    alpha = np.concatenate([rays, rays * 0.12])
+    height_frac = np.concatenate([np.zeros(m), np.ones(m)])
+    return {
+        "verts": verts,
+        "faces": faces,
+        "aurora_alpha": alpha,
+        "aurora_height": height_frac,
+    }
+
+
+def umbra_spot_mesh_data(
+    direction,
+    earth_radius: float,
+    spot_radius: float,
+    lift: float = 1.004,
+    n_ring: int = 48,
+    n_radial: int = 4,
+    edge_softness: float = 0.18,
+) -> dict:
+    """Dark eclipse spot as a spherical cap on the textured Earth.
+
+    Vertices lie on the sphere of radius earth_radius * lift around
+    the unit ``direction`` (sub-lunar point), out to the angular
+    radius asin(spot_radius / earth_radius). ``umbra_alpha`` is 1
+    through the middle and falls to 0 across the outer
+    ``edge_softness`` fraction, so the umbra reads hard-edged and a
+    wider penumbra cap (larger spot, softness 1) reads as a halo.
+    Coordinates are relative to the Earth centre.
+    """
+    if earth_radius <= 0 or spot_radius <= 0 or spot_radius >= earth_radius:
+        raise ValueError("require 0 < spot_radius < earth_radius")
+    if not 0.0 < edge_softness <= 1.0:
+        raise ValueError("edge_softness must be in (0, 1]")
+    d = np.asarray(direction, dtype=float)
+    norm = np.linalg.norm(d)
+    if norm <= 0:
+        raise ValueError("direction must be non-zero")
+    d = d / norm
+    helper = np.array([0.0, 0.0, 1.0]) if abs(d[2]) < 0.9 \
+        else np.array([1.0, 0.0, 0.0])
+    t1 = np.cross(helper, d)
+    t1 /= np.linalg.norm(t1)
+    t2 = np.cross(d, t1)
+    max_angle = math.asin(float(spot_radius) / float(earth_radius))
+    verts = [d * earth_radius * lift]
+    alphas = [1.0]
+    rings = []
+    for k in range(1, int(n_radial) + 1):
+        frac = k / int(n_radial)
+        angle = max_angle * frac
+        ring = []
+        for j in range(int(n_ring)):
+            az = 2.0 * math.pi * j / int(n_ring)
+            dir_k = (math.cos(angle) * d
+                     + math.sin(angle) * (math.cos(az) * t1
+                                          + math.sin(az) * t2))
+            ring.append(len(verts))
+            verts.append(dir_k * earth_radius * lift)
+            edge = 1.0 - edge_softness
+            alphas.append(1.0 if frac <= edge else
+                          max(0.0, (1.0 - frac) / edge_softness))
+        rings.append(ring)
+    faces = []
+    for j in range(int(n_ring)):
+        faces.append((0, rings[0][j], rings[0][(j + 1) % int(n_ring)]))
+    for k in range(len(rings) - 1):
+        for j in range(int(n_ring)):
+            j1 = (j + 1) % int(n_ring)
+            faces.append((rings[k][j], rings[k + 1][j],
+                          rings[k + 1][j1], rings[k][j1]))
+    return {
+        "verts": np.array(verts, dtype=np.float64),
+        "faces": faces,
+        "umbra_alpha": np.array(alphas, dtype=np.float64),
+        "angular_radius_deg": math.degrees(max_angle),
+    }
+
+
+def _mesh_object(name: str, data: dict, material=None,
+                 attributes: tuple = ()):
+    """Mesh object from pure mesh data plus float vertex attributes."""
+    bpy = _bpy()
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata([tuple(p) for p in data["verts"]], [], data["faces"])
+    mesh.update()
+    for attr_name in attributes:
+        attr = mesh.attributes.new(attr_name, "FLOAT", "POINT")
+        attr.data.foreach_set(
+            "value", np.asarray(data[attr_name], dtype=np.float32))
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.collection.objects.link(obj)
+    if material is not None:
+        mesh.materials.append(material)
+    return obj
+
+
+def build_aurora_curtains(
+    latitude_deg: float,
+    radius: float,
+    height: float,
+    material,
+    name: str = "aurora",
+) -> list:
+    """North and south aurora curtains at the oval latitude."""
+    objects = []
+    for hemisphere, phase in (("north", 0.0), ("south", 1.7)):
+        data = aurora_curtain_mesh_data(
+            latitude_deg, hemisphere, radius=radius, height=height,
+            seed_phase=phase)
+        objects.append(_mesh_object(
+            f"{name}_{hemisphere}", data, material,
+            attributes=("aurora_alpha", "aurora_height")))
+    return objects
+
+
+def build_dipole_loops(
+    scale: float,
+    materials_by_l: dict,
+    name: str = "dipole",
+    l_shells: tuple = (2.0, 3.5, 5.0, 6.6, 8.5),
+    azimuths_deg: tuple = (0.0, 45.0, 90.0, 135.0,
+                           180.0, 225.0, 270.0, 315.0),
+    bevel_depth: float | None = None,
+) -> list:
+    """Glowing bevelled dipole loops in eight meridian planes.
+
+    Outer shells (L > 5) draw in four meridians so the cage stays
+    readable; inner shells draw in all eight. ``materials_by_l`` maps
+    L shell to its emission material (inner loops brighter, see
+    materials.dipole_glow_strength). Points come from
+    sim_core.magnetosphere.dipole_loop_points, tilted as one dipole.
+    """
+    try:
+        from sim_core.magnetosphere import dipole_loop_points
+    except ImportError:  # standalone module load inside Blender
+        import importlib.util
+        from pathlib import Path
+
+        path = Path(__file__).resolve().parents[1] / "sim_core" / "magnetosphere.py"
+        spec = importlib.util.spec_from_file_location("magnetosphere_core", path)
+        assert spec is not None and spec.loader is not None
+        core = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(core)
+        dipole_loop_points = core.dipole_loop_points
+
+    bevel = float(bevel_depth) if bevel_depth is not None \
+        else 0.016 * float(scale)
+    objects = []
+    for l_shell in l_shells:
+        azimuths = azimuths_deg if l_shell <= 5.0 else azimuths_deg[::2]
+        for azimuth in azimuths:
+            points = dipole_loop_points(l_shell, azimuth) * float(scale)
+            objects.append(_curve_object(
+                f"{name}_L{l_shell}_az{int(azimuth)}", points,
+                bevel_depth=bevel,
+                material=materials_by_l[float(l_shell)]))
+    return objects
+
+
+def build_solar_wind_streaks(
+    streaks: np.ndarray,
+    material,
+    name: str = "solar_wind",
+    bevel_depth: float = 0.012,
+) -> list:
+    """Bevelled curve per solar-wind streak, tapering downwind.
+
+    ``streaks`` is the (n, points, 3) array from
+    sim_core.magnetosphere.solar_wind_streaks, already scaled to
+    scene units by the caller. Point radius fades along the flow so
+    streaks read as moving wind, not wires.
+    """
+    objects = []
+    for i, line in enumerate(np.asarray(streaks, dtype=float)):
+        fades = np.linspace(1.0, 0.15, len(line))
+        objects.append(_curve_object(
+            f"{name}_{i}", line, bevel_depth=float(bevel_depth),
+            material=material, fades=fades))
+    return objects

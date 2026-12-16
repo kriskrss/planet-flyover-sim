@@ -457,6 +457,132 @@ def check_phase2_look_guards(spec: dict) -> list[str]:
     return errors
 
 
+# --- Rig v6 Phase 3 hero-world guards ---------------------------------------
+#
+# Raw-spec mirror of the Phase 3 schema guards: opt-in features need
+# the actor kind that draws them, slope gain is capped, and a slope
+# gain other than 1.0 must be disclosed in SCRIPT.md with its value
+# (display exaggeration is declared, never silent).
+
+DEM_SLOPE_GAIN_MAX = 4.0
+PHASE3_BOOL_FEATURES = (
+    "hero_world_texture",
+    "solid_cutaway_walls",
+    "aurora_ovals",
+    "dipole_loops",
+    "magnetopause_bow_edge",
+    "solar_wind_streaks",
+    "eclipse_umbra_track",
+)
+PHASE3_FEATURE_ACTOR_KINDS = {
+    "solid_cutaway_walls": "interior",
+    "aurora_ovals": "magnetosphere",
+    "dipole_loops": "magnetosphere",
+    "magnetopause_bow_edge": "magnetosphere",
+    "solar_wind_streaks": "magnetosphere",
+    "eclipse_umbra_track": "eclipse",
+}
+_PHASE3_ACTOR_FEATURES = {
+    "interior": {"solid_cutaway_walls", "hero_world_texture"},
+    "eclipse": {"eclipse_umbra_track", "hero_world_texture"},
+    "magnetosphere": {"aurora_ovals", "dipole_loops",
+                      "magnetopause_bow_edge", "solar_wind_streaks",
+                      "hero_world_texture"},
+}
+
+
+def _slope_gain_in_script(gain: float, script_text: str) -> bool:
+    text = (script_text or "").lower()
+    if "slope gain" not in text:
+        return False
+    forms = {f"{gain:g}", f"{gain:.1f}", f"{gain:.2f}"}
+    return any(re.search(
+        r"slope gain[^0-9]{0,24}" + re.escape(form) + r"\b", text)
+        for form in forms)
+
+
+def check_phase3_look_guards(spec: dict,
+                             script_text: str | None = None) -> list[str]:
+    """Errors for Phase 3 declarations. Empty means clean."""
+    errors: list[str] = []
+    spec = spec or {}
+    look = spec.get("look") or {}
+    if not isinstance(look, dict):
+        return ["look must be a mapping"]
+    actors = [a for a in (spec.get("actors") or []) if isinstance(a, dict)]
+    kinds = {str(a.get("kind") or "") for a in actors}
+
+    declared: set[str] = set()
+    gains: list[float] = []
+
+    def _check_gain(value: Any, where: str) -> None:
+        if value is None:
+            return
+        if not _is_number(value) or not (0.0 < float(value) <= DEM_SLOPE_GAIN_MAX):
+            errors.append(
+                f"{where}.dem_slope_gain must be in "
+                f"(0, {DEM_SLOPE_GAIN_MAX:g}], got {value!r}")
+        elif float(value) != 1.0:
+            gains.append(float(value))
+
+    for feature in PHASE3_BOOL_FEATURES:
+        value = look.get(feature)
+        if value is not None and not isinstance(value, bool):
+            errors.append(f"look.{feature} must be true or false, got {value!r}")
+        elif value:
+            declared.add(feature)
+    _check_gain(look.get("dem_slope_gain"), "look")
+
+    for actor in actors:
+        kind = str(actor.get("kind") or "")
+        allowed = _PHASE3_ACTOR_FEATURES.get(kind, set())
+        for feature in PHASE3_BOOL_FEATURES:
+            if feature not in actor:
+                continue
+            if feature not in allowed:
+                errors.append(
+                    f"actor {actor.get('id', kind)} ({kind}) declares "
+                    f"{feature}, which a {kind} actor does not draw")
+            elif not isinstance(actor[feature], bool):
+                errors.append(
+                    f"actor {actor.get('id', kind)}.{feature} must be "
+                    f"true or false, got {actor[feature]!r}")
+            elif actor[feature]:
+                declared.add(feature)
+        if "dem_slope_gain" in actor:
+            if kind not in _PHASE3_ACTOR_FEATURES:
+                errors.append(
+                    f"actor {actor.get('id', kind)} ({kind}) declares "
+                    "dem_slope_gain, which only interior, eclipse and "
+                    "magnetosphere actors carry")
+            _check_gain(actor.get("dem_slope_gain"),
+                        f"actor {actor.get('id', kind)}")
+
+    for feature in sorted(declared):
+        kind = PHASE3_FEATURE_ACTOR_KINDS.get(feature)
+        if kind and kind not in kinds:
+            errors.append(
+                f"{feature} needs a {kind} actor to draw it; this "
+                f"film has actor kinds {sorted(kinds)}")
+
+    if len(set(gains)) > 1:
+        errors.append(
+            f"dem_slope_gain declared with conflicting values "
+            f"{sorted(set(gains))}; declare one value")
+    elif gains:
+        gain = gains[0]
+        if script_text is None:
+            errors.append(
+                f"SCRIPT.md not available to check the slope gain "
+                f"{gain:g} disclosure")
+        elif not _slope_gain_in_script(gain, script_text):
+            errors.append(
+                f"SCRIPT.md does not disclose slope gain {gain:g} "
+                "(state 'slope gain N' with the declared value; "
+                "relief exaggeration is declared, never silent)")
+    return errors
+
+
 def _load_spec(path: Path) -> dict:
     text = path.read_text(encoding="utf-8")
     if path.suffix.lower() == ".json":
@@ -488,6 +614,7 @@ def main(argv: list[str] | None = None) -> int:
     errors.extend(contract_errors)
     warnings.extend(contract_warnings)
     errors.extend(check_phase2_look_guards(spec))
+    errors.extend(check_phase3_look_guards(spec, script_text=script_text))
     if int(spec.get("schema_version", 1) or 1) >= 3 and not (packaging.get("claims") or []):
         errors.append("schema v3 film declares no packaging claims; Gate A2 has nothing to check")
     for warning in warnings:

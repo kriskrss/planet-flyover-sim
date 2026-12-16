@@ -20,6 +20,37 @@ _HEX_COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
 # objects. Dormant holes and Sgr A* never get cosmetic jets.
 MILKY_WAY_BAND_PEAK_LUMA_MAX = 0.045
 ACTIVE_JET_BLACK_HOLES = ("M87*", "TON 618")
+
+# Rig v6 Phase 3 (hero worlds + DEM): every feature is opt-in and
+# defaults to the pre-Phase-3 render. Authors declare a feature on
+# its actor (interior / eclipse / magnetosphere) or in look; the
+# FilmSpec validator syncs actor declarations into look, because
+# look is the block the scene package carries to the runner (the
+# bake's actor records are explicit and would drop new fields).
+# dem_slope_gain 1.0 is neutral; any other value is display
+# exaggeration and must be disclosed in SCRIPT.md (Gate A2 mirror
+# in verify.verify_claims.check_phase3_look_guards).
+DEM_SLOPE_GAIN_MAX = 4.0
+PHASE3_BOOL_FEATURES = (
+    "hero_world_texture",
+    "solid_cutaway_walls",
+    "aurora_ovals",
+    "dipole_loops",
+    "magnetopause_bow_edge",
+    "solar_wind_streaks",
+    "eclipse_umbra_track",
+)
+# Feature -> actor kind that draws it. hero_world_texture and
+# dem_slope_gain also apply to ephemeris hero bodies, so they carry
+# no kind requirement.
+PHASE3_FEATURE_ACTOR_KINDS = {
+    "solid_cutaway_walls": "interior",
+    "aurora_ovals": "magnetosphere",
+    "dipole_loops": "magnetosphere",
+    "magnetopause_bow_edge": "magnetosphere",
+    "solar_wind_streaks": "magnetosphere",
+    "eclipse_umbra_track": "eclipse",
+}
 _JET_NAME_ALIASES = {
     "m87*": "M87*",
     "m87": "M87*",
@@ -2153,6 +2184,17 @@ class LookSpec(BaseModel):
     black_hole_jets: list[str] = Field(default_factory=list)
     black_hole_dust_torus: list[str] = Field(default_factory=list)
     black_hole_jets_citation: str = ""
+    # Rig v6 Phase 3 hero-world features, all opt-in. Actor-level
+    # declarations sync into these fields at load (see FilmSpec);
+    # declaring here directly is equivalent.
+    hero_world_texture: bool = False
+    dem_slope_gain: float = Field(default=1.0, gt=0.0, le=DEM_SLOPE_GAIN_MAX)
+    solid_cutaway_walls: bool = False
+    aurora_ovals: bool = False
+    dipole_loops: bool = False
+    magnetopause_bow_edge: bool = False
+    solar_wind_streaks: bool = False
+    eclipse_umbra_track: bool = False
     bg_hex: str = "#05070B"
     # Explicit visual-craft occupancy waiver (line-art orbit systems
     # cannot meet the hero-disc floor); counted in gate metrics.
@@ -2518,32 +2560,61 @@ class MissionSegmentSpec(BaseModel):
 
 
 class InteriorActorSpec(BaseModel):
-    """Planetary interior cutaway (Rig v5 Phase 3)."""
+    """Planetary interior cutaway (Rig v5 Phase 3, Rig v6 Phase 3).
+
+    Phase 3 declarations, all opt-in: solid_cutaway_walls draws real
+    cross-section walls on the wedge cut, hero_world_texture puts
+    the pinned surface mosaic on the outer shell, dem_slope_gain
+    scales DEM normal-map slopes (1.0 neutral, disclosed in SCRIPT
+    when not 1.0).
+    """
 
     kind: Literal["interior"]
     id: str = Field(min_length=1)
     body: Literal["europa", "earth"] = "europa"
     wedge_deg: float = Field(default=105.0, ge=0.0, le=180.0)
     radius_units: float = Field(default=6.0, gt=0.0)
+    solid_cutaway_walls: bool = False
+    hero_world_texture: bool = False
+    dem_slope_gain: float = Field(default=1.0, gt=0.0, le=DEM_SLOPE_GAIN_MAX)
 
 
 class EclipseActorSpec(BaseModel):
-    """Analytic eclipse shadow cone (Rig v5 Phase 3)."""
+    """Analytic eclipse shadow cone (Rig v5 Phase 3, Rig v6 Phase 3).
+
+    eclipse_umbra_track draws the umbra ground track on the hero
+    Earth texture; hero_world_texture / dem_slope_gain as on the
+    interior actor.
+    """
 
     kind: Literal["eclipse"]
     id: str = Field(min_length=1)
     moon_distance_km: float = Field(default=384400.0, gt=0.0)
     sun_distance_km: float = Field(default=149597870.7, gt=0.0)
+    eclipse_umbra_track: bool = False
+    hero_world_texture: bool = False
+    dem_slope_gain: float = Field(default=1.0, gt=0.0, le=DEM_SLOPE_GAIN_MAX)
 
 
 class MagnetosphereActorSpec(BaseModel):
-    """Shue 1998 magnetosphere (Rig v5 Phase 3)."""
+    """Shue 1998 magnetosphere (Rig v5 Phase 3, Rig v6 Phase 3).
+
+    Phase 3 declarations, all opt-in: aurora_ovals, glowing
+    dipole_loops, magnetopause_bow_edge, solar_wind_streaks, plus
+    hero_world_texture / dem_slope_gain for the Earth at the centre.
+    """
 
     kind: Literal["magnetosphere"]
     id: str = Field(min_length=1)
     density_cm3: float = Field(default=5.0, ge=0.0)
     speed_km_s: float = Field(default=400.0, ge=0.0)
     bz_nt: float = 0.0
+    aurora_ovals: bool = False
+    dipole_loops: bool = False
+    magnetopause_bow_edge: bool = False
+    solar_wind_streaks: bool = False
+    hero_world_texture: bool = False
+    dem_slope_gain: float = Field(default=1.0, gt=0.0, le=DEM_SLOPE_GAIN_MAX)
 
 
 ActorSpec = Annotated[
@@ -2616,6 +2687,32 @@ class FilmSpec(BaseModel):
             raise ValueError(
                 "look.star_glare is awe films only: declare "
                 "packaging.awe_film: true or turn star_glare off")
+        return self
+
+    @model_validator(mode="after")
+    def sync_phase3_actor_declarations(self) -> FilmSpec:
+        # Rig v6 Phase 3: actor declarations sync into look, the
+        # block the scene package carries to the runner. A feature
+        # declared with no actor kind that draws it is an error, not
+        # a silent no-op. Conflicting slope gains are an error.
+        kinds = {getattr(a, "kind", "") for a in self.actors}
+        for actor in self.actors:
+            for feature in PHASE3_BOOL_FEATURES:
+                if getattr(actor, feature, False):
+                    setattr(self.look, feature, True)
+            gain = float(getattr(actor, "dem_slope_gain", 1.0) or 1.0)
+            if gain != 1.0:
+                if self.look.dem_slope_gain not in (1.0, gain):
+                    raise ValueError(
+                        f"dem_slope_gain declared as both "
+                        f"{self.look.dem_slope_gain:g} (look) and "
+                        f"{gain:g} (actor {actor.id}); declare one value")
+                self.look.dem_slope_gain = gain
+        for feature, kind in PHASE3_FEATURE_ACTOR_KINDS.items():
+            if getattr(self.look, feature) and kind not in kinds:
+                raise ValueError(
+                    f"{feature} needs a {kind} actor to draw it; "
+                    f"this film has actor kinds {sorted(kinds)}")
         return self
 
     @model_validator(mode="after")

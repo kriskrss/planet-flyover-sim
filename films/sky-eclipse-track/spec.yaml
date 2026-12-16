@@ -12,6 +12,13 @@ packaging:
   topic_class: franchise_episode
   is_news_peg: false
   series_id: sky_this_month
+  script_contract: v6
+  hero_object: Moon shadow
+  hero_number: 217
+  comparison: false
+  time_compression:
+    factor: 240
+    disclosure: Time runs 240 times faster than real time.
   claims:
   - label: Totality path about 217 km wide
     truth_key: eclipse_cone_path_width_km
@@ -48,6 +55,10 @@ actors:
 - id: cone
   kind: eclipse
   moon_distance_km: 356500.0
+  # Rig v6 Phase 3: umbra track on the hero Earth texture.
+  eclipse_umbra_track: true
+  hero_world_texture: true
+  dem_slope_gain: 1.5
 scale_map:
   scheme: solar_system_log_v1
   inner_scale: 3.0
@@ -81,8 +92,8 @@ hud:
     u_start: 0.0
     u_end: 0.16
     headline:
-    - For a few minutes the day
-    - turns dark at noon
+    - Moon shadow spans
+    - 217 km of totality
   - id: c2_beat
     preset: beat_card
     u_start: 0.21

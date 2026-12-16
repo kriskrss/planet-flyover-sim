@@ -226,6 +226,47 @@ def test_b2_errors_when_pin_has_no_clean_placement():
                for e in result.errors), result.errors
 
 
+def test_b2_counter_card_geometry_matches_render_voyager(tmp_path):
+    """Spark re-review: B2 truth lacked counter_key, so it measured
+    Voyager Card 1 ending y400 while render draws the counter band
+    to y478. A pin anchor in that band must dodge the full box."""
+    from pathlib import Path
+
+    from hud_overlay.cards import resolve_cards_for_sequence
+    from hud_overlay.five_cards import card_box, label_and_pin_placement
+    from sim_core.spec_schema import load_spec
+
+    repo = Path(__file__).resolve().parent.parent
+    spec = load_spec(repo / "films/voyager-light-day-v3/spec.yaml")
+    card = spec.hud.cards[0].model_dump()
+    assert card["counter_key"] == "actor_main_dist_au"
+    truth_path = tmp_path / "truth_frames.npz"
+    np.savez(truth_path,
+             actor_main_dist_au=np.tile([0.0, 0.0, 173.1], (10, 1)))
+    resolved = resolve_cards_for_sequence(spec, truth_path, 10)[0][0]
+    rendered = card_box(card, {"actor_main_dist_au": 173.1})
+    assert rendered[3] == 478.0  # counter band included
+    assert (resolved.box.x0, resolved.box.y0,
+            resolved.box.x1, resolved.box.y1) == rendered
+
+    # Pin anchor inside the counter band (y400 to y478): against the
+    # truncated box the pin lands right of the anchor inside the
+    # rendered card; against the true box it dodges below.
+    anchors = {"anchors": {"Earth": {
+        "u": 540, "v": 440, "z_cam": 10, "in_frame": True,
+        "r_px": 30}}}
+    truncated = (rendered[0], rendered[1], rendered[2], 400.0)
+    blind = label_and_pin_placement(anchors, home_pin=PIN,
+                                    avoid_boxes=[truncated])
+    assert _overlaps(blind["placed"][0]["box"], rendered)
+    aware = label_and_pin_placement(anchors, home_pin=PIN,
+                                    avoid_boxes=[rendered])
+    pin = aware["placed"][0]
+    assert pin["overlap"] == 0.0
+    assert not _overlaps(pin["box"], rendered)
+    assert pin["box"][1] > rendered[3]
+
+
 def test_tpdf_dither_breaks_terraces_and_is_deterministic():
     from hud_overlay.composite import tpdf_dither_rgb24
     from verify.verify_pixel_gate import mach_banding_score

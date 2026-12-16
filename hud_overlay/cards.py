@@ -329,7 +329,8 @@ def _resolve_declarative_cards(
             if alpha <= 0.004:
                 continue
 
-            header = getattr(card_spec, "headline", "") or card_spec.header
+            _headline = getattr(card_spec, "headline", "") or ""
+            header = " ".join(_headline) if isinstance(_headline, (list, tuple)) else (_headline or card_spec.header)
             row_specs = list(card_spec.rows)
             notes = list(card_spec.notes)
             width_px = float(card_spec.width_px)

@@ -9,6 +9,14 @@
 # subring ratio is the non-spinning baseline (T6.3).
 # Phase 6 look declarations ride in look.phase6_* until the runner
 # wiring lands; morphology.build_black_hole consumes them.
+# Honest actor state: the actor below is a scale_journey ladder.
+# It draws the black_holes ladder rungs in sequence. It does not
+# draw the MRI strands, lensing halo, geodesic rays or subrings.
+# The scene_runner ladder path passes only jets/dust kwargs to
+# morphology.build_black_hole today. The phase6_* declarations are
+# the wiring contract for that builder, not a claim that the
+# current ladder render shows strands. Frame 0 skim staging above
+# is the intended shot once that wiring lands.
 schema_version: 3
 slug: ton618-kerr-strands-and-subrings
 template: composable
@@ -66,6 +74,9 @@ timeline:
   - { t_sec: 0.0, rate_yr_per_sec: 0.00824, label: SIM TIME }
   - { t_sec: 51.0, rate_yr_per_sec: 0.00824, label: SIM TIME }
 actors:
+# Ladder carrier only. Strands and subrings live in the look
+# phase6_* declarations below until runner wiring passes them to
+# morphology.build_black_hole for the TON 618 rung.
 - id: ladder
   kind: scale_journey
   ladder: black_holes
@@ -167,6 +178,9 @@ look:
   phase6_subring_orders_declared: 6
   phase6_field_width_start_rs: 24.0
   phase6_field_width_end_rs: 5.6
+  phase6_wiring_status: declared_not_wired
+  phase6_drawn_by_current_actor: false
+  phase6_builder: morphology.build_black_hole
   bg_hex: '#05070B'
 score:
   style: pedal_drone_swell

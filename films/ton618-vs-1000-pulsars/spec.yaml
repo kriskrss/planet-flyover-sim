@@ -79,9 +79,28 @@ actors:
   emission_strength: 2.4
   # Phase 6 declaration: horizon capture sink + dual counters
   # (sim_core.capture). Counters are live truth arrays, not text.
+  # The counter values are bound to this exact declaration: they
+  # are the final counts of sim_core.capture
+  # simulate_capture_ensemble run with the seed, capture radius,
+  # start radius, speed range and impact-parameter cap below.
+  # Changing any of them invalidates the 243/757 claims and cards
+  # until the ensemble is rerun. The particle_swarm shell fields
+  # above are the display carrier; these capture fields govern
+  # the counters, not the shell defaults.
   capture:
+    seed: 618
+    n: 1000
     capture_radius_rs: 2.598
+    start_radius_rs: 45.0
+    speed_min_c: 0.30
+    speed_max_c: 0.60
+    impact_param_max_rs: 9.0
+    frames: 240
+    duration: 220.0
     counter_keys: [swallowed_count, survived_count]
+    expected_final:
+      swallowed_count: 243
+      survived_count: 757
     period_source: "seeded log-uniform draw, ATNF range 1.40 ms to 8.51 s"
 scale_map:
   scheme: solar_system_log_v1

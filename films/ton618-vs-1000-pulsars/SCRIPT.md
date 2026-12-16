@@ -2,10 +2,14 @@
 
 Hypothetical staged swarm. One thousand seeded test pulsars are
 thrown at TON 618 from 45 Schwarzschild radii at 0.30 to 0.60 of
-light speed. The capture rule is declared: anything crossing
+light speed, with impact parameters up to 9 Schwarzschild radii.
+The ensemble seed is 618, declared with the capture radius in the
+spec. The capture rule is declared: anything crossing
 2.598 Schwarzschild radii, the relativistic capture cross-section
 (the shadow radius), is swallowed and its counter ticks. At the
-end of the run 243 are swallowed and 757 survive. The two counters
+end of that seeded run 243 are swallowed and 757 survive. Those
+counts belong to seed 618 at that capture radius. A different
+seed or radius gives different counts. The two counters
 sum to 1,000 on every frame.
 
 Model disclosure: Newtonian test particles around a point mass

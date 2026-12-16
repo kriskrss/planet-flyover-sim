@@ -6,6 +6,8 @@ Spin a* = 0.6 assumed. Nobody has measured TON 618 spin. The value is a model ch
 
 The strands are five plasma shells advected at the Kerr coordinate rate, so inner strands shear ahead of outer ones. The halo is background starlight bent around the 2.598 r_s shadow into a counter-image ring. Bent rays of winding order 0 to 3 wrap the photon sphere at 1.5 r_s. Orders 4 to 6 are declared by their analytic widths; drawn hairlines carry a visibility floor, because true widths vanish past order 1.
 
+Declaration state: the current actor is the black-hole scale ladder. It draws ladder rungs in sequence. The MRI strands, lensing halo, geodesic rays and subring hairlines are Phase 6 declarations for the black-hole builder. The runner does not pass them yet, so no current ladder render is claimed to show strands. The strand geometry above is the declared staging for that wiring.
+
 Mass range about 40 to 66 billion Suns comes from the pinned scale ladder catalogue. Jets and dust torus draw on TON 618 as a cited active quasar. Drawn sizes are scaled for visibility. Procedural shaders represent morphological class and physical scale, not photographs.
 
 Established physics: subring demagnification, Kerr ISCO, light deflection. Theoretical interpretation (open question): what an observer falling past the horizon would see. That stays in this caption block and off the cards.

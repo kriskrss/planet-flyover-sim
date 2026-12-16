@@ -27,6 +27,8 @@ def _spec(slug):
 # ------------------------------------------------------------------ P6.3
 
 def test_subring_demagnification_is_e_to_the_pi():
+    # Analytic declaration: widths/offsets are defined as e^(-n pi),
+    # so this only pins the declared factor, not the physics.
     widths = geodesics.subring_widths(0.05, n_max=6)
     assert len(widths) == 7
     ratios = widths[:-1] / widths[1:]
@@ -34,6 +36,33 @@ def test_subring_demagnification_is_e_to_the_pi():
     assert geodesics.SUBRING_DEMAGNIFICATION == pytest.approx(23.1407, abs=1e-3)
     offsets = geodesics.subring_impact_offsets(0.5, n_max=6)
     assert np.allclose(offsets[:-1] / offsets[1:], math.exp(math.pi))
+
+
+def test_subring_demagnification_derived_from_integrated_geodesics():
+    """The 23.1x factor must come out of the RK4 integration itself.
+
+    Each representative ray is bisected on b - b_crit until its
+    integrated azimuth sweep reaches (n + 0.85) pi, so the offsets
+    are measured from integrated geodesics, not from the analytic
+    e^(-n pi) formula. Successive offset ratios approach e^pi from
+    above as the order rises (measured Dec 16, 2026: 35.5, 24.4,
+    23.4); order 0 is far from the photon sphere and is not in the
+    asymptotic regime, so only orders 1->2 and 2->3 are pinned
+    against e^pi, with the approach itself asserted.
+    """
+    rays = geodesics.geodesic_ray_set()
+    assert [r["status"] for r in rays] == ["escaped"] * 4
+    offsets = [r["b_rs"] - geodesics.B_CRIT_RS for r in rays]
+    assert all(o > 0 for o in offsets)
+    ratios = [offsets[i] / offsets[i + 1] for i in range(3)]
+    e_pi = math.exp(math.pi)
+    # Every extra half orbit needs a much closer aim, and the ratio
+    # falls toward e^pi as the rays hug the photon sphere.
+    assert ratios[0] > ratios[1] > ratios[2] > e_pi
+    assert ratios[1] == pytest.approx(e_pi, rel=0.07)
+    assert ratios[2] == pytest.approx(e_pi, rel=0.02)
+    # The analytic widths the film declares use that same factor.
+    assert geodesics.SUBRING_DEMAGNIFICATION == pytest.approx(e_pi)
 
 
 def test_geodesic_rays_wind_by_order_and_escape():
@@ -73,6 +102,39 @@ def test_deflection_and_einstein_halo_lookup():
     assert lookup["b_rs"][-1] == pytest.approx(6.5)
     assert np.all(np.diff(lookup["deflection_rad"]) < 0)
     assert lookup["magnification"].max() == pytest.approx(1.0)
+    assert np.all(np.isfinite(lookup["magnification"]))
+
+
+def test_deflection_is_continuous_across_the_blend():
+    """No jump where the strong-field log hands over to weak field.
+
+    deflection_angle_rad blends by max(weak, strong); the two forms
+    cross near b = 3.33 r_s. Continuity is checked directly: on a
+    dense grid spanning the crossover, the left/right difference
+    over a 2e-6 r_s window stays at derivative scale (under 1e-4
+    rad), and the curve decreases monotonically with no step. This
+    pins C0 continuity; the derivative itself has a kink at the
+    crossover, which the halo lookup tolerates because it samples
+    values, not derivatives, for its alpha.
+    """
+    grid = np.concatenate([
+        np.linspace(2.65, 6.0, 671),
+        np.linspace(6.05, 30.0, 240),
+    ])
+    values = np.array([geodesics.deflection_angle_rad(float(b))
+                       for b in grid])
+    assert np.all(np.isfinite(values))
+    assert np.all(np.diff(values) < 0)
+    h = 1e-6
+    for b in grid[::17]:
+        jump = abs(geodesics.deflection_angle_rad(float(b) + h)
+                   - geodesics.deflection_angle_rad(float(b) - h))
+        assert jump < 1e-4, f"deflection jump {jump} at b={b}"
+    # Explicitly straddle the crossover.
+    for b in (3.32, 3.3304, 3.34):
+        left = geodesics.deflection_angle_rad(b - 1e-7)
+        right = geodesics.deflection_angle_rad(b + 1e-7)
+        assert abs(right - left) < 1e-5
     # Halo alpha peaks at the shadow edge, zero inside and outside.
     assert materials.einstein_halo_alpha(2.5) == 0.0
     assert materials.einstein_halo_alpha(2.7) > materials.einstein_halo_alpha(5.0)

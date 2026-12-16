@@ -45,9 +45,13 @@ actors:
   bodies: [Sun, Earth, Moon]
   kernel: de440s
   orientation: iau_2018
+  # Drawn Earth/Moon radii carry the Card 1 ratio: 22.0026 / 6.0
+  # = 3.6671, the claimed Earth width in Moon widths. The Moon
+  # radius stays 6.0, the limb patch scene radius. The Sun radius
+  # is a display-compressed marker and is not part of that ratio.
   radii_units:
     Sun: 0.35
-    Earth: 0.9
+    Earth: 22.0026
     Moon: 6.0
 scale_map:
   scheme: solar_system_log_v1
@@ -70,6 +74,7 @@ scale_map:
       grid_n: 160
       vertical_exaggeration: 1.0
       camera_altitude_km: 18.0
+      scene_radius_units: 6.0
       elev_start_deg: 3.5
       lift_u: 0.42
       zoom_ratio: 4.6
@@ -79,7 +84,7 @@ camera:
   shot:
     preset: observer_sky_to_space_handoff
     hero: Earth
-    hero_radius_units: 0.9
+    hero_radius_units: 22.0026
     fill_frac: 0.64
     zoom_ratio: 4.6
     zoom_curve: log_exp_cruise

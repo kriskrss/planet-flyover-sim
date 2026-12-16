@@ -3,7 +3,7 @@
     "max_total_bytes": 26214400,
     "note": "About 25 MiB total for all derived 2K products (D7). No multi-GB raw DEM downloads on the VM; fetch aborts past a product max_bytes cap."
   },
-  "description": "Rig v6 Phase 3 pinned DEM normal maps and USGS moon mosaics. Binaries are gitignored; this manifest is the pin record. sha256 null means UNPINNED: no binary has been fetched and verified yet, and no spec may claim a real surface map for that body. First fetch pins the digest via tools/fetch_dem.py fetch --pin.",
+  "description": "Rig v6 Phase 3 pinned DEM normal maps and USGS moon mosaics. Binaries are gitignored; this manifest is the pin record. sha256 null means UNPINNED: no binary has been fetched and verified yet, and no spec may claim a real surface map for that body. source.direct_product_url is the real catalogue direct file (GeoTIFF, catalogue_file_size as listed by USGS Astropedia, not measured here); every direct file is over the 4 MiB derived-product cap and is not a 2048x1024 PNG/JPG, so it must never be passed to fetch --pin as if it were the derived product. Pinning waits on an offline derive/downsample step. See data/DEM_SOURCES.md for fetch commands.",
   "products": [
     {
       "body": "Mars",
@@ -21,11 +21,15 @@
       "slope_gain": 1.5,
       "slope_gain_disclosure": "Slope gain 1.5: height gradients are multiplied by 1.5 before tangent-space normal encoding, so rendered relief slopes read 1.5x steeper than the DEM gradient per pixel. Display exaggeration only, not measured topography.",
       "source": {
-        "agency": "NASA PDS Geosciences Node",
-        "landing_url": "https://pds-geosciences.wustl.edu/mgs/mgs-m-mola-5-megdr-l3-v1/",
+        "agency": "USGS Astrogeology (NASA PDS Geosciences Node source)",
+        "catalogue_file_size": "2 GB",
+        "direct_product_format": "GeoTIFF",
+        "direct_product_url": "https://planetarymaps.usgs.gov/mosaic/Mars_MGS_MOLA_DEM_mosaic_global_463m.tif",
+        "landing_url": "https://astrogeology.usgs.gov/search/map/mars_mgs_mola_dem_463m",
         "license": "Public domain (NASA)",
-        "product_id": "MGS MOLA MEGDR (PDS Geosciences Node)"
+        "product_id": "Mars MGS MOLA DEM 463m (USGS Astropedia; MGS-M-MOLA-5-MEGDR-L3-V1.0)"
       },
+      "unpinned_reason": "Catalogue direct file is 2 GB GeoTIFF, over the 4194304-byte derived-product cap and not a 2048x1024 PNG normal map; UNPINNED until an offline derive/downsample produces the 2K product and its real digest is recorded. No hash is claimed.",
       "width": 2048
     },
     {
@@ -44,11 +48,15 @@
       "slope_gain": 1.5,
       "slope_gain_disclosure": "Slope gain 1.5: height gradients are multiplied by 1.5 before tangent-space normal encoding, so rendered relief slopes read 1.5x steeper than the DEM gradient per pixel. Display exaggeration only, not measured topography.",
       "source": {
-        "agency": "NASA PDS Geosciences Node",
-        "landing_url": "https://pds-geosciences.wustl.edu/messenger/",
+        "agency": "USGS Astrogeology (NASA MESSENGER MDIS source)",
+        "catalogue_file_size": "506 MB",
+        "direct_product_format": "GeoTIFF",
+        "direct_product_url": "https://planetarymaps.usgs.gov/mosaic/Mercury_Messenger_USGS_DEM_Global_665m_v2.tif",
+        "landing_url": "https://astrogeology.usgs.gov/search/map/mercury_messenger_global_dem_665m",
         "license": "Public domain (NASA)",
-        "product_id": "MESSENGER MLA/MDIS global DEM (PDS Geosciences Node)"
+        "product_id": "Mercury MESSENGER Global DEM 665m v2 (USGS Astropedia)"
       },
+      "unpinned_reason": "Catalogue direct file is 506 MB GeoTIFF, over the 4194304-byte derived-product cap and not a 2048x1024 PNG normal map; UNPINNED until an offline derive/downsample produces the 2K product and its real digest is recorded. No hash is claimed.",
       "width": 2048
     },
     {
@@ -67,11 +75,15 @@
       "slope_gain": 2.0,
       "slope_gain_disclosure": "Slope gain 2.0: height gradients are multiplied by 2.0 before tangent-space normal encoding, so rendered relief slopes read 2.0x steeper than the DEM gradient per pixel. Display exaggeration only, not measured topography.",
       "source": {
-        "agency": "NASA PDS Geosciences Node",
-        "landing_url": "https://pds-geosciences.wustl.edu/mgn/",
+        "agency": "USGS Astrogeology (NASA PDS Magellan GXDR source)",
+        "catalogue_file_size": "65 MB",
+        "direct_product_format": "GeoTIFF",
+        "direct_product_url": "https://planetarymaps.usgs.gov/mosaic/Venus_Magellan_Topography_Global_4641m_v02.tif",
+        "landing_url": "https://astrogeology.usgs.gov/search/map/Venus/Magellan/RadarProperties/Venus_Magellan_Topography_Global_4641m_v02",
         "license": "Public domain (NASA)",
-        "product_id": "Magellan global radar altimetry (PDS Geosciences Node)"
+        "product_id": "Venus Magellan Global Topography 4641m v02 (USGS Astropedia)"
       },
+      "unpinned_reason": "Catalogue direct file is 65 MB GeoTIFF, over the 4194304-byte derived-product cap and not a 2048x1024 PNG normal map; UNPINNED until an offline derive/downsample produces the 2K product and its real digest is recorded. No hash is claimed.",
       "width": 2048
     },
     {
@@ -91,10 +103,14 @@
       "slope_gain_disclosure": null,
       "source": {
         "agency": "USGS Astrogeology",
-        "landing_url": "https://astrogeology.usgs.gov/search/map/Moon/",
+        "catalogue_file_size": "5.5 GB",
+        "direct_product_format": "GeoTIFF",
+        "direct_product_url": "https://planetarymaps.usgs.gov/mosaic/Lunar_LRO_LROC-WAC_Mosaic_global_100m_June2013.tif",
+        "landing_url": "https://astrogeology.usgs.gov/search/map/moon_lro_lroc_wac_global_morphology_mosaic_100m",
         "license": "Public domain (NASA/USGS)",
-        "product_id": "LROC WAC global mosaic (USGS Astrogeology)"
+        "product_id": "Moon LRO LROC WAC Global Morphology Mosaic 100m (USGS Astropedia)"
       },
+      "unpinned_reason": "Catalogue direct file is 5.5 GB GeoTIFF, over the 4194304-byte derived-product cap and not a 2048x1024 JPG mosaic; UNPINNED until an offline derive/downsample produces the 2K product and its real digest is recorded. No hash is claimed.",
       "width": 2048
     },
     {
@@ -114,10 +130,14 @@
       "slope_gain_disclosure": null,
       "source": {
         "agency": "USGS Astrogeology",
-        "landing_url": "https://astrogeology.usgs.gov/search/map/Europa/",
+        "catalogue_file_size": "184 MB",
+        "direct_product_format": "GeoTIFF",
+        "direct_product_url": "https://planetarymaps.usgs.gov/mosaic/Europa_Voyager_GalileoSSI_global_mosaic_500m.tif",
+        "landing_url": "https://astrogeology.usgs.gov/search/map/europa_voyager_galileo_ssi_global_mosaic_500m",
         "license": "Public domain (NASA/USGS)",
-        "product_id": "Voyager/Galileo Europa mosaic (USGS Astrogeology)"
+        "product_id": "Europa Voyager-Galileo SSI Global Mosaic 500m (USGS Astropedia)"
       },
+      "unpinned_reason": "Catalogue direct file is 184 MB GeoTIFF, over the 4194304-byte derived-product cap and not a 2048x1024 JPG mosaic; UNPINNED until an offline derive/downsample produces the 2K product and its real digest is recorded. No hash is claimed.",
       "width": 2048
     },
     {
@@ -137,10 +157,14 @@
       "slope_gain_disclosure": null,
       "source": {
         "agency": "USGS Astrogeology",
-        "landing_url": "https://astrogeology.usgs.gov/search/map/Titan/",
+        "catalogue_file_size": "7.8 MB",
+        "direct_product_format": "GeoTIFF",
+        "direct_product_url": "https://planetarymaps.usgs.gov/mosaic/Titan_ISS_P19658_Mosaic_Global_4km.tif",
+        "landing_url": "https://astrogeology.usgs.gov/search/map/titan_cassini_iss_global_mosaic_4005m",
         "license": "Public domain (NASA/USGS)",
-        "product_id": "Cassini ISS Titan mosaic (USGS Astrogeology)"
+        "product_id": "Titan Cassini ISS Global Mosaic 4005m (USGS Astropedia)"
       },
+      "unpinned_reason": "Catalogue direct file is 7.8 MB GeoTIFF, over the 4194304-byte derived-product cap and not a 2048x1024 JPG mosaic; UNPINNED until an offline derive/downsample produces the 2K product and its real digest is recorded. No hash is claimed.",
       "width": 2048
     }
   ],

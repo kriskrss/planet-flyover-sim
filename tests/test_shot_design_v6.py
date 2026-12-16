@@ -377,20 +377,29 @@ def test_raw_keyframe_waiver_is_counted_not_silent() -> None:
     assert metrics["raw_waiver_count"] == 0
 
 
+# Current on-disk waiver set (Spark review, Dec 16, 2026): the three
+# films re-shot in Phase 2/3 (black-holes-bh1-to-ton618,
+# inside-europa-ocean, star-types-ladder) left this list when they
+# gained named shots; test_waiver_list_matches_specs_on_disk keeps
+# this list from going stale again.
 RAW_WAIVED_FILMS = [
-    "black-holes-bh1-to-ton618",
     "dart-dimorphos-loop-v3",
     "earth-in-the-cosmic-web",
     "g5-solar-storm",
     "galaxy-sizes-segue2-to-ic1101",
-    "inside-europa-ocean",
     "ladder-stars-data-only",
     "our-cosmic-address-fermi-bubbles",
     "peg-visitor-data-only",
     "probes-mercury-parker-messenger",
     "sky-eclipse-track",
-    "star-types-ladder",
 ]
+
+# Formerly waived, now re-shot with a named shot and no waiver.
+RESHOT_FILMS = {
+    "black-holes-bh1-to-ton618": "scale_engulf_pullback",
+    "inside-europa-ocean": "oblique_cutaway_orbit",
+    "star-types-ladder": "scale_engulf_pullback",
+}
 
 
 @pytest.mark.parametrize("film", RAW_WAIVED_FILMS)
@@ -403,6 +412,37 @@ def test_legacy_raw_v3_specs_carry_counted_waiver(film: str) -> None:
     assert metrics["raw_waiver_count"] == 1
     assert "re-shot in Rig v6 Phase 2/3" in metrics["raw_waiver_reason"]
     assert metrics["raw_zoom_ratio"] < 2.0
+
+
+@pytest.mark.parametrize("film,preset", sorted(RESHOT_FILMS.items()))
+def test_reshot_films_have_named_shot_and_no_waiver(film: str, preset: str) -> None:
+    spec = load_spec(REPO_ROOT / f"films/{film}/spec.yaml")
+    assert spec.camera.shot is not None
+    assert spec.camera.shot.preset == preset
+    assert not spec.camera.raw_keyframe_waiver_reason
+    errors, metrics = check_shot_spec(spec)
+    assert errors == []
+    assert metrics.get("raw_waiver_count", 0) == 0
+
+
+def test_waiver_list_matches_specs_on_disk() -> None:
+    """RAW_WAIVED_FILMS is exactly the set of specs carrying a waiver.
+
+    Scans raw spec text so a film that gains or drops a waiver (or a
+    named shot) fails here until the list above is updated, instead
+    of the parametrized test silently covering a stale set.
+    """
+    import re
+
+    on_disk = set()
+    for spec_path in sorted((REPO_ROOT / "films").glob("*/spec.yaml")):
+        text = spec_path.read_text(encoding="utf-8")
+        match = re.search(
+            r"raw_keyframe_waiver_reason:\s*[\"']?([^\"'\n]+)", text)
+        if match and match.group(1).strip() not in ("", "null", "~"):
+            on_disk.add(spec_path.parent.name)
+    assert on_disk == set(RAW_WAIVED_FILMS)
+    assert not on_disk & set(RESHOT_FILMS)
 
 
 @pytest.mark.parametrize("preset", sorted(FOREGROUND_REQUIRED_PRESETS))

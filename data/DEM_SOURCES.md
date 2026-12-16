@@ -8,41 +8,83 @@ downloads on the VM). Binaries are gitignored under `data/dem/` and
 
 ## Honest pin state
 
-Every product starts UNPINNED (`pin.sha256: null`): no binary has been
-fetched and verified yet, and no spec may claim a real surface map for
-that body. Hashes are never written from memory or from a landing
-page. The first fetch pins the real digest:
+Every product is UNPINNED (`pin.sha256: null`, and `pin.download_url`,
+`pin.size_bytes`, `pin.retrieved_on` all null): no binary has been
+fetched and verified yet, and no spec may claim a real surface map
+for that body. Hashes are never written from memory or from a
+landing page.
+
+Real direct product files were located Dec 16, 2026 from the USGS
+Astropedia catalogue pages (each product's `source.landing_url` in
+the manifest is now that exact product page, and
+`source.direct_product_url` is the catalogue's direct GeoTIFF).
+None of them can be pinned as-is: every direct file is larger than
+the product's 4 MiB derived-product cap (catalogue sizes below, as
+listed by Astropedia, not measured here) and none is a 2048x1024
+PNG normal map or JPG mosaic. Passing a direct GeoTIFF URL to
+`fetch --pin` would abort at the cap and, if the cap were raised,
+would install a GeoTIFF under a `.png`/`.jpg` name. Do not do that.
+Each product records this in its `unpinned_reason` field.
+
+Pinning waits on an offline derive step: download the direct file
+(on the Mac; the VM's egress to planetarymaps.usgs.gov returned
+403 on HEAD and ranged GET on Dec 16, 2026), derive or downsample
+the 2048x1024 product, then record that derived file's real
+SHA-256, size, source URL and date in the manifest. Until a tool
+pins a locally derived file, the honest state stays UNPINNED and
+`make verify-data` prints it on every run via
+`tools/fetch_dem.py status` (schema validation plus pin state;
+UNPINNED is reported, not hidden, and does not fail the build).
+
+Source fetch commands (Mac, one per product; these download the
+catalogue GeoTIFF for derivation, they do not pin anything):
 
 ```
+curl -L -o /tmp/Mars_MGS_MOLA_DEM_mosaic_global_463m.tif https://planetarymaps.usgs.gov/mosaic/Mars_MGS_MOLA_DEM_mosaic_global_463m.tif
+curl -L -o /tmp/Mercury_Messenger_USGS_DEM_Global_665m_v2.tif https://planetarymaps.usgs.gov/mosaic/Mercury_Messenger_USGS_DEM_Global_665m_v2.tif
+curl -L -o /tmp/Venus_Magellan_Topography_Global_4641m_v02.tif https://planetarymaps.usgs.gov/mosaic/Venus_Magellan_Topography_Global_4641m_v02.tif
+curl -L -o /tmp/Lunar_LRO_LROC-WAC_Mosaic_global_100m_June2013.tif https://planetarymaps.usgs.gov/mosaic/Lunar_LRO_LROC-WAC_Mosaic_global_100m_June2013.tif
+curl -L -o /tmp/Europa_Voyager_GalileoSSI_global_mosaic_500m.tif https://planetarymaps.usgs.gov/mosaic/Europa_Voyager_GalileoSSI_global_mosaic_500m.tif
+curl -L -o /tmp/Titan_ISS_P19658_Mosaic_Global_4km.tif https://planetarymaps.usgs.gov/mosaic/Titan_ISS_P19658_Mosaic_Global_4km.tif
 .venv/bin/python tools/fetch_dem.py status
-.venv/bin/python tools/fetch_dem.py fetch --id mars_mola_normal_2k --pin --url <direct https product file URL>
-.venv/bin/python tools/fetch_dem.py verify
+.venv/bin/python tools/fetch_dem.py verify   # fails until every product is PINNED_OK
 ```
 
-`--url` must be the direct product file URL taken from the source
-landing page in the manifest; landing pages are not product files and
-are never fetched as if they were. Pinning records `pin.sha256`,
-`pin.size_bytes`, `pin.download_url` and `pin.retrieved_on` in the
-manifest. Later fetches stream to a `.part` file, abort past the
-product `max_bytes` cap, verify SHA-256, and install only on a match;
-a mismatch discards the download and leaves any existing file
-untouched. Fetching an UNPINNED product without `--pin` is refused.
+Once a derived 2048x1024 file is hosted at a direct https URL at
+or under the cap, the first fetch pins it:
+
+```
+.venv/bin/python tools/fetch_dem.py fetch --id mars_mola_normal_2k --pin --url <direct https derived-product URL>
+```
+
+Pinning records `pin.sha256`, `pin.size_bytes`, `pin.download_url`
+and `pin.retrieved_on` in the manifest. Later fetches stream to a
+`.part` file, abort past the product `max_bytes` cap, verify
+SHA-256, and install only on a match; a mismatch discards the
+download and leaves any existing file untouched. Fetching an
+UNPINNED product without `--pin` is refused.
 
 ## Products
 
-| Product | Kind | Source identifier | Local path | Slope gain |
-|---|---|---|---|---|
-| `mars_mola_normal_2k` | DEM normal | MGS MOLA MEGDR, PDS Geosciences Node | `data/dem/mars_mola_normal_2k.png` | 1.5 |
-| `mercury_mdis_normal_2k` | DEM normal | MESSENGER MLA/MDIS global DEM, PDS Geosciences Node | `data/dem/mercury_mdis_normal_2k.png` | 1.5 |
-| `venus_magellan_normal_2k` | DEM normal | Magellan global radar altimetry, PDS Geosciences Node | `data/dem/venus_magellan_normal_2k.png` | 2.0 |
-| `moon_wac_2k` | Mosaic | LROC WAC global mosaic, USGS Astrogeology | `data/moons/moon_wac_2k.jpg` | none |
-| `europa_mosaic_2k` | Mosaic | Voyager/Galileo Europa mosaic, USGS Astrogeology | `data/moons/europa_mosaic_2k.jpg` | none |
-| `titan_mosaic_2k` | Mosaic | Cassini ISS Titan mosaic, USGS Astrogeology | `data/moons/titan_mosaic_2k.jpg` | none |
+| Product | Kind | Source product (USGS Astropedia) | Direct file | Catalogue size | Local path | Slope gain |
+|---|---|---|---|---|---|---|
+| `mars_mola_normal_2k` | DEM normal | Mars MGS MOLA DEM 463m | `Mars_MGS_MOLA_DEM_mosaic_global_463m.tif` | 2 GB | `data/dem/mars_mola_normal_2k.png` | 1.5 |
+| `mercury_mdis_normal_2k` | DEM normal | Mercury MESSENGER Global DEM 665m v2 | `Mercury_Messenger_USGS_DEM_Global_665m_v2.tif` | 506 MB | `data/dem/mercury_mdis_normal_2k.png` | 1.5 |
+| `venus_magellan_normal_2k` | DEM normal | Venus Magellan Global Topography 4641m v02 | `Venus_Magellan_Topography_Global_4641m_v02.tif` | 65 MB | `data/dem/venus_magellan_normal_2k.png` | 2.0 |
+| `moon_wac_2k` | Mosaic | Moon LRO LROC WAC Global Morphology Mosaic 100m | `Lunar_LRO_LROC-WAC_Mosaic_global_100m_June2013.tif` | 5.5 GB | `data/moons/moon_wac_2k.jpg` | none |
+| `europa_mosaic_2k` | Mosaic | Europa Voyager-Galileo SSI Global Mosaic 500m | `Europa_Voyager_GalileoSSI_global_mosaic_500m.tif` | 184 MB | `data/moons/europa_mosaic_2k.jpg` | none |
+| `titan_mosaic_2k` | Mosaic | Titan Cassini ISS Global Mosaic 4005m | `Titan_ISS_P19658_Mosaic_Global_4km.tif` | 7.8 MB | `data/moons/titan_mosaic_2k.jpg` | none |
 
-All sources are NASA/USGS public domain; per-product agency, product
-identifier, landing URL and licence live in the manifest. The DEM
-normals replace the albedo-gradient bump maps for Mars and Mercury
-(disclosed as artistic shading in `data/SOURCES.md`) once pinned.
+Direct file URLs are `https://planetarymaps.usgs.gov/mosaic/<file>`
+and are recorded per product as `source.direct_product_url`;
+catalogue sizes are recorded as `source.catalogue_file_size`.
+All sources are NASA/USGS public domain; per-product agency,
+product identifier, landing URL and licence live in the manifest.
+The DEM normals replace the albedo-gradient bump maps for Mars and
+Mercury (disclosed as artistic shading in `data/SOURCES.md`) once
+pinned. Titan's 7.8 MB direct file is the closest to the cap and
+still nearly twice it, at about 4037x2018 px, so it also needs the
+derive/downsample step.
 
 Outer-system moons beyond Europa and Titan (Triton, Miranda, Ariel,
 Umbriel, Titania, Oberon, Mimas, Dione, Rhea, Iapetus, Vesta) are not
@@ -82,7 +124,11 @@ Top level: `schema_version`, `description`, `budget.max_total_bytes`
 
 Per product: `id` (unique), `body`, `kind` (`dem_normal` or
 `mosaic`), `source` (`agency`, `product_id`, `landing_url`,
-`license`), `local_path` (under gitignored `data/dem/` or
+`license`, plus `direct_product_url`, `direct_product_format` and
+`catalogue_file_size` for the catalogue direct file, which is a
+derivation source, never the pinned product), `unpinned_reason`
+(why the pin is still null; removed or updated when pinned),
+`local_path` (under gitignored `data/dem/` or
 `data/moons/`), `width`/`height` (2048x1024), `max_bytes` (fetch
 abort cap), `slope_gain` plus `slope_gain_disclosure` stating the
 gain value (DEM normals only; mosaics carry null), and `pin`

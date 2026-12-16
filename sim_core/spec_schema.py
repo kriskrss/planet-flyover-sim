@@ -7,7 +7,8 @@ from pathlib import Path
 from typing import Annotated, Any, Literal, Union
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (BaseModel, ConfigDict, Field, PrivateAttr,
+                      field_validator, model_validator)
 
 from sim_core.scale_maps import AVAILABLE_SCALE_MAPS
 from sim_core.shot_design import ANGULAR_CAP_DEG_S, compile_shot as _compile_shot
@@ -97,6 +98,226 @@ class MeteorStreamSpec(BaseModel):
             raise ValueError(
                 f"meteor stream dates are month-day 'MM-DD', got {v!r}")
         return str(v).strip()
+
+
+# Rig v6 Phase 6 declarations (P6.1-P6.6). Every block below was
+# previously dropped at load (look.phase6_*, scale_map.phase6, and
+# the ensemble / capture / tidal_disruption / vector_field /
+# sonification sub-blocks on actors and score), so the bake, the
+# runner and Gate A2 could not see what the proof specs declared.
+# They are typed here, extra keys fail loud, and FilmSpec runs the
+# T6.1-T6.8 guards from the owning sim_core modules at load. The
+# same declarations are mirrored raw in verify.verify_claims
+# (check_phase6_guards) and re-checked from the scene package in
+# blender_kit.scene_runner (_phase6_config), so a hand-edited spec
+# or package cannot bypass them.
+PHASE6_SCRIPT_SHAPES = (
+    "scale_ambiguity_reveal",
+    "existential_physics_question",
+    "misconception_flip",
+    "simultaneous_spin_race",
+)
+# Builder-fixed pulsar magnetosphere counts (morphology.
+# build_pulsar_magnetosphere draws exactly these); a declaration
+# naming other counts would silently not be what renders.
+PHASE6_PULSAR_CLOSED_LOOPS = 12
+PHASE6_PULSAR_OPEN_LINES = 16
+PHASE6_FOREGROUND_CONTEXTS = (
+    "planetary_ring", "asteroid_belt", "kuiper_belt",
+    "meteor_stream", "tidal_stream", "debris_stream",
+)
+
+
+class _Phase6Decl(BaseModel):
+    """Base for Phase 6 declaration blocks: no silent extra keys."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # Honest carrier state a spec may state while wiring lands.
+    # Once wired these stay readable; they never gate rendering.
+    wiring_status: str | None = None
+    drawn_by_current_actor: bool | None = None
+
+
+class CaptionEssaySpec(_Phase6Decl):
+    """Two-block caption essay (D16, truth rule T6.7)."""
+
+    established_physics: str = Field(min_length=1)
+    theoretical_interpretation: str = Field(min_length=1)
+
+
+class ScriptShapeSpec(_Phase6Decl):
+    """One of the four Phase 6 script shapes (P6.2)."""
+
+    script_shape: Literal[
+        "scale_ambiguity_reveal",
+        "existential_physics_question",
+        "misconception_flip",
+        "simultaneous_spin_race",
+    ]
+    layout_mode: str | None = None
+    bodies: list[str] = Field(default_factory=list)
+    clock_hours_per_sec: float | None = Field(default=None, gt=0.0)
+    reference_grid: bool = False
+    fill_frac: float | None = Field(default=None, gt=0.0, le=1.0)
+    card1_text: str | None = None
+    pullback_zoom: float | None = Field(default=None, gt=1.0)
+    reveal_u: float | None = Field(default=None, gt=0.0, lt=1.0)
+    flip_u: float | None = Field(default=None, gt=0.0, lt=1.0)
+    contrast_frames: list[str] = Field(default_factory=list)
+    source_note: str | None = None
+    source_note_card_index: int | None = Field(default=None, ge=0, le=4)
+    caption_essay: CaptionEssaySpec | None = None
+
+
+class ReferenceGridCellSpec(_Phase6Decl):
+    label: str = Field(min_length=1)
+    value: str = Field(min_length=1)
+    sub: str = ""
+
+
+class ReferenceGridSpec(_Phase6Decl):
+    """Companion reference grid declaration (D12)."""
+
+    title: str = Field(min_length=1)
+    footer: str = ""
+    cells: list[ReferenceGridCellSpec] = Field(min_length=2)
+
+
+class CalendarPegSpec(_Phase6Decl):
+    name: str = Field(min_length=1)
+    date: str = Field(min_length=1)
+    basis: str = Field(min_length=1)
+
+
+class LimbForegroundSpec(_Phase6Decl):
+    """Displaced limb foreground patch (P6.1, T6.8 relief honesty)."""
+
+    opening_mode: Literal[
+        "limb_pov", "horizon_plate", "terminator_track"] = "limb_pov"
+    dem_product: str | None = None
+    albedo_pair: str | None = None
+    claim_real_topography: bool = False
+    centre_lat_deg: float = Field(default=0.0, ge=-90.0, le=90.0)
+    centre_lon_deg: float = Field(default=0.0, ge=-180.0, le=180.0)
+    sector_deg: float = Field(default=35.0, gt=0.0, le=120.0)
+    grid_n: int = Field(default=160, ge=16, le=256)
+    vertical_exaggeration: float = Field(default=1.0, gt=0.0)
+    camera_altitude_km: float = Field(default=18.0, gt=0.0)
+    scene_radius_units: float = Field(default=6.0, gt=0.0)
+    body_radius_km: float | None = Field(default=None, gt=0.0)
+    elev_start_deg: float = 3.5
+    lift_u: float = Field(default=0.42, gt=0.0, lt=1.0)
+    zoom_ratio: float = Field(default=4.6, gt=1.0)
+    foreground_parallax: bool = False
+    context: str | None = None
+    near_clip_units: float | None = Field(default=None, gt=0.0)
+    dof_fstop: float | None = Field(default=None, ge=1.0, le=16.0)
+
+
+class HorizonLandmarkSpec(_Phase6Decl):
+    """Horizon landmark plate + exact-angular discs (P6.1, T6.1)."""
+
+    landmark: str = Field(min_length=1)
+    centre_distance_km: float = Field(default=384400.0, gt=0.0)
+    bodies: list[str] = Field(min_length=1)
+    sun_engulfment_reveal: bool = False
+    opening_mode: str = "horizon_plate"
+    dwell_stops: list[float] = Field(default_factory=list)
+    plate_distance_units: float = Field(default=30.0, gt=0.0)
+    plate_width_units: float = Field(default=20.0, gt=0.0)
+    disc_distance_units: float = Field(default=30.0, gt=0.0)
+    source_note: str | None = None
+    source_note_card_index: int | None = Field(default=None, ge=0, le=4)
+    foreground_parallax: bool = False
+    context: str | None = None
+    near_clip_units: float | None = Field(default=None, gt=0.0)
+    dof_fstop: float | None = Field(default=None, ge=1.0, le=16.0)
+
+
+class Phase6ScaleMapSpec(_Phase6Decl):
+    """scale_map.phase6 carrier for the P6.1/P6.2 declarations."""
+
+    limb_foreground: LimbForegroundSpec | None = None
+    horizon_landmark: HorizonLandmarkSpec | None = None
+    script_shape: ScriptShapeSpec | None = None
+    reference_grid: ReferenceGridSpec | None = None
+    foreground_parallax: bool = False
+    context: str | None = None
+    near_clip_units: float | None = Field(default=None, gt=0.0)
+    dof_fstop: float | None = Field(default=None, ge=1.0, le=16.0)
+
+
+class EnsembleSpec(_Phase6Decl):
+    """Chaotic-encounter ensemble ledger declaration (P6.4, T6.4)."""
+
+    ledger: str = Field(min_length=1)
+    selected_seed: int
+    pn_order: Literal["Newtonian", "1PN", "1PN + 2.5PN"] = "1PN"
+    gw_25pn: bool = False
+
+
+class CaptureSpec(_Phase6Decl):
+    """Horizon capture sink + dual counters (P6.4, T6.5)."""
+
+    capture_radius_rs: float = Field(gt=0.0)
+    counter_keys: list[str] = Field(
+        default_factory=lambda: ["swallowed_count", "survived_count"])
+    period_source: str = Field(min_length=1)
+    # Seeded ensemble parameters (sim_core.capture.
+    # simulate_capture_ensemble); defaults are that function's.
+    seed: int | None = None
+    n: int | None = Field(default=None, ge=1)
+    start_radius_rs: float = Field(default=45.0, gt=0.0)
+    speed_min_c: float = Field(default=0.30, gt=0.0, lt=1.0)
+    speed_max_c: float = Field(default=0.60, gt=0.0, lt=1.0)
+    impact_param_max_rs: float = Field(default=9.0, gt=0.0)
+    frames: int = Field(default=240, ge=2)
+    duration: float = Field(default=220.0, gt=0.0)
+    expected_final: dict[str, int] | None = None
+
+
+class TidalDisruptionSpec(_Phase6Decl):
+    """Roche-breach stream trigger + fallback (P6.4)."""
+
+    donor_body: str = Field(min_length=1)
+    bh_body: str = Field(min_length=1)
+    roche_eta: float = Field(default=1.0, gt=0.0)
+    donor_radius_km: float | None = Field(default=None, gt=0.0)
+    donor_mass_msun: float | None = Field(default=None, gt=0.0)
+    bh_mass_msun: float | None = Field(default=None, gt=0.0)
+    tidal_radius_km: float | None = Field(default=None, gt=0.0)
+    seed: int | None = None
+    count: int | None = Field(default=None, ge=1)
+    spawn_trigger: str | None = None
+    spawn_at: str | None = None
+    visible_before_breach: bool = False
+    energy_spread: str | None = None
+    bound_fraction: str | None = None
+    fallback_exponent: float = -5.0 / 3.0
+    fallback_applies_to: str | None = None
+    jet_class_citation: str | None = None
+
+
+class VectorFieldSpec(_Phase6Decl):
+    """PREM g(r) vector field + crossing planes (P6.5)."""
+
+    shell_radii_re: list[float] = Field(
+        default_factory=lambda: [1.0, 1.4, 1.9, 2.8])
+    arrows_per_shell: int = Field(default=160, ge=1, le=2000)
+    cutaway_radii_km: list[float] = Field(default_factory=list)
+    crossing_planes: list[Literal["xy", "xz", "yz"]] = Field(
+        default_factory=list)
+    source_note: str = Field(min_length=1)
+
+
+class SonificationSpec(_Phase6Decl):
+    """Calibrated sonification stem declaration (P6.4)."""
+
+    mode: Literal["orbital_true_pitch", "pulsar_doppler_gr"]
+    gain_db_below_score: float = Field(default=8.0, ge=0.0)
+    pitch_transpose_octaves: int = 0
+
 
 
 _JET_NAME_ALIASES = {
@@ -1899,6 +2120,20 @@ class ScaleMapSpec(BaseModel):
     inner_scale: float = Field(default=4.0, gt=0.0)
     log_base: float = Field(default=1.0, gt=0.0)
     units_per_phys: float = Field(default=1.0, gt=0.0)
+    # Declared per-scheme parameters (cosmic_zoom_v1 and display
+    # radii). Typed so they ride model_dump() instead of surviving
+    # only through extra="allow".
+    r_ref: float | None = Field(default=None, gt=0.0)
+    log_field_radius_au: float | None = Field(default=None, gt=0.0)
+    alpha: float | None = Field(default=None, gt=0.0)
+    sphere_radius_units: float | None = Field(default=None, gt=0.0)
+    r_min_clear: float | None = Field(default=None, gt=0.0)
+    moon_offset_exaggeration: float | None = Field(default=None, ge=1.0)
+    band_radius_units: float | None = Field(default=None, gt=0.0)
+    # Rig v6 Phase 6 P6.1/P6.2 declarations. Typed and validated;
+    # the bake reads them for truth keys and actor records, the
+    # runner reads them from the package scale_map block.
+    phase6: Phase6ScaleMapSpec | None = None
 
     @field_validator("scheme")
     @classmethod
@@ -2210,6 +2445,8 @@ class ScoreSpec(BaseModel):
     warmth: bool = False
     loop_turnaround: bool = False
     swell: SwellSpec | None = None
+    # Rig v6 Phase 6 sonification stem (audio_kit.sonification).
+    sonification: SonificationSpec | None = None
 
 
 class LookSpec(BaseModel):
@@ -2221,6 +2458,12 @@ class LookSpec(BaseModel):
     ``bloom_threshold`` / ``bloom_strength`` stay as legacy aliases for
     the core tier so pre-v6 specs keep their authored values.
     """
+
+    # Extra keys fail loud: a look declaration the schema does not
+    # know is a declaration nothing draws (the Phase 6 look.phase6_*
+    # drop). Every key live specs and series bases declare is typed
+    # above/below, so this is safe.
+    model_config = ConfigDict(extra="forbid")
 
     surface_style: Literal["observatory_physical", "schematic_matte"] = "observatory_physical"
     starfield: bool = True
@@ -2271,6 +2514,48 @@ class LookSpec(BaseModel):
     earth_night_lights: bool = False
     pulsar_beams: bool = False
     pulsar_beams_citation: str = ""
+    # Rig v6 Phase 6 black-hole look (P6.3, T6.2/T6.3): MRI disc
+    # strands, assumed/measured spin, Einstein lensing halo,
+    # geodesic winding orders and subring count, field-width
+    # readout range. Consumed by morphology.build_black_hole via
+    # the runner; defaults off so existing films render unchanged.
+    phase6_disc_strands: Literal["mri_filaments"] | None = None
+    phase6_spin_a_star: float | None = Field(default=None, ge=-1.0, le=1.0)
+    phase6_spin_status: Literal["assumed_model", "measured"] | None = None
+    phase6_lensing_halo: bool = False
+    phase6_geodesic_orders: list[int] = Field(default_factory=list)
+    phase6_subring_orders_declared: int | None = Field(
+        default=None, ge=0, le=6)
+    phase6_field_width_start_rs: float | None = Field(default=None, gt=0.0)
+    phase6_field_width_end_rs: float | None = Field(default=None, gt=0.0)
+    # Rig v6 Phase 6 pulsar magnetosphere look (P6.6, T6.6):
+    # oblique rotator declaration consumed by
+    # morphology.build_pulsar_magnetosphere via the runner.
+    phase6_pulsar_magnetosphere: bool = False
+    phase6_alpha_mag_deg: float | None = Field(
+        default=None, gt=0.0, lt=90.0)
+    phase6_period_s: float | None = Field(default=None, gt=0.0)
+    phase6_spin_mode: Literal["true", "damped_visual"] | None = None
+    phase6_visual_rev_per_sec: float | None = Field(default=None, gt=0.0)
+    phase6_display_r_lc_star_radii: float | None = Field(
+        default=None, gt=0.0)
+    phase6_beam_half_angle_deg: float | None = Field(
+        default=None, gt=0.0, lt=90.0)
+    phase6_closed_loops: int | None = Field(default=None, ge=0)
+    phase6_open_lines: int | None = Field(default=None, ge=0)
+    phase6_multi_angle_arcs: bool = False
+    # Honest carrier state a spec may state while wiring lands.
+    phase6_wiring_status: str | None = None
+    phase6_drawn_by_current_actor: bool | None = None
+    phase6_builder: str | None = None
+    # Series-base palette declarations (series/*.yaml look blocks).
+    # Typed so extra="forbid" below does not break series films;
+    # they ride the package look block for the runner/HUD.
+    palette: str | None = None
+    background: str | None = None
+    home_pin_color: str | None = None
+    home_ghost_color: str | None = None
+    trail_color: str | None = None
     bg_hex: str = "#05070B"
     # Explicit visual-craft occupancy waiver (line-art orbit systems
     # cannot meet the hero-disc floor); counted in gate metrics.
@@ -2304,6 +2589,72 @@ class LookSpec(BaseModel):
             raise ValueError(
                 "look.pulsar_beams needs look.pulsar_beams_citation: "
                 "beams are cited pulsar physics, not decoration (D6)")
+        # Rig v6 Phase 6 guards (T6.2/T6.3/T6.6), mirrored raw in
+        # verify_claims.check_phase6_guards and in the runner.
+        if self.phase6_disc_strands is not None:
+            if self.phase6_spin_a_star is None or \
+                    self.phase6_spin_status is None:
+                raise ValueError(
+                    "look.phase6_disc_strands needs "
+                    "phase6_spin_a_star and phase6_spin_status: an "
+                    "animated disc declares its spin (T6.2)")
+        if (self.phase6_spin_a_star is None) != \
+                (self.phase6_spin_status is None):
+            raise ValueError(
+                "look.phase6_spin_a_star and phase6_spin_status "
+                "declare together (T6.2)")
+        orders = self.phase6_geodesic_orders
+        if orders:
+            if sorted(set(orders)) != sorted(orders) or \
+                    any(o < 0 or o > 3 for o in orders):
+                raise ValueError(
+                    "look.phase6_geodesic_orders must be unique "
+                    f"winding orders in 0..3, got {orders}")
+            if self.phase6_spin_a_star is None:
+                raise ValueError(
+                    "look.phase6_geodesic_orders needs the declared "
+                    "spin (phase6_spin_a_star/status, T6.2/T6.3)")
+        fw_start, fw_end = (self.phase6_field_width_start_rs,
+                            self.phase6_field_width_end_rs)
+        if (fw_start is None) != (fw_end is None):
+            raise ValueError(
+                "look.phase6_field_width_start_rs and "
+                "phase6_field_width_end_rs declare together")
+        if fw_start is not None and fw_end is not None and \
+                not fw_start > fw_end:
+            raise ValueError(
+                "look.phase6_field_width_start_rs must exceed "
+                "phase6_field_width_end_rs (the shot zooms in)")
+        if self.phase6_pulsar_magnetosphere:
+            if self.phase6_period_s is None:
+                raise ValueError(
+                    "look.phase6_pulsar_magnetosphere needs "
+                    "phase6_period_s (T6.6)")
+            true_hz = 1.0 / float(self.phase6_period_s)
+            visual = self.phase6_visual_rev_per_sec
+            if true_hz > 5.0:
+                if self.phase6_spin_mode != "damped_visual" or \
+                        visual is None or visual >= true_hz:
+                    raise ValueError(
+                        f"pulsar spin {true_hz:g} Hz above 5 Hz must "
+                        "declare phase6_spin_mode damped_visual with "
+                        "a slower phase6_visual_rev_per_sec (T6.6)")
+            if visual is not None and visual > 5.0:
+                raise ValueError(
+                    "look.phase6_visual_rev_per_sec exceeds fps/6 "
+                    "at 30 fps; the sweep would strobe (T6.6)")
+            if self.phase6_closed_loops is not None and \
+                    self.phase6_closed_loops != PHASE6_PULSAR_CLOSED_LOOPS:
+                raise ValueError(
+                    "look.phase6_closed_loops must be "
+                    f"{PHASE6_PULSAR_CLOSED_LOOPS}, the count "
+                    "morphology.build_pulsar_magnetosphere draws")
+            if self.phase6_open_lines is not None and \
+                    self.phase6_open_lines != PHASE6_PULSAR_OPEN_LINES:
+                raise ValueError(
+                    "look.phase6_open_lines must be "
+                    f"{PHASE6_PULSAR_OPEN_LINES}, the count "
+                    "morphology.build_pulsar_magnetosphere draws")
         return self
 
     @field_validator("bg_hex")
@@ -2377,6 +2728,11 @@ class EphemerisBodiesActorSpec(BaseModel):
     epoch_jd: float = 2451545.0
     orientation: Literal["static", "iau_2018"] = "static"
     spin_mode: Literal["true", "damped_visual"] | None = None
+    # Rig v6 Phase 6 P6.2: comparative_lineup stages the bodies in
+    # the spin-race lineup (script_shapes.comparative_lineup rows
+    # baked as truth, phase6_builders.build_comparative_lineup in
+    # the runner) instead of heliocentric ephemeris positions.
+    layout_mode: Literal["comparative_lineup"] | None = None
     trails: bool = True
     trail_px: float = Field(default=3.2, gt=0.0, le=20.0)
     radii_units: dict[str, float] = Field(default_factory=dict)
@@ -2465,6 +2821,12 @@ class NBodyGroupActorSpec(BaseModel):
     # as before. Present appends the perturber and records escape
     # truth (eccentricity series, live/cumulative escape counters).
     perturber: PulsarPerturberSpec | None = None
+    # Rig v6 Phase 6 P6.4: ensemble declaration. Present means the
+    # group is the selected seed of a committed ensemble ledger:
+    # extra_bodies carry the masses, the bake seeds initial
+    # conditions from sim_core.ensemble and records the base rate
+    # (T6.4). No Sun is prepended for an ensemble group.
+    ensemble: EnsembleSpec | None = None
 
 
 class ParticleSwarmActorSpec(BaseModel):
@@ -2513,6 +2875,12 @@ class ParticleSwarmActorSpec(BaseModel):
     # distribution is meteor_stream: the stream's published shower
     # numbers travel with the actor, not in card text alone.
     meteor_stream: MeteorStreamSpec | None = None
+    # Rig v6 Phase 6 P6.4 declarations: horizon capture sink with
+    # dual counters (T6.5), and the Roche-breach tidal stream
+    # trigger with t^-5/3 fallback. The bake computes both from
+    # sim_core.capture / sim_core.tidal_disruption.
+    capture: CaptureSpec | None = None
+    tidal_disruption: TidalDisruptionSpec | None = None
 
     @model_validator(mode="after")
     def check_meteor_stream_declaration(self) -> ParticleSwarmActorSpec:
@@ -2527,6 +2895,35 @@ class ParticleSwarmActorSpec(BaseModel):
                 f"particle_swarm[{self.id}] declares meteor_stream "
                 f"but distribution is {self.distribution!r}; the "
                 "declaration and the drawn stream must agree")
+        if self.capture is not None:
+            if list(self.capture.counter_keys) != \
+                    ["swallowed_count", "survived_count"]:
+                raise ValueError(
+                    f"particle_swarm[{self.id}] capture.counter_keys "
+                    "must be [swallowed_count, survived_count] "
+                    "(T6.5 dual counters)")
+        if self.tidal_disruption is not None:
+            td = self.tidal_disruption
+            if abs(float(td.fallback_exponent) - (-5.0 / 3.0)) > 1e-3:
+                raise ValueError(
+                    f"particle_swarm[{self.id}] "
+                    "tidal_disruption.fallback_exponent must be "
+                    f"-5/3, got {td.fallback_exponent:g}")
+            if td.visible_before_breach:
+                raise ValueError(
+                    f"particle_swarm[{self.id}] tidal stream must "
+                    "not be visible before breach; it spawns at "
+                    "t_breach")
+            if td.count is not None and td.count != self.count:
+                raise ValueError(
+                    f"particle_swarm[{self.id}] "
+                    f"tidal_disruption.count {td.count} disagrees "
+                    f"with swarm count {self.count}")
+            if td.seed is not None and td.seed != self.seed:
+                raise ValueError(
+                    f"particle_swarm[{self.id}] "
+                    f"tidal_disruption.seed {td.seed} disagrees "
+                    f"with swarm seed {self.seed}")
         return self
 
 
@@ -2631,6 +3028,13 @@ class PackagingSpec(BaseModel):
     # in one place what is invented and what is typical/measured.
     hypothetical: bool = False
     hypothetical_basis: str = ""
+    # Rig v6 Phase 6 P6.2: script shape, caption essay (T6.7) and
+    # calendar peg declarations. The spin-race proof carries its
+    # shape under scale_map.phase6 today; packaging is the
+    # canonical home and both are validated the same way.
+    script_shape: ScriptShapeSpec | None = None
+    caption_essay: CaptionEssaySpec | None = None
+    calendar_peg: CalendarPegSpec | None = None
 
 
 class HookOpeningSpec(BaseModel):
@@ -2741,6 +3145,8 @@ class InteriorActorSpec(BaseModel):
     solid_cutaway_walls: bool = False
     hero_world_texture: bool = False
     dem_slope_gain: float = Field(default=1.0, gt=0.0, le=DEM_SLOPE_GAIN_MAX)
+    # Rig v6 Phase 6 P6.5: PREM g(r) vector field on the cutaway.
+    vector_field: VectorFieldSpec | None = None
 
 
 class EclipseActorSpec(BaseModel):
@@ -2781,6 +3187,30 @@ class MagnetosphereActorSpec(BaseModel):
     dem_slope_gain: float = Field(default=1.0, gt=0.0, le=DEM_SLOPE_GAIN_MAX)
 
 
+class LimbForegroundActorSpec(LimbForegroundSpec):
+    """Limb foreground terrain patch actor (Rig v6 Phase 6 P6.1).
+
+    The earthset proof declares the same block under
+    scale_map.phase6.limb_foreground; either carrier bakes the
+    same truth keys and actor record for the runner.
+    """
+
+    kind: Literal["limb_foreground"]
+    id: str = Field(min_length=1)
+
+
+class HorizonLandmarkActorSpec(HorizonLandmarkSpec):
+    """Horizon landmark plate actor (Rig v6 Phase 6 P6.1, T6.1).
+
+    The planets-at-moon-distance proof declares the same block
+    under scale_map.phase6.horizon_landmark; either carrier is
+    engulfment-checked at load and bakes the same truth keys.
+    """
+
+    kind: Literal["horizon_landmark"]
+    id: str = Field(min_length=1)
+
+
 ActorSpec = Annotated[
     Union[
         EphemerisBodiesActorSpec,
@@ -2799,6 +3229,8 @@ ActorSpec = Annotated[
         InteriorActorSpec,
         EclipseActorSpec,
         MagnetosphereActorSpec,
+        LimbForegroundActorSpec,
+        HorizonLandmarkActorSpec,
     ],
     Field(discriminator="kind"),
 ]
@@ -2835,6 +3267,10 @@ class FilmSpec(BaseModel):
     series_id: str = ''
     sky_dome: SkyDomeSpec | None = None
     mission_segments: list[MissionSegmentSpec] = Field(default_factory=list)
+    # Directory the spec was loaded from (load_spec sets it). The
+    # bake resolves spec-relative declarations such as the ensemble
+    # ledger against it. Not serialized.
+    _source_dir: Path | None = PrivateAttr(default=None)
 
     @field_validator("resolution")
     @classmethod
@@ -2922,6 +3358,168 @@ class FilmSpec(BaseModel):
             raise ValueError(
                 "look.pulsar_beams needs a body named as a pulsar; "
                 f"this film has bodies {sorted(body_names)}")
+        return self
+
+    @model_validator(mode="after")
+    def check_phase6_declarations(self) -> FilmSpec:
+        # Rig v6 Phase 6 truth rules T6.1-T6.8 at load, using the
+        # owning modules' validators so schema, bake and Gate A2
+        # cannot drift. Imports are lazy: horizon_landmark /
+        # limb_foreground / script_shapes are pure but pull numpy.
+        errors: list[str] = []
+        card_texts: list[str] = []
+        for card in self.hud.cards:
+            parts = list(card.headline or [])
+            if card.header:
+                parts.append(card.header)
+            if card.takeaway:
+                parts.append(card.takeaway)
+            for row in card.rows or []:
+                parts.extend(str(v) for v in
+                             (row.label, row.value, row.unit)
+                             if v is not None)
+            card_texts.append(" ".join(parts))
+        card_blob = " ".join(card_texts).lower()
+
+        phase6 = self.scale_map.phase6
+        limb_decl = None
+        horizon_decl = None
+        shape_decl = None
+        if phase6 is not None:
+            limb_decl = phase6.limb_foreground
+            horizon_decl = phase6.horizon_landmark
+            shape_decl = phase6.script_shape
+            if phase6.foreground_parallax:
+                from sim_core.limb_foreground import (
+                    validate_foreground_parallax)
+                errors.extend(validate_foreground_parallax(
+                    phase6.model_dump()))
+        for actor in self.actors:
+            if actor.kind == "limb_foreground":
+                limb_decl = actor
+            elif actor.kind == "horizon_landmark":
+                horizon_decl = actor
+        if limb_decl is not None:
+            from sim_core.limb_foreground import validate_limb_declaration
+            errors.extend(validate_limb_declaration(
+                limb_decl.model_dump()))
+        if horizon_decl is not None:
+            from sim_core.horizon_landmark import (
+                validate_horizon_declaration)
+            from sim_core.script_shapes import validate_source_note
+            errors.extend(validate_horizon_declaration(
+                horizon_decl.model_dump()))
+            errors.extend(validate_source_note(
+                horizon_decl.source_note,
+                horizon_decl.source_note_card_index))
+        shapes = [d for d in (shape_decl, self.packaging.script_shape)
+                  if d is not None]
+        essays = [self.packaging.caption_essay] if \
+            self.packaging.caption_essay is not None else []
+        for decl in shapes:
+            from sim_core.script_shapes import (
+                validate_caption_essay, validate_script_shape,
+                validate_source_note)
+            errors.extend(validate_script_shape(
+                decl.model_dump(), card_texts=card_texts))
+            errors.extend(validate_source_note(
+                decl.source_note, decl.source_note_card_index))
+            if decl.caption_essay is not None:
+                essays.append(decl.caption_essay)
+        for essay in essays:
+            from sim_core.script_shapes import validate_caption_essay
+            errors.extend(validate_caption_essay(
+                essay.model_dump(), card_texts=card_texts))
+        if self.packaging.calendar_peg is not None:
+            from sim_core.script_shapes import validate_calendar_peg
+            errors.extend(validate_calendar_peg(
+                self.packaging.calendar_peg.model_dump()))
+
+        # T6.2/T6.3: assumed spin and the speedup reach a card; the
+        # 23x subring figure is labelled the non-spinning baseline
+        # whenever the hole spins.
+        look = self.look
+        if look.phase6_spin_status == "assumed_model" and \
+                "assumed" not in card_blob:
+            errors.append(
+                "look.phase6_spin_status is assumed_model but no "
+                "card says 'assumed' (T6.2)")
+        if look.phase6_subring_orders_declared:
+            if look.phase6_spin_a_star and \
+                    "non-spinning baseline" not in card_blob:
+                errors.append(
+                    "subring demagnification on a spinning hole "
+                    "must be labelled 'non-spinning baseline' on a "
+                    "card (T6.3)")
+        # T6.6 multi-angle arcs: the default arc plan must satisfy
+        # the sweep/rate/loop caps at this film's duration.
+        if look.phase6_multi_angle_arcs:
+            from sim_core.pulsar_magnetosphere import (
+                check_multi_angle_arcs)
+            errors.extend(check_multi_angle_arcs(
+                float(self.duration_sec)))
+
+        body_names: set[str] = set()
+        for actor in self.actors:
+            for body in getattr(actor, "bodies", []) or []:
+                if isinstance(body, dict) and body.get("name"):
+                    body_names.add(str(body["name"]).strip().lower())
+                elif isinstance(body, str):
+                    body_names.add(body.strip().lower())
+            for eb in getattr(actor, "extra_bodies", []) or []:
+                if isinstance(eb, dict) and eb.get("name"):
+                    body_names.add(str(eb["name"]).strip().lower())
+        for actor in self.actors:
+            ensemble = getattr(actor, "ensemble", None)
+            if ensemble is not None:
+                # T6.4: a selected chaotic trajectory carries its
+                # base rate and states its PN order; the encounter
+                # is hypothetical and declared as such.
+                if not self.packaging.hypothetical:
+                    errors.append(
+                        f"nbody_group[{actor.id}] ensemble selected "
+                        "seed needs packaging.hypothetical: a "
+                        "selected trajectory is declared, with its "
+                        "base rate (T6.4)")
+                want_pn = "1PN + 2.5PN" if ensemble.gw_25pn else "1PN"
+                if ensemble.pn_order != want_pn:
+                    errors.append(
+                        f"nbody_group[{actor.id}] ensemble.pn_order "
+                        f"{ensemble.pn_order!r} disagrees with "
+                        f"gw_25pn={ensemble.gw_25pn} (want "
+                        f"{want_pn!r}, T6.4)")
+                extras = getattr(actor, "extra_bodies", []) or []
+                if len(extras) != 3 or any(
+                        not isinstance(eb, dict)
+                        or float(eb.get("mass_msun", 0.0) or 0.0) <= 0.0
+                        for eb in extras):
+                    errors.append(
+                        f"nbody_group[{actor.id}] ensemble needs "
+                        "exactly three extra_bodies with positive "
+                        "mass_msun (BH, NS, WD)")
+            td = getattr(actor, "tidal_disruption", None)
+            if td is not None:
+                for role, name in (("donor_body", td.donor_body),
+                                   ("bh_body", td.bh_body)):
+                    if name.strip().lower() not in body_names:
+                        errors.append(
+                            f"particle_swarm[{actor.id}] "
+                            f"tidal_disruption.{role} {name!r} is "
+                            f"not a film body {sorted(body_names)}")
+            vf = getattr(actor, "vector_field", None)
+            if vf is not None:
+                if any(r < 1.0 for r in vf.shell_radii_re):
+                    errors.append(
+                        f"interior[{actor.id}] vector_field "
+                        "shell_radii_re are exterior shells, >= 1.0")
+                if any(not 0.0 < r <= 6371.0
+                       for r in vf.cutaway_radii_km):
+                    errors.append(
+                        f"interior[{actor.id}] vector_field "
+                        "cutaway_radii_km must sit inside Earth "
+                        "(0, 6371]")
+        if errors:
+            raise ValueError("; ".join(errors))
         return self
 
     @model_validator(mode="after")
@@ -3052,4 +3650,6 @@ def load_spec(path: Path | str) -> FilmSpec:
         merged["extends"] = base.get("extends")
         raw = merged
     raw.pop("extends", None)
-    return FilmSpec.model_validate(raw)
+    spec = FilmSpec.model_validate(raw)
+    spec._source_dir = spec_path.resolve().parent
+    return spec

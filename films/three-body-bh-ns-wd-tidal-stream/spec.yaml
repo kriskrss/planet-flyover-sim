@@ -83,12 +83,36 @@ actors:
   emission_strength: 2.0
   # Phase 6 declaration: dynamic Roche-breach trigger. The stream
   # spawns at t_breach, not at frame 0 (sim_core.tidal_disruption).
+  # Honest carrier state: the generic particle_swarm
+  # tidal_envelope distribution samples particles around the
+  # parent at frame 0. It does not spawn at breach, hide before
+  # breach, or apply the frozen-in energy spread. This block is
+  # the wiring contract for sim_core.tidal_disruption
+  # find_breach + spawn_tidal_stream. Until that wiring lands, no
+  # render from the carrier alone is claimed to show a breach
+  # spawn. Roughly half bound is the frozen-in model expectation
+  # for a near-parabolic donor, not an exact particle count.
+  # The fallback exponent describes the bound-debris return rate,
+  # not the drawn particle count.
   tidal_disruption:
     donor_body: "White dwarf"
     bh_body: "Black hole"
     roche_eta: 1.0
     donor_radius_km: 7000
+    donor_mass_msun: 0.6
+    bh_mass_msun: 10.0
+    tidal_radius_km: 17881
+    seed: 6103
+    count: 40000
+    spawn_trigger: tidal_radius_crossing
+    spawn_at: t_breach
+    visible_before_breach: false
+    energy_spread: frozen_in_delta_eps
+    bound_fraction: roughly_half_model_expectation
     fallback_exponent: -1.6666667
+    fallback_applies_to: bound_debris_return_rate
+    wiring_status: declared_not_wired
+    drawn_by_current_actor: false
 scale_map:
   scheme: solar_system_log_v1
   inner_scale: 3.0

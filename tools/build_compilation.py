@@ -17,8 +17,22 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import re
 import subprocess
+import sys
 from pathlib import Path
+
+# Run as a script (make compilation / python tools/build_compilation.py)
+# the repo root is not on sys.path, so hud_overlay and audio_kit
+# imports fail. Add it; importing as a module is unaffected.
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+# Slugs name bridge-card files (bridge_to_<slug>.png), so they must
+# be plain file-safe names: no path separators, no traversal, and
+# unique within a compilation or one bridge card overwrites another.
+_SLUG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
 
 BRIDGE_SEC = 1.2
 MIN_TOTAL, MAX_TOTAL = 90.0, 180.0
@@ -53,11 +67,24 @@ def plan_compilation(episodes: list[dict], aspect: str = "9:16") -> dict:
         raise ValueError(f"aspect must be 9:16 or 16:9, got {aspect!r}")
     width, height = _ASPECT_SIZE[aspect]
     segments, t = [], 0.0
+    seen_slugs: set[str] = set()
     for i, ep in enumerate(episodes):
+        if not isinstance(ep, dict):
+            raise ValueError(f"episode {i} must be an object, got {ep!r}")
         slug = ep.get("slug")
         master = ep.get("master")
         if not slug or not master:
             raise ValueError(f"episode {i} needs slug and master, got {ep!r}")
+        if not _SLUG_RE.match(str(slug)):
+            raise ValueError(
+                f"episode slug {slug!r} is not file-safe "
+                "(letters, digits, '-' and '_' only; it names the "
+                "bridge card file)")
+        if slug in seen_slugs:
+            raise ValueError(
+                f"duplicate episode slug {slug!r}: bridge cards are "
+                "named per slug and would overwrite each other")
+        seen_slugs.add(slug)
         dur = float(ep.get("duration_sec") or 0.0)
         if not math.isfinite(dur) or dur <= 0:
             raise ValueError(f"episode {slug} has no duration")
@@ -317,6 +344,9 @@ def main(argv: list[str] | None = None) -> int:
                          "dry-run (plan and bridge cards only)")
     args = ap.parse_args(argv)
     episodes = json.loads(Path(args.episodes).read_text(encoding="utf-8"))
+    if not isinstance(episodes, list):
+        ap.error("--episodes JSON must be a list of "
+                 "{slug, master, duration_sec?, title?} objects")
     for ep in episodes:
         if not ep.get("duration_sec"):
             ep["duration_sec"] = probe_duration(ep["master"])

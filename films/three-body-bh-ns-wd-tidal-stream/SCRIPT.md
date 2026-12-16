@@ -5,7 +5,9 @@ Hypothetical staged encounter. A 10-solar-mass black hole and a
 0.6-solar-mass white dwarf is thrown at the pair. In most starts it
 is ejected or survives. In this selected start it crosses its tidal
 radius, 17,881 km from the black hole, and comes apart into a
-40,000-piece stream, half bound and half unbound.
+40,000-piece stream. Roughly half the debris is bound and roughly
+half is unbound. That split is the frozen-in model expectation,
+not an exact counted split.
 
 Base rate (truth rule T6.4): the committed ensemble ledger beside
 the spec (ensemble_ledger.json, sim_core.ensemble, seeds 6100 to
@@ -18,11 +20,18 @@ depend on platform rounding. 20 in 246 random starts is the number
 on screen. This trajectory is selected, not typical.
 
 Physics disclosure: pairwise truncated 1PN accelerations, no 2.5PN
-gravitational-wave damping in this film. The stream spawns at the
-tidal-radius crossing with the frozen-in energy spread; fallback
-follows t^-5/3. Particle ensembles in this film are seeded
-simulations (seed declared in the film's spec); individual particle
-paths are not observations.
+gravitational-wave damping in this film. The declared stream
+spawns at the tidal-radius crossing, seed 6103, with the frozen-in
+energy spread, and is absent before that crossing. The bound
+debris return rate follows t^-5/3; that exponent describes the
+return rate, not the drawn particle count. Declaration state: the
+generic particle-swarm carrier samples its envelope at frame 0 and
+does not do the breach spawn by itself. The tidal-disruption block
+in the spec is the wiring contract for the breach trigger. No
+render from the carrier alone is claimed to show the spawn.
+Particle ensembles in this film are seeded simulations (seed
+declared in the film's spec); individual particle paths are not
+observations.
 
 Sonification: orbital gravitational-wave pitch f_GW = Omega/pi,
 transposed up 9 octaves (512x) because the true pitch peaks near

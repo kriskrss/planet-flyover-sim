@@ -26,6 +26,11 @@ COVERAGE: dict[str, list[str]] = {
     "interior": ["interior cutaways", "ocean worlds"],
     "eclipse": ["eclipse tracks", "transit shadows"],
     "magnetosphere": ["solar storms", "aurora features"],
+    # Rig v6 Phase 6 P6.1 actors. The earthset and planets-horizon
+    # proofs declare the same blocks under scale_map.phase6; the
+    # bake emits the same actor records either way.
+    "limb_foreground": ["limb POV foregrounds", "surface horizon plates"],
+    "horizon_landmark": ["sky-scale horizon plates", "engulfment reveals"],
 }
 
 # Shared engine modules: not per-film bespoke code. Everything else
@@ -38,6 +43,13 @@ SHARED_ENGINE = {
     "series_merge", "sky_dome", "spec_schema", "stellar_color",
     "tidal", "time_curves", "trajectory", "truth_keys", "variants",
     "cosmic_structures", "particles", "orientation", "shot_design",
+    # Rig v6 Phase 2/4/6 shared engines: pinned truth, perturber,
+    # and the Phase 6 declaration modules every proof film reads.
+    # They are shared infrastructure, not per-film bespoke code.
+    "phase2_truth", "pulsar_perturber",
+    "capture", "ensemble", "geodesics", "horizon_landmark", "kerr",
+    "limb_foreground", "pulsar_magnetosphere", "script_shapes",
+    "tidal_disruption", "vector_field",
 }
 
 

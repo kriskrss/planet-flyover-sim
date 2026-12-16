@@ -695,6 +695,374 @@ def check_hypothetical_card1_guard(
             "hypothetical (what is invented, what is typical)")
     return errors
 
+# --- Rig v6 Phase 6 truth guards T6.1 to T6.8 ------------------------------
+#
+# Raw-spec mirror of the Phase 6 schema guards, so a hand-edited or
+# schema-bypassing spec still fails Gate A2. Owning-module validators
+# are imported lazily when sim_core is importable (the normal repo
+# run); the raw checks below cover the same rules when it is not.
+# Only declared Phase 6 blocks are checked, so legacy and
+# extends-based specs without them stay clean.
+
+PHASE6_FOREGROUND_CONTEXTS = (
+    "planetary_ring", "asteroid_belt", "kuiper_belt",
+    "meteor_stream", "tidal_stream", "debris_stream",
+)
+PHASE6_PULSAR_CLOSED_LOOPS = 12
+PHASE6_PULSAR_OPEN_LINES = 16
+PHASE6_PN_ORDERS = ("Newtonian", "1PN", "1PN + 2.5PN")
+
+
+def _phase6_blocks(spec: dict) -> dict[str, Any]:
+    scale_map = spec.get("scale_map") or {}
+    phase6 = scale_map.get("phase6") or {} if isinstance(
+        scale_map, dict) else {}
+    packaging = spec.get("packaging") or {}
+    actors = [a for a in (spec.get("actors") or [])
+              if isinstance(a, dict)]
+    blocks: dict[str, Any] = {
+        "phase6": phase6 if isinstance(phase6, dict) else {},
+        "packaging": packaging if isinstance(packaging, dict) else {},
+        "actors": actors,
+        "look": spec.get("look") or {},
+    }
+    for key in ("limb_foreground", "horizon_landmark",
+                "foreground_parallax"):
+        decl = blocks["phase6"].get(key)
+        if not isinstance(decl, dict):
+            decl = next((a for a in actors
+                         if a.get("kind") == key), None)
+        blocks[key] = decl if isinstance(decl, dict) else None
+    shape = blocks["phase6"].get("script_shape")
+    if not isinstance(shape, dict):
+        shape = blocks["packaging"].get("script_shape")
+    blocks["script_shape"] = shape if isinstance(shape, dict) else None
+    essay = blocks["packaging"].get("caption_essay")
+    if not isinstance(essay, dict) and blocks["script_shape"]:
+        essay = blocks["script_shape"].get("caption_essay")
+    blocks["caption_essay"] = essay if isinstance(essay, dict) else None
+    peg = blocks["packaging"].get("calendar_peg")
+    blocks["calendar_peg"] = peg if isinstance(peg, dict) else None
+    return blocks
+
+
+def check_phase6_guards(spec: dict,
+                        script_text: str | None = None) -> list[str]:
+    """Errors for Phase 6 declarations (T6.1 to T6.8). Empty is clean."""
+    errors: list[str] = []
+    spec = spec or {}
+    blocks = _phase6_blocks(spec)
+    look = blocks["look"] if isinstance(blocks["look"], dict) else {}
+    packaging = blocks["packaging"]
+    hud = spec.get("hud") or {}
+    cards = hud.get("cards") or [] if isinstance(hud, dict) else []
+    card_texts = [_card_text(c) for c in cards if isinstance(c, dict)]
+    joined = (" ".join(card_texts) + " " + (script_text or "")).lower()
+
+    def _validators():
+        try:
+            from sim_core import horizon_landmark, limb_foreground
+            from sim_core import script_shapes
+        except Exception:
+            return None
+        return horizon_landmark, limb_foreground, script_shapes
+
+    mods = _validators()
+
+    # T6.1 horizon engulfment and T6.8 limb honesty.
+    horizon = blocks["horizon_landmark"]
+    if horizon is not None:
+        if mods is not None:
+            errors.extend(mods[0].validate_horizon_declaration(horizon))
+            errors.extend(mods[2].validate_source_note(
+                horizon.get("source_note"),
+                horizon.get("source_note_card_index", 4)))
+        else:
+            bodies = [str(b) for b in (horizon.get("bodies") or [])]
+            if "Sun" in bodies and not horizon.get(
+                    "sun_engulfment_reveal"):
+                errors.append(
+                    "horizon_landmark draws the Sun at lunar distance "
+                    "without sun_engulfment_reveal; the disc engulfs "
+                    "the observer (T6.1)")
+    limb = blocks["limb_foreground"]
+    if limb is not None:
+        if mods is not None:
+            errors.extend(mods[1].validate_limb_declaration(limb))
+        elif limb.get("claim_real_topography"):
+            errors.append(
+                "limb_foreground claims real topography from an "
+                "unpinned DEM (T6.8)")
+        exaggeration = limb.get("vertical_exaggeration")
+        if _is_number(exaggeration) and float(exaggeration) != 1.0 \
+                and "exaggerat" not in joined:
+            errors.append(
+                "limb_foreground vertical_exaggeration is not 1.0 "
+                "and no card or script line discloses it (T6.8)")
+    parallax = blocks["foreground_parallax"]
+    if parallax is not None:
+        if mods is not None:
+            errors.extend(mods[1].validate_foreground_parallax(parallax))
+        elif str(parallax.get("context") or "") not in \
+                PHASE6_FOREGROUND_CONTEXTS:
+            errors.append(
+                "foreground_parallax context must be a ring, belt or "
+                f"stream, got {parallax.get('context')!r} (T6.8)")
+
+    # T6.7 script shape, caption essay, source note, calendar peg.
+    shape = blocks["script_shape"]
+    if shape is not None:
+        if mods is not None:
+            errors.extend(mods[2].validate_script_shape(
+                shape, card_texts=card_texts))
+            errors.extend(mods[2].validate_source_note(
+                shape.get("source_note"),
+                shape.get("source_note_card_index", 4)))
+        elif str(shape.get("script_shape") or shape.get("shape") or "") \
+                == "simultaneous_spin_race" and \
+                shape.get("layout_mode") != "comparative_lineup":
+            errors.append(
+                "simultaneous_spin_race layout_mode must be "
+                "comparative_lineup (T6.7)")
+    essay = blocks["caption_essay"]
+    if essay is not None:
+        if mods is not None:
+            errors.extend(mods[2].validate_caption_essay(
+                essay, card_texts=card_texts))
+        else:
+            if not str(essay.get("established_physics") or "").strip():
+                errors.append("caption_essay.established_physics is empty")
+            interp = str(
+                essay.get("theoretical_interpretation") or "").strip()
+            if not interp:
+                errors.append(
+                    "caption_essay.theoretical_interpretation is empty")
+            elif not re.search(r"\b(open|unresolved)\b", interp,
+                               re.IGNORECASE):
+                errors.append(
+                    "caption_essay.theoretical_interpretation must "
+                    "say the question is open or unresolved (T6.7)")
+    if blocks["calendar_peg"] is not None and mods is not None:
+        errors.extend(mods[2].validate_calendar_peg(
+            blocks["calendar_peg"]))
+
+    # T6.2 black-hole spin and speedup, T6.3 subring baseline.
+    bh_declared = any(look.get(k) for k in (
+        "phase6_disc_strands", "phase6_geodesic_orders",
+        "phase6_subring_orders_declared", "phase6_lensing_halo"))
+    spin = look.get("phase6_spin_a_star")
+    spin_status = look.get("phase6_spin_status")
+    if bh_declared or spin is not None or spin_status is not None:
+        if spin is None or not spin_status:
+            errors.append(
+                "Phase 6 black-hole look needs phase6_spin_a_star "
+                "and phase6_spin_status declared together (T6.2)")
+        if spin_status == "assumed_model" and "assumed" not in joined:
+            errors.append(
+                "assumed black-hole spin is not labelled assumed on "
+                "a card or in SCRIPT.md (T6.2)")
+        orders = look.get("phase6_geodesic_orders") or []
+        if orders and (len(set(orders)) != len(orders)
+                       or any(o not in (0, 1, 2, 3) for o in orders)):
+            errors.append(
+                "phase6_geodesic_orders must be unique values in "
+                f"0 to 3, got {orders!r}")
+        start_w = look.get("phase6_field_width_start_rs")
+        end_w = look.get("phase6_field_width_end_rs")
+        if (start_w is None) != (end_w is None):
+            errors.append(
+                "phase6 field widths declare together or not at all")
+        elif start_w is not None and float(start_w) <= float(end_w):
+            errors.append(
+                "phase6_field_width_start_rs must exceed the end "
+                "width; the zoom goes inward")
+        if look.get("phase6_subring_orders_declared") and \
+                _is_number(spin) and float(spin) != 0.0 and \
+                "non-spinning baseline" not in joined:
+            errors.append(
+                "subrings on a spinning hole need the words "
+                "'non-spinning baseline' on a card or in SCRIPT.md; "
+                "23.1x demagnification is the non-spinning value "
+                "(T6.3)")
+
+    # T6.6 pulsar damped visual spin.
+    if look.get("phase6_pulsar_magnetosphere"):
+        period = look.get("phase6_period_s")
+        if not _is_number(period) or float(period) <= 0:
+            errors.append(
+                "phase6 pulsar magnetosphere needs phase6_period_s "
+                "(T6.6)")
+        else:
+            true_hz = 1.0 / float(period)
+            visual = look.get("phase6_visual_rev_per_sec")
+            fps = float(spec.get("fps") or 30)
+            if true_hz > 5.0:
+                if look.get("phase6_spin_mode") != "damped_visual":
+                    errors.append(
+                        f"true spin {true_hz:g} Hz above 5 Hz must "
+                        "declare phase6_spin_mode damped_visual (T6.6)")
+                if not _is_number(visual) or float(visual) >= true_hz:
+                    errors.append(
+                        "damped visual rate must be declared and "
+                        "slower than true spin (T6.6)")
+            if _is_number(visual) and float(visual) > fps / 6.0:
+                errors.append(
+                    f"visual rate {float(visual):g} rev/s exceeds "
+                    f"fps/6 = {fps / 6.0:g} at {fps:g} fps (T6.6)")
+            if "slowed" not in joined and "slowdown" not in joined:
+                errors.append(
+                    "pulsar spin slowdown is not disclosed on a "
+                    "card or in SCRIPT.md (T6.6)")
+        if look.get("phase6_closed_loops") is not None and \
+                int(look["phase6_closed_loops"]) != \
+                PHASE6_PULSAR_CLOSED_LOOPS:
+            errors.append(
+                "phase6_closed_loops must equal the builder-fixed "
+                f"{PHASE6_PULSAR_CLOSED_LOOPS}")
+        if look.get("phase6_open_lines") is not None and \
+                int(look["phase6_open_lines"]) != \
+                PHASE6_PULSAR_OPEN_LINES:
+            errors.append(
+                "phase6_open_lines must equal the builder-fixed "
+                f"{PHASE6_PULSAR_OPEN_LINES}")
+
+    # Actor-carried declarations: T6.4 ensemble, T6.5 capture,
+    # tidal stream, meteor stream, vector field.
+    body_names: set[str] = set()
+    for actor in blocks["actors"]:
+        for body in actor.get("bodies") or []:
+            body_names.add(str(
+                body.get("name") if isinstance(body, dict)
+                else body).strip().lower())
+        for extra in actor.get("extra_bodies") or []:
+            if isinstance(extra, dict) and extra.get("name"):
+                body_names.add(str(extra["name"]).strip().lower())
+    claims = {str(c.get("truth_key")): c
+              for c in (packaging.get("claims") or [])
+              if isinstance(c, dict)}
+    for actor in blocks["actors"]:
+        aid = actor.get("id", actor.get("kind", "actor"))
+        ensemble = actor.get("ensemble")
+        if isinstance(ensemble, dict):
+            if not ensemble.get("ledger"):
+                errors.append(
+                    f"actor {aid} ensemble needs a ledger (T6.4)")
+            if not isinstance(ensemble.get("selected_seed"), int):
+                errors.append(
+                    f"actor {aid} ensemble needs an integer "
+                    "selected_seed (T6.4)")
+            if ensemble.get("pn_order") not in PHASE6_PN_ORDERS:
+                errors.append(
+                    f"actor {aid} ensemble pn_order must be one of "
+                    f"{list(PHASE6_PN_ORDERS)} (T6.4)")
+            if bool(ensemble.get("gw_25pn")) != (
+                    ensemble.get("pn_order") == "1PN + 2.5PN"):
+                errors.append(
+                    f"actor {aid} ensemble gw_25pn disagrees with "
+                    "pn_order (T6.4)")
+            if not packaging.get("hypothetical"):
+                errors.append(
+                    "ensemble film must declare "
+                    "packaging.hypothetical; the selected start is "
+                    "one of many (T6.4)")
+            k_claim = claims.get("ensemble_k")
+            n_claim = claims.get("ensemble_n")
+            if k_claim is not None and n_claim is not None:
+                k_val = k_claim.get("expected")
+                n_val = n_claim.get("expected")
+                if _is_number(k_val) and _is_number(n_val) and not (
+                        str(int(k_val)) in joined
+                        and str(int(n_val)) in joined):
+                    errors.append(
+                        "ensemble base rate "
+                        f"{int(k_val)} in {int(n_val)} is not stated "
+                        "on a card or in SCRIPT.md (T6.4)")
+        capture = actor.get("capture")
+        if isinstance(capture, dict):
+            radius = capture.get("capture_radius_rs")
+            if not _is_number(radius) or float(radius) <= 0:
+                errors.append(
+                    f"actor {aid} capture_radius_rs must be "
+                    "positive Schwarzschild radii (T6.5)")
+            if list(capture.get("counter_keys") or []) != [
+                    "swallowed_count", "survived_count"]:
+                errors.append(
+                    f"actor {aid} capture counter_keys must be "
+                    "swallowed_count and survived_count (T6.5)")
+            total = capture.get("n", actor.get("count"))
+            expected = capture.get("expected_final") or {}
+            if expected and _is_number(total) and sum(
+                    int(v) for v in expected.values()) != int(total):
+                errors.append(
+                    f"actor {aid} capture expected_final does not "
+                    "sum to the pulsar total (T6.5)")
+        tidal = actor.get("tidal_disruption")
+        if isinstance(tidal, dict):
+            exponent = tidal.get("fallback_exponent")
+            if exponent is not None and (
+                    not _is_number(exponent)
+                    or abs(float(exponent) + 5.0 / 3.0) > 1e-3):
+                errors.append(
+                    f"actor {aid} fallback_exponent must be -5/3, "
+                    f"got {exponent!r}")
+            if tidal.get("visible_before_breach"):
+                errors.append(
+                    f"actor {aid} tidal stream must not be visible "
+                    "before the breach")
+            for key in ("donor_body", "bh_body"):
+                name = str(tidal.get(key) or "").strip().lower()
+                if name and body_names and name not in body_names:
+                    errors.append(
+                        f"actor {aid} tidal {key} {tidal.get(key)!r} "
+                        "is not a film body")
+        meteor = actor.get("meteor_stream")
+        if isinstance(meteor, dict):
+            if not _is_number(meteor.get("zhr")) or \
+                    float(meteor["zhr"]) <= 0:
+                errors.append(
+                    f"actor {aid} meteor_stream zhr must be positive")
+            if not _is_number(meteor.get("entry_speed_km_s")) or \
+                    float(meteor["entry_speed_km_s"]) <= 0:
+                errors.append(
+                    f"actor {aid} meteor_stream entry_speed_km_s "
+                    "must be positive")
+            if not str(meteor.get("citation") or "").strip():
+                errors.append(
+                    f"actor {aid} meteor_stream needs a citation")
+            for key in ("peak_month_day", "active_start_month_day",
+                        "active_end_month_day"):
+                value = str(meteor.get(key) or "")
+                if value and not re.fullmatch(r"\d{2}-\d{2}", value):
+                    errors.append(
+                        f"actor {aid} meteor_stream {key} must be "
+                        f"MM-DD, got {value!r}")
+        vector = actor.get("vector_field")
+        if isinstance(vector, dict):
+            for radius in vector.get("shell_radii_re") or []:
+                if not _is_number(radius) or float(radius) < 1.0:
+                    errors.append(
+                        f"actor {aid} vector_field shell radius "
+                        f"{radius!r} is inside Earth; exterior "
+                        "shells sit at or above 1.0 Earth radii")
+            for radius in vector.get("cutaway_radii_km") or []:
+                if not _is_number(radius) or not (
+                        0.0 < float(radius) <= 6371.0):
+                    errors.append(
+                        f"actor {aid} vector_field cutaway radius "
+                        f"{radius!r} km is outside Earth")
+            if not str(vector.get("source_note") or "").strip():
+                errors.append(
+                    f"actor {aid} vector_field needs a source_note")
+    score = spec.get("score") or {}
+    sonification = score.get("sonification") if isinstance(
+        score, dict) else None
+    if isinstance(sonification, dict) and sonification.get("mode") \
+            not in ("orbital_true_pitch", "pulsar_doppler_gr"):
+        errors.append(
+            "score.sonification mode must be orbital_true_pitch or "
+            f"pulsar_doppler_gr, got {sonification.get('mode')!r}")
+    return errors
+
 
 def _load_spec(path: Path) -> dict:
     text = path.read_text(encoding="utf-8")
@@ -729,6 +1097,8 @@ def main(argv: list[str] | None = None) -> int:
     errors.extend(check_phase2_look_guards(spec))
     errors.extend(check_phase3_look_guards(spec, script_text=script_text))
     errors.extend(check_hypothetical_card1_guard(
+        spec, script_text=script_text))
+    errors.extend(check_phase6_guards(
         spec, script_text=script_text))
     if int(spec.get("schema_version", 1) or 1) >= 3 and not (packaging.get("claims") or []):
         errors.append("schema v3 film declares no packaging claims; Gate A2 has nothing to check")

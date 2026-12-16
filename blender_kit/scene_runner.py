@@ -351,6 +351,338 @@ def _phase4_look_config(look_cfg: dict[str, Any]) -> dict[str, Any]:
     cfg["pulsar_beams_citation"] = citation
     return cfg
 
+# Rig v6 Phase 6 wiring (POV, script shapes, BH optics, encounters,
+# vector field, pulsar beams). Same pattern as Phase 2 to 4:
+# declarations ride the package look/scale_map/actor records, the
+# runner re-checks the T6 guards so a hand-edited package cannot
+# smuggle an engulfing Sun disc or undamped pulsar spin into a
+# render, and a declared feature with no actor to draw it raises
+# instead of silently dropping it. Constants mirrored from
+# spec_schema and asserted equal in tests.
+PHASE6_PULSAR_CLOSED_LOOPS = 12
+PHASE6_PULSAR_OPEN_LINES = 16
+PHASE6_FOREGROUND_CONTEXTS = (
+    "planetary_ring", "asteroid_belt", "kuiper_belt",
+    "meteor_stream", "tidal_stream", "debris_stream",
+)
+PHASE6_SCRIPT_SHAPES = (
+    "scale_ambiguity_reveal", "existential_physics_question",
+    "misconception_flip", "simultaneous_spin_race",
+)
+
+
+def _phase6_config(look_cfg: dict[str, Any],
+                   scale_map_cfg: dict[str, Any] | None = None,
+                   actors: list[dict[str, Any]] | None = None,
+                   fps: int = 30) -> dict[str, Any]:
+    """Validated Phase 6 declarations from the package.
+
+    Defaults are all off/empty, so pre-Phase-6 packages render
+    unchanged. Raises ValueError on a T6 guard violation.
+    """
+    look = look_cfg or {}
+    scale_map = scale_map_cfg or {}
+    phase6 = scale_map.get("phase6") or {}
+    if not isinstance(phase6, dict):
+        raise ValueError("scale_map.phase6 must be a mapping")
+    actors = [a for a in (actors or []) if isinstance(a, dict)]
+    cfg: dict[str, Any] = {"phase6": phase6}
+
+    # Black-hole optics (T6.2 spin declared, T6.3 subring baseline
+    # is a card wording guard checked at schema/A2; the runner
+    # checks the numeric declaration chain).
+    spin = look.get("phase6_spin_a_star")
+    spin_status = look.get("phase6_spin_status")
+    bh_declared = any(look.get(k) for k in (
+        "phase6_disc_strands", "phase6_geodesic_orders",
+        "phase6_subring_orders_declared", "phase6_lensing_halo"))
+    if bh_declared or spin is not None or spin_status is not None:
+        if spin is None or not spin_status:
+            raise ValueError(
+                "Phase 6 black-hole look needs phase6_spin_a_star "
+                "and phase6_spin_status declared together (T6.2)")
+        if not -1.0 < float(spin) < 1.0:
+            raise ValueError(
+                f"phase6_spin_a_star {float(spin):g} outside (-1, 1)")
+    orders = list(look.get("phase6_geodesic_orders") or [])
+    if orders and (len(set(orders)) != len(orders)
+                   or any(o not in (0, 1, 2, 3) for o in orders)):
+        raise ValueError(
+            "phase6_geodesic_orders must be unique values in 0 to "
+            f"3, got {orders!r}")
+    start_w = look.get("phase6_field_width_start_rs")
+    end_w = look.get("phase6_field_width_end_rs")
+    if (start_w is None) != (end_w is None):
+        raise ValueError(
+            "phase6 field widths declare together or not at all")
+    if start_w is not None and float(start_w) <= float(end_w):
+        raise ValueError(
+            "phase6_field_width_start_rs must exceed the end width")
+    cfg["black_hole"] = {
+        "declared": bool(bh_declared),
+        "disc_strands": look.get("phase6_disc_strands"),
+        "spin_a_star": float(spin) if spin is not None else None,
+        "spin_status": spin_status,
+        "lensing_halo": bool(look.get("phase6_lensing_halo")),
+        "geodesic_orders": tuple(int(o) for o in orders),
+        "subring_orders_declared":
+            look.get("phase6_subring_orders_declared"),
+    }
+
+    # Pulsar magnetosphere (T6.6 damped visual spin).
+    magnetosphere = bool(look.get("phase6_pulsar_magnetosphere"))
+    pulsar: dict[str, Any] = {"declared": magnetosphere}
+    if magnetosphere:
+        period = look.get("phase6_period_s")
+        if period is None or float(period) <= 0:
+            raise ValueError(
+                "phase6 pulsar magnetosphere needs "
+                "phase6_period_s (T6.6)")
+        true_hz = 1.0 / float(period)
+        visual = look.get("phase6_visual_rev_per_sec")
+        if true_hz > 5.0:
+            if look.get("phase6_spin_mode") != "damped_visual":
+                raise ValueError(
+                    f"true spin {true_hz:g} Hz above 5 Hz must "
+                    "declare phase6_spin_mode damped_visual (T6.6)")
+            if visual is None or float(visual) >= true_hz:
+                raise ValueError(
+                    "damped visual rate must be declared and "
+                    "slower than true spin (T6.6)")
+        if visual is not None and float(visual) > float(fps) / 6.0:
+            raise ValueError(
+                f"visual rate {float(visual):g} rev/s exceeds "
+                f"fps/6 at {fps} fps (T6.6)")
+        closed = look.get("phase6_closed_loops")
+        if closed is not None and int(closed) != \
+                PHASE6_PULSAR_CLOSED_LOOPS:
+            raise ValueError(
+                "phase6_closed_loops must equal the builder-fixed "
+                f"{PHASE6_PULSAR_CLOSED_LOOPS}")
+        open_lines = look.get("phase6_open_lines")
+        if open_lines is not None and int(open_lines) != \
+                PHASE6_PULSAR_OPEN_LINES:
+            raise ValueError(
+                "phase6_open_lines must equal the builder-fixed "
+                f"{PHASE6_PULSAR_OPEN_LINES}")
+        pulsar.update({
+            "period_s": float(period),
+            "true_hz": true_hz,
+            "alpha_mag_deg": float(
+                look.get("phase6_alpha_mag_deg") or 60.0),
+            "visual_rev_per_sec": float(visual or 0.40),
+            "display_r_lc_star_radii": float(
+                look.get("phase6_display_r_lc_star_radii") or 4.0),
+            "beam_half_angle_deg": float(
+                look.get("phase6_beam_half_angle_deg") or 11.0),
+        })
+    cfg["pulsar"] = pulsar
+
+    # Declared blocks that need a drawn actor record.
+    def _decl(key: str) -> dict[str, Any] | None:
+        decl = phase6.get(key)
+        if isinstance(decl, dict):
+            return decl
+        actor = next((a for a in actors if a.get("kind") == key),
+                     None)
+        return actor.get("declaration") if actor else None
+
+    cfg["limb_foreground"] = _decl("limb_foreground")
+    cfg["horizon_landmark"] = _decl("horizon_landmark")
+    horizon = cfg["horizon_landmark"]
+    if horizon is not None:
+        bodies = [str(b) for b in (horizon.get("bodies") or [])]
+        if "Sun" in bodies and not horizon.get(
+                "sun_engulfment_reveal"):
+            raise ValueError(
+                "horizon_landmark draws the Sun at lunar distance "
+                "without sun_engulfment_reveal; the disc engulfs "
+                "the observer (T6.1)")
+    parallax = phase6.get("foreground_parallax")
+    if isinstance(parallax, dict) and str(
+            parallax.get("context") or "") not in \
+            PHASE6_FOREGROUND_CONTEXTS:
+        raise ValueError(
+            "foreground_parallax context must be a ring, belt or "
+            f"stream, got {parallax.get('context')!r} (T6.8)")
+    cfg["foreground_parallax"] = parallax \
+        if isinstance(parallax, dict) else None
+    shape = phase6.get("script_shape")
+    cfg["script_shape"] = shape if isinstance(shape, dict) else None
+    if cfg["script_shape"] is not None:
+        name = str(cfg["script_shape"].get("script_shape")
+                   or cfg["script_shape"].get("shape") or "")
+        if name not in PHASE6_SCRIPT_SHAPES:
+            raise ValueError(
+                f"script_shape {name!r} is not one of "
+                f"{list(PHASE6_SCRIPT_SHAPES)}")
+        cfg["script_shape_name"] = name
+    return cfg
+
+
+def _phase6_bh_kwargs(builder: Any, actor: dict[str, Any],
+                      rung_name: str,
+                      cfg: dict[str, Any]) -> dict[str, Any]:
+    """Phase 6 kwargs for morphology.build_black_hole, target rung only.
+
+    The bake actor record names the target rung; every other rung
+    renders as before. A declared feature the builder cannot draw
+    raises instead of silently dropping it.
+    """
+    record = actor.get("phase6_black_hole") or {}
+    bh = cfg.get("black_hole") or {}
+    if not bh.get("declared"):
+        return {}
+    target = record.get("target_rung")
+    if target is not None and _normalize_bh_name(rung_name) != \
+            _normalize_bh_name(str(target)):
+        return {}
+    want = {
+        "disc_strands": record.get(
+            "disc_strands", bh.get("disc_strands")),
+        "lensing_halo": bool(record.get(
+            "lensing_halo", bh.get("lensing_halo"))),
+        "geodesic_orders": tuple(record.get(
+            "geodesic_orders", bh.get("geodesic_orders") or ())),
+        "spin_a_star": float(record.get(
+            "spin_a_star", bh.get("spin_a_star") or 0.0)),
+    }
+    params = inspect.signature(builder).parameters
+    accepts_any = any(p.kind is inspect.Parameter.VAR_KEYWORD
+                      for p in params.values())
+    kwargs: dict[str, Any] = {}
+    for key, value in want.items():
+        declared = value not in (None, False, (), 0.0)
+        if key in params or accepts_any:
+            kwargs[key] = value
+        elif declared:
+            raise RuntimeError(
+                f"look declares phase6 {key}={value!r} for "
+                f"{rung_name!r} but morphology.build_black_hole "
+                "does not accept it yet")
+    return kwargs
+
+
+def _keyframe_visibility_window(obj: Any, start_f: int, end_f: int,
+                                n_frames: int) -> None:
+    """Hide an object outside [start_f, end_f] film frames."""
+    if start_f > 0:
+        obj.hide_render = True
+        obj.keyframe_insert("hide_render", frame=0)
+        obj.hide_render = False
+        obj.keyframe_insert("hide_render", frame=int(start_f))
+    if end_f < n_frames - 1:
+        obj.hide_render = False
+        obj.keyframe_insert("hide_render", frame=int(end_f))
+        obj.hide_render = True
+        obj.keyframe_insert("hide_render", frame=int(end_f) + 1)
+    obj.hide_render = start_f > 0
+
+
+def _build_vector_field(aid: str, actor: dict[str, Any],
+                        truth_data: dict[str, np.ndarray]) -> list[Any]:
+    """PREM gravity arrows and crossing planes from baked arrays.
+
+    Arrows draw as one multi-spline curve (tails to tail plus
+    direction times baked length) with a merged cone-head mesh.
+    Crossing planes draw as point clouds coloured by potential.
+    Missing arrays raise: a declared vector field never drops
+    silently.
+    """
+    import bpy
+
+    meta = actor.get("vector_field") or {}
+    tails_key = meta.get("tails_key")
+    if not tails_key or tails_key not in truth_data:
+        raise RuntimeError(
+            f"interior actor {aid} declares vector_field but the "
+            "bake carries no arrow tails; re-bake")
+    tails = np.asarray(truth_data[tails_key], dtype=np.float64)
+    directions = np.asarray(
+        truth_data[meta["directions_key"]], dtype=np.float64)
+    lengths = np.asarray(
+        truth_data[meta["lengths_key"]], dtype=np.float64)
+    heads = tails + directions * lengths[:, None]
+    mat = make_emissive_material(
+        f"Mat_{aid}_VectorField", "#4CC9F0", strength=1.6)
+    curve = bpy.data.curves.new(f"{aid}_VectorArrows", "CURVE")
+    curve.dimensions = "3D"
+    curve.bevel_depth = 0.012
+    curve.bevel_resolution = 2
+    for tail, head in zip(tails, heads):
+        spline = curve.splines.new("POLY")
+        spline.points.add(1)
+        spline.points[0].co = (float(tail[0]), float(tail[1]),
+                               float(tail[2]), 1.0)
+        spline.points[1].co = (float(head[0]), float(head[1]),
+                               float(head[2]), 1.0)
+    arrows_obj = bpy.data.objects.new(f"{aid}_VectorArrows", curve)
+    bpy.context.collection.objects.link(arrows_obj)
+    curve.materials.append(mat)
+    objects = [arrows_obj]
+    # Merged cone heads: one mesh, four-sided cones at each head.
+    verts: list[tuple[float, float, float]] = []
+    faces: list[tuple[int, ...]] = []
+    for head, direction, length in zip(heads, directions, lengths):
+        axis = np.asarray(direction, dtype=np.float64)
+        norm = float(np.linalg.norm(axis))
+        if norm <= 1e-12:
+            continue
+        axis = axis / norm
+        helper = np.array([0.0, 0.0, 1.0]) \
+            if abs(axis[2]) < 0.9 else np.array([1.0, 0.0, 0.0])
+        side_a = np.cross(axis, helper)
+        side_a /= float(np.linalg.norm(side_a))
+        side_b = np.cross(axis, side_a)
+        cone_len = max(0.25 * float(length), 0.05)
+        cone_rad = 0.35 * cone_len
+        base = np.asarray(head) - axis * cone_len
+        start = len(verts)
+        for sign_a, sign_b in ((1, 0), (0, 1), (-1, 0), (0, -1)):
+            point = base + cone_rad * (
+                sign_a * side_a + sign_b * side_b)
+            verts.append(tuple(float(v) for v in point))
+        verts.append(tuple(float(v) for v in head))
+        for i in range(4):
+            faces.append((start + i, start + (i + 1) % 4,
+                          start + 4))
+    if verts:
+        mesh = bpy.data.meshes.new(f"{aid}_VectorHeads")
+        mesh.from_pydata(verts, [], faces)
+        mesh.update()
+        heads_obj = bpy.data.objects.new(f"{aid}_VectorHeads", mesh)
+        bpy.context.collection.objects.link(heads_obj)
+        mesh.materials.append(mat)
+        objects.append(heads_obj)
+    for plane in meta.get("crossing_planes") or []:
+        points_key = plane.get("points_key")
+        if not points_key or points_key not in truth_data:
+            raise RuntimeError(
+                f"interior actor {aid} vector_field crossing "
+                f"plane {plane.get('name')} has no baked points")
+        points = np.asarray(
+            truth_data[points_key], dtype=np.float32).reshape(-1, 3)
+        potential = np.asarray(
+            truth_data[plane["potential_key"]],
+            dtype=np.float64).reshape(-1)
+        span = float(potential.max() - potential.min()) \
+            if len(potential) else 0.0
+        frac = (potential - potential.min()) / span \
+            if span > 0 else np.zeros(len(points))
+        colors = np.ones((len(points), 4), dtype=np.float32)
+        colors[:, 0] = 0.25 + 0.75 * frac
+        colors[:, 1] = 0.55
+        colors[:, 2] = 1.0 - 0.65 * frac
+        objects.append(build_point_cloud_starfield(
+            name=f"{aid}_Crossing_{plane.get('name')}",
+            positions=points,
+            radii=np.full(len(points), 0.03, dtype=np.float32),
+            colors_linear=colors,
+            strengths=np.full(len(points), 0.9, dtype=np.float32),
+            subdivisions=1,
+        ))
+    return objects
+
 
 def _build_milky_way_band(peak_luma: float, width_deg: float) -> Any:
     """Faint galactic band shell, opt-in only (Rig v6 Phase 2, D2).
@@ -733,7 +1065,7 @@ def render_scene_package(
     anchors_out: Path | None = None,
 ) -> Path:
     """Build and render a composable v2 scene strictly from scene_package.json and truth_frames.npz."""
-    from mathutils import Quaternion, Vector
+    from mathutils import Matrix, Quaternion, Vector
 
     out_dir.mkdir(parents=True, exist_ok=True)
     pkg_p = package_path
@@ -765,6 +1097,9 @@ def render_scene_package(
     phase2_cfg = _phase2_look_config(look_cfg)
     phase3_cfg = _phase3_look_config(look_cfg)
     phase4_cfg = _phase4_look_config(look_cfg)
+    phase6_cfg = _phase6_config(
+        look_cfg, pkg.get("scale_map") or {},
+        pkg.get("actors") or [], fps=fps)
     surface_style = str(look_cfg.get("surface_style", "observatory_physical"))
     tex_dir_str = pkg.get("textures_dir")
     tex_dir = Path(tex_dir_str) if tex_dir_str and Path(tex_dir_str).exists() else None
@@ -829,6 +1164,7 @@ def render_scene_package(
     bh_rungs_seen: set[str] = set()
     phase3_kinds_seen: set[str] = set()
     phase4_bodies_seen: set[str] = set()
+    phase6_seen: set[str] = set()
 
     import bpy
 
@@ -837,6 +1173,36 @@ def render_scene_package(
         aid = str(actor.get("id", f"actor_{a_idx}"))
 
         if kind in ("ephemeris_bodies", "kepler_bodies", "nbody_group", "star_field_6d", "trajectory_bodies"):
+            if actor.get("layout_mode") == "comparative_lineup" \
+                    and actor.get("lineup_rows"):
+                # Spin race (P6.2): lineup spheres on one shared
+                # clock, built by the Phase 6 builder. The
+                # ephemeris positions are not drawn; the lineup
+                # rows carry the declared display geometry.
+                from blender_kit import phase6_builders as _p6
+
+                rows = list(actor["lineup_rows"])
+                if phase6_cfg.get("script_shape_name") == \
+                        "simultaneous_spin_race" and not \
+                        actor.get("reference_grid"):
+                    raise RuntimeError(
+                        f"actor {aid} spin race declares no "
+                        "reference grid in the package (D12)")
+                _p6.build_comparative_lineup(
+                    rows, duration_sec=n_frames / float(fps),
+                    fps=fps, name=f"{aid}_lineup")
+                for row in rows:
+                    static_anchors.append({
+                        "name": str(row["body"]),
+                        "radius": float(
+                            row["display_radius_units"]),
+                        "start_f": 0, "end_f": n_frames - 1})
+                    phase4_bodies_seen.add(
+                        str(row["body"]).strip().lower())
+                phase6_seen.add("comparative_lineup")
+                continue
+            if actor.get("ensemble"):
+                phase6_seen.add("ensemble")
             pos_key = actor.get("pos_key")
             names_key = actor.get("names_key")
             if not pos_key or pos_key not in truth_data:
@@ -871,7 +1237,33 @@ def render_scene_package(
                 # Pulsar emission cones (Phase 4, cited in look):
                 # only on a body named as a pulsar, parented so the
                 # body track carries them through the flyby.
-                if phase4_cfg["pulsar_beams"] and \
+                if phase6_cfg["pulsar"]["declared"] and \
+                        "pulsar" in b_name.strip().lower():
+                    # Magnetosphere (P6.6) draws its own beams;
+                    # the Phase 4 cones would double them.
+                    from blender_kit import morphology as _morph6
+
+                    _pulsar = phase6_cfg["pulsar"]
+                    _built = _morph6.build_pulsar_magnetosphere(
+                        name=f"{aid}_{b_name}",
+                        star_radius=rad,
+                        alpha_mag_deg=_pulsar["alpha_mag_deg"],
+                        visual_rev_per_sec=_pulsar[
+                            "visual_rev_per_sec"],
+                        r_lc_display=_pulsar[
+                            "display_r_lc_star_radii"],
+                        beam_half_angle_deg=_pulsar[
+                            "beam_half_angle_deg"],
+                        include_star=False)
+                    for _part in _built.values():
+                        for _obj in (_part if isinstance(
+                                _part, list) else [_part]):
+                            _obj.parent = obj
+                            _obj.matrix_parent_inverse = \
+                                Matrix.Identity(4)
+                            _obj.location = (0.0, 0.0, 0.0)
+                    phase6_seen.add("pulsar_magnetosphere")
+                elif phase4_cfg["pulsar_beams"] and \
                         "pulsar" in b_name.strip().lower():
                     _build_pulsar_beams(obj, rad, b_name)
 
@@ -1023,6 +1415,12 @@ def render_scene_package(
                                 _morph.build_black_hole, str(r_name),
                                 phase2_cfg["black_hole_jets"],
                                 phase2_cfg["black_hole_dust_torus"])
+                            _p6_kwargs = _phase6_bh_kwargs(
+                                _morph.build_black_hole, actor,
+                                str(r_name), phase6_cfg)
+                            if _p6_kwargs:
+                                bh_kwargs.update(_p6_kwargs)
+                                phase6_seen.add("black_hole")
                             _morph.build_black_hole(
                                 name=f"{aid}_{r_name}", rs_units=radius / 2.598,
                                 disc_strength=0.06 if dormant else 0.35, tilt_deg=72.0 - 2.0 * r_i,
@@ -1099,6 +1497,9 @@ def render_scene_package(
                         **_phase3_builder_kwargs(
                             _v4.build_interior_cutaway, _p3,
                             f"interior actor {aid}"))
+                    if actor.get("vector_field"):
+                        _build_vector_field(aid, actor, truth_data)
+                        phase6_seen.add("vector_field")
                 elif kind == "eclipse":
                     moon_xyz = actor.get("moon_display_xyz") or actor.get("moon_scene_xyz")
                     earth_xyz = actor.get("earth_scene_xyz")
@@ -1146,6 +1547,74 @@ def render_scene_package(
             except Exception as exc:
                 raise RuntimeError(f"v5 actor {aid} ({kind}) build failed: {exc}") from exc
 
+        elif kind == "limb_foreground":
+            from blender_kit import phase6_builders as _p6
+
+            verts_key = actor.get("verts_key")
+            faces_key = actor.get("faces_key")
+            if not verts_key or verts_key not in truth_data or \
+                    not faces_key or faces_key not in truth_data:
+                raise RuntimeError(
+                    f"limb_foreground actor {aid} has no baked "
+                    "patch arrays; re-bake")
+            patch = {
+                "verts": truth_data[verts_key],
+                "faces": truth_data[faces_key],
+                "uvs": truth_data[actor["uvs_key"]]
+                if actor.get("uvs_key") in truth_data else None,
+            }
+            _p6.build_limb_foreground(patch, name=f"{aid}_Limb")
+            static_anchors.append({
+                "name": "Moon",
+                "radius": float(actor.get("scene_radius_units", 6.0)),
+                "start_f": 0, "end_f": n_frames - 1})
+            phase6_seen.add("limb_foreground")
+
+        elif kind == "horizon_landmark":
+            from blender_kit import phase6_builders as _p6
+
+            points = actor.get("plate_points_xy") or []
+            if not points:
+                raise RuntimeError(
+                    f"horizon_landmark actor {aid} has no baked "
+                    "plate points; re-bake")
+            plate, rim = _p6.build_horizon_landmark_plate(
+                points, name=f"{aid}_Horizon")
+            plate_z = float(actor.get("plate_distance_units", 30.0))
+            for _obj in (plate, rim):
+                _obj.location = (0.0, 0.0, plate_z)
+            for disc in actor.get("discs") or []:
+                disc_obj = _p6.build_sky_disc(
+                    float(disc["angular_diameter_deg"]),
+                    float(disc["disc_distance_units"]),
+                    centre=tuple(disc["centre"]),
+                    name=f"{aid}_{disc['body']}")
+                _keyframe_visibility_window(
+                    disc_obj, int(disc["start_frame"]),
+                    int(disc["end_frame"]), n_frames)
+                static_anchors.append({
+                    "name": str(disc["body"]),
+                    "radius": float(disc_obj["disc_radius_units"]),
+                    "start_f": int(disc["start_frame"]),
+                    "end_f": int(disc["end_frame"])})
+            reveal = actor.get("sun_engulfment_reveal")
+            if reveal:
+                shell, ring = _p6.build_sun_engulfment_reveal(
+                    float(reveal["sun_radius_units"]),
+                    float(reveal["orbit_radius_units"]),
+                    name=f"{aid}_SunReveal")
+                for _obj in (shell, ring):
+                    _obj.location = tuple(reveal["centre"])
+                    _keyframe_visibility_window(
+                        _obj, int(reveal["start_frame"]),
+                        int(reveal["end_frame"]), n_frames)
+                static_anchors.append({
+                    "name": "Sun",
+                    "radius": float(reveal["sun_radius_units"]),
+                    "start_f": int(reveal["start_frame"]),
+                    "end_f": int(reveal["end_frame"])})
+            phase6_seen.add("horizon_landmark")
+
         elif kind == "particle_swarm":
             p_file = actor.get("particles_file")
             if p_file:
@@ -1164,6 +1633,26 @@ def render_scene_package(
                         emission_strength=float(actor.get("emission_strength", 2.0)),
                     )
                     swarm_tracks.append({"mode": "integrated", "obj": p_obj, "pos": pos_seq})
+                    if actor.get("capture"):
+                        if list((actor["capture"].get(
+                                "counter_keys") or [])) != [
+                                "swallowed_count", "survived_count"]:
+                            raise RuntimeError(
+                                f"particle_swarm {aid} capture "
+                                "counter_keys must be swallowed "
+                                "and survived (T6.5)")
+                        phase6_seen.add("capture")
+                    if actor.get("tidal_disruption"):
+                        visible_from = int(actor.get(
+                            "visible_from_frame",
+                            actor.get("breach_frame", 0)))
+                        if visible_from > 0:
+                            _keyframe_visibility_window(
+                                p_obj, visible_from,
+                                n_frames - 1, n_frames)
+                        phase6_seen.add("tidal_disruption")
+                    if actor.get("meteor_stream"):
+                        phase6_seen.add("meteor_stream")
                     continue
             off_key = actor.get("offsets_key")
             par_key = actor.get("parent_key")
@@ -1337,6 +1826,35 @@ def render_scene_package(
         raise RuntimeError(
             "look.pulsar_beams is declared but no pulsar body was "
             "built in this package")
+
+    # A declared Phase 6 feature with no actor drawing it would
+    # silently render nothing; fail loud instead.
+    _phase6_required = []
+    if phase6_cfg["limb_foreground"] is not None:
+        _phase6_required.append("limb_foreground")
+    if phase6_cfg["horizon_landmark"] is not None:
+        _phase6_required.append("horizon_landmark")
+    if phase6_cfg.get("script_shape_name") == \
+            "simultaneous_spin_race":
+        _phase6_required.append("comparative_lineup")
+    if phase6_cfg["black_hole"]["declared"]:
+        _phase6_required.append("black_hole")
+    if phase6_cfg["pulsar"]["declared"]:
+        _phase6_required.append("pulsar_magnetosphere")
+    for _feature in _phase6_required:
+        if _feature not in phase6_seen:
+            raise RuntimeError(
+                f"Phase 6 {_feature} is declared but no actor "
+                "draws it in this package; re-bake or remove the "
+                "declaration")
+    for _actor in pkg.get("actors", []):
+        for _key in ("ensemble", "capture", "tidal_disruption",
+                     "vector_field", "meteor_stream"):
+            if _actor.get(_key) and _key not in phase6_seen:
+                raise RuntimeError(
+                    f"actor {_actor.get('id')} declares {_key} "
+                    "but the runner did not draw it in this "
+                    "package")
 
     # SunLight always present, drawn Sun or not (Rig v6 Phase 1).
     sun_light_obj, sun_fill_obj = _ensure_sun_lights(

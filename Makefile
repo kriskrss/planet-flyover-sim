@@ -28,6 +28,8 @@ help:
 	@echo "  make verify SLUG=<slug>       Run Gate C/D + B3 + visual craft verification on out/master.mp4"
 	@echo "  make verify-hook SLUG=<slug>  Gate B3 hook/loop (v3 hook films; legacy skips)"
 	@echo "  make verify-bh SLUG=<slug>    BH shadow verifier (black-hole ladder specs; others skip)"
+	@echo "  make verify-data              Verify pinned data + DEM manifest (prints UNPINNED products)"
+	@echo "  make compilation EPISODES=<episodes.json> [COMPILATION_OUT=<mp4>] [ASPECT=9:16] [EXECUTE=1]  Compilation dry-run plan (EXECUTE=1 concats)"
 	@echo "  make sync SLUG=<slug>         Sync verified deliverables to Muse VM"
 	@echo "  make clean SLUG=<slug>        Remove intermediate PNG sequence directories"
 
@@ -95,14 +97,29 @@ clean:
 	rm -rf $(OUT_DIR)/frames_3d $(OUT_DIR)/frames_comp $(OUT_DIR)/score_raw.wav
 
 # Rig v3 targets (Dec 15, 2026)
-.PHONY: bootstrap-data verify-data verify-claims variants slate new-peg
+.PHONY: bootstrap-data verify-data verify-claims variants slate new-peg compilation
 
 bootstrap-data:
 	$(UV) run python tools/bootstrap_data.py
 
+# DEM leg: fetch_dem status validates data/dem_manifest.json against
+# its schema and prints each product's pin state. UNPINNED products
+# are reported, not hidden, but do not fail the build: no spec may
+# claim a real surface map for them until a derived 2K product is
+# pinned (see data/DEM_SOURCES.md). A malformed manifest fails here.
 verify-data:
 	$(UV) run python tools/bootstrap_data.py --verify-only
 	$(UV) run python tools/check_catalogue_consistency.py
+	$(UV) run python tools/fetch_dem.py status
+
+# Rig v6 Phase 5 compilation: dry-run plan + bridge cards by default,
+# EXECUTE=1 concats under one continuous score. EPISODES is a JSON
+# list of {slug, master, duration_sec?, title?}.
+COMPILATION_OUT ?= out/compilation/master.mp4
+ASPECT ?= 9:16
+compilation:
+	@test -n "$(EPISODES)" || { echo "usage: make compilation EPISODES=<episodes.json> [COMPILATION_OUT=<mp4>] [ASPECT=9:16|16:9] [EXECUTE=1]"; exit 2; }
+	$(UV) run python tools/build_compilation.py --episodes $(EPISODES) --out $(COMPILATION_OUT) --aspect $(ASPECT) $(if $(EXECUTE),--execute,)
 
 verify-claims:
 	$(UV) run python -m verify.verify_claims $(SPEC) $(OUT_DIR)/truth_summary.json

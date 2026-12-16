@@ -372,7 +372,7 @@ def render_scene_package(
                         _cb.build_fermi_bubbles(radius, name=f"{aid}_FermiBubbles")
                         _cb.build_radcliffe_wave(radius * 0.6, radius * 0.035, name=f"{aid}_RadcliffeWave")
                     elif structure == "local_group_field":
-                        _cb.build_local_group_field(_cb.local_group_placements(lambda ly: radius * ly / 2540000.0), lambda ly: max(0.2, radius * ly / 152000.0), name=f"{aid}_LocalGroup")
+                        _cb.build_local_group_field(_cb.local_group_placements(lambda ly: radius * ly / 2540000.0), lambda ly: max(0.2, radius * ly / 2540000.0), name=f"{aid}_LocalGroup")
                     elif structure == "cosmic_web_filament":
                         _cb.build_cosmic_web_filament(radius, name=f"{aid}_CosmicWeb")
                 elif kind == "curve_cloud":

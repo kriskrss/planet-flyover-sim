@@ -141,8 +141,9 @@ score:
 look:
   surface_style: observatory_physical
   bg_hex: '#05070B'
-  # Dark disc must read above occupancy luma; terminator still carries shape.
-  ambient_emission: 0.03
+  # House ambient 0.01: the dark disc is not lifted over the
+  # occupancy luma floor; the waiver below carries the mid frame.
+  ambient_emission: 0.01
   occupancy_waiver_reason: Periapsis skim 4.8x pullback reveal; frame0 occupancy 5.0% passes, mid 3.4% after widening. Floor is a hero-disc check, hero extent is rings. Measured Dec 16 2026.
 mission_segments:
 - label: CRUISE

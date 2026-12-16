@@ -420,6 +420,23 @@ def check_phase2_look_guards(spec: dict) -> list[str]:
         return ["look must be a mapping"]
     packaging = spec.get("packaging") or {}
 
+    # House ambient cap: night-side fill above 0.01 lifts dark
+    # discs over the occupancy luma floor and buys scene occupancy
+    # the geometry did not earn. Occupancy shortfalls take a named
+    # occupancy_waiver_reason instead.
+    ambient = look.get("ambient_emission")
+    if ambient is not None:
+        if not _is_number(ambient) or float(ambient) < 0:
+            errors.append(
+                f"look.ambient_emission must be a non-negative "
+                f"number, got {ambient!r}")
+        elif float(ambient) > 0.01:
+            errors.append(
+                f"look.ambient_emission {float(ambient):g} exceeds "
+                "the house cap 0.01; occupancy is not bought with "
+                "night-side fill (declare "
+                "look.occupancy_waiver_reason instead)")
+
     peak = look.get("milky_way_band_peak_luma")
     if peak is not None:
         if not _is_number(peak) or float(peak) <= 0:
@@ -1099,6 +1116,16 @@ def check_phase6_guards(spec: dict,
             "score.sonification mode must be orbital_true_pitch, "
             "pulsar_doppler_gr or orbit_event_drum_pitch, got "
             f"{sonification.get('mode')!r}")
+    if isinstance(sonification, dict) and sonification.get("mode") in (
+            "orbital_true_pitch", "pulsar_doppler_gr"):
+        # Dead modes: synthesizers exist but no bake series feeds
+        # them, so the declared stem would never be made. A film
+        # must not claim it until a producer is wired.
+        errors.append(
+            f"score.sonification mode {sonification.get('mode')!r} "
+            "has no stem producer (no baked series feeds it); "
+            "remove the declaration and its SCRIPT.md claim, or "
+            "wire a bake producer first")
     # Sonification unit pairing, mirrored raw so a schema-bypassing
     # spec still fails Gate A2: drum triggers and the drum-pitch
     # stem declare together, exactly one actor, tempo inside the

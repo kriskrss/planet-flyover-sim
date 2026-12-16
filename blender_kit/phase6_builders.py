@@ -152,14 +152,51 @@ def lineup_spin_keyframes(row: dict[str, Any], duration_sec: float,
 
 # ------------------------------------------------------------- builders
 
+def outward_faces(verts, faces):
+    """Faces wound so normals point away from the patch centre.
+
+    The baked limb patch winds inward (normal . radial ~ -1);
+    flip every triangle when the mean normal points at the
+    centroid so lighting and backface culling are correct.
+    """
+    v = np.asarray(verts, dtype=np.float64)
+    f = np.asarray(faces, dtype=np.int64)
+    if len(f) == 0:
+        return f
+    tri = v[f]
+    normals = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+    radial = tri.mean(axis=1) - v.mean(axis=0)
+    if float(np.einsum("ij,ij->", normals, radial)) < 0.0:
+        f = f[:, [0, 2, 1]]
+    return f
+
+
 def build_limb_foreground(patch: dict[str, Any], name: str = "limb_foreground",
-                          material=None):
-    """Mesh object from a sim_core.limb_foreground patch dict."""
+                          material=None, texture_path=None):
+    """Mesh object from a sim_core.limb_foreground patch dict.
+
+    Winding is corrected outward and the baked UVs drive the
+    Moon albedo when a texture path is supplied.
+    """
     bpy = _require_bpy()
+    if material is None and texture_path is not None:
+        from pathlib import Path
+
+        tex = Path(texture_path)
+        if tex.exists():
+            material = bpy.data.materials.new(f"{name}_mat")
+            material.use_nodes = True
+            bsdf = material.node_tree.nodes["Principled BSDF"]
+            bsdf.inputs["Roughness"].default_value = 0.95
+            image = material.node_tree.nodes.new("ShaderNodeTexImage")
+            image.image = bpy.data.images.load(str(tex))
+            material.node_tree.links.new(
+                image.outputs["Color"], bsdf.inputs["Base Color"])
     if material is None:
         material = _material(bpy, f"{name}_mat", (0.42, 0.40, 0.38, 1.0),
                              emission=0.02)
-    return _mesh_object(bpy, name, patch["verts"], patch["faces"],
+    return _mesh_object(bpy, name, patch["verts"],
+                        outward_faces(patch["verts"], patch["faces"]),
                         material=material, uvs=patch.get("uvs"), smooth=True)
 
 
@@ -247,32 +284,69 @@ def build_sun_engulfment_reveal(sun_radius_units: float,
 
 def build_comparative_lineup(rows: Sequence[dict[str, Any]],
                              duration_sec: float = 45.0, fps: int = 30,
-                             name: str = "spin_race"):
-    """Lineup spheres with shared-clock spin keyframes.
+                             name: str = "spin_race",
+                             textures_dir=None,
+                             radii_units: dict[str, Any] | None = None,
+                             sun_direction=None,
+                             ambient_emission: float = 0.01):
+    """Textured lineup planets with shared-clock spin keyframes.
 
-    Rows come from sim_core.script_shapes.comparative_lineup. Each
-    sphere keys rotation about its tilted pole axis: the object
-    rotation is set from axial_tilt_deg, and spin keys accumulate
-    the signed revolutions, backward for retrograde bodies.
+    Rows come from sim_core.script_shapes.comparative_lineup.
+    Each body is the hero planet build (texture, Saturn/Uranus
+    rings) renamed into the lineup. Spin keys use ZYX order so
+    euler z turns about the tilted pole axis instead of
+    precessing it (XYZ spun Uranus's pole around world Z), and
+    linear interpolation so sidereal rates stay constant.
     """
     bpy = _require_bpy()
+    try:
+        from blender_kit.materials import make_hero_planet
+    except ImportError:  # standalone module load inside Blender
+        from materials import make_hero_planet  # type: ignore
+    prefs = bpy.context.preferences.edit
+    old_interp = prefs.keyframe_new_interpolation_type
+    prefs.keyframe_new_interpolation_type = "LINEAR"
     objects = []
-    for row in rows:
-        bpy.ops.mesh.primitive_uv_sphere_add(
-            radius=float(row["display_radius_units"]),
-            segments=48, ring_count=24,
-            location=tuple(float(c) for c in row["position_units"]))
-        obj = bpy.context.active_object
-        obj.name = f"{name}_{row['body'].lower()}"
-        for poly in obj.data.polygons:
-            poly.use_smooth = True
-        tilt = math.radians(float(row["axial_tilt_deg"]))
-        obj.rotation_euler = (tilt, 0.0, 0.0)
-        for frame, angle_deg in lineup_spin_keyframes(
-                row, duration_sec, fps):
-            obj.rotation_euler = (tilt, 0.0, math.radians(angle_deg))
-            obj.keyframe_insert(data_path="rotation_euler", frame=frame)
-        obj["sidereal_period_hours"] = float(row["sidereal_period_hours"])
-        obj["retrograde"] = bool(row["retrograde"])
-        objects.append(obj)
+    try:
+        for row in rows:
+            body = str(row["body"])
+            radius = float((radii_units or {}).get(
+                body, row["display_radius_units"]))
+            obj = make_hero_planet(
+                body, radius=radius,
+                location=tuple(float(c) for c in row["position_units"]),
+                axial_tilt_deg=float(row["axial_tilt_deg"]),
+                textures_dir=textures_dir, segments=48, rings=24,
+                surface_style="observatory_physical",
+                sun_direction=sun_direction,
+                ambient_emission=float(ambient_emission))
+            obj.name = f"{name}_{body.lower()}"
+            tilt = math.radians(float(row["axial_tilt_deg"]))
+            obj.rotation_mode = "ZYX"
+            for frame, angle_deg in lineup_spin_keyframes(
+                    row, duration_sec, fps):
+                obj.rotation_euler = (tilt, 0.0, math.radians(angle_deg))
+                obj.keyframe_insert(data_path="rotation_euler", frame=frame)
+            obj["sidereal_period_hours"] = float(
+                row["sidereal_period_hours"])
+            obj["retrograde"] = bool(row["retrograde"])
+            obj["axial_tilt_deg"] = float(row["axial_tilt_deg"])
+            obj["revolutions_in_film"] = float(row["revolutions_in_film"])
+            # Preference alone does not stick in Blender 5.3
+            # headless; set every key linear explicitly.
+            action = obj.animation_data.action if obj.animation_data else None
+            fcurves = []
+            if action is not None:
+                fcurves = list(getattr(action, "fcurves", []) or [])
+                for layer in getattr(action, "layers", []) or []:
+                    for strip in getattr(layer, "strips", []) or []:
+                        for bag in getattr(strip, "channelbags",
+                                           []) or []:
+                            fcurves.extend(bag.fcurves)
+            for fcurve in fcurves:
+                for point in fcurve.keyframe_points:
+                    point.interpolation = "LINEAR"
+            objects.append(obj)
+    finally:
+        prefs.keyframe_new_interpolation_type = old_interp
     return objects

@@ -179,6 +179,25 @@ def verify_hud_bounds(
                         (float(b.x0), float(b.y0), float(b.x1), float(b.y1))
                         for b in active_card_boxes
                     ]
+                    # Lissajous inset panel: composite labels dodge
+                    # it while faded in, and B2 measures the same
+                    # panel box for safe zone and collisions on
+                    # every frame (conservative: the fade window
+                    # is a bake array B2 does not read).
+                    lis_actor = next(
+                        (a for a in (getattr(spec, "actors", []) or [])
+                         if getattr(a, "kind", "") == "orbit_event_trigger"
+                         and getattr(a, "lissajous_pairs", None)), None)
+                    if lis_actor is not None:
+                        from hud_overlay.lissajous import (
+                            lissajous_panel_box)
+                        panel = lissajous_panel_box(
+                            len(lis_actor.lissajous_pairs),
+                            size=(width, height))
+                        avoid_boxes.append(panel)
+                        all_boxes.append(BBox(
+                            *panel, kind="lissajous",
+                            label_id="lissajous_panel"))
                     placement = label_and_pin_placement(
                         {"anchors": anchor_map}, size=(width, height),
                         max_labels=min(5, int(getattr(

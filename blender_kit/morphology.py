@@ -474,11 +474,26 @@ def build_giant_elliptical_cd(name: str = "giant_elliptical_cd",
     halo = bpy.context.active_object
     halo.name = name + "_halo"
     halo.scale = (1.0, 1.0, 0.72)
-    halo_mat = _emissive_material(name + "_halo_mat", (0.55, 0.38, 0.18), 0.05)
-    halo_mat.blend_method = "BLEND"
-    for node in halo_mat.node_tree.nodes:
-        if node.type == "EMISSION":
-            node.inputs["Color"].default_value = (0.55, 0.38, 0.18, 0.12)
+    # Emission ignores colour alpha: mix over Transparent BSDF so
+    # the halo is a 12% veil and the Sersic cloud stays visible.
+    halo_mat = bpy.data.materials.new(name + "_halo_mat")
+    halo_mat.use_nodes = True
+    if hasattr(halo_mat, "surface_render_method"):
+        halo_mat.surface_render_method = "BLENDED"
+    elif hasattr(halo_mat, "blend_method"):
+        halo_mat.blend_method = "BLEND"
+    nodes = halo_mat.node_tree.nodes
+    nodes.clear()
+    out = nodes.new("ShaderNodeOutputMaterial")
+    emit = nodes.new("ShaderNodeEmission")
+    emit.inputs["Color"].default_value = (0.55, 0.38, 0.18, 1.0)
+    emit.inputs["Strength"].default_value = 0.05
+    transparent = nodes.new("ShaderNodeBsdfTransparent")
+    mix = nodes.new("ShaderNodeMixShader")
+    mix.inputs["Fac"].default_value = 0.12
+    halo_mat.node_tree.links.new(transparent.outputs["BSDF"], mix.inputs[1])
+    halo_mat.node_tree.links.new(emit.outputs["Emission"], mix.inputs[2])
+    halo_mat.node_tree.links.new(mix.outputs["Shader"], out.inputs["Surface"])
     halo.data.materials.append(halo_mat)
     return obj
 
@@ -537,7 +552,9 @@ def build_star_material(teff_k: float, name: str = "star", strength: float = 6.5
     mat.node_tree.links.new(tint_fac.outputs["Value"], tint_mix.inputs["Factor"])
     limb = nodes.new("ShaderNodeMath")
     limb.operation = "MULTIPLY_ADD"
-    limb.use_clamp = True
+    # HDR term spans [0.34*S, S] (up to 8.5): clamping to [0, 1]
+    # would flatten it to constant 1.0, killing limb darkening.
+    limb.use_clamp = False
     limb.inputs[1].default_value = -0.66 * float(strength)
     limb.inputs[2].default_value = float(strength)
     mat.node_tree.links.new(layer.outputs["Facing"], limb.inputs[0])
@@ -627,7 +644,8 @@ def build_black_hole(name: str = "black_hole", rs_units: float = 1.0,
                      lensing_halo: bool = False,
                      geodesic_orders: tuple = (),
                      spin_a_star: float = 0.0,
-                     strand_phase_time: float = 0.0):
+                     strand_phase_time: float = 0.0,
+                     subring_orders_declared: int | None = None):
     """Relativistic black hole: shadow, photon ring, beamed disc, arch.
 
     Shadow radius is 2.598 r_s. The accretion disc (256 segments,
@@ -666,11 +684,16 @@ def build_black_hole(name: str = "black_hole", rs_units: float = 1.0,
     shadow_r = SHADOW_RS_FACTOR * rs_units
     tilt = math.radians(tilt_deg)
 
-    bpy.ops.mesh.primitive_circle_add(radius=shadow_r, vertices=128,
-                                      fill_type="NGON")
+    # 3D shadow sphere, not a coplanar disc: MRI strands inside
+    # 2.598 r_s are occluded behind it and only the near-side disc
+    # crosses in front, instead of glowing across a flat circle
+    # in the same plane (strand shell 2 Z-fought that disc).
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=shadow_r, segments=96,
+                                         ring_count=48)
     shadow = bpy.context.active_object
     shadow.name = name + "_shadow"
-    shadow.rotation_euler = (tilt, 0.0, 0.0)
+    for poly in shadow.data.polygons:
+        poly.use_smooth = True
     shadow.data.materials.append(
         _emissive_material(name + "_shadow_mat", (0.0, 0.0, 0.0), 0.0))
 
@@ -697,10 +720,16 @@ def build_black_hole(name: str = "black_hole", rs_units: float = 1.0,
     out = nodes.new("ShaderNodeOutputMaterial")
     emit = nodes.new("ShaderNodeEmission")
     emit.inputs["Color"].default_value = (1.0, 0.78, 0.48, 1.0)
-    emit.inputs["Strength"].default_value = 6.0 * max(float(disc_strength), 0.08)
     vcol = nodes.new("ShaderNodeVertexColor")
     vcol.layer_name = "doppler"
-    mat.node_tree.links.new(vcol.outputs["Color"], emit.inputs["Strength"])
+    # A link into Strength discards its default_value, so scale
+    # the 0..1 Doppler colour explicitly: dormant holes stay dim.
+    scale = nodes.new("ShaderNodeMath")
+    scale.operation = "MULTIPLY"
+    scale.use_clamp = False
+    scale.inputs[1].default_value = 6.0 * max(float(disc_strength), 0.08)
+    mat.node_tree.links.new(vcol.outputs["Color"], scale.inputs[0])
+    mat.node_tree.links.new(scale.outputs["Value"], emit.inputs["Strength"])
     mat.node_tree.links.new(emit.outputs["Emission"], out.inputs["Surface"])
     ring.data.materials.append(mat)
 
@@ -711,8 +740,12 @@ def build_black_hole(name: str = "black_hole", rs_units: float = 1.0,
         raise ValueError(
             f"disc_strands must be None or 'mri_filaments', "
             f"got {disc_strands!r}")
+    # With strands carrying the disc, the flat annulus is only a
+    # dim base under the shells, not a second full-strength disc.
+    _base_strength = float(disc_strength) * (
+        0.25 if disc_strands == "mri_filaments" else 1.0)
     disc_data = accretion_disc_mesh_data(
-        rs_units=rs_units, beta=beta, disc_strength=float(disc_strength))
+        rs_units=rs_units, beta=beta, disc_strength=_base_strength)
     disc_mesh = bpy.data.meshes.new(name + "_accretion_disc")
     disc_mesh.from_pydata(disc_data["verts"], [], disc_data["faces"])
     disc_mesh.update()
@@ -746,7 +779,9 @@ def build_black_hole(name: str = "black_hole", rs_units: float = 1.0,
     if geodesic_orders:
         objects["geodesic_rays"] = build_geodesic_rays(
             name, rs_units=rs_units, tilt_deg=tilt_deg,
-            orders=tuple(geodesic_orders))
+            orders=tuple(geodesic_orders),
+            subring_n_max=(int(subring_orders_declared)
+                           if subring_orders_declared is not None else 3))
 
     # Lensing arches: lensed far side over and under the shadow.
     arch_mat = mat_mod.make_lensing_arch_material(
@@ -1502,7 +1537,11 @@ def build_mri_disc_strands(name: str, rs_units: float = 1.0,
         obj = bpy.data.objects.new(
             f"{name}_strand_shell{data['shell']}", mesh)
         bpy.context.collection.objects.link(obj)
+        # ZYX: runner keys euler z as spin about the tilted disc
+        # axis without precessing the tilt.
+        obj.rotation_mode = "ZYX"
         obj.rotation_euler = (tilt, 0.0, 0.0)
+        obj["disc_tilt_rad"] = tilt
         mesh.materials.append(material)
         objects.append(obj)
     return objects
@@ -1523,7 +1562,8 @@ def build_einstein_halo(name: str, rs_units: float = 1.0,
 
 def build_geodesic_rays(name: str, rs_units: float = 1.0,
                         tilt_deg: float = 72.0,
-                        orders: tuple = (0, 1, 2, 3)) -> list:
+                        orders: tuple = (0, 1, 2, 3),
+                        subring_n_max: int = 3) -> list:
     """Bent photon-ray curves plus subring hairlines at b_crit."""
     bpy = _bpy()
     mat_mod = _materials()
@@ -1538,7 +1578,8 @@ def build_geodesic_rays(name: str, rs_units: float = 1.0,
             bevel_depth=0.012 * rs_units, material=material)
         obj.rotation_euler = (tilt, 0.0, 0.0)
         objects.append(obj)
-    for ring in subring_ring_data(rs_units=rs_units, n_max=3):
+    for ring in subring_ring_data(rs_units=rs_units,
+                                  n_max=int(subring_n_max)):
         bpy.ops.mesh.primitive_torus_add(
             major_radius=ring["radius"],
             minor_radius=max(ring["display_width"] / 2.0,
@@ -1566,9 +1607,10 @@ def build_pulsar_magnetosphere(
 ) -> dict:
     """Oblique rotator: star, twin beams, closed/open field lines.
 
-    One phase snapshot; the runner re-poses mu(t) per frame from
-    sim_core.pulsar_magnetosphere.magnetic_axis (damped_visual
-    rate, disclosed slowdown). Closed loops (12) stay inside the
+    One phase snapshot at phase_rad; the runner parents the
+    rotating parts (loops, open lines, beams) to a spin empty it
+    turns at the damped_visual rate, while the light cylinder
+    ring stays stationary in world space. Closed loops (12) stay inside the
     display light cylinder; open lines (16) sweep back past it;
     the dashed ring marks the boundary. Returns a dict of object
     lists by part.

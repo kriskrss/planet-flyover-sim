@@ -94,6 +94,83 @@ def test_selected_seed_jitter_stability_live() -> None:
     assert outcomes == ["wd_tidal_disruption"] * 2
 
 
+def test_ensemble_1pn_conserves_linear_momentum() -> None:
+    """C3: pairwise 1PN (and 2.5PN) forces sum to zero."""
+    from sim_core.ensemble import (
+        EnsembleConfig, _accelerations, initial_conditions)
+
+    for gw in (False, True):
+        config = EnsembleConfig(gw_25pn=gw)
+        pos, vel = initial_conditions(config, [6100, 6103, 6112])
+        # Move one trial into a close unequal-mass passage, where
+        # the old asymmetric term's net force was largest.
+        pos[1, 2] = pos[1, 0] + np.array([0.05, 0.01, 0.0])
+        vel[1, 2] = vel[1, 0] + np.array([0.0, 20.0, 0.0])
+        acc = _accelerations(pos, vel, config)
+        masses = np.asarray(config.masses_msun)
+        net = np.einsum("j,nji->ni", masses, acc)
+        scale = np.max(np.abs(acc)) * masses.max()
+        assert np.max(np.abs(net)) < 1e-12 * max(scale, 1.0)
+
+
+def test_ensemble_periapsis_filter_is_inward_only() -> None:
+    """C3: an outbound radial leg must not fake a disruption."""
+    from sim_core.ensemble import (
+        EnsembleConfig, _effective_min_separations)
+
+    config = EnsembleConfig()
+    # WD at r=0.4 from BH, moving radially outward fast: osculating
+    # periapsis ~0 lies in the past. Effective min stays ~0.4.
+    pos = np.zeros((2, 3, 3))
+    vel = np.zeros((2, 3, 3))
+    pos[:, 1] = [5.0, 0.0, 0.0]
+    pos[0, 2] = [0.4, 0.0, 0.0]
+    vel[0, 2] = [8.0, 0.0, 0.0]           # outbound
+    pos[1, 2] = [0.4, 0.0, 0.0]
+    vel[1, 2] = [-8.0, 0.0, 0.0]          # inbound, same geometry
+    mins = _effective_min_separations(pos, vel, config)
+    assert mins[0, 1] == pytest.approx(0.4)
+    assert mins[0, 1] > config.tidal_radius_units
+    assert mins[1, 1] < config.tidal_radius_units
+
+
+def test_ensemble_ejection_requires_unbound_energy() -> None:
+    """C3: bound outbound excursion is survival, not ejection."""
+    from sim_core.ensemble import EnsembleConfig, classify
+
+    config = EnsembleConfig()
+    mins = np.array([1.0, 1.0, 1.0])  # no disruption / plunge
+    pos = np.zeros((3, 3))
+    vel = np.zeros((3, 3))
+    pos[1] = [0.5, 0.0, 0.0]
+    vel[1] = [0.0, 3.0, 0.0]
+    # WD beyond start radius, moving outward, but slow: bound.
+    pos[2] = [10.0, 0.0, 0.0]
+    vel[2] = [0.5, 0.0, 0.0]
+    assert classify(config, mins, pos, vel) == "hierarchical_survival"
+    # Same geometry, escape speed: genuine ejection.
+    vel[2] = [3.0, 0.0, 0.0]
+    assert classify(config, mins, pos, vel) == "wd_ejection"
+
+
+def test_ensemble_ledger_counts_match_rebuilt_physics() -> None:
+    """Rebuilt ledger: composition under fixed physics (C3)."""
+    from sim_core.ensemble import load_ledger
+
+    ledger = load_ledger(
+        REPO / "films/three-body-bh-ns-wd-tidal-stream"
+        / "ensemble_ledger.json")
+    assert ledger.counts == {
+        "wd_tidal_disruption": 20,
+        "bh_direct_plunge": 0,
+        "ns_ejection": 0,
+        "wd_ejection": 136,
+        "bh_ejection": 0,
+        "hierarchical_survival": 90,
+    }
+    assert ledger.config["integrator"] == "rk4_adaptive_close_passage"
+
+
 # capture counters
 
 def test_capture_sink_counters_freeze_and_hide() -> None:
@@ -159,7 +236,7 @@ def test_tidal_radius_breach_and_fallback_exponent() -> None:
     assert breach.index == 2
     assert find_breach(times, np.array([5.0, 4.0, 3.0, 2.5]), 2.0) is None
 
-    t0 = 29.0
+    t0 = 41.0
     rates = fallback_rate(np.array([-1.0, t0, 2 * t0, 8 * t0]), t0)
     assert rates[0] == 0.0
     assert rates[1] == pytest.approx(1.0)
@@ -191,8 +268,11 @@ def test_tidal_stream_spawn_half_bound() -> None:
     g_si, m_sun, r_sun = 6.67430e-11, 1.98847e30, 6.957e8
     de = energy_spread(g_si, 1e6 * m_sun, r_sun, 100.0 * r_sun)
     t_fb_days = most_bound_return_time(g_si, 1e6 * m_sun, de) / 86400.0
-    assert t_fb_days == pytest.approx(29.0, abs=0.2)
-    assert "29 days" in _script(FILMS[2])
+    # Full orbital period (pi/sqrt(2)) G M / Delta_eps^1.5 = 41 d.
+    # The dropped-sqrt(2) form gave 29 d (C2).
+    assert t_fb_days == pytest.approx(41.0, abs=0.2)
+    assert "41 days" in _script(FILMS[2])
+    assert "29 days" not in _script(FILMS[2])
     assert "Swift J1644+57" in _script(FILMS[2])
 
 
@@ -354,12 +434,11 @@ def test_phase6_proof_films_load_and_declare() -> None:
     from sim_core.spec_schema import load_spec
 
     expected = {
-        FILMS[0]: (54.0, "periapsis_skim_to_system_reveal",
-                   "orbital_true_pitch"),
-        FILMS[1]: (48.0, "periapsis_skim_to_system_reveal",
-                   "pulsar_doppler_gr"),
-        FILMS[2]: (48.0, "home_anchor_horizon_widening",
-                   "orbital_true_pitch"),
+        # No sonification: orbital/pulsar stem modes have no baked
+        # series producer, so the proofs do not claim stems.
+        FILMS[0]: (54.0, "periapsis_skim_to_system_reveal", None),
+        FILMS[1]: (48.0, "periapsis_skim_to_system_reveal", None),
+        FILMS[2]: (48.0, "home_anchor_horizon_widening", None),
         FILMS[3]: (48.0, "oblique_cutaway_orbit", None),
     }
     for slug, (duration, preset, sonification) in expected.items():
@@ -373,6 +452,8 @@ def test_phase6_proof_films_load_and_declare() -> None:
         if sonification is not None:
             assert raw["score"]["sonification"]["mode"] == sonification
             assert raw["score"]["sonification"]["gain_db_below_score"] == 8.0
+        else:
+            assert "sonification" not in raw["score"]
         # Staged encounters say Hypothetical on Card 1; gravity does not.
         headline = " ".join(raw["hud"]["cards"][0]["headline"])
         if slug == FILMS[3]:

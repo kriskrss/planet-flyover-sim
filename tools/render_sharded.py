@@ -55,6 +55,23 @@ def run_sharded_render(
     if not _supports_sharding(tpl_path) or n_frames < eff_jobs * 2:
         eff_jobs = 1
 
+    # ARCH-01: purge frames_3d once, before any worker launches,
+    # when truth/package/manifest/spec/blender_kit changed.
+    import sys as _sys
+    _sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    from blender_kit.render_stamp import (
+        compute_render_stamp, ensure_frames_fresh)
+    _pkg = out_dir / "scene_package.json"
+    if not _pkg.exists():
+        _pkg = truth_path.parent / "scene_package.json"
+    if ensure_frames_fresh(out_dir / "frames_3d",
+                           compute_render_stamp(
+                               truth_path=truth_path,
+                               package_path=_pkg if _pkg.exists() else None,
+                               manifest_path=m_path,
+                               spec_path=spec_path)):
+        print("frames_3d cache invalidated: render stamp changed")
+
     env = dict(os.environ)
     repo_root = str(Path(__file__).resolve().parent.parent)
     pp = env.get("PYTHONPATH", "")

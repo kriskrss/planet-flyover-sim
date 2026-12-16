@@ -40,6 +40,8 @@ packaging:
     truth_key: prem_cmb_radius_km
     expected: 3480
     tol: 1
+hook_opening:
+  mode: payoff_frame_zero
 timeline:
   kind: static_comparison
   start_yr: 0.0

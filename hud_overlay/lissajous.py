@@ -8,9 +8,13 @@ live dot at the pair's current phases from the baked phase array.
 The inset stays readable while the camera tilts to the side view,
 where the 3D orbit rings flatten into the wave the cards name.
 
-Geometry: inset box at top right, clear of Card 1 (top centre,
-gone before the fade) and the bottom cards. Two figures stack in
-one panel with a ratio label under each.
+Geometry: inset panel at top right inside the dual-platform
+safe zone (hud_overlay.safe_zones: top 180, right 1016 above the
+icon stack, right 890 below it, bottom 1540 at 1080x1920), clear
+of Card 1 (top centre, gone before the fade) and the bottom
+cards. Figures stack in one panel with a ratio label under each.
+lissajous_panel_box is the single source for the panel geometry:
+render, composite label avoidance and Gate B2 all read it.
 """
 
 from __future__ import annotations
@@ -95,6 +99,40 @@ def lissajous_config(spec: Any, truth_summary: dict | None,
     }
 
 
+def lissajous_panel_box(n_curves: int,
+                        size: tuple[int, int] = (1080, 1920),
+                        ) -> tuple[float, float, float, float]:
+    """Panel (x0, y0, x1, y1) inside the safe zone at frame size.
+
+    Top edge sits on the safe-zone top, right edge on the safe
+    right boundary for the band the panel reaches: panels ending
+    above the icon split use the upper right boundary, taller
+    panels step left to the lower boundary. Figure height shrinks
+    only when the stack would cross the safe bottom.
+    """
+    from hud_overlay.safe_zones import safe_bounds_for_resolution
+
+    width, height = int(size[0]), int(size[1])
+    scale = width / 1080.0
+    bounds = safe_bounds_for_resolution(width, height)
+    n = max(1, int(n_curves))
+    panel_w = 340 * scale
+    label_h = 44 * scale
+    chrome_h = 76 * scale  # title band plus bottom padding
+    fig_h = 240 * scale
+    max_h = bounds["bottom_y"] - bounds["top_y"]
+    if chrome_h + n * (fig_h + label_h) > max_h:
+        fig_h = max(80 * scale, (max_h - chrome_h) / n - label_h)
+    panel_h = chrome_h + n * (fig_h + label_h)
+    y0 = bounds["top_y"]
+    y1 = y0 + panel_h
+    right = (bounds["right_x_lower"] if y1 > bounds["icon_split_y"]
+             else bounds["right_x_upper"])
+    x1 = right
+    x0 = x1 - panel_w
+    return (x0, y0, x1, y1)
+
+
 def render_lissajous_layer(config: dict, truth_arrays: dict,
                            frame_idx: int,
                            size: tuple[int, int] = (1080, 1920),
@@ -111,15 +149,10 @@ def render_lissajous_layer(config: dict, truth_arrays: dict,
     from hud_overlay.five_cards import _load_font
 
     curves = config["curves"]
-    panel_w = 340 * scale
-    fig_h = 240 * scale
+    x0, y0, x1, y1 = lissajous_panel_box(len(curves), size=size)
+    panel_w = x1 - x0
     label_h = 44 * scale
-    panel_h = 58 * scale + len(curves) * (fig_h + label_h) \
-        + 18 * scale
-    x1 = width - 36 * scale
-    x0 = x1 - panel_w
-    y0 = 120 * scale
-    y1 = y0 + panel_h
+    fig_h = ((y1 - y0) - 76 * scale) / max(1, len(curves)) - label_h
 
     layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     draw = ImageDraw.Draw(layer)

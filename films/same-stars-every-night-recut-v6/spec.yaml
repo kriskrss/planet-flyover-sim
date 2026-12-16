@@ -1,3 +1,4 @@
+schema_version: 3
 slug: same-stars-every-night-recut-v6
 template: solar_orbit
 mode: silent_sim
@@ -25,12 +26,24 @@ packaging:
   time_compression:
     factor: 39447000000000.0
     disclosure: Peak time runs 39,447,000,000,000 times faster than real time.
+  claims:
+  - label: Years spanned
+    truth_key: end_yr
+    expected: 6800000
+    tol: 50000
+  - label: Sirius distance at end ly
+    truth_key: tracked_stars.Sirius.dist_ly_end
+    expected: 428.2
+    tol: 2.0
 
 hook:
   lines:
     - "Sun carries stars for"
     - "6.8 million years"
   color: "#A8E6CF"
+
+hook_opening:
+  mode: payoff_frame_zero
 
 epoch:
   start_yr: 0.0

@@ -1,0 +1,85 @@
+"""Content-hash stamp for frames_3d/ cache invalidation (ARCH-01).
+
+frames_3d PNGs are reused only when render_stamp.json matches the
+current truth, scene package, frame manifest, spec (when known)
+and every blender_kit/*.py source file. Any mismatch purges the
+cached frames before rendering, so a spec/camera/material edit can
+never composite new HUD anchors over stale 3D frames. Pure stdlib:
+importable from tools/render_sharded.py and inside Blender.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+from typing import Iterable
+
+STAMP_NAME = "render_stamp.json"
+
+
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def compute_render_stamp(
+    *,
+    truth_path: Path | None = None,
+    package_path: Path | None = None,
+    manifest_path: Path | None = None,
+    spec_path: Path | None = None,
+    kit_dir: Path | None = None,
+    extra_files: Iterable[Path] = (),
+) -> dict:
+    """Digest dict over every input that can change a 3D frame."""
+    files: dict[str, str] = {}
+    for label, path in (
+        ("truth", truth_path),
+        ("package", package_path),
+        ("manifest", manifest_path),
+        ("spec", spec_path),
+    ):
+        if path is not None and Path(path).exists():
+            files[label] = _sha256_file(Path(path))
+    kit = Path(kit_dir) if kit_dir is not None else Path(__file__).resolve().parent
+    kit_hash = hashlib.sha256()
+    for src in sorted(kit.rglob("*.py")):
+        kit_hash.update(str(src.relative_to(kit)).encode())
+        kit_hash.update(bytes.fromhex(_sha256_file(src)))
+    files["blender_kit"] = kit_hash.hexdigest()
+    for path in extra_files:
+        path = Path(path)
+        if path.exists():
+            files[f"extra:{path.name}"] = _sha256_file(path)
+    digest = hashlib.sha256(
+        json.dumps(files, sort_keys=True).encode()).hexdigest()
+    return {"version": 1, "digest": digest, "files": files}
+
+
+def ensure_frames_fresh(frames_dir: Path, stamp: dict) -> bool:
+    """Purge cached frames when the stamp mismatches.
+
+    Returns True when the cache was invalidated (frames deleted).
+    Always (re)writes render_stamp.json for the current inputs.
+    """
+    frames_dir = Path(frames_dir)
+    frames_dir.mkdir(parents=True, exist_ok=True)
+    stamp_path = frames_dir / STAMP_NAME
+    cached = sorted(frames_dir.glob("frame_*.png"))
+    fresh = False
+    if stamp_path.exists():
+        try:
+            old = json.loads(stamp_path.read_text(encoding="utf-8"))
+            fresh = old.get("digest") == stamp.get("digest")
+        except (ValueError, OSError):
+            fresh = False
+    invalidated = bool(cached) and not fresh
+    if invalidated:
+        for png in cached:
+            png.unlink()
+    stamp_path.write_text(json.dumps(stamp, indent=2) + "\n",
+                          encoding="utf-8")
+    return invalidated

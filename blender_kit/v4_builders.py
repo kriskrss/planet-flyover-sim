@@ -230,8 +230,20 @@ def cone_points(r_start: float, r_end: float, length: float,
 
 
 def build_eclipse_cone(cone, scale: float = 1.0 / 50_000.0,
-                       length_km: float = 380_000.0, name: str = "eclipse"):
-    """Translucent umbra and penumbra cones along +x."""
+                       length_km: float = 380_000.0, name: str = "eclipse",
+                       earth_xyz=None, moon_xyz=None,
+                       earth_radius_units: float | None = None,
+                       eclipse_umbra_track: bool = False,
+                       umbra_units: float = 0.16,
+                       penumbra_units: float = 0.42,
+                       umbra_track_direction=None,
+                       umbra_track_arc_deg: float = 70.0):
+    """Translucent umbra and penumbra cones along +x.
+
+    The umbra track is opt-in and needs explicit Earth/Moon scene
+    anchors; without them it raises instead of referencing
+    undefined locals (the old copy-pasted block).
+    """
     bpy = _require_bpy()
     objects = []
     for label, radius_km, rgba, alpha in (
@@ -246,9 +258,18 @@ def build_eclipse_cone(cone, scale: float = 1.0 / 50_000.0,
         obj.data.materials.append(_material(
             bpy, obj.name + "_mat", rgba, emission=0.05, alpha=alpha))
         objects.append(obj)
-    if earth_radius_units is None and eclipse_umbra_track:
-        earth_radius_units = 0.3
-    if earth_radius_units is not None:
+    if eclipse_umbra_track or earth_radius_units is not None:
+        if earth_xyz is None or moon_xyz is None:
+            raise ValueError(
+                "eclipse umbra track needs earth_xyz and moon_xyz "
+                "scene anchors")
+        earth = np.asarray(earth_xyz, dtype=float)
+        moon = np.asarray(moon_xyz, dtype=float)
+        seg_len = float(np.linalg.norm(moon - earth))
+        if seg_len <= 1e-9:
+            raise ValueError("eclipse track needs distinct anchors")
+        if earth_radius_units is None:
+            earth_radius_units = 0.3
         start_dir = (moon - earth) / seg_len
         track_dir = umbra_track_direction
         if track_dir is None:
@@ -429,7 +450,8 @@ def build_eclipse_cone_between(moon_xyz, earth_xyz,
                                umbra_track_arc_deg: float = 70.0,
                                eclipse_umbra_track: bool | None = None,
                                hero_world_texture: bool | None = None,
-                               dem_slope_gain: float = 1.0):
+                               dem_slope_gain: float = 1.0,
+                               include_moon_display: bool = True):
     """Shadow cones from the Moon scene position toward Earth.
 
     Display radii are declared scene units (the true umbra is about
@@ -463,14 +485,16 @@ def build_eclipse_cone_between(moon_xyz, earth_xyz,
         Vector(tuple(direction)))
     # Display Moon body at the cone base (declared display distance
     # along the true direction; see bake moon_display_xyz).
-    bpy.ops.mesh.primitive_uv_sphere_add(
-        radius=0.18, location=tuple(moon))
-    moon_obj = bpy.context.active_object
-    moon_obj.name = f"{name}_MoonDisplay"
-    moon_obj.data.materials.append(_material(
-        bpy, moon_obj.name + "_mat", (0.85, 0.87, 0.90, 1.0),
-        emission=0.30))
-    objects = [moon_obj]
+    objects = []
+    if include_moon_display:
+        bpy.ops.mesh.primitive_uv_sphere_add(
+            radius=0.18, location=tuple(moon))
+        moon_obj = bpy.context.active_object
+        moon_obj.name = f"{name}_MoonDisplay"
+        moon_obj.data.materials.append(_material(
+            bpy, moon_obj.name + "_mat", (0.85, 0.87, 0.90, 1.0),
+            emission=0.30))
+        objects.append(moon_obj)
     for label, radius, rgba, alpha in (
             ("penumbra", penumbra_units, (0.5, 0.55, 0.7, 1.0), 0.10),
             ("umbra", umbra_units, (0.02, 0.02, 0.05, 1.0), 0.45)):

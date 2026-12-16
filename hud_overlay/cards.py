@@ -350,7 +350,8 @@ def _resolve_declarative_cards(
 
     five_cards = getattr(spec.hud, "format", "legacy") == "five_cards_v1"
     duration_sec = float(getattr(spec, "duration_sec", 0.0) or (n_frames / fps))
-    for card_spec in getattr(spec.hud, "cards", []) or []:
+    for card_index, card_spec in enumerate(
+            getattr(spec.hud, "cards", []) or []):
         for f_idx in range(n_frames):
             t_sec = f_idx / fps
             if five_cards:
@@ -386,7 +387,7 @@ def _resolve_declarative_cards(
             if five_cards:
                 # Gate B2 must measure the box composite actually draws:
                 # shared five_cards geometry, unclamped.
-                from hud_overlay.five_cards import card_box
+                from hud_overlay.five_cards import resolved_card_box
 
                 card_dict = card_spec.model_dump()
                 truth_dict = {
@@ -408,8 +409,13 @@ def _resolve_declarative_cards(
                     value = _truth_value_at(truth, key, f_idx, index)
                     if value is not None:
                         truth_dict[key] = value
+                # Sparkline host growth included: B2 measures the
+                # grown pill composite draws, not the text-only box.
                 box = BBox(
-                    *card_box(card_dict, truth_dict, size=(width, height)),
+                    *resolved_card_box(
+                        card_dict, truth_dict, size=(width, height),
+                        sparkline=getattr(spec.hud, "sparkline", None),
+                        card_index=card_index),
                     kind="card", label_id=card_spec.id,
                 )
                 per_frame[f_idx].append(

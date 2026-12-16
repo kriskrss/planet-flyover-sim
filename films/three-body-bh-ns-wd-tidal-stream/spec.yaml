@@ -54,6 +54,8 @@ packaging:
     truth_key: tidal_bound_fraction
     expected: 0.37
     tol: 0.04
+hook_opening:
+  mode: payoff_frame_zero
 timeline:
   kind: integrated_clock
   start_yr: 0.0
@@ -189,15 +191,16 @@ hud:
     - {label: "Random starts", truth_key: ensemble_n, fmt: "{:.0f}"}
   - id: c4_beat
     preset: beat_card
-    u_start: 0.61
-    u_end: 0.76
+    # Spans the baked tidal breach at 42.06 s (u = 0.779).
+    u_start: 0.66
+    u_end: 0.80
     header: TIDAL BREACH
     rows:
     - {label: "Tidal radius km", truth_key: tidal_radius_km, fmt: "{:,.0f}"}
     - {label: "Stream pieces", truth_key: tidal_stream_count, fmt: "{:,.0f}"}
   - id: c5_ref
     preset: reference_end_card
-    u_start: 0.82
+    u_start: 0.84
     u_end: 0.98
     header: SELECTED, NOT TYPICAL
     rows:
@@ -209,17 +212,13 @@ score:
   key: D_minor
   bpm: 72
   pulse_tick: true
-  # Phase 6 declaration: orbital GW pitch, transposed +9 octaves
-  # (true f_GW peaks near 0.16 Hz at breach; 512x puts it at 81 Hz).
-  sonification:
-    mode: orbital_true_pitch
-    gain_db_below_score: 8.0
-    pitch_transpose_octaves: 9
+  # No sonification stem: orbital/pulsar stem modes have no
+  # baked series producer yet, so this film does not claim one.
 look:
   surface_style: observatory_physical
-  # Ambient fill lifts the neutron-star and white-dwarf night
-  # sides over the luma floor; bloom spreads the photon-ring glow.
-  ambient_emission: 0.06
+  # House ambient 0.01 (schema default): occupancy comes from the
+  # lens disc, companion discs and trails, not night-side fill.
+  # Bloom spreads the photon-ring glow.
   bloom_core_threshold: 0.3
   bloom_core_strength: 0.9
   bloom_halo_threshold: 0.4

@@ -28,6 +28,18 @@ packaging:
     truth_key: magnetosphere_shield_r0_re
     expected: 5.672864061965951
     tol: 0.1
+  # Card 4 prints this oval latitude; the bake forwards the same
+  # value to the drawn oval (actors_meta oval_lat_deg), so card
+  # and geometry cannot split (they differed by 9.45 deg when the
+  # runner fell back to its own estimate).
+  - label: Auroral oval latitude degrees
+    truth_key: magnetosphere_shield_oval_lat_deg
+    expected: 51.06
+    tol: 0.1
+  - label: Solar wind speed km/s
+    truth_key: magnetosphere_shield_solar_wind_speed_km_s
+    expected: 750
+    tol: 0
 hook_opening:
   mode: payoff_frame_zero
   trail_preroll_yr: 1.0
@@ -79,7 +91,7 @@ camera:
   # with the Mac calibration factor from the old model. Zoom stays
   # 1.125x by design: the storm squeeze is the motion, not a
   # camera pullback.
-  raw_keyframe_waiver_reason: "Earth shield hold shot zoom 1.125x by design; distance set so shell occupancy stays under the visual-craft ceiling; re-shot in Rig v6 Phase 2/3"
+  raw_keyframe_waiver_reason: "Earth shield hold shot zoom 1.125x by design; distance set so shell occupancy stays under the visual-craft ceiling"
   keyframes:
   - t_sec: 0.0
     target: origin

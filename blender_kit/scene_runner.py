@@ -415,9 +415,9 @@ def _phase6_config(look_cfg: dict[str, Any],
     if (start_w is None) != (end_w is None):
         raise ValueError(
             "phase6 field widths declare together or not at all")
-    if start_w is not None and float(start_w) <= float(end_w):
+    if start_w is not None and float(start_w) == float(end_w):
         raise ValueError(
-            "phase6_field_width_start_rs must exceed the end width")
+            "phase6 field widths must differ (zoom in or pull back)")
     cfg["black_hole"] = {
         "declared": bool(bh_declared),
         "disc_strands": look.get("phase6_disc_strands"),
@@ -428,6 +428,7 @@ def _phase6_config(look_cfg: dict[str, Any],
         "subring_orders_declared":
             look.get("phase6_subring_orders_declared"),
     }
+    cfg["multi_angle_arcs"] = bool(look.get("phase6_multi_angle_arcs"))
 
     # Pulsar magnetosphere (T6.6 damped visual spin).
     magnetosphere = bool(look.get("phase6_pulsar_magnetosphere"))
@@ -546,6 +547,9 @@ def _phase6_bh_kwargs(builder: Any, actor: dict[str, Any],
             "geodesic_orders", bh.get("geodesic_orders") or ())),
         "spin_a_star": float(record.get(
             "spin_a_star", bh.get("spin_a_star") or 0.0)),
+        "subring_orders_declared": record.get(
+            "subring_orders_declared",
+            bh.get("subring_orders_declared")),
     }
     params = inspect.signature(builder).parameters
     accepts_any = any(p.kind is inspect.Parameter.VAR_KEYWORD
@@ -577,6 +581,37 @@ def _keyframe_visibility_window(obj: Any, start_f: int, end_f: int,
         obj.hide_render = True
         obj.keyframe_insert("hide_render", frame=int(end_f) + 1)
     obj.hide_render = start_f > 0
+
+
+# Per-frame procedural hook (ARCH-03): builders register
+# frame_updaters callables (f_idx, ctx) -> None; ctx carries
+# cam_pos/cam_target/t_sec/n_frames/fps. This is the lifecycle
+# pulsar spin, Kerr strands, billboards, TDE jets, eclipse
+# tracking and limb staging ride instead of one-shot statics.
+BH_LENS_NAMES = frozenset({
+    "black hole", "sgr a*", "sagittarius a*", "m87*", "bh",
+    "ton 618", "ton618", "gaia bh1", "gaia bh2", "gaia bh3",
+})
+
+# Mirror of sim_core.pulsar_magnetosphere.DEFAULT_ARC_WAYPOINTS
+# (runner stays zero-dependency; tests assert the values match).
+PULSAR_ARC_WAYPOINTS = (
+    (0.00, 14.0, 0.0), (0.30, 14.0, 55.0), (0.44, 78.0, 115.0),
+    (0.54, 78.0, 170.0), (0.66, 30.0, 230.0), (0.88, 30.0, 295.0),
+    (1.00, 14.0, 360.0),
+)
+
+
+def pulsar_arc_pose(u: float) -> tuple[float, float]:
+    """(elevation_deg, azimuth_deg) quintic multi-angle arc."""
+    t = min(max(float(u), 0.0), 1.0)
+    pts = PULSAR_ARC_WAYPOINTS
+    for (u0, e0, a0), (u1, e1, a1) in zip(pts, pts[1:]):
+        if t <= u1:
+            x = (t - u0) / (u1 - u0) if u1 > u0 else 1.0
+            ease = x * x * x * (10.0 + x * (-15.0 + 6.0 * x))
+            return e0 + (e1 - e0) * ease, a0 + (a1 - a0) * ease
+    return pts[-1][1], pts[-1][2]
 
 
 def _build_vector_field(aid: str, actor: dict[str, Any],
@@ -866,6 +901,7 @@ def _orient_directional_light(light_obj: Any, sun_dir: np.ndarray) -> None:
 
 def _ensure_sun_lights(
     scene: Any, sun_dir0: np.ndarray, sun_obj: Any | None,
+    force_directional: bool = False,
 ) -> tuple[Any, Any]:
     """Always create SunLight plus a cold fill (Rig v6 Phase 1).
 
@@ -877,7 +913,7 @@ def _ensure_sun_lights(
     """
     import bpy
 
-    if sun_obj is not None:
+    if sun_obj is not None and not force_directional:
         ldata = bpy.data.lights.new(name="SunLight", type="POINT")
         ldata.energy = SUN_POINT_ENERGY
         sun_light = bpy.data.objects.new(name="SunLight", object_data=ldata)
@@ -939,7 +975,7 @@ def _build_body_object(
             **hero_kwargs,
         )
 
-    if surface_style == "observatory_physical" and low in ("black hole", "sgr a*", "sagittarius a*", "m87*", "bh"):
+    if surface_style == "observatory_physical" and low in BH_LENS_NAMES:
         bpy.ops.mesh.primitive_circle_add(
             vertices=64,
             radius=float(radius),
@@ -948,6 +984,7 @@ def _build_body_object(
         )
         obj = bpy.context.active_object
         obj.name = name
+        obj["bh_lens"] = True
         obj.data.materials.append(make_black_hole_lens_material(f"Mat_{name}_Lens"))
         return obj
 
@@ -1074,6 +1111,7 @@ def render_scene_package(
     frame_start: int | None = None,
     frame_end: int | None = None,
     anchors_out: Path | None = None,
+    spec_path: Path | None = None,
 ) -> Path:
     """Build and render a composable v2 scene strictly from scene_package.json and truth_frames.npz."""
     from mathutils import Matrix, Quaternion, Vector
@@ -1171,6 +1209,10 @@ def render_scene_package(
     # structures): labels and the home pin need a real anchor, not a
     # fallback point. start_f/end_f bound rung segment visibility.
     static_anchors: list[dict[str, Any]] = []
+    frame_updaters: list[Any] = []
+    billboard_objs: list[Any] = []
+    pending_tde_jets: list[dict[str, Any]] = []
+    limb_state: dict[str, Any] = {}
     sun_body_obj = None
     bh_rungs_seen: set[str] = set()
     phase3_kinds_seen: set[str] = set()
@@ -1201,12 +1243,20 @@ def render_scene_package(
                         "reference grid in the package (D12)")
                 _p6.build_comparative_lineup(
                     rows, duration_sec=n_frames / float(fps),
-                    fps=fps, name=f"{aid}_lineup")
+                    fps=fps, name=f"{aid}_lineup",
+                    textures_dir=tex_dir,
+                    radii_units=actor.get("radii_units") or {},
+                    sun_direction=sun_dir0,
+                    ambient_emission=ambient_emission)
                 for row in rows:
                     static_anchors.append({
                         "name": str(row["body"]),
-                        "radius": float(
-                            row["display_radius_units"]),
+                        "pos": tuple(float(c) for c in
+                                     row["position_units"]),
+                        "radius": float((actor.get("radii_units")
+                                         or {}).get(
+                            row["body"],
+                            row["display_radius_units"])),
                         "start_f": 0, "end_f": n_frames - 1})
                     phase4_bodies_seen.add(
                         str(row["body"]).strip().lower())
@@ -1244,6 +1294,8 @@ def render_scene_package(
                 quat_key = f"actor_{aid}_quat_wxyz_{b_name}"
                 quat_arr = truth_data[quat_key].astype(np.float64) if quat_key in truth_data else None
                 body_tracks.append({"name": b_name, "obj": obj, "pos": pos_arr[:, b_i, :], "radius": rad, "quat": quat_arr})
+                if obj.get("bh_lens"):
+                    billboard_objs.append(obj)
                 phase4_bodies_seen.add(b_name.strip().lower())
                 # Pulsar emission cones (Phase 4, cited in look):
                 # only on a body named as a pulsar, parented so the
@@ -1266,17 +1318,48 @@ def render_scene_package(
                         beam_half_angle_deg=_pulsar[
                             "beam_half_angle_deg"],
                         include_star=False)
-                    for _part in _built.values():
+                    # Rotating parts ride a spin empty turned per
+                    # frame at the damped visual rate; the light
+                    # cylinder ring stays stationary (parented to
+                    # the body only for translation).
+                    _spin = bpy.data.objects.new(
+                        f"{aid}_{b_name}_spin", None)
+                    bpy.context.collection.objects.link(_spin)
+                    _spin.parent = obj
+                    _spin.matrix_parent_inverse = Matrix.Identity(4)
+                    _spin.location = (0.0, 0.0, 0.0)
+                    for _part_name, _part in _built.items():
                         for _obj in (_part if isinstance(
                                 _part, list) else [_part]):
-                            _obj.parent = obj
+                            _obj.parent = obj if _part_name == \
+                                "light_cylinder" else _spin
                             _obj.matrix_parent_inverse = \
                                 Matrix.Identity(4)
                             _obj.location = (0.0, 0.0, 0.0)
+                    _rev = float(_pulsar["visual_rev_per_sec"])
+                    frame_updaters.append(
+                        lambda f_idx, ctx, spin=_spin, rev=_rev:
+                        setattr(spin, "rotation_euler",
+                                (0.0, 0.0, 2.0 * math.pi * rev
+                                 * ctx["t_sec"])))
                     phase6_seen.add("pulsar_magnetosphere")
                 elif phase4_cfg["pulsar_beams"] and \
                         "pulsar" in b_name.strip().lower():
-                    _build_pulsar_beams(obj, rad, b_name)
+                    _cones = _build_pulsar_beams(obj, rad, b_name)
+                    _spin4 = bpy.data.objects.new(
+                        f"{aid}_{b_name}_beam_spin", None)
+                    bpy.context.collection.objects.link(_spin4)
+                    _spin4.parent = obj
+                    _spin4.matrix_parent_inverse = Matrix.Identity(4)
+                    _spin4.location = (0.0, 0.0, 0.0)
+                    for _cone in _cones:
+                        _cone.parent = _spin4
+                        _cone.matrix_parent_inverse = Matrix.Identity(4)
+                    frame_updaters.append(
+                        lambda f_idx, ctx, spin=_spin4:
+                        setattr(spin, "rotation_euler",
+                                (0.0, 0.0, 2.0 * math.pi * 0.40
+                                 * ctx["t_sec"])))
 
                 if b_name.strip().lower() == "sun" and sun_body_obj is None:
                     sun_body_obj = obj
@@ -1495,6 +1578,7 @@ def render_scene_package(
                     if anchor_name:
                         static_anchors.append({
                             "name": anchor_name, "radius": max(radius * 0.2, 0.3),
+                            "pos": (0.0, 0.0, 0.0),
                             "start_f": 0, "end_f": n_frames - 1})
                 elif kind == "curve_cloud":
                     from blender_kit.curve_cloud_builder import build_curve_cloud, curve_cloud_polylines
@@ -1545,10 +1629,25 @@ def render_scene_package(
                             if _p6_kwargs:
                                 bh_kwargs.update(_p6_kwargs)
                                 phase6_seen.add("black_hole")
-                            _morph.build_black_hole(
+                            _bh_built = _morph.build_black_hole(
                                 name=f"{aid}_{r_name}", rs_units=radius / 2.598,
                                 disc_strength=0.06 if dormant else 0.35, tilt_deg=72.0 - 2.0 * r_i,
                                 **bh_kwargs)
+                            if _bh_built.get("disc_strands"):
+                                # One ISCO revolution across the
+                                # film: spin strand shells about
+                                # the tilted disc axis per frame.
+                                _shells = list(
+                                    _bh_built["disc_strands"])
+                                def _spin_strands(f_idx, ctx,
+                                                  shells=_shells):
+                                    ang = 2.0 * math.pi * f_idx / max(
+                                        ctx["n_frames"] - 1, 1)
+                                    for sh in shells:
+                                        sh.rotation_euler = (
+                                            float(sh["disc_tilt_rad"]),
+                                            0.0, ang)
+                                frame_updaters.append(_spin_strands)
                         elif ladder == "stars":
                             teff = float(teffs[r_i]) if r_i < len(teffs) and teffs[r_i] else 5778.0
                             _morph.build_star(teff, name=f"{aid}_{r_name}", radius=radius)
@@ -1563,15 +1662,23 @@ def render_scene_package(
                         # Sagittarius A* is the black-hole ladder's home
                         # reference (our galaxy's centre); pinned data
                         # carries is_home only for Milky Way and Sun.
+                        _p6_target = (
+                            (actor.get("phase6_black_hole") or {})
+                            .get("target_rung"))
                         ghost = (r_i == 0
                                  or str(r_name) in ("Sagittarius A*", "Sgr A*")
+                                 or (phase6_cfg["black_hole"]["declared"]
+                                     and _p6_target is not None
+                                     and _normalize_bh_name(r_name)
+                                     == _normalize_bh_name(
+                                         str(_p6_target)))
                                  or (r_i < len(is_home) and bool(is_home[r_i])))
                         if ghost:
                             start_f, end_f = 0, n_frames - 1
                         elif r_i == n_rungs - 1:
-                            # Last rung enters for its card (u 0.61) and
-                            # stays through the reference card. All-film
-                            # ghost filled the frame and hid the journey.
+                            # Last rung enters at u 0.58 unless it is
+                            # the Phase 6 target (ghost above): a
+                            # strands film shows its hole at frame 0.
                             start_f, end_f = int(0.58 * n_frames), n_frames - 1
                         else:
                             start_f = int(r_i * n_frames / n_rungs)
@@ -1579,6 +1686,7 @@ def render_scene_package(
                                         int((r_i + 2) * n_frames / n_rungs) - 1)
                         static_anchors.append({
                             "name": str(r_name), "radius": radius,
+                            "pos": (0.0, 0.0, 0.0),
                             "start_f": start_f, "end_f": end_f})
                         prefix = f"{aid}_{r_name}"
                         for obj in _bpy.data.objects:
@@ -1632,15 +1740,35 @@ def render_scene_package(
                             f"eclipse actor {aid} needs baked Moon/Earth "
                             "scene anchors; re-bake with an ephemeris "
                             "actor listing Earth and Moon before it")
-                    _v4.build_eclipse_cone_between(
+                    _ecl_objs = _v4.build_eclipse_cone_between(
                         moon_xyz, earth_xyz,
                         umbra_units=float(actor.get("display_umbra_units", 0.16)),
                         penumbra_units=float(
                             actor.get("display_penumbra_units", 0.42)),
                         name=f"{aid}_Eclipse",
+                        earth_radius_units=actor.get(
+                            "earth_radius_units"),
+                        include_moon_display=False,
                         **_phase3_builder_kwargs(
                             _v4.build_eclipse_cone_between, _p3,
                             f"eclipse actor {aid}"))
+                    _ecl_base = [(o, tuple(o.location))
+                                 for o in _ecl_objs]
+                    _earth0 = np.asarray(earth_xyz, dtype=np.float64)
+                    def _track_eclipse(f_idx, ctx, objs=_ecl_base,
+                                       earth0=_earth0):
+                        track = next(
+                            (bt for bt in body_tracks
+                             if bt["name"].strip().lower() == "earth"),
+                            None)
+                        if track is None:
+                            return
+                        delta = track["pos"][f_idx] - earth0
+                        for o, base in objs:
+                            o.location = tuple(
+                                float(base[i] + delta[i])
+                                for i in range(3))
+                    frame_updaters.append(_track_eclipse)
                 else:
                     # Aurora oval latitude is baked truth when the
                     # bake carries it; pass it through declaratively.
@@ -1667,6 +1795,8 @@ def render_scene_package(
                 }.get(kind, (aid, 6.0))
                 static_anchors.append({
                     "name": _anchor_name, "radius": _anchor_radius,
+                    "pos": tuple(float(c) for c in (
+                        actor.get("earth_scene_xyz") or (0, 0, 0))),
                     "start_f": 0, "end_f": n_frames - 1})
             except Exception as exc:
                 raise RuntimeError(f"v5 actor {aid} ({kind}) build failed: {exc}") from exc
@@ -1687,11 +1817,21 @@ def render_scene_package(
                 "uvs": truth_data[actor["uvs_key"]]
                 if actor.get("uvs_key") in truth_data else None,
             }
-            _p6.build_limb_foreground(patch, name=f"{aid}_Limb")
-            static_anchors.append({
-                "name": "Moon",
+            _limb_obj = _p6.build_limb_foreground(
+                patch, name=f"{aid}_Limb",
+                texture_path=(tex_dir / "2k_moon.jpg")
+                if tex_dir is not None else None)
+            limb_state.update({
+                "obj": _limb_obj,
                 "radius": float(actor.get("scene_radius_units", 6.0)),
-                "start_f": 0, "end_f": n_frames - 1})
+            })
+            _moon_anchor = {
+                "name": "Moon",
+                "pos": (0.0, 0.0, 0.0),
+                "radius": float(actor.get("scene_radius_units", 6.0)),
+                "start_f": 0, "end_f": n_frames - 1}
+            limb_state["anchor"] = _moon_anchor
+            static_anchors.append(_moon_anchor)
             phase6_seen.add("limb_foreground")
 
         elif kind == "horizon_landmark":
@@ -1718,6 +1858,7 @@ def render_scene_package(
                     int(disc["end_frame"]), n_frames)
                 static_anchors.append({
                     "name": str(disc["body"]),
+                    "pos": tuple(float(c) for c in disc["centre"]),
                     "radius": float(disc_obj["disc_radius_units"]),
                     "start_f": int(disc["start_frame"]),
                     "end_f": int(disc["end_frame"])})
@@ -1734,6 +1875,7 @@ def render_scene_package(
                         int(reveal["end_frame"]), n_frames)
                 static_anchors.append({
                     "name": "Sun",
+                    "pos": tuple(float(c) for c in reveal["centre"]),
                     "radius": float(reveal["sun_radius_units"]),
                     "start_f": int(reveal["start_frame"]),
                     "end_f": int(reveal["end_frame"])})
@@ -1748,6 +1890,13 @@ def render_scene_package(
                 if npz_p.exists():
                     with np.load(npz_p, allow_pickle=False) as pdata:
                         pos_seq = np.asarray(pdata["pos"], dtype=np.float32)
+                        _visible = (np.asarray(pdata["visible"])
+                                    if "visible" in pdata.files
+                                    else None)
+                        _jet = (np.asarray(pdata["jet_power"],
+                                           dtype=np.float64)
+                                if "jet_power" in pdata.files
+                                else None)
                     p_obj = build_particle_points(
                         name=f"{aid}_Swarm",
                         npz_path=str(npz_p),
@@ -1757,6 +1906,27 @@ def render_scene_package(
                         emission_strength=float(actor.get("emission_strength", 2.0)),
                     )
                     swarm_tracks.append({"mode": "integrated", "obj": p_obj, "pos": pos_seq})
+                    if _visible is not None and _visible.ndim == 2:
+                        # Swallowed particles park at the BH centre
+                        # in the bake; move invisible points far
+                        # outside the clip so none glow through
+                        # the shadow disc.
+                        def _hide_swallowed(f_idx, ctx, obj=p_obj,
+                                            visible=_visible):
+                            row = visible[min(f_idx,
+                                              len(visible) - 1)]
+                            if bool(row.all()):
+                                return
+                            mesh = obj.data
+                            co = np.empty(len(mesh.vertices) * 3,
+                                          dtype=np.float32)
+                            mesh.vertices.foreach_get("co", co)
+                            co = co.reshape(-1, 3)
+                            co[~row.astype(bool)] = 1.0e5
+                            mesh.vertices.foreach_set(
+                                "co", co.reshape(-1))
+                            mesh.update()
+                        frame_updaters.append(_hide_swallowed)
                     if actor.get("capture"):
                         if list((actor["capture"].get(
                                 "counter_keys") or [])) != [
@@ -1775,6 +1945,16 @@ def render_scene_package(
                                 p_obj, visible_from,
                                 n_frames - 1, n_frames)
                         phase6_seen.add("tidal_disruption")
+                        _td = actor["tidal_disruption"]
+                        pending_tde_jets.append({
+                            "aid": aid,
+                            "bh_body": str(_td.get("bh_body")
+                                           or "Black hole"),
+                            "jet_power": _jet if _jet is not None
+                            else truth_data.get("jet_power"),
+                            "citation": str(_td.get(
+                                "jet_class_citation") or ""),
+                        })
                     if actor.get("meteor_stream"):
                         phase6_seen.add("meteor_stream")
                     continue
@@ -1980,11 +2160,116 @@ def render_scene_package(
                     "but the runner did not draw it in this "
                     "package")
 
+    for _obj in bpy.data.objects:
+        if _obj.get("bh_lens") and _obj not in billboard_objs:
+            billboard_objs.append(_obj)
+
+    # TDE bipolar jets driven by baked jet_power (t^-5/3): cones
+    # at the BH body, length/alpha scaled per frame. Zero power
+    # before breach hides them; missing jet_power fails loud.
+    for _pending in pending_tde_jets:
+        _jet_arr = _pending["jet_power"]
+        if _jet_arr is None or len(_jet_arr) == 0:
+            raise RuntimeError(
+                f"tidal_disruption actor {_pending['aid']} declares "
+                "jets but the bake carries no jet_power; re-bake")
+        _bh_track = next(
+            (bt for bt in body_tracks
+             if bt["name"].strip().lower()
+             == _pending["bh_body"].strip().lower()), None)
+        if _bh_track is None:
+            raise RuntimeError(
+                f"tidal_disruption actor {_pending['aid']} BH body "
+                f"{_pending['bh_body']!r} was not built")
+        _jet_mat = _make_translucent_emissive_material(
+            f"Mat_{_pending['aid']}_Jet", "#A8E6CF",
+            alpha=0.0, strength=2.6)
+        _jet_objs = []
+        for _sign, _label in ((1.0, "north"), (-1.0, "south")):
+            bpy.ops.mesh.primitive_cone_add(
+                vertices=32, radius1=0.35, radius2=0.02, depth=4.0,
+                location=tuple(_bh_track["pos"][0]))
+            _cone = bpy.context.active_object
+            _cone.name = f"{_pending['aid']}_jet_{_label}"
+            _cone.data.materials.append(_jet_mat)
+            _jet_objs.append((_cone, _sign))
+        _jet_max = float(np.max(_jet_arr)) or 1.0
+        def _drive_jets(f_idx, ctx, objs=_jet_objs, mat=_jet_mat,
+                        track=_bh_track, power=_jet_arr,
+                        peak=_jet_max):
+            frac = float(power[min(f_idx, len(power) - 1)]) / peak
+            frac = max(0.0, min(1.0, frac))
+            centre = track["pos"][f_idx]
+            length = 0.2 + 3.8 * frac
+            for cone, sign in objs:
+                cone.hide_render = frac <= 0.001
+                cone.location = (float(centre[0]), float(centre[1]),
+                                 float(centre[2])
+                                 + sign * length / 2.0)
+                cone.rotation_euler = (
+                    0.0 if sign > 0 else math.pi, 0.0, 0.0)
+                cone.scale = (0.4 + 0.6 * frac, 0.4 + 0.6 * frac,
+                              length / 4.0)
+            _set_translucent_alpha(mat, 0.55 * frac)
+        frame_updaters.append(_drive_jets)
+
+    # Limb foreground staging (earthset): the patch is a local POV
+    # stage, not heliocentric geometry. Per frame it sits between
+    # camera and Earth, clear of Earth's drawn sphere, offset
+    # below the sightline, facing the camera. The ephemeris Sun
+    # and Moon markers (inside the 22-unit Earth) are hidden and
+    # sunlight is directional, never a point inside Earth.
+    if limb_state.get("obj") is not None:
+        for bt in body_tracks:
+            if bt["name"].strip().lower() in ("sun", "moon"):
+                bt["obj"].hide_render = True
+                for _child in bt["obj"].children:
+                    _child.hide_render = True
+        _earth_track = next(
+            (bt for bt in body_tracks
+             if bt["name"].strip().lower() == "earth"), None)
+        def _stage_limb(f_idx, ctx, state=limb_state,
+                        earth=_earth_track):
+            if earth is None:
+                return
+            cam_pos = np.asarray(ctx["cam_pos"], dtype=np.float64)
+            earth_pos = np.asarray(earth["pos"][f_idx],
+                                   dtype=np.float64)
+            to_cam = cam_pos - earth_pos
+            dist = float(np.linalg.norm(to_cam)) or 1.0
+            to_cam = to_cam / dist
+            # Patch centre clear of Earth surface + patch radius,
+            # dropped below the Earth sightline into the lower
+            # foreground.
+            clear = float(earth["radius"]) + state["radius"] + 1.0
+            along = min(clear, max(dist * 0.55, clear * 0.6))
+            up = np.array([0.0, 0.0, 1.0])
+            side = np.cross(to_cam, up)
+            if float(np.linalg.norm(side)) < 1e-9:
+                side = np.array([1.0, 0.0, 0.0])
+            side = side / float(np.linalg.norm(side))
+            down = np.cross(side, to_cam)
+            centre = (earth_pos + to_cam * along
+                      + down * state["radius"] * 0.85)
+            obj = state["obj"]
+            obj.location = tuple(float(v) for v in centre)
+            # Local +X is the patch outward normal (centre lon 0);
+            # aim it at the camera.
+            from mathutils import Vector
+            obj.rotation_mode = "QUATERNION"
+            obj.rotation_quaternion = Vector(
+                (1.0, 0.0, 0.0)).rotation_difference(
+                    Vector(tuple(float(v) for v in to_cam)))
+            state["anchor"]["pos"] = tuple(
+                float(v) for v in centre)
+        frame_updaters.append(_stage_limb)
+
     # SunLight always present, drawn Sun or not (Rig v6 Phase 1).
+    _force_dir = limb_state.get("obj") is not None
     sun_light_obj, sun_fill_obj = _ensure_sun_lights(
         scene, sun_dir_arr[0] if n_frames else np.asarray(SUN_FALLBACK_DIRECTION),
-        sun_body_obj)
-    sun_light_is_directional = sun_body_obj is None
+        sun_body_obj, force_directional=_force_dir)
+    sun_light_is_directional = sun_body_obj is None or _force_dir
 
     if preview:
         render_set = set(select_preview_frames(manifest))
@@ -1995,6 +2280,15 @@ def render_scene_package(
         render_set = set(range(loop_start, loop_end))
         png_dir = out_dir / "frames_3d"
     png_dir.mkdir(parents=True, exist_ok=True)
+    if not preview and frame_start is None:
+        # ARCH-01: purge stale frames_3d when inputs changed.
+        # Sharded runs purge once in render_sharded.py before
+        # launching workers (frame_start set), never per shard.
+        from blender_kit.render_stamp import (
+            compute_render_stamp, ensure_frames_fresh)
+        ensure_frames_fresh(png_dir, compute_render_stamp(
+            truth_path=truth_path, package_path=pkg_p,
+            manifest_path=m_path, spec_path=spec_path))
 
     anchors_frames: list[dict[str, Any]] = []
     for f_idx in range(loop_start, loop_end):
@@ -2093,12 +2387,56 @@ def render_scene_package(
                 wells_f.append({"x": float(w["x"]), "y": float(w["y"]), "W": w_val, "eps": e_val, "r_cut": r_val})
             update_sheet(sa["obj"], sa["uv"], (0.0, 0.0), sa["half_extent"], wells_f, None)
 
+        # Multi-angle arcs override the flat baked elevation:
+        # keep baked distance/target, take elevation/azimuth
+        # from the quintic arc (14 -> 78 -> 30 -> 14, loop).
+        cam_pos = np.asarray(m_frame["cam_pos"], dtype=np.float64)
+        cam_target = np.asarray(m_frame["cam_target"],
+                                dtype=np.float64)
+        if phase6_cfg.get("multi_angle_arcs") and n_frames > 1:
+            _elev, _azim = pulsar_arc_pose(f_idx / (n_frames - 1))
+            _delta = cam_pos - cam_target
+            _dist = float(np.linalg.norm(_delta)) or 1.0
+            # Anchor arc azimuth 0 at the baked frame-0 azimuth
+            # (from the manifest, so shards agree).
+            _d0 = (np.asarray(frames_meta[0]["cam_pos"], dtype=np.float64)
+                   - np.asarray(frames_meta[0]["cam_target"],
+                                dtype=np.float64))
+            _az0 = math.degrees(math.atan2(_d0[1], _d0[0]))
+            _az = math.radians(_az0 + _azim)
+            _el = math.radians(_elev)
+            cam_pos = cam_target + _dist * np.array([
+                math.cos(_el) * math.cos(_az),
+                math.cos(_el) * math.sin(_az),
+                math.sin(_el)])
+
+        # Per-frame procedural hook, after rigid tracks and
+        # before anchors/camera so HUD follows drawn geometry.
+        _ctx = {"cam_pos": cam_pos, "cam_target": cam_target,
+                "t_sec": float(m_frame.get("t_sec", f_idx / fps)),
+                "n_frames": n_frames, "fps": fps}
+        for _updater in frame_updaters:
+            _updater(f_idx, _ctx)
+
         for sa in static_anchors:
             if sa["start_f"] <= f_idx <= sa["end_f"] and sa["name"] not in pts_map:
-                pts_map[sa["name"]] = np.zeros(3)
+                pts_map[sa["name"]] = np.asarray(
+                    sa.get("pos") or (0.0, 0.0, 0.0), dtype=np.float64)
                 rad_map[sa["name"]] = float(sa["radius"])
 
-        apply_camera_pose(cam, m_frame["cam_pos"], m_frame["cam_target"], up_vec=m_frame.get("cam_up"))
+        apply_camera_pose(cam, cam_pos, cam_target, up_vec=m_frame.get("cam_up"))
+        # BH lens discs billboard: face the camera every frame
+        # instead of foreshortening as a flat XY circle.
+        for _lens in billboard_objs:
+            _to_cam = cam_pos - np.asarray(_lens.location,
+                                           dtype=np.float64)
+            if float(np.linalg.norm(_to_cam)) > 1e-9:
+                _lens.rotation_mode = "QUATERNION"
+                _lens.rotation_quaternion = Vector(
+                    (0.0, 0.0, 1.0)).rotation_difference(
+                        Vector(tuple(float(v) for v in
+                                     _to_cam / np.linalg.norm(
+                                         _to_cam))))
         update_motion_blur_for_frame(scene, manifest.get("camera"), frames_meta, f_idx, fps)
         update_scene_frame(scene, f_idx)
 
@@ -2170,6 +2508,7 @@ def main() -> int:
         manifest_path=args.manifest,
         preview=bool(args.preview),
         force=bool(args.force),
+        spec_path=args.spec,
         samples=int(args.samples),
         lens_mm=float(args.lens),
         frame_start=args.frame_start,

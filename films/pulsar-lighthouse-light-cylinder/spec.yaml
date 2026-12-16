@@ -139,9 +139,9 @@ hud:
     header: FIELD LINES
     rows:
     - label: Closed loops
-      value: inside the cylinder
-    - label: Open lines
-      value: sweep back past it
+      value: inside, open lines past
+    - label: True ratio
+      value: 161 radii, drawn 4
   - id: c5_ref
     preset: reference_end_card
     u_start: 0.82

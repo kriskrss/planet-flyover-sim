@@ -14,6 +14,7 @@
 # linear factor (1.0 scene unit per AU). Neptune's orbit ring is a
 # reference circle at 30.1 AU around the Sun at the focus. Every
 # printed number is the true value from the bake.
+schema_version: 3
 slug: halley-turns-around-recut-v6
 template: kepler_orbit
 mode: silent_sim
@@ -40,12 +41,28 @@ packaging:
   time_compression:
     factor: 79241133.6
     disclosure: Time runs 79,241,133.6 times faster than real time.
+  claims:
+  - label: Next perihelion year
+    truth_key: kepler_orbit.next_perihelion_yr
+    expected: 2061.6
+    tol: 0.1
+  - label: Orbital period years
+    truth_key: kepler_orbit.period_yr_measured
+    expected: 75.32
+    tol: 0.05
+  - label: Aphelion speed km/s
+    truth_key: kepler_orbit.aphelion_speed_kms
+    expected: 0.912
+    tol: 0.02
 
 hook:
   lines:
     - "Halley returns to the"
     - "Sun in 2061"
   color: "#A8E6CF"
+
+hook_opening:
+  mode: payoff_frame_zero
 
 epoch:
   start_yr: 2023.94

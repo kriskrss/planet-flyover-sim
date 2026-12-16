@@ -48,6 +48,17 @@ import numpy as np
 
 SECONDS_PER_DAY = 86400.0
 
+# Full-precision Galilean periods (JPL satellite ephemeris mean
+# orbital periods, days). Specs must use these, not 3-decimal
+# roundings: 1.769/3.551/7.155 d breaks the Laplace lock by
+# -56.9 deg over a ~9,578-day film, while the full values hold it
+# to ~5e-4 deg. Display cards may round; the bake may not.
+GALILEAN_PERIODS_DAYS = {
+    "Io": 1.769137786,
+    "Europa": 3.551181041,
+    "Ganymede": 7.15455296,
+}
+
 # 16-point Gauss-Legendre nodes/weights on [-1, 1] for the tempo
 # integral. The integrand is smooth (smoothstep in log space), so
 # one panel per tempo segment is accurate far below a millisecond
@@ -465,11 +476,30 @@ def bake_orbit_events(
     if len(bodies) == 3:
         # Laplace angle lambda1 - 3 lambda2 + 2 lambda3 for bodies
         # ordered inner to outer; the resonance holds it near 180.
-        ordered = sorted(bodies, key=lambda b: b.period_days)
-        angle = (ordered[0].phase0_cycles
-                 - 3.0 * ordered[1].phase0_cycles
-                 + 2.0 * ordered[2].phase0_cycles) % 1.0
-        truth["laplace_angle_deg"] = float(angle * 360.0)
+        # Evaluated on EVERY baked frame from the phase array, not
+        # only at t=0: rounded periods (1.769/3.551/7.155 d) hold
+        # 180 deg at frame 0 yet drift -56.9 deg over the Jupiter
+        # film's ~9,578 simulated days, so a t=0-only check certifies
+        # a lock the bake does not keep. Full-precision periods keep
+        # the drift at the 1e-3 deg level; the truth record carries
+        # start, end, drift and worst deviation so Gate A2 can claim
+        # the lock across the whole film.
+        order = sorted(range(len(bodies)),
+                       key=lambda i: bodies[i].period_days)
+        lap_cycles = (phase[:, order[0]]
+                      - 3.0 * phase[:, order[1]]
+                      + 2.0 * phase[:, order[2]])
+        lap_deg = (lap_cycles % 1.0) * 360.0
+        # Wrapped deviation from the 180 deg lock, in (-180, 180].
+        deviation = (lap_deg - 180.0 + 180.0) % 360.0 - 180.0
+        truth["laplace_angle_deg"] = float(lap_deg[0]) \
+            if n_frames else 0.0
+        truth["laplace_angle_deg_final"] = float(lap_deg[-1]) \
+            if n_frames else 0.0
+        truth["laplace_angle_drift_deg"] = float(
+            deviation[-1] - deviation[0]) if n_frames else 0.0
+        truth["laplace_angle_max_deviation_deg"] = float(
+            np.max(np.abs(deviation))) if n_frames else 0.0
     by_name = {b.name: b for b in bodies}
     for pair in lissajous_pairs:
         if len(pair) != 2 or pair[0] not in by_name \

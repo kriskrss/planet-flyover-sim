@@ -97,7 +97,8 @@ MIN_SSIM = 0.85
 
 def _apply_pixel_depth(path, duration, samples, metrics, errors, warnings,
                         preview_path, min_contrast, max_banding, min_ssim,
-                        cards=None, truth=None, width=1080, height=1920):
+                        cards=None, truth=None, width=1080, height=1920,
+                        sparkline=None):
     """Contrast, banding, and SSIM depth checks (Rig v6 Phase 1).
 
     With spec cards: WCAG contrast >= 4.5 inside every active card
@@ -109,7 +110,7 @@ def _apply_pixel_depth(path, duration, samples, metrics, errors, warnings,
     """
     metrics["depth"] = pixel_depth_metrics(
         path, duration or 0, preview_path, cards=cards, truth=truth,
-        width=width, height=height)
+        width=width, height=height, sparkline=sparkline)
     depth = metrics["depth"]
     mc = (MIN_CARD_CONTRAST if cards else 3.0) \
         if min_contrast is None else min_contrast
@@ -154,10 +155,13 @@ def _apply_pixel_depth(path, duration, samples, metrics, errors, warnings,
             "Mach banding unmeasurable: no decoded frames to "
             "measure (ffmpeg missing or master unreadable)")
     else:
+        flat_n = sum(int(f.get("flat_tiles") or 0) for f in band_frames)
+        steep_n = sum(int(f.get("steep_tiles") or 0) for f in band_frames)
         warnings.append(
             "Mach banding not scored: decoded frames carry no "
-            "qualifying dark-gradient tiles (flat field or "
-            "texture); nothing smooth to terrace")
+            f"qualifying dark-gradient tiles ({flat_n} flat tiles, "
+            f"{steep_n} steep-gradient tiles); nothing smooth "
+            "to terrace")
     if preview_path and depth.get("ssim") is not None and depth["ssim"] < ms:
         errors.append(f"SSIM {depth['ssim']:.3f} below floor {ms}")
     if not preview_path:
@@ -231,10 +235,21 @@ def mach_banding_score(luma, exclude_boxes=()) -> dict:
     luma is a uint8 HxW array. Dark smooth regions (luma 4..72,
     outside exclude_boxes card rectangles and bright star cores)
     are split into 64x64 tiles. A tile qualifies when it is mostly
-    dark band, carries a real gradient (value range 2..32 LSB), and
-    has no high-frequency texture (star fields, planet detail).
-    Score = share of dark-band pixels in qualifying tiles that sit
-    in a flat 5x5 iso-terrace interior (all 25 neighbours equal).
+    dark band and its 4x4 block means carry a real gradient
+    (range 2..32 LSB). Score = share of dark-band pixels in
+    qualifying tiles that sit in a flat 5x5 iso-terrace interior
+    (all 25 neighbours equal).
+
+    Tile qualification reads block means, not per-pixel texture:
+    the old laplacian texture filter excluded every tile of a
+    properly dithered gradient (house two-scale grain at +-5 LSB
+    scored tiles=0, score None, and the gate warned instead of
+    measuring) and every tile of a staircase under a dense
+    starfield, so both passed blind. Block means average dither
+    and star cores away and keep the underlying gradient: a
+    dithered gradient qualifies and scores near 0 because flat
+    5x5 interiors vanish, a staircase under stars qualifies and
+    scores high because terraces survive between the stars.
 
     Why not Carbon's literal 1D plateau-run form: measured on
     synthetic radial glows, horizontal/vertical constant-run share
@@ -246,12 +261,19 @@ def mach_banding_score(luma, exclude_boxes=()) -> dict:
     stays Carbon's 0.02 (unbanded target < 0.008, banded > 0.06).
     Terraces narrower than 5 px (steep gradients) do not count;
     their steps sit at higher spatial frequency and read as texture.
+
+    Returns score (None when no tile qualifies), tiles, dark_px
+    in qualifying tiles, dark_total_px, and the non-qualifying
+    tile counts by reason (flat_tiles, steep_tiles) so the gate
+    can tell a flat field from an unmeasured gradient.
     """
     import numpy as _np
 
     a = _np.asarray(luma, dtype=_np.uint8)
+    empty = {"score": None, "tiles": 0, "dark_px": 0,
+             "dark_total_px": 0, "flat_tiles": 0, "steep_tiles": 0}
     if a.ndim != 2 or a.size == 0:
-        return {"score": None, "tiles": 0, "dark_px": 0}
+        return empty
     h, w = a.shape
     excluded = _np.zeros(a.shape, dtype=bool)
     for box in exclude_boxes or ():
@@ -270,27 +292,42 @@ def mach_banding_score(luma, exclude_boxes=()) -> dict:
     hit = 0
     total = 0
     tiles = 0
+    flat_tiles = 0
+    steep_tiles = 0
     for ty in range(0, h, tile):
         for tx in range(0, w, tile):
             t_dark = dark[ty:ty + tile, tx:tx + tile]
             if t_dark.size == 0 or t_dark.mean() < 0.6:
                 continue
-            vals = a[ty:ty + tile, tx:tx + tile][t_dark]
-            if not (2 <= int(vals.max()) - int(vals.min()) <= 32):
-                continue  # flat field or hard edge, not a gradient
-            t = a[ty:ty + tile, tx:tx + tile].astype(_np.int16)
-            if t.shape[0] > 2 and t.shape[1] > 2:
-                lap = _np.abs(t[1:-1, 1:-1] * 4 - t[:-2, 1:-1]
-                              - t[2:, 1:-1] - t[1:-1, :-2] - t[1:-1, 2:])
-                if float((lap > 8).mean()) > 0.02:
-                    continue  # stars / texture, not a smooth glow
+            block = a[ty:ty + tile, tx:tx + tile].astype(_np.float64)
+            bh, bw = block.shape[0] // 4 * 4, block.shape[1] // 4 * 4
+            if bh == 0 or bw == 0:
+                continue
+            means = block[:bh, :bw].reshape(
+                bh // 4, 4, bw // 4, 4).mean(axis=(1, 3))
+            # Gradient range over block means whose block is fully
+            # dark band, so a bright core does not fake a gradient.
+            dark_block = t_dark[:bh, :bw].reshape(
+                bh // 4, 4, bw // 4, 4).mean(axis=(1, 3)) >= 0.999
+            if not dark_block.any():
+                continue
+            vals = means[dark_block]
+            span = float(vals.max() - vals.min())
+            if span < 2.0:
+                flat_tiles += 1
+                continue  # flat field, nothing to terrace
+            if span > 32.0:
+                steep_tiles += 1
+                continue  # hard edge / steep gradient, steps < 5px
             tiles += 1
             total += int(t_dark.sum())
             hit += int(flat5[ty:ty + tile, tx:tx + tile][t_dark].sum())
+    result = {"tiles": tiles, "dark_px": total,
+              "dark_total_px": int(dark.sum()),
+              "flat_tiles": flat_tiles, "steep_tiles": steep_tiles}
     if total == 0:
-        return {"score": None, "tiles": 0, "dark_px": 0}
-    return {"score": round(hit / total, 4), "tiles": tiles,
-            "dark_px": total}
+        return {"score": None, **result}
+    return {"score": round(hit / total, 4), **result}
 
 
 def _srgb_to_linear(v255):
@@ -308,9 +345,12 @@ def card_contrast_ratio(luma_crop) -> dict:
     specified 92nd percentile; measured on rendered Voyager cards,
     beat-card text covers about 3% of the box, so P92 lands on pill
     background and returns 1.0 on every beat card. P98 sits on text
-    ink; P15 sits on pill background. A bright-pixel fraction guard
-    keeps a stray star speck from faking text ink: under 0.3%
-    bright pixels means no measurable text and contrast is None.
+    ink only when bright pixels cover at least 2% of the box, and
+    it stops being text ink when bright scene fills the box: over
+    20% bright pixels P98 reads the planet or glow behind the pill
+    and a dim card passes on scene brightness. Outside the 2-20%
+    bright band contrast is None (unmeasurable, an upstream
+    error), never a pass. P15 sits on pill background.
     """
     import numpy as _np
 
@@ -318,7 +358,7 @@ def card_contrast_ratio(luma_crop) -> dict:
     if crop.size == 0:
         return {"contrast": None, "bright_frac": 0.0}
     bright_frac = float((crop > 180).mean())
-    if bright_frac < 0.003:
+    if not 0.02 <= bright_frac <= 0.20:
         return {"contrast": None, "bright_frac": round(bright_frac, 4)}
     lum = _srgb_to_linear(crop)
     hi = float(_np.percentile(lum, 98))
@@ -330,7 +370,8 @@ def card_contrast_ratio(luma_crop) -> dict:
 def pixel_depth_metrics(path: Path, duration_sec: float,
                         preview_path: str | None = None,
                         cards=None, truth=None,
-                        width: int = 1080, height: int = 1920) -> dict:
+                        width: int = 1080, height: int = 1920,
+                        sparkline=None) -> dict:
     """Measured contrast, banding, and SSIM for sampled frames.
 
     With five-card spec cards: each card is decoded at its temporal
@@ -351,7 +392,7 @@ def pixel_depth_metrics(path: Path, duration_sec: float,
     if not dur:
         return result
     if cards:
-        from hud_overlay.five_cards import card_box, card_window_u
+        from hud_overlay.five_cards import card_window_u, resolved_card_box
 
         result["contrast_source"] = "card_boxes_wcag"
         worst_band = None
@@ -361,16 +402,13 @@ def pixel_depth_metrics(path: Path, duration_sec: float,
             frame = _frame_gray_native(path, at_sec, width, height)
             if frame is None:
                 continue
-            # Counter cards grow 78px when counter truth is present;
-            # truth_summary may not carry the live counter key, and
-            # a truncated box scored card-pill background as scene
-            # banding (Voyager 0.0354, tiles inside the real card).
-            card_truth = dict(truth or {})
-            for key in ("counter_key", "truth_key", "counter_unit_key"):
-                name = card.get(key)
-                if name and name not in card_truth:
-                    card_truth[name] = 0
-            box = card_box(card, card_truth, size=(width, height))
+            # Resolved box: counter growth and sparkline host
+            # growth included, so a truncated box never scores
+            # card-pill background as scene banding (Voyager
+            # 0.0354, tiles inside the real card).
+            box = resolved_card_box(
+                card, truth or {}, size=(width, height),
+                sparkline=sparkline, card_index=index)
             x0, y0 = int(max(0, box[0])), int(max(0, box[1]))
             x1, y1 = int(min(width, box[2])), int(min(height, box[3]))
             got = card_contrast_ratio(frame[y0:y1, x0:x1])
@@ -427,7 +465,7 @@ def verify_pixels(path: Path, expect_width: int = 1080,
                   min_contrast: float | None = None,
                   max_banding: float | None = None,
                   min_ssim: float | None = None,
-                  cards=None, truth=None) -> dict:
+                  cards=None, truth=None, sparkline=None) -> dict:
     errors, warnings, metrics = [], [], {}
     if not path.is_file():
         return {"passed": False, "errors": [f"missing file {path}"],
@@ -470,7 +508,8 @@ def verify_pixels(path: Path, expect_width: int = 1080,
     _apply_pixel_depth(path, duration, samples, metrics, errors, warnings,
                          preview_path, min_contrast, max_banding, min_ssim,
                          cards=cards, truth=truth,
-                         width=expect_width, height=expect_height)
+                         width=expect_width, height=expect_height,
+                         sparkline=sparkline)
     return {"passed": not errors, "errors": errors,
             "warnings": warnings, "metrics": metrics}
 
@@ -539,6 +578,7 @@ def main(argv=None) -> int:
     preview = None
     cards = None
     truth = None
+    sparkline = None
     if args.spec is not None and args.spec.exists():
         import yaml
 
@@ -552,6 +592,7 @@ def main(argv=None) -> int:
         hud = raw.get("hud") or {}
         if hud.get("format") == "five_cards_v1" and hud.get("cards"):
             cards = hud["cards"]
+            sparkline = hud.get("sparkline")
             summary = args.master.parent / "truth_summary.json"
             if summary.exists():
                 try:
@@ -569,7 +610,7 @@ def main(argv=None) -> int:
     report = verify_pixels(args.master, expect_duration_sec=duration,
                            expect_fps=fps,
                            preview_path=str(preview) if preview else None,
-                           cards=cards, truth=truth)
+                           cards=cards, truth=truth, sparkline=sparkline)
     if preview_stale:
         report["errors"].append(f"SSIM reference stale: {preview_stale}")
         report["passed"] = False

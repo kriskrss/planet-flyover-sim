@@ -131,8 +131,22 @@ def test_preview_stamp_must_match_spec_for_ssim(tmp_path):
 
 
 def test_counter_card_box_excludes_pill_from_banding(tmp_path):
-    """Counter truth missing from summary must not truncate card box."""
+    """Counter truth missing from summary must not truncate card box.
+
+    The placeholder lives in five_cards.resolved_card_box, the
+    single source pixel depth, visual craft, B2 and composite
+    all read; pixel_depth_metrics must route through it with the
+    sparkline declaration.
+    """
+    from hud_overlay.five_cards import card_box, resolved_card_box
     from verify.verify_pixel_gate import pixel_depth_metrics
     import inspect
     src = inspect.getsource(pixel_depth_metrics)
-    assert "counter_key" in src and "card_truth[name] = 0" in src
+    assert "resolved_card_box" in src and "sparkline=sparkline" in src
+    card = {"id": "c1", "preset": "hook_payoff_card",
+            "headline": ["Hero does a thing"],
+            "counter_key": "live_counter", "counter_label": "COUNT",
+            "counter_fmt": "{:.0f}"}
+    grown = resolved_card_box(card, {})
+    plain = card_box(card, {})
+    assert grown[3] - grown[1] > plain[3] - plain[1]

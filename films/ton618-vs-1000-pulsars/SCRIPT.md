@@ -31,11 +31,6 @@ catalogue pulsars, and no individual pulsar is depicted. Particle
 ensembles in this film are seeded simulations (seed declared in
 the film's spec); individual particle paths are not observations.
 
-Sonification: each audible pulsar's spin pitch carries
-special-relativistic Doppler shift and gravitational redshift,
-fading to silence at the horizon. Only the 24 nearest voices sound
-at once. Pitch is transposed up 2 octaves, declared in the spec.
-
 Time runs 1,807,000 times faster than real time.
 
 Silent sim. Five timed text cards. Licensed music added in Edits at

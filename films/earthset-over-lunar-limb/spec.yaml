@@ -162,10 +162,9 @@ score:
 look:
   surface_style: observatory_physical
   hero_world_texture: true
-  # Earthshine ambient fill and night-side city lights: the night
-  # side of the disc stays readable over the luma floor instead of
-  # counting as empty space, and bloom spreads the atmosphere rim.
-  ambient_emission: 0.06
+  # Phase 1 ambient contract; sunlight is directional in the
+  # limb staging, so the terminator carries the shape.
+  ambient_emission: 0.01
   earth_night_lights: true
   bloom_core_threshold: 0.3
   bloom_core_strength: 0.9

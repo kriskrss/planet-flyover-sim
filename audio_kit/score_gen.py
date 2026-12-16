@@ -966,9 +966,19 @@ def generate_score_from_spec(
         stem = _orbit_event_stem_from_spec(spec, spec_path, out_wav)
         son_stem = stem.samples
         son_gain_db = float(son.gain_db_below_score)
-    # orbital_true_pitch / pulsar_doppler_gr keep their existing
-    # behaviour here: their stems are built by their owning paths,
-    # score_gen does not invent them from a spec alone.
+    elif son is not None and son.mode in (
+            "orbital_true_pitch", "pulsar_doppler_gr"):
+        # Dead modes: the stem synthesizers exist in
+        # audio_kit.sonification, but no bake series feeds them
+        # (no omega series, no per-pulsar radii/beta arrays), so
+        # a spec declaring one claimed audio that was silently
+        # never made. Fail loud until a producer is wired; do
+        # not declare the mode in a film spec meanwhile.
+        raise ValueError(
+            f"score.sonification mode {son.mode!r} has no stem "
+            "producer: no baked series feeds it, so the score "
+            "cannot carry the claimed stem. Remove the "
+            "declaration or wire a bake producer first")
     return generate_score(
         out_wav=out_wav,
         duration_sec=spec.duration_sec,

@@ -351,11 +351,12 @@ def _truth_summary(dirs) -> dict:
     return {}
 
 
-def _active_card_boxes(cards, truth, t_sec, duration_sec, size) -> list:
+def _active_card_boxes(cards, truth, t_sec, duration_sec, size,
+                       sparkline=None) -> list:
     """Exclude box for the five-card on screen at t_sec, [] if none."""
     if not cards:
         return []
-    from hud_overlay.five_cards import active_card, card_box
+    from hud_overlay.five_cards import active_card, resolved_card_box
 
     card = None
     if duration_sec:
@@ -370,14 +371,12 @@ def _active_card_boxes(cards, truth, t_sec, duration_sec, size) -> list:
                 break
     if card is None:
         return []
-    # Counter truth grows the card 78px; summary may lack the live
-    # key, placeholder keeps box geometry identical to render.
-    card_truth = dict(truth or {})
-    for key in ("counter_key", "truth_key", "counter_unit_key"):
-        name = card.get(key)
-        if name and name not in card_truth:
-            card_truth[name] = 0
-    return [card_box(card, card_truth, size=size)]
+    # Resolved box: counter and sparkline host growth included,
+    # so occupancy never counts card pill as scene.
+    card_index = next((i for i, c in enumerate(cards) if c is card), None)
+    return [resolved_card_box(card, truth or {}, size=size,
+                              sparkline=sparkline,
+                              card_index=card_index)]
 
 
 def _preview_frames(out_dir: Path):
@@ -512,9 +511,11 @@ def resolve_frames(frame_0=None, frame_mid=None, out_dir=None,
         "frame_0": Path(frame_0), "frame_mid": Path(frame_mid),
         "t_0": t_0, "t_mid": t_mid,
         "exclude_boxes_0": _active_card_boxes(
-            cards, truth, t_0, duration, _frame_size(frame_0)),
+            cards, truth, t_0, duration, _frame_size(frame_0),
+            sparkline=(raw.get("hud") or {}).get("sparkline")),
         "exclude_boxes_mid": _active_card_boxes(
-            cards, truth, t_mid, duration, _frame_size(frame_mid)),
+            cards, truth, t_mid, duration, _frame_size(frame_mid),
+            sparkline=(raw.get("hud") or {}).get("sparkline")),
     }
 
 

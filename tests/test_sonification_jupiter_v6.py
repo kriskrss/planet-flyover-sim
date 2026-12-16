@@ -28,13 +28,13 @@ def _bodies():
     from sim_core.orbit_events import OrbitEventBody
 
     return [
-        OrbitEventBody("Io", 1.769, 2.35, 0.16, "#FFBE5A",
+        OrbitEventBody("Io", 1.769137786, 2.35, 0.16, "#FFBE5A",
                        phase0_cycles=0.75,
                        mass_ratio_to_primary=4.70e-5),
-        OrbitEventBody("Europa", 3.551, 3.74, 0.15, "#96D2FF",
+        OrbitEventBody("Europa", 3.551181041, 3.74, 0.15, "#96D2FF",
                        phase0_cycles=0.25,
                        mass_ratio_to_primary=2.53e-5),
-        OrbitEventBody("Ganymede", 7.155, 5.96, 0.20, "#BEAAFF",
+        OrbitEventBody("Ganymede", 7.15455296, 5.96, 0.20, "#BEAAFF",
                        phase0_cycles=0.25,
                        mass_ratio_to_primary=7.81e-5),
     ]
@@ -79,13 +79,20 @@ def test_octaves_are_near_not_exact_and_cents_are_stated() -> None:
     truth = baked.truth
     # Europa and Io run sharp against octaves of Ganymede.
     assert truth["europa_cents_sharp_vs_octave"] == \
-        pytest.approx(12.9, abs=0.5)
+        pytest.approx(12.68, abs=0.5)
     assert truth["io_cents_sharp_vs_octave"] == \
-        pytest.approx(19.2, abs=0.5)
+        pytest.approx(18.98, abs=0.5)
     assert truth["ganymede_cents_sharp_vs_octave"] == 0.0
     assert truth["io_freq_ratio_to_ganymede"] == \
         pytest.approx(4.045, abs=0.01)
     assert truth["laplace_angle_deg"] == pytest.approx(180.0)
+    # Lock holds across ALL frames with full JPL periods; the
+    # 3-decimal periods drifted -56.9 deg by the final frame
+    # while passing a t=0-only check (H2).
+    assert truth["laplace_angle_deg_final"] == pytest.approx(
+        180.0, abs=0.01)
+    assert truth["laplace_angle_max_deviation_deg"] < 0.01
+    assert abs(truth["laplace_angle_drift_deg"]) < 0.01
     script = SCRIPT_PATH.read_text(encoding="utf-8")
     assert "not exact octaves" in script
     assert "13 cents" in script and "19 cents" in script

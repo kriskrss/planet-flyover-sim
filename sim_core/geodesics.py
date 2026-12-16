@@ -201,18 +201,25 @@ def einstein_halo_lookup(
 
     Log-spaced impact parameters from just outside the shadow to the
     halo shell radius (6.5 r_s), with deflection angle and a
-    magnification proxy |db/dtheta| normalized to its peak. The
-    shader samples this curve; the counter-image brightness peaks
-    hard against the shadow edge and falls off outward.
+    brightness proxy normalized to its peak. The proxy is the
+    deflection gradient |d(alpha)/db|: near b_crit the strong-field
+    deflection alpha ~ -ln(b/b_crit - 1), so |d(alpha)/db| diverges
+    at the shadow edge and falls off outward, which is where the
+    counter-image ray density piles up. (The reciprocal
+    1/|d(alpha)/db| is the inverse Jacobian and peaks at the outer
+    cutoff instead; using it inverted the halo.) This is a
+    ray-density brightness proxy for the shader, not a point-source
+    flux magnification.
     """
     lo = B_CRIT_RS * 1.01 if b_min_rs is None else float(b_min_rs)
     if lo <= B_CRIT_RS or b_max_rs <= lo or n < 4:
         raise ValueError("need b_crit < b_min < b_max and n >= 4")
     b = np.exp(np.linspace(math.log(lo), math.log(float(b_max_rs)), int(n)))
     deflection = np.array([deflection_angle_rad(float(x)) for x in b])
-    # Magnification proxy from the Jacobian of the deflection map.
+    # Brightness proxy: deflection gradient, peak at the shadow
+    # edge (see docstring). Never the reciprocal.
     dtheta_db = np.gradient(deflection, b)
-    magnification = 1.0 / np.maximum(np.abs(dtheta_db), 1e-12)
+    magnification = np.abs(dtheta_db)
     magnification = magnification / magnification.max()
     return {"b_rs": b, "deflection_rad": deflection,
             "magnification": magnification}

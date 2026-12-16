@@ -248,6 +248,15 @@ def test_auroral_ovals_both_hemispheres_and_storm() -> None:
     assert np.linalg.norm(north, axis=1) == pytest.approx(1.03)
     assert np.allclose(north[0], north[-1])  # closed ring
     assert north[:, 2].mean() > 0.8 and south[:, 2].mean() < -0.8
+    # Both ovals ring opposite ends of ONE magnetic axis tilted
+    # +11 deg: north centre x > 0, south centre x < 0 (H7: the
+    # sign-flipped south tilt put the south oval 22 deg off pole).
+    assert north[:, 0].mean() > 0.05
+    assert south[:, 0].mean() < -0.05
+    # Oval centres are antipodal (nightside offset aside).
+    nc = north.mean(axis=0); sc = south.mean(axis=0)
+    cosang = float(nc @ sc / (np.linalg.norm(nc) * np.linalg.norm(sc)))
+    assert cosang < -0.99
     # Storm latitude is lower, so the oval ring is wider.
     quiet_lat = ms.auroral_oval_latitude_deg(ms.dynamic_pressure_npa(5, 400), 0)
     storm_lat = ms.auroral_oval_latitude_deg(ms.dynamic_pressure_npa(20, 800), -20)

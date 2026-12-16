@@ -1,6 +1,6 @@
 # Rig v6 Phase 6 P6.4 proof: TDE jet from an Earth night-sky anchor.
 # Sun-like donor, 1,000,000-solar-mass black hole: tidal radius
-# 100 solar radii, most-bound debris returns in 29 days, fallback
+# 100 solar radii, most-bound debris returns in 41 days, fallback
 # and jet power decay as t^-5/3 (sim_core.tidal_disruption).
 # Jet class reference: Swift J1644+57 (Bloom et al. 2011; Burrows
 # et al. 2011). The staged event is not that source.
@@ -17,13 +17,13 @@ packaging:
   is_news_peg: false
   script_contract: v6
   hero_object: star
-  hero_number: 29
+  hero_number: 41
   comparison: false
   hypothetical: true
   hypothetical_basis: >-
     Staged tidal disruption: Sun-like donor, million-solar-mass
     black hole, Swift J1644+57 class jet. The event is invented;
-    the tidal radius, 29-day fallback time and t^-5/3 decay are
+    the tidal radius, 41-day fallback time and t^-5/3 decay are
     computed, not fitted.
   time_compression:
     factor: 417600
@@ -35,7 +35,7 @@ packaging:
     tol: 0.5
   - label: Most-bound fallback time days
     truth_key: fallback_time_days
-    expected: 29.0
+    expected: 41.0
     tol: 0.2
   - label: Fallback decay exponent
     truth_key: fallback_exponent
@@ -48,6 +48,8 @@ packaging:
     truth_key: tidal_bound_fraction
     expected: 0.5
     tol: 0.05
+hook_opening:
+  mode: payoff_frame_zero
 timeline:
   kind: integrated_clock
   start_yr: 0.0
@@ -145,7 +147,7 @@ hud:
     u_end: 0.16
     headline:
     - "Hypothetical: star debris"
-    - returns in 29 days
+    - returns in 41 days
   - id: c2_beat
     preset: beat_card
     u_start: 0.21
@@ -176,18 +178,16 @@ hud:
     u_end: 0.98
     header: JET FADES AS t^-5/3
     rows:
-    - {label: "Fallback peak", value: "29 days"}
+    - {label: "Fallback peak", value: "41 days"}
     - {label: "Jet class", value: "Swift J1644+57"}
-    takeaway: DEBRIS RETURNS IN 29 DAYS
+    takeaway: DEBRIS RETURNS IN 41 DAYS
 score:
   style: pedal_drone_swell
   key: E_minor
   bpm: 64
   pulse_tick: true
-  sonification:
-    mode: orbital_true_pitch
-    gain_db_below_score: 8.0
-    pitch_transpose_octaves: 12
+  # No sonification stem: orbital/pulsar stem modes have no
+  # baked series producer yet, so this film does not claim one.
 look:
   surface_style: observatory_physical
   bg_hex: "#05070B"

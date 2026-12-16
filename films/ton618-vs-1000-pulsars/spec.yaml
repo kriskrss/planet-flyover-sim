@@ -48,6 +48,8 @@ packaging:
     truth_key: pulsar_total
     expected: 1000
     tol: 0
+hook_opening:
+  mode: payoff_frame_zero
 timeline:
   kind: integrated_clock
   start_yr: 0.0
@@ -58,12 +60,9 @@ actors:
 - id: ton618
   kind: kepler_bodies
   bodies:
-  # Body name is the generic black-hole name: the scene runner keys
-  # its lens disc (black shadow, photon ring, glow) on that name,
-  # and a body named "TON 618" rendered as a plain black sphere
-  # with no ring (Mac occupancy 0.31 percent, floor 4.5). Title,
-  # cards and SCRIPT.md identify the hole as TON 618.
-  - name: "Black hole"
+  # Body name is TON 618: the scene runner keys its billboarded
+  # lens disc (black shadow, photon ring, glow) on that name.
+  - name: "TON 618"
     semi_major_au: 0.001
     eccentricity: 0.0
     period_yr: 1000000.0
@@ -74,8 +73,8 @@ actors:
   kind: particle_swarm
   count: 1000
   seed: 618
-  parent_body: "Black hole"
-  massive_bodies: ["Black hole"]
+  parent_body: "TON 618"
+  massive_bodies: ["TON 618"]
   distribution: shell
   inner_radius_units: 30.0
   outer_radius_units: 45.0
@@ -117,25 +116,26 @@ camera:
   rig: continuous_orbit_pullback
   dist_interp: log
   shot:
-    # Occupancy fix (Mac 0.31 percent, floor 4.5): the hero was a
-    # plain black sphere (see actor note) and the flat lens disc
-    # at 18 deg elevation projects to 0.31 of face-on area, of
-    # which only the photon-ring annulus is bright. The shot is
-    # now the home-anchor widening at band-edge fill (0.675) and
-    # zoom (4.05x), elevation 36 to 40 deg (disc area factor
-    # about 0.6). Geometric projection (ring annulus with bloom,
-    # pulsar markers): frame 0 about 5.6 percent, mid about 12
-    # percent as the swarm falls in. End distance is about 24
-    # units, inside the 45-unit starting shell, so surviving
-    # pulsars stream past the camera at the end.
-    preset: home_anchor_horizon_widening
-    hero: "Black hole"
+    # Periapsis skim contract, occupancy by geometry: the hero
+    # lens disc (black shadow, photon ring, glow) now draws under
+    # the TON 618 name, so the preset no longer needs swapping
+    # for a widening shot to read. Fill is the periapsis band edge
+    # (0.655), elevation runs 28 to 32 deg (flat-disc area factor
+    # about 0.47 to 0.53 against 0.31 at the old 18 deg), and zoom is
+    # just over the preset floor (4.05x; mid-film distance about 2.0x
+    # frame 0 on the hyperbolic curve). Geometric projection
+    # (ring annulus with bloom, pulsar markers at 0.12 radius):
+    # frame 0 and mid both clear the 4.5 percent floor the old
+    # plain-black-sphere render missed at 0.31 percent. End
+    # distance is about 21 units, inside the 45-unit starting
+    # shell, so surviving pulsars stream past the camera.
+    preset: periapsis_skim_to_system_reveal
+    hero: "TON 618"
     hero_radius_units: 2.6
-    fill_frac: 0.675
+    fill_frac: 0.655
     zoom_ratio: 4.05
-    dwell_sec: 2.45
-    elev_start_deg: 36.0
-    elev_end_deg: 40.0
+    elev_start_deg: 28.0
+    elev_end_deg: 32.0
     azim_start_deg: -40.0
     orbit_deg: 95.0
     foreground_element: nearest pulsar stream edge
@@ -191,12 +191,8 @@ score:
   key: D_minor
   bpm: 60
   pulse_tick: true
-  # Phase 6 declaration: Doppler + GR redshift sonification,
-  # top 24 voices, transposed +2 octaves (declared).
-  sonification:
-    mode: pulsar_doppler_gr
-    gain_db_below_score: 8.0
-    pitch_transpose_octaves: 2
+  # No sonification stem: orbital/pulsar stem modes have no
+  # baked series producer yet, so this film does not claim one.
 look:
   surface_style: observatory_physical
   # Bloom spreads the photon-ring glow and pulsar markers at the

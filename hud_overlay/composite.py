@@ -962,13 +962,15 @@ def _load_phrases_for(spec: Any, args: Any) -> list:
 
 
 def _phrase_caption_layers(phrases: list, spec: Any, cards: list, t_sec: float,
-                           frame_idx: int, width: int, height: int) -> list:
+                           frame_idx: int, width: int, height: int,
+                           sparkline: Any = None,
+                           truth: dict | None = None) -> list:
     """Draw the active phrase pill, collision-solved against cards.
 
     Returns [] when no phrase is active or no clear slot exists (the
     phrase is dropped, never drawn over a card).
     """
-    from hud_overlay.five_cards import active_card, card_box
+    from hud_overlay.five_cards import active_card, resolved_card_box
     from hud_overlay.phrase_captions import active_phrase, place_caption
 
     if not phrases:
@@ -979,7 +981,11 @@ def _phrase_caption_layers(phrases: list, spec: Any, cards: list, t_sec: float,
     boxes = []
     card = active_card(cards, float(t_sec), float(spec.duration_sec))
     if card is not None:
-        boxes.append(card_box(card, {}, size=(width, height)))
+        card_index = next((i for i, c in enumerate(cards) if c is card),
+                          None)
+        boxes.append(resolved_card_box(
+            card, truth or {}, size=(width, height),
+            sparkline=sparkline, card_index=card_index))
     placed = place_caption(boxes, width=width, height=height)
     if placed is None:
         return []
@@ -1378,9 +1384,9 @@ def _localized_card_layer(card: dict, truth: dict, locale: str,
 def _composite_five_cards(args, spec) -> int:
     """Five-card sparse HUD path (Rig v3 Phase 1). Direct pipe, no PNGs."""
     from hud_overlay.five_cards import (
-        active_card, card_alpha, card_box, frame_truth, render_card_image,
-        render_labels_image, sparkline_layer, sparkline_reserved_height,
-        validate_card_truth,
+        active_card, card_alpha, frame_truth, render_card_image,
+        render_labels_image, resolved_card_box, sparkline_height_for_card,
+        sparkline_layer, validate_card_truth,
     )
 
     width, height = spec.resolution
@@ -1493,16 +1499,29 @@ def _composite_five_cards(args, spec) -> int:
         layers = []
         card = active_card(cards, t_sec, spec.duration_sec)
         card_idx = next((i for i, c in enumerate(cards) if c is card), None)
-        spark_h = (sparkline_reserved_height(spark_cfg, (width, height))
-                   if spark_cfg is not None and card_idx == spark_cfg["card_index"]
-                   else 0.0)
+        spark_h = sparkline_height_for_card(
+            spark_cfg, card_idx, (width, height))
         if show_labels or home_pin.get("enabled"):
             # Rig v6: pin placed first, dodging the active card box
             # (grown for the in-card sparkline when this is its host);
             # labels then dodge the pin. Zero label/pin overlaps.
-            avoid = [card_box(card, truth, size=(width, height),
-                              sparkline_height=spark_h)] \
-                if card is not None else None
+            avoid = [resolved_card_box(
+                card, truth, size=(width, height),
+                sparkline=spark_cfg, card_index=card_idx)] \
+                if card is not None else []
+            # Labels and the home pin also dodge the Lissajous
+            # inset panel while it is faded in (Gate B2 measures
+            # the same panel box).
+            if lissajous_cfg is not None and not card_locale:
+                from hud_overlay.lissajous import lissajous_panel_box
+                alpha_arr = truth_arrays.get(lissajous_cfg["alpha_key"])
+                if alpha_arr is not None and len(alpha_arr):
+                    idx = min(max(int(frame_idx), 0), len(alpha_arr) - 1)
+                    if float(alpha_arr[idx]) > 0.01:
+                        avoid.append(lissajous_panel_box(
+                            len(lissajous_cfg["curves"]),
+                            size=(width, height)))
+            avoid = avoid or None
             anchors_frame = anchors_frames[frame_idx] if frame_idx < len(anchors_frames) else None
             layers.append(render_labels_image(
                 anchors_frame, size=(width, height),
@@ -1542,8 +1561,9 @@ def _composite_five_cards(args, spec) -> int:
         # Phrase captions: narrated exceptions only (Rig v5). Silent
         # films never reach this branch.
         if phrases:
-            layers.extend(_phrase_caption_layers(phrases, spec, cards, t_sec,
-                                                 frame_idx, width, height))
+            layers.extend(_phrase_caption_layers(
+                phrases, spec, cards, t_sec, frame_idx, width, height,
+                sparkline=spark_cfg, truth=truth))
         return layers
 
     if args.preview:

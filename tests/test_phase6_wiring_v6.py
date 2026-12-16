@@ -611,6 +611,6 @@ def test_heavy_proofs_bake_and_a2(slug: str, tmp_path: Path) -> None:
         assert truth["tidal_breach_frame"] > 0
     if slug == "tde-jet-from-earth-night-sky":
         assert truth["fallback_time_days"] == pytest.approx(
-            29.0, abs=1.0)
+            41.0, abs=1.0)
         assert truth["tidal_bound_fraction"] == pytest.approx(
             0.5, abs=0.2)

@@ -12,8 +12,8 @@
 # tests/test_phase4_proofs_v6.py against the escape truth.
 #
 # Camera (D5): one continuous orbit, no picture in picture. The
-# shot starts on Uranus with the pulsar inbound, pushes in
-# through the encounter, and settles wider as Uranus leaves.
+# shot starts on Uranus with the pulsar inbound and pulls
+# back 8.5x in one move as Uranus leaves.
 # Clock: slow through the encounter (0.075 yr/s), then
 # faster for the departure (0.3625 yr/s), about 15.9 years total.
 schema_version: 3
@@ -109,32 +109,26 @@ camera:
   rig: continuous_orbit
   dist_interp: log
   motion_blur: false
-  # D5: single continuous orbit, no picture in picture.
-  # Occupancy fix (Mac frame 0 0.44 percent, thumbnail contrast 0):
-  # hero_radius_units was 1.4, but Uranus is drawn at radius 0.28
-  # with ring outer edge 2.15 x 0.28 = 0.602, so the camera sat
-  # 2.3x too far and the disc filled 0.12 of frame width. Hero
-  # radius is now the drawn ring extent. A reveal pullback cannot
-  # hold mid-film occupancy: every reveal preset has a zoom floor
-  # of 3.2x or more, which puts the mid-film disc plus ring at
-  # about 2.3 percent of frame area, and the periapsis curve only
-  # beats that with a late periapsis whose dip drives the camera
-  # inside the ring (Gate B0 clipping). The shot is therefore the
-  # oblique orbit: push in through the encounter, settle at 0.54
-  # fill for the departure cards. The orbit faces the lit side:
-  # baked sun azimuth is about -123 deg at frame 0 and -92 deg at
-  # mid-film, camera azimuth -145 to -90 over the first half.
-  # Geometric projection (disc, ring, trails, neighbours): frame
-  # 0 about 6.2 percent, mid about 11 percent; frame 0 bright
-  # disc is over 2 percent of frame, so thumbnail contrast
-  # clears 0.15.
+  # D5: single continuous 8.5x pullback, no picture in picture.
+  # Hero radius is the drawn ring extent (disc 0.28, ring outer
+  # edge 2.15 x 0.28 = 0.602), not 1.4: the old radius sat the
+  # camera 2.3x too far and frame 0 measured 0.44 percent
+  # occupancy on the Mac. Fill is the preset band edge (0.675) and
+  # the orbit faces the lit side (baked sun azimuth about -123
+  # deg at frame 0, -92 deg mid-film; camera azimuth -145 to -35,
+  # so mid-film looks at the lit face). Occupancy is NOT bought
+  # with ambient fill or a smaller zoom: at 8.5x the mid-film
+  # camera is 3.6x farther than frame 0 and the hero disc is
+  # about 0.35 percent of frame area by geometry, under the 4.5
+  # percent hero-disc floor, so the floor is waived by name in
+  # look.occupancy_waiver_reason and counted by the gate.
   shot:
-    preset: oblique_cutaway_orbit
+    preset: home_anchor_horizon_widening
     hero: Uranus
     secondary: Pulsar
     hero_radius_units: 0.602
     fill_frac: 0.675
-    zoom_ratio: 1.65
+    zoom_ratio: 8.5
     elev_start_deg: 24.0
     elev_end_deg: 32.0
     azim_start_deg: -145.0
@@ -209,10 +203,16 @@ hud:
     takeaway: HYPOTHETICAL · NO PULSAR IS COMING
 look:
   surface_style: observatory_physical
-  # Ambient fill lifts the Uranus night side over the luma floor
-  # (earthshine-style fill, terminator still reads) and bloom
-  # spreads the ring/atmosphere glow at the widened framing.
-  ambient_emission: 0.06
+  # House ambient 0.01 (schema default): occupancy is not bought
+  # by lifting the night side over the luma floor. Bloom spreads
+  # the ring/atmosphere glow at the widened framing.
+  occupancy_waiver_reason: >-
+    8.5x home-anchor pullback reveal; mid-film camera 3.6x farther
+    than frame 0 puts the Uranus disc at about 0.35 percent of
+    frame area by geometry, under the 4.5 percent hero-disc
+    occupancy floor. Frame 0 fill is the preset band edge and the
+    orbit faces the lit side; the floor is waived, not gamed with
+    ambient fill or a smaller zoom.
   bloom_core_threshold: 0.3
   bloom_core_strength: 0.9
   bloom_halo_threshold: 0.4

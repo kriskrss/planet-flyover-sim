@@ -61,15 +61,26 @@ def energy_spread(g: float, bh_mass: float, donor_radius: float,
 
 def most_bound_return_time(g: float, bh_mass: float,
                            delta_eps: float) -> float:
-    """Return time of the most-bound debris, t_fb = pi G M / (2 Delta_eps^1.5).
+    """Return time of the most-bound debris (full orbital period).
 
-    This is the natural t_0 for the fallback curve: the most-bound
-    material has semi-major axis G M / (2 Delta_eps) and comes back
-    after half its orbital period.
+    The most-bound material has specific energy -Delta_eps and
+    semi-major axis a = G M / (2 Delta_eps). It is disrupted at
+    pericenter and returns to pericenter one full period later
+    (Rees 1988; Phinney 1989):
+
+        t_fb = 2 pi sqrt(a^3 / (G M))
+             = (pi / sqrt(2)) * G M / Delta_eps^1.5
+
+    The sqrt(2) comes from a^1.5 with a = G M / (2 Delta_eps):
+    (2 Delta_eps)^1.5 = 2 sqrt(2) Delta_eps^1.5. Dropping it
+    understates t_fb by sqrt(2) (29 d instead of 41 d for a
+    Sun-like donor and a 1e6 Msun hole). This t_fb is the natural
+    t_0 for the fallback curve.
     """
     if min(g, bh_mass, delta_eps) <= 0:
         raise ValueError("most_bound_return_time inputs must be positive")
-    return float(math.pi * g * bh_mass / (2.0 * delta_eps ** 1.5))
+    return float(math.pi / math.sqrt(2.0) * g * bh_mass
+                 / delta_eps ** 1.5)
 
 
 @dataclass(frozen=True)

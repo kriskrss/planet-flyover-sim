@@ -14,15 +14,21 @@ donor would split about half and half; this one does not.
 Base rate (truth rule T6.4): the committed ensemble ledger beside
 the spec (ensemble_ledger.json, sim_core.ensemble, seeds 6100 to
 6345) ran 246 seeded random starts at 1PN order. Outcomes: 20
-white-dwarf tidal disruptions, 149 white-dwarf ejections, 7
-neutron-star ejections, 70 hierarchical survivals, 0 direct
-plunges. The film shows seed 6103. Its outcome is unchanged under
+white-dwarf tidal disruptions, 136 white-dwarf ejections, 0
+neutron-star ejections, 90 hierarchical survivals, 0 direct
+plunges. An ejection counts only when the body is outside the
+start radius, moving outward, and unbound from the remaining
+pair (specific energy at or above zero); bound excursions that
+end outside the start radius count as survivals. The film shows seed 6103. Its outcome is unchanged under
 plus and minus 1e-11 initial-velocity jitter, so the claim does not
 depend on platform rounding. 20 in 246 random starts is the number
 on screen. This trajectory is selected, not typical.
 
-Physics disclosure: pairwise truncated 1PN accelerations, no 2.5PN
-gravitational-wave damping in this film. The declared stream
+Physics disclosure: pairwise truncated 1PN accelerations split
+between each pair so linear momentum is conserved, integrated
+with adaptive RK4 (close passages substepped); the film bake of
+the selected seed runs the same integrator and physics as the
+ledger. No 2.5PN gravitational-wave damping in this film. The declared stream
 spawns at the tidal-radius crossing, seed 6103, with the frozen-in
 energy spread, and is absent before that crossing. The bound
 debris return rate follows t^-5/3; that exponent describes the
@@ -33,12 +39,6 @@ in the truth record, and readouts show true values.
 Particle ensembles in this film are seeded simulations (seed
 declared in the film's spec); individual particle paths are not
 observations.
-
-Sonification: orbital gravitational-wave pitch f_GW = Omega/pi,
-transposed up 9 octaves (512x) because the true pitch peaks near
-0.16 Hz at breach. Transposed, it reaches about 81 Hz. The
-transpose is declared here and in the spec; it is not true pitch
-at this separation.
 
 Time runs 508.3 times faster than real time.
 

@@ -41,8 +41,10 @@ TRUE_PEAK_CEILING_DBTP = -1.2
 DEFAULT_FPS = 30
 # Dark-space master encode, mirroring hud_overlay.composite
 # MASTER_CRF / X264_PARAMS without importing the compositor.
-MASTER_CRF = 16
-X264_PARAMS = "aq-mode=3:aq-strength=0.90:psy-rd=1.5,0.15"
+# Keep in sync: crf 15 + aq-strength 1.00 (Dec 16, 2026 Mach
+# banding contract); a test pins equality with composite.
+MASTER_CRF = 15
+X264_PARAMS = "aq-mode=3:aq-strength=1.00:psy-rd=1.5,0.15"
 _ASPECT_SIZE = {"9:16": (1080, 1920), "16:9": (1920, 1080)}
 
 
@@ -128,10 +130,14 @@ def render_bridge_card(next_slug: str, next_title: str = "",
 
     Rendered with hud_overlay/five_cards so a compilation bridge has
     the same pill, palette, and safe zone as a single film's cards.
-    Returns a PIL RGBA image at size. The transparent surround reads
-    as black in the execute concat, so the bridge is a dark chapter
-    card with the pill on it.
+    Returns an opaque PIL RGB image at size: the card layer is
+    alpha-composited onto black here, because the execute concat
+    encodes yuv420p and an RGBA still would drop alpha without
+    compositing (semi-transparent pill pixels would encode at
+    their unpremultiplied RGB, brighter than drawn).
     """
+    from PIL import Image
+
     from hud_overlay.five_cards import render_card_image
 
     title = (next_title or next_slug).strip()
@@ -141,7 +147,10 @@ def render_bridge_card(next_slug: str, next_title: str = "",
         "rows": [{"label": "Up next", "value": next_slug}],
         "u_start": 0.0, "u_end": 1.0,
     }
-    return render_card_image(card, {}, size=size)
+    layer = render_card_image(card, {}, size=size)
+    background = Image.new("RGB", size, (0, 0, 0))
+    background.paste(layer, (0, 0), layer)
+    return background
 
 
 def write_bridge_cards(plan: dict, out_dir: str | Path) -> list[str]:
@@ -156,7 +165,7 @@ def write_bridge_cards(plan: dict, out_dir: str | Path) -> list[str]:
         img = render_bridge_card(seg["next_slug"],
                                  seg.get("next_title") or "", size=size)
         path = out / f"bridge_to_{seg['next_slug']}.png"
-        img.convert("RGBA").save(path)
+        img.convert("RGB").save(path)
         seg["card_path"] = str(path)
         written.append(str(path))
     return written

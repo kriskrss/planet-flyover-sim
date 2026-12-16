@@ -103,6 +103,12 @@ def test_deflection_and_einstein_halo_lookup():
     assert np.all(np.diff(lookup["deflection_rad"]) < 0)
     assert lookup["magnification"].max() == pytest.approx(1.0)
     assert np.all(np.isfinite(lookup["magnification"]))
+    # Brightness peaks at the shadow edge and falls outward (C4:
+    # the reciprocal Jacobian peaked at the outer cutoff).
+    mag = lookup["magnification"]
+    assert mag[0] == pytest.approx(1.0)
+    assert mag[-1] < 0.05
+    assert np.all(np.diff(mag) < 0)
 
 
 def test_deflection_is_continuous_across_the_blend():

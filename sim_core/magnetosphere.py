@@ -220,7 +220,15 @@ def auroral_oval_points(
         math.cos(lat) * np.sin(ang),
         np.full_like(ang, sign * math.sin(lat)),
     ])
-    ring = _rotate_y(ring, sign * float(tilt_deg))
+    # Both ovals tilt by the SAME +tilt_deg: they ring opposite
+    # ends of one magnetic axis. dipole_loop_points tilts by
+    # +tilt_deg, putting the north magnetic pole at
+    # (+sin(tilt), 0, cos(tilt)) and the south pole at
+    # (-sin(tilt), 0, -cos(tilt)). Multiplying the tilt by the
+    # hemisphere sign rotated the south oval to
+    # (+sin(tilt), 0, -cos(tilt)), 2*tilt (22 deg) away from the
+    # south magnetic pole and the dipole footpoints.
+    ring = _rotate_y(ring, float(tilt_deg))
     ring[:, 0] -= float(nightside_offset_re)
     ring /= np.linalg.norm(ring, axis=1, keepdims=True)
     return ring * float(radius_re)

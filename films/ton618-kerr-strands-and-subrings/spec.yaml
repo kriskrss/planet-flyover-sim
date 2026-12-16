@@ -7,16 +7,10 @@
 # plays across 51 s: speedup 260,281x, computed in sim_core.kerr,
 # disclosed on Card 2 and in SCRIPT.md (truth rule T6.2). The 23.1x
 # subring ratio is the non-spinning baseline (T6.3).
-# Phase 6 look declarations ride in look.phase6_* until the runner
-# wiring lands; morphology.build_black_hole consumes them.
-# Honest actor state: the actor below is a scale_journey ladder.
-# It draws the black_holes ladder rungs in sequence. It does not
-# draw the MRI strands, lensing halo, geodesic rays or subrings.
-# The scene_runner ladder path passes only jets/dust kwargs to
-# morphology.build_black_hole today. The phase6_* declarations are
-# the wiring contract for that builder, not a claim that the
-# current ladder render shows strands. Frame 0 skim staging above
-# is the intended shot once that wiring lands.
+# The runner passes the phase6_* declarations to
+# morphology.build_black_hole for the TON 618 rung, which is
+# ghost-visible from frame 0; strand shells spin one ISCO
+# revolution across the film via the per-frame hook.
 schema_version: 3
 slug: ton618-kerr-strands-and-subrings
 template: composable
@@ -74,9 +68,7 @@ timeline:
   - { t_sec: 0.0, rate_yr_per_sec: 0.00824, label: SIM TIME }
   - { t_sec: 51.0, rate_yr_per_sec: 0.00824, label: SIM TIME }
 actors:
-# Ladder carrier only. Strands and subrings live in the look
-# phase6_* declarations below until runner wiring passes them to
-# morphology.build_black_hole for the TON 618 rung.
+# Ladder carrier; strands/subrings draw on the TON 618 rung.
 - id: ladder
   kind: scale_journey
   ladder: black_holes
@@ -93,10 +85,8 @@ camera:
   shot:
     preset: periapsis_skim_to_system_reveal
     hero: origin
-    # Resolved secondary anchor for Gate B0: the opening ladder
-    # rung, ghost-visible all film at its drawn radius (1.5 units).
-    # TON 618 itself enters at u 0.58 as the engulf reveal.
-    secondary: Gaia BH2
+    # TON 618 is ghost-visible from frame 0 (Phase 6 target rung).
+    secondary: TON 618
     hero_radius_units: 2.598
     fill_frac: 0.58
     zoom_ratio: 5.2
@@ -173,17 +163,13 @@ look:
   - TON 618
   black_hole_jets_citation: 'TON 618: Shemmer et al. 2004, ApJ 614, L81; Ge et al. 2019, ApJ 871, 144.'
   # Rig v6 Phase 6 declarations (P6.3), consumed by
-  # morphology.build_black_hole once runner wiring lands.
+  # morphology.build_black_hole on the TON 618 rung.
   phase6_disc_strands: mri_filaments
   phase6_spin_a_star: 0.6
   phase6_spin_status: assumed_model
   phase6_lensing_halo: true
   phase6_geodesic_orders: [0, 1, 2, 3]
   phase6_subring_orders_declared: 6
-  phase6_field_width_start_rs: 24.0
-  phase6_field_width_end_rs: 5.6
-  phase6_wiring_status: declared_not_wired
-  phase6_drawn_by_current_actor: false
   phase6_builder: morphology.build_black_hole
   bg_hex: '#05070B'
   # Dark halo gradient banded at house +-4 white dither

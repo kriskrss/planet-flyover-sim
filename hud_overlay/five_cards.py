@@ -641,6 +641,64 @@ def sparkline_reserved_height(sparkline: dict,
     return sparkline_height_px(sparkline, size) + 30 * scale
 
 
+def normalize_sparkline(sparkline: Any) -> dict | None:
+    """Sparkline declaration as a plain dict (schema model or dict)."""
+    if sparkline is None:
+        return None
+    if isinstance(sparkline, dict):
+        return dict(sparkline)
+    if hasattr(sparkline, "model_dump"):
+        return dict(sparkline.model_dump())
+    return {name: getattr(sparkline, name)
+            for name in ("truth_key", "card_index", "height_px",
+                         "show_axis")
+            if getattr(sparkline, name, None) is not None}
+
+
+def sparkline_height_for_card(sparkline: Any, card_index: int | None,
+                              size: tuple[int, int] = (1080, 1920),
+                              ) -> float:
+    """Reserved sparkline height for one card, 0 for non-host cards.
+
+    Single source for the host-card growth: composite render, Gate
+    B2 card resolution, the pixel gate and visual craft all ask
+    here, so a box measured by a gate is the box render draws.
+    A sparkline with no card_index hosts no card here; composite
+    validation rejects that declaration before rendering.
+    """
+    cfg = normalize_sparkline(sparkline)
+    if not cfg or card_index is None:
+        return 0.0
+    host = cfg.get("card_index")
+    if host is None or int(host) != int(card_index):
+        return 0.0
+    return sparkline_reserved_height(cfg, size)
+
+
+def resolved_card_box(card: dict, truth: dict | None = None,
+                      size: tuple[int, int] = (1080, 1920),
+                      sparkline: Any = None,
+                      card_index: int | None = None,
+                      ) -> tuple[float, float, float, float]:
+    """The card box render draws, sparkline growth and counter included.
+
+    Counter truth may be missing from a summary (live array key);
+    a placeholder keeps the geometry identical to render, which
+    grows the hook card 78px when a counter is declared. Gates
+    that measure or exclude card boxes use this, never a bare
+    card_box call that drops the sparkline reserve.
+    """
+    card_truth = dict(truth or {})
+    for key in ("counter_key", "truth_key", "counter_unit_key"):
+        name = card.get(key)
+        if name and name not in card_truth:
+            card_truth[name] = 0
+    return card_box(
+        card, card_truth, size=size,
+        sparkline_height=sparkline_height_for_card(
+            sparkline, card_index, size))
+
+
 def _array_for_key(arrays: dict, key: str):
     values = (arrays or {}).get(key)
     if values is None and "." in key:

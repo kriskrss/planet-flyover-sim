@@ -1,0 +1,50 @@
+"""Composable coverage list (Rig v5 Phase 5).
+
+Every actor kind the composable bake and scene runner support, with
+the film types it can carry. A new topic that fits this list is built
+as spec plus pinned data only, with no new sim_core module and no new
+Blender template. The bespoke budget test keeps this list honest:
+every kind named here must exist in the bake, and vice versa.
+"""
+from __future__ import annotations
+
+# kind -> film types it can carry without new code.
+COVERAGE: dict[str, list[str]] = {
+    "ephemeris_bodies": ["planet flybys", "moon tours", "sky events"],
+    "kepler_bodies": ["asteroid flybys", "comet returns", "exoplanet transits"],
+    "nbody_group": ["resonant chains", "binary systems", "moon systems"],
+    "particle_swarm": ["rings", "belts", "debris and coma clouds"],
+    "star_field_6d": ["stellar neighbourhood", "hypervelocity stars"],
+    "potential_sheet": ["gravity wells", "escape speed comparisons"],
+    "reference_geometry": ["hill spheres", "roche lobes", "reference circles"],
+    "body_vectors": ["spin poles", "velocity and subsolar markers"],
+    "trajectory_bodies": ["news pegs", "probe trajectories", "visitor flybys"],
+    "curve_cloud": ["orbit families", "data curves", "ring sets"],
+    "fov_frame": ["telescope image features"],
+    "cosmic_structure": ["cosmic zoom", "heliosphere", "local group", "cosmic web"],
+    "scale_journey": ["size ladders", "mass ladders", "distance ladders"],
+    "interior": ["interior cutaways", "ocean worlds"],
+    "eclipse": ["eclipse tracks", "transit shadows"],
+    "magnetosphere": ["solar storms", "aurora features"],
+}
+
+# Shared engine modules: not per-film bespoke code. Everything else
+# in sim_core/ counts against the bespoke budget (Rig v5 Phase 5).
+SHARED_ENGINE = {
+    "__init__", "bake", "catalogues", "composable_bake", "constants",
+    "coverage", "curve_cloud", "eclipse", "frames", "integrators",
+    "interior", "loop_solver", "magnetosphere", "mission_segments",
+    "multiscale", "scale_journey", "scale_maps", "scene_package",
+    "series_merge", "sky_dome", "spec_schema", "stellar_color",
+    "tidal", "time_curves", "trajectory", "truth_keys", "variants",
+    "cosmic_structures", "particles", "orientation",
+}
+
+
+def bespoke_modules(sim_core_dir) -> list[str]:
+    """Per-film sim_core modules: files outside the shared engine."""
+    from pathlib import Path
+
+    return sorted(
+        p.stem for p in Path(sim_core_dir).glob("*.py")
+        if p.stem not in SHARED_ENGINE)

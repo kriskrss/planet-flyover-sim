@@ -131,6 +131,9 @@ verify-bh:
 gc:
 	$(UV) run python -m tools.scratch_gc $(if $(APPLY),--apply,)
 
+migrate-v3:
+	$(UV) run python tools/migrate_to_v3.py $(SPEC)
+
 animatic:
 	$(UV) run python -m tools.animatic films/$(SLUG)/spec.yaml --out films/$(SLUG)/out
 

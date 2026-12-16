@@ -1,0 +1,115 @@
+schema_version: 3
+slug: peg-visitor-data-only
+template: composable
+mode: silent_sim
+duration_sec: 45.0
+fps: 30
+resolution:
+- 1080
+- 1920
+packaging:
+  title: A Visitor From Deep Space Swings Past
+  topic_class: data_only_archetype
+  is_news_peg: true
+  series_id: space_this_week
+  claims:
+  - label: Visitor final distance about 1.66 AU
+    truth_key: visitor_dist_au
+    expected: 1.6561942174251252
+    tol: 0.01
+hook_opening:
+  mode: payoff_frame_zero
+  trail_preroll_yr: 1.0
+loop:
+  seamless: false
+series_id: space_this_week
+timeline:
+  kind: calendar_utc
+  start_yr: 2023.0
+  start_utc: '2023-01-01T00:00:00'
+  end_utc: '2023-12-31T00:00:00'
+  label: '2023'
+actors:
+- id: visit
+  kind: trajectory_bodies
+  trails: true
+  bodies:
+  - name: Visitor
+    pinned_path: horizons_pinned/peg-visitor.json
+    radius_units: 0.25
+    color_hex: '#FFD166'
+scale_map:
+  scheme: scale_journey_v1
+  inner_scale: 3.0
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  keyframes:
+  - t_sec: 0.0
+    target: origin
+    dist: 30.0
+    elev_deg: 20.0
+    azim_deg: -40.0
+  - t_sec: 22.5
+    target: origin
+    dist: 36.0
+    elev_deg: 14.0
+    azim_deg: 0.0
+  - t_sec: 45.0
+    target: origin
+    dist: 32.0
+    elev_deg: 24.0
+    azim_deg: 40.0
+hud:
+  format: five_cards_v1
+  max_visible_labels: 4
+  min_card_gap_sec: 1.8
+  cards:
+  - id: c1_hook
+    preset: hook_payoff_card
+    u_start: 0.0
+    u_end: 0.16
+    headline:
+    - Something from far away
+    - is falling through our system
+  - id: c2_beat
+    preset: beat_card
+    u_start: 0.21
+    u_end: 0.36
+    header: INBOUND
+    rows:
+    - label: Visitor AU
+      truth_key: visitor_dist_au
+      fmt: '{:.2f}'
+  - id: c3_beat
+    preset: beat_card
+    u_start: 0.41
+    u_end: 0.56
+    header: CLOSEST
+    rows:
+    - label: Path
+      value: pinned states
+  - id: c4_beat
+    preset: beat_card
+    u_start: 0.61
+    u_end: 0.76
+    header: OUTBOUND
+    rows:
+    - label: States
+      value: jd table
+  - id: c5_ref
+    preset: reference_end_card
+    u_start: 0.82
+    u_end: 0.98
+    header: VISITOR PEG
+    rows:
+    - label: Final AU
+      truth_key: visitor_dist_au
+      fmt: '{:.2f}'
+    takeaway: 'DATA ONLY: PINNED TABLE PLUS SPEC'
+score:
+  style: pedal_drone_swell
+  loop_turnaround: true
+look:
+  surface_style: observatory_physical
+  bg_hex: '#05070B'

@@ -72,7 +72,7 @@ def test_real_glyph_counter_is_a_hole(font_names, char):
     font = _find_font(*font_names)
     if font is None:
         pytest.skip("no Noto Indic font on this machine")
-    from fontTools.ttLib import TTFont
+    TTFont = pytest.importorskip('fontTools.ttLib').TTFont
 
     from hud_overlay.indic_render import (
         _glyph_polygons, polygon_signed_area, rasterize_contours_mask)
@@ -94,7 +94,7 @@ def test_composite_glyph_components_resolve():
     font = _find_font("NotoSansTelugu.ttf", "NotoSansTelugu-Regular.ttf")
     if font is None:
         pytest.skip("no Noto Telugu font on this machine")
-    from fontTools.ttLib import TTFont
+    TTFont = pytest.importorskip('fontTools.ttLib').TTFont
 
     from hud_overlay.indic_render import _glyph_polygons
 

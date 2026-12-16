@@ -301,7 +301,8 @@ def test_nbody_group_bake_records_escape_truth(tmp_path) -> None:
             ],
         },
         "hud": {"mode": "minimal_readout"},
-        "packaging": {"hypothetical": True},
+        "packaging": {"hypothetical": True,
+                      "hypothetical_basis": "invented flyby, typical pulsar mass"},
     }
     spec_path = tmp_path / "spec.yaml"
     spec_path.write_text(yaml.safe_dump(spec_dict), encoding="utf-8")

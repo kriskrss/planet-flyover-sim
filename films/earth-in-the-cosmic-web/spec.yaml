@@ -22,7 +22,7 @@ packaging:
     tol: 0.1
 hook_opening:
   mode: payoff_frame_zero
-  trail_preroll_yr: 1.0
+  trail_preroll_yr: 2.5
 loop:
   seamless: false
 series_id: cosmic_address

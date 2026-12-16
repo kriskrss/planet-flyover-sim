@@ -264,6 +264,20 @@ def build_hook_report(spec_path: Path, out_dir: Path,
                     if np.any(z_t > 0):
                         trail_span = _span_frac(uv_t[z_t > 0], width, height)
 
+    # Camera motion counts: orbiting a concentric subject moves its
+    # surface even when the centre anchor is static.
+    if poses and len(poses) > int(round(fps)):
+        idx1 = min(int(round(fps)), len(poses) - 1)
+        c0 = np.array(poses[0].get("cam_pos") or poses[0].get("position") or [0, 0, 0], dtype=np.float64)
+        c1 = np.array(poses[idx1].get("cam_pos") or poses[idx1].get("position") or [0, 0, 0], dtype=np.float64)
+        n0, n1 = np.linalg.norm(c0), np.linalg.norm(c1)
+        if n0 > 0 and n1 > 0 and idx1 >= 1:
+            cosang = float(np.clip(np.dot(c0, c1) / (n0 * n1), -1.0, 1.0))
+            ang = math.acos(cosang)
+            focal_px = (width * 0.5) / max(tan_hx, 1e-9)
+            cam_motion = ang * focal_px / (idx1 / fps)
+            motion = max(motion or 0.0, cam_motion)
+
     # Card 1 alpha and counter from spec cards plus truth summary.
     cards = [c.model_dump() for c in (spec.hud.cards or [])]
     card1_alpha: float | None = None

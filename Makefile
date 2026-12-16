@@ -123,3 +123,15 @@ verify-bh:
 	@BH=$$($(UV) run python -c "from sim_core.spec_schema import load_spec; s=load_spec('$(SPEC)'); print(1 if any(getattr(a,'kind','')=='scale_journey' and getattr(a,'ladder','')=='black_holes' for a in s.actors) else 0)"); \
 	if [ "$$BH" = "1" ]; then $(UV) run python -m verify.verify_bh_shadow; \
 	else echo "BH verifier skip: not a black-hole ladder spec"; fi
+
+gc:
+	$(UV) run python -m tools.scratch_gc $(if $(APPLY),--apply,)
+
+animatic:
+	$(UV) run python -m tools.animatic films/$(SLUG)/spec.yaml --out films/$(SLUG)/out
+
+gate-record:
+	$(UV) run python -m tools.gate_record films/$(SLUG)/spec.yaml --out films/$(SLUG)/out
+
+verify-pixels:
+	$(UV) run python -m verify.verify_pixel_gate films/$(SLUG)/out/master.mp4 --spec films/$(SLUG)/spec.yaml

@@ -1,0 +1,47 @@
+# Franchise base: Inside Worlds. One interior mechanism per film.
+series_id: inside_worlds
+schema_version: 3
+duration_sec: 48.0
+variants: [30.0, 48.0]
+fps: 30
+resolution: [1080, 1920]
+mode: silent_sim
+
+packaging:
+  topic_class: planetary_interior
+  is_news_peg: false
+
+hook_opening:
+  mode: payoff_frame_zero
+loop:
+  seamless: false
+
+look:
+  palette: observatory_dark
+  background: "#05070B"
+  home_pin_color: "#FFD27D"
+  trail_color: "#4CC9F0"
+
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  motion_blur: false
+
+hud:
+  format: five_cards_v1
+  max_visible_labels: 5
+  min_card_gap_sec: 1.5
+  home_pin: { enabled: false }
+  card_timing:
+    - { id: c1_hook, preset: hook_payoff_card, u_start: 0.00, u_end: 0.16 }
+    - { id: c2_beat, preset: beat_card, u_start: 0.20, u_end: 0.35 }
+    - { id: c3_beat, preset: beat_card, u_start: 0.40, u_end: 0.56 }
+    - { id: c4_beat, preset: beat_card, u_start: 0.62, u_end: 0.78 }
+    - { id: c5_ref, preset: reference_end_card, u_start: 0.82, u_end: 0.98 }
+  card5_footer_pattern: "INSIDE WORLDS · {episode}"
+
+interior:
+  wedge_deg: 105
+  open_u: [0.10, 0.26]
+  visual_amplification: 1.0
+  amplification_disclosure_required: true

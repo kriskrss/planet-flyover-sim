@@ -1,0 +1,132 @@
+schema_version: 3
+slug: star-types-ladder
+template: composable
+mode: silent_sim
+duration_sec: 54.0
+fps: 30
+resolution:
+- 1080
+- 1920
+variants:
+- 30.0
+- 54.0
+packaging:
+  title: This Star Is 136 Million Times Wider
+  topic_class: superlative_scale
+  is_news_peg: false
+  series_id: scale_journey
+  claims:
+  - label: Crab Pulsar radius about 11 km
+    truth_key: stars_first_rung_size
+    expected: 11.0
+    tol: 1.0
+  - label: Stephenson 2-18 radius about 1.5 billion km
+    truth_key: stars_last_rung_size
+    expected: 1495755000.0
+    tol: 1000000.0
+  - label: Star size ratio
+    truth_key: stars_size_ratio
+    expected: 136000000.0
+    tol: 1000000.0
+hook_opening:
+  mode: payoff_frame_zero
+  trail_preroll_yr: 1.0
+loop:
+  seamless: false
+series_id: scale_journey
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+  - t_sec: 0.0
+    rate_yr_per_sec: 0.05
+    label: SIM TIME
+  - t_sec: 54.0
+    rate_yr_per_sec: 0.05
+    label: SIM TIME
+actors:
+- id: ladder
+  kind: scale_journey
+  ladder: stars
+  home_reference: Sun
+scale_map:
+  scheme: scale_journey_v1
+  inner_scale: 3.0
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  keyframes:
+  - t_sec: 0.0
+    target: origin
+    dist: 30.0
+    elev_deg: 20.0
+    azim_deg: -40.0
+  - t_sec: 27.0
+    target: origin
+    dist: 36.0
+    elev_deg: 14.0
+    azim_deg: 0.0
+  - t_sec: 54.0
+    target: origin
+    dist: 32.0
+    elev_deg: 24.0
+    azim_deg: 40.0
+hud:
+  format: five_cards_v1
+  max_visible_labels: 4
+  min_card_gap_sec: 1.8
+  home_pin:
+    enabled: true
+    target: sun
+    label: YOU ARE HERE
+  cards:
+  - id: c1_hook
+    preset: hook_payoff_card
+    u_start: 0.0
+    u_end: 0.16
+    headline:
+    - The smallest star here is 22 kilometres wide
+    - The largest would swallow Saturn orbit
+  - id: c2_beat
+    preset: beat_card
+    u_start: 0.21
+    u_end: 0.36
+    header: CRAB PULSAR
+    rows:
+    - label: Width
+      value: about 22 km wide
+  - id: c3_beat
+    preset: beat_card
+    u_start: 0.41000000000000003
+    u_end: 0.56
+    header: SUN
+    rows:
+    - label: Width
+      value: 1.39 million km wide
+  - id: c4_beat
+    preset: beat_card
+    u_start: 0.61
+    u_end: 0.76
+    header: STEPHENSON 2-18
+    rows:
+    - label: Width
+      value: about 3 billion km
+  - id: c5_ref
+    preset: reference_end_card
+    u_start: 0.82
+    u_end: 0.98
+    header: STAR SIZES
+    rows:
+    - label: Crab Pulsar
+      value: about 22 km wide
+    - label: Sun
+      value: 1.39 million km wide
+    - label: Stephenson 2-18
+      value: about 3 billion km
+    takeaway: SCALE JOURNEY · STARS
+score:
+  style: pedal_drone_swell
+  loop_turnaround: true
+look:
+  surface_style: observatory_physical
+  bg_hex: '#05070B'

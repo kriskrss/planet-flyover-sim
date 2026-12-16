@@ -25,7 +25,7 @@ from typing import Any, Sequence
 
 import numpy as np
 
-from sim_core.cosmic_structures import get_structure, local_group_galaxies
+from blender_kit.cosmic_data import get_structure, local_group_galaxies
 
 # Observatory Dark adjacent hues for cosmic structures.
 HELIO_CYAN = "#4CC9F0"

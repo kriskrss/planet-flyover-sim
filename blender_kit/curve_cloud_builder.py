@@ -22,7 +22,7 @@ from typing import Any, Sequence
 
 import numpy as np
 
-from sim_core.curve_cloud import fov_frame_deg, validate_fov_frame
+from blender_kit.curve_math import curve_cloud_polylines, fov_frame_deg, validate_fov_frame  # noqa: F401
 
 
 def _bpy():

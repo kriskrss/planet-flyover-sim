@@ -80,6 +80,10 @@ def _apply_pixel_depth(path, duration, samples, metrics, errors, warnings,
         errors.append(f"banding {depth['banding']:.4f} above ceiling {mb}")
     if preview_path and depth.get("ssim") is not None and depth["ssim"] < ms:
         errors.append(f"SSIM {depth['ssim']:.3f} below floor {ms}")
+    if not preview_path:
+        warnings.append(
+            "SSIM not run: no preview_comp frame; run make preview "
+            "before build for the SSIM depth check")
     if preview_path and depth.get("ssim") is None:
         errors.append(
             "SSIM unavailable: preview frame not comparable "
@@ -244,14 +248,30 @@ def main(argv=None) -> int:
         comp_dir = out_dir / "preview_comp"
         if comp_dir.is_dir():
             frames = sorted(comp_dir.glob("frame_*.png"))
+            report_path = comp_dir / "preview_report.json"
+            if report_path.exists():
+                try:
+                    stale = json.loads(
+                        report_path.read_text()).get("stale")
+                except (OSError, json.JSONDecodeError):
+                    stale = True
+                if stale:
+                    frames = []  # stale preview must not feed SSIM
             if frames:
                 if duration and fps:
                     want = int(round(duration * fps * 0.5))
-                    preview = min(
+                    cand = min(
                         frames,
                         key=lambda q: abs(
                             int(q.stem.split("_")[-1]) - want)
                         if q.stem.split("_")[-1].isdigit() else 10 ** 9)
+                    # Cap: nearest preview frame must sit near the
+                    # master mid frame, else it is another cut.
+                    cand_idx = cand.stem.split("_")[-1]
+                    if cand_idx.isdigit() and abs(
+                            int(cand_idx) - want) <= max(
+                                30, int(duration * fps * 0.1)):
+                        preview = cand
                 else:
                     preview = frames[len(frames) // 2]
     report = verify_pixels(args.master, expect_duration_sec=duration,

@@ -665,6 +665,9 @@ def bake_composable_film(
             for idx, b_name in enumerate(k_names):
                 _register_body_anchor(anchor_map, vel_map, b_name, scene_xyz[:, idx, :])
                 phys_pos_map[b_name.lower()] = k_pos_au[:, idx, :]
+                # Kepler element frame depends on catalogue; untagged
+                # on purpose so sky_dome fails loud instead of guessing.
+                phys_frame_map.pop(b_name.lower(), None)
                 summary[f"{b_name.lower().replace(' ', '_')}_dist_au"] = float(
                     np.linalg.norm(k_pos_au[-1, idx]))
                 b_cfg = actor.bodies[idx]
@@ -865,6 +868,8 @@ def bake_composable_film(
             for idx, b_name in enumerate(b_names):
                 _register_body_anchor(anchor_map, vel_map, b_name, scene_xyz[:, idx, :])
                 phys_pos_map[b_name.lower()] = helio_au[:, idx, :]
+                # N-body seeds are ICRF equatorial (state_ssb).
+                phys_frame_map[b_name.lower()] = "equatorial"
                 phys_vel_map[b_name.lower()] = helio_vel[:, idx, :]
                 phys_mass_map[b_name.lower()] = float(masses_arr[idx])
                 if idx in physics_map:
@@ -1186,6 +1191,8 @@ def bake_composable_film(
                     _register_body_anchor(anchor_map, vel_map, b_query, 0.5 * (bin_scene[:, 0, :] + bin_scene[:, 1, :]))
                     phys_pos_map[b_names_pair[0].lower()] = pos_a_au
                     phys_pos_map[b_names_pair[1].lower()] = pos_b_au
+                    phys_frame_map.pop(b_names_pair[0].lower(), None)
+                    phys_frame_map.pop(b_names_pair[1].lower(), None)
                     actors_meta.append(
                         {
                             "id": f"{aid}_binary_{b_slug}",
@@ -1339,12 +1346,21 @@ def bake_composable_film(
             t_pos_au = np.zeros((n_frames, len(actor.bodies), 3), dtype=np.float64)
             t_radii: dict[str, float] = {}
             t_colors: dict[str, str] = {}
+            t_frames: dict[str, str] = {}
             mu_sun = 4.0 * np.pi ** 2  # AU^3 / yr^2
             for idx, b_cfg in enumerate(actor.bodies):
                 b_name = str(b_cfg.get("name", f"Body_{idx}"))
                 t_names.append(b_name)
                 if b_cfg.get("pinned_path"):
                     table = load_pinned_trajectory(resolved_data / str(b_cfg["pinned_path"]))
+                    meta_frame = str(table.get("meta", {}).get("frame", "") or "")
+                    spec_frame = str(b_cfg.get("pinned_frame", "") or "")
+                    if meta_frame and spec_frame and meta_frame != spec_frame:
+                        raise ValueError(
+                            f"pinned table frame {meta_frame!r} conflicts "
+                            f"with spec pinned_frame {spec_frame!r} for "
+                            f"{b_name}")
+                    t_frames[b_name] = spec_frame or meta_frame or "equatorial"
                     jd_arr = tc["jd"] if "jd" in tc else (
                         float(b_cfg.get("epoch_jd", 2451545.0)) + (t_yr - t_yr[0]) * DAYS_PER_JULIAN_YR)
                     from sim_core.constants import AU_TO_KM as _AU_KM
@@ -1387,6 +1403,19 @@ def bake_composable_film(
                         f"{parent_name!r} must be an earlier body in "
                         f"the same actor; have {t_names}")
                 p_idx = t_names.index(str(parent_name))
+                if b_cfg.get("pinned_path"):
+                    raise ValueError(
+                        f"trajectory body {t_names[idx]!r} has parent and "
+                        "pinned_path; pinned positions are absolute, not "
+                        "parent offsets")
+                parent_cfg = actor.bodies[p_idx]
+                if parent_cfg.get("pinned_path") and t_frames.get(
+                        str(parent_name), "equatorial") != "ecliptic":
+                    raise ValueError(
+                        f"conic child {t_names[idx]!r} is ecliptic but "
+                        f"parent {parent_name!r} pinned frame is "
+                        f"{t_frames.get(str(parent_name))!r}; frames "
+                        "must match")
                 offset = t_pos_au[:, idx, :].copy()
                 parent_offsets[idx] = (p_idx, offset)
                 t_pos_au[:, idx, :] = t_pos_au[:, p_idx, :] + offset
@@ -1411,8 +1440,8 @@ def bake_composable_film(
             for idx, b_name in enumerate(t_names):
                 _register_body_anchor(anchor_map, vel_map, b_name, scene_xyz[:, idx, :])
                 phys_pos_map[b_name.lower()] = t_pos_au[:, idx, :]
-                phys_frame_map[b_name.lower()] = str(
-                    actor.bodies[idx].get("pinned_frame", "equatorial")
+                phys_frame_map[b_name.lower()] = (
+                    t_frames.get(b_name, "equatorial")
                     if actor.bodies[idx].get("pinned_path") else "ecliptic")
                 summary[f"{b_name.lower().replace(' ', '_')}_dist_au"] = float(
                     np.linalg.norm(t_pos_au[-1, idx]))
@@ -1700,6 +1729,15 @@ def bake_composable_film(
             raise ValueError(
                 f"sky_dome target {sd.target!r} needs baked positions for "
                 f"{sd.target!r} and 'Earth'; have {sorted(phys_pos_map)}")
+        def _sky_frame(name: str) -> str:
+            frame = phys_frame_map.get(name.lower())
+            if frame is None:
+                raise ValueError(
+                    f"sky_dome body {name!r} has no tagged position "
+                    "frame (kepler/binary sources are untagged); "
+                    "refusing to guess ecliptic and rotate wrongly")
+            return frame
+
         jd_arr = tc["jd"] if "jd" in tc else None
         alt = np.zeros(n_frames)
         az = np.zeros(n_frames)
@@ -1716,8 +1754,8 @@ def bake_composable_film(
                 np.asarray(target_pos[i], dtype=float),
                 np.asarray(earth_pos[i], dtype=float),
                 float(sd.lat_deg), float(sd.lon_deg), when,
-                target_frame=phys_frame_map.get(sd.target.lower(), "ecliptic"),
-                earth_frame=phys_frame_map.get("earth", "ecliptic"))
+                target_frame=_sky_frame(sd.target),
+                earth_frame=_sky_frame("Earth"))
             alt[i], az[i] = got["alt_deg"], got["az_deg"]
             ra[i], dec[i] = got["ra_deg"], got["dec_deg"]
         npz_payload["sky_alt_deg"] = alt

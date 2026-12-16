@@ -152,3 +152,57 @@ def test_mission_segment_layer_consumes_bake_index():
     layer = _mission_segment_layer(spec, arrays, 2, 1080, 1920)
     assert layer is not None and layer.size == (1080, 1920)
     assert _mission_segment_layer(spec, {}, 0, 1080, 1920) is None
+
+
+def test_bridge_execute_fails_loud(tmp_path: Path):
+    from tools.build_compilation import build
+
+    episodes = [{"slug": f"ep{i}", "master": f"/tmp/ep{i}.mp4",
+                 "duration_sec": 40.0} for i in range(3)]
+    with pytest.raises(RuntimeError, match="bridge card segments"):
+        build(episodes, tmp_path / "comp/master.mp4", execute=True)
+
+
+def test_ssim_absent_preview_warns_not_silent():
+    from verify.verify_pixel_gate import _apply_pixel_depth
+
+    errors, warnings, metrics = [], [], {}
+    _apply_pixel_depth(Path("/nonexistent.mp4"), 0, [], metrics,
+                       errors, warnings, None, None, None, None)
+    assert any("SSIM not run" in w for w in warnings)
+
+
+def test_sky_dome_untagged_body_fails_loud(tmp_path: Path):
+    import yaml
+
+    from sim_core.bake import bake_film
+
+    spec_dict = {
+        "schema_version": 2, "slug": "test-sky-untagged",
+        "template": "composable", "mode": "silent_sim",
+        "duration_sec": 2.0, "fps": 24, "resolution": [540, 960],
+        "timeline": {"kind": "calendar_utc", "start_yr": 2025.0,
+                     "start_utc": "2025-01-01T00:00:00",
+                     "end_utc": "2025-03-01T00:00:00", "label": "2025"},
+        "actors": [
+            {"id": "sol", "kind": "ephemeris_bodies",
+             "bodies": ["Sun", "Earth"], "kernel": "de421"},
+            {"id": "kep", "kind": "kepler_bodies", "bodies": [
+                {"name": "Wanderer", "semi_major_au": 2.5,
+                 "eccentricity": 0.1, "period_yr": 4.0}]},
+        ],
+        "scale_map": {"scheme": "solar_system_log_v1",
+                      "inner_scale": 4.0, "log_base": 1.0},
+        "camera": {"rig": "continuous_orbit_pullback", "keyframes": [
+            {"t_sec": 0.0, "dist": 12.0, "elev_deg": 45.0,
+             "azim_deg": -90.0, "target": "earth"},
+            {"t_sec": 2.0, "dist": 15.0, "elev_deg": 40.0,
+             "azim_deg": -70.0, "target": "earth"}]},
+        "hud": {"mode": "minimal_readout"},
+        "sky_dome": {"target": "Wanderer", "lat_deg": 51.5,
+                     "lon_deg": 0.0},
+    }
+    spec_path = tmp_path / "spec.yaml"
+    spec_path.write_text(yaml.safe_dump(spec_dict), encoding="utf-8")
+    with pytest.raises(ValueError, match="no tagged position frame"):
+        bake_film(spec_path, tmp_path / "out")

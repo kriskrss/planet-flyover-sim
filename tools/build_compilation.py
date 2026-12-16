@@ -2,8 +2,9 @@
 
 Plans a compilation from 3-4 verified episode masters with 1.2s chapter
 bridge cards between episodes, total 90-180s, then (only with --execute)
-concatenates with ffmpeg. Dry-run is the default: it prints the plan and
-the exact ffmpeg command and touches nothing. Zero Blender cost.
+concatenates with ffmpeg. Dry-run is the default: it prints the plan,
+writes the bridge card PNGs beside the output, and does not concat.
+Zero Blender cost.
 
 Plan rules: episodes keep their own audio stems in the concat plan; the
 plan records climax timestamps (episode end minus 2s) so a single
@@ -126,12 +127,15 @@ def build(episodes: list[dict], out_path: str | Path, aspect: str = "9:16",
     plan["ffmpeg_command"] = cmd
     plan["executed"] = False
     if execute:
-        Path(list_file).parent.mkdir(parents=True, exist_ok=True)
-        Path(list_file).write_text(
-            "".join(f"file '{Path(m).resolve()}'\n" for m in masters),
-            encoding="utf-8")
-        subprocess.run(cmd, check=True)
-        plan["executed"] = True
+        # The concat list holds episode masters only; executing now
+        # would ship a compilation without its bridge segments while
+        # the plan total counts them. Fail loud until bridge stills
+        # join the concat (deferred execute path, RIG-V5.md).
+        raise RuntimeError(
+            "compilation --execute is deferred: bridge card segments "
+            "are not in the ffmpeg concat yet, so executing would "
+            "drop them silently. Plan and bridge cards are written; "
+            "assemble in Edits or land the bridge concat first.")
     return plan
 
 
@@ -142,7 +146,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", default="out/compilation/master.mp4")
     ap.add_argument("--aspect", default="9:16", choices=["9:16", "16:9"])
     ap.add_argument("--execute", action="store_true",
-                    help="actually run ffmpeg (default dry-run)")
+                    help="deferred: fails loud until bridge segments join the concat")
     args = ap.parse_args(argv)
     episodes = json.loads(Path(args.episodes).read_text(encoding="utf-8"))
     for ep in episodes:

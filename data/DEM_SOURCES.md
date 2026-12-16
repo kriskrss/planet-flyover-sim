@@ -1,10 +1,12 @@
-# DEM and outer-moon texture sources (Rig v4 F3.1, fetch Rig v5)
+# DEM and outer-moon texture sources (Rig v4 F3.1, manifest Rig v5)
 
-Fetch machinery and the product manifest live in
-tools/bootstrap_data.py (DEM_PRODUCTS). Binaries stay gitignored
-under data/dem/ and data/moons/, reproducible through
-tools/bootstrap_data.py, with SHA-256 lines in data/checksums.sha256
-added at first verified fetch. No binary enters git. A spec must not
+The product manifest and per-run status reporting live in
+tools/bootstrap_data.py (DEM_PRODUCTS, dem_status). Fetch is not
+landed: the product URLs are landing pages, not files. Direct
+product file URLs, downloads, and SHA-256 lines in
+data/checksums.sha256 at first verified fetch are deferred
+(RIG-V5.md). Binaries stay gitignored under data/dem/ and
+data/moons/. No binary enters git. A spec must not
 claim a real surface map for a body whose binary bootstrap has not
 verified.
 

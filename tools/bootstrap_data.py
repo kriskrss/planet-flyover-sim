@@ -66,8 +66,10 @@ for _name in (
     URL_MANIFEST[f"textures/{_name}"] = f"{_SSS}/{_name}"
 
 # DEM and moon products (Rig v5 Phase 3). PDS/USGS identifiers from
-# data/DEM_SOURCES.md. Binaries land outside git (data/dem, data/moons)
-# and pin by SHA-256 in data/checksums.sha256 at first verified fetch.
+# data/DEM_SOURCES.md. Manifest and status only: fetch is deferred
+# (URLs are landing pages). Binaries land outside git (data/dem,
+# data/moons) and pin by SHA-256 at first verified fetch, once the
+# fetch path lands.
 DEM_PRODUCTS: list[dict[str, str]] = [
     {"path": "dem/mars_mola.img", "product_id": "MGS MOLA MEGDR (PDS Geosciences Node)",
      "url": "https://pds-geosciences.wustl.edu/mgs/mgs-m-mola-5-megdr-l3-v1/"},

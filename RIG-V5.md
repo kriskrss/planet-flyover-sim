@@ -52,9 +52,12 @@ numeric parity; Noto Sans Devanagari and Telugu pinned through
 bootstrap. The composite production route for localized cards is
 deferred below. Compilation bridge cards rendered in the five-card
 style and written by tools/build_compilation.py build() beside the
-output. Gate C2 pixel depth: card contrast, banding, SSIM against
-the preview_comp mid frame when a preview exists; a preview frame
-that cannot compare fails the gate. New interior, eclipse, and
+output; --execute fails loud until bridge segments join the concat,
+so it cannot ship a compilation without them. Gate C2 pixel depth:
+card contrast, banding, SSIM against the preview_comp frame nearest
+the master mid frame, within a frame-distance cap and only when the
+preview is not marked stale; no preview frame warns SSIM not run,
+and a preview frame that cannot compare fails the gate. New interior, eclipse, and
 magnetosphere actors with bake truth, disclosures, and runner
 builders. Eclipse cones draw from the baked Moon scene anchor
 toward Earth at declared display radii. Magnetosphere shell is a
@@ -104,8 +107,10 @@ prose).
   are bake plus Gates A, A2, B1-verified here. Previews and masters
   run on the Mac (make preview, make build) where Metal exists; the
   suite now skips those renders with the reason instead of failing.
-- Compilation execute path: bridge cards render and plan; ffmpeg
-  concat with --execute stays an operator step with real masters.
+- Compilation execute path: bridge cards render and plan;
+  --execute fails loud because bridge segments are not in the
+  ffmpeg concat yet. Landing the bridge concat, then executing
+  with real masters, stays an operator step.
 - Hindi and Telugu full-film variants: renderer, parity, and shaping
   tests landed; the composite production route (locale flag,
   translations input, shaped drawing in five-card layout) is not

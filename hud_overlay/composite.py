@@ -432,6 +432,7 @@ def _composite_no_hud(args: argparse.Namespace, spec: Any) -> int:
             raise RuntimeError(f"Gate B2 card bounds check failed: {gate.errors[:10]}")
 
     if args.preview:
+        assert_preview_fresh(args.out, Path(args.truth))
         prev_3d_dir = args.out / "preview_3d"
         prev_comp_dir = args.out / "preview_comp"
         prev_comp_dir.mkdir(parents=True, exist_ok=True)
@@ -565,6 +566,59 @@ def encode_master_pipe(frame_images, audio_wav, out_mp4, fps=30, width=1080, hei
         raise RuntimeError(f"ffmpeg pipe encode failed rc={proc.returncode}")
     print(f"Pipe-encoded {count} frames into {out_path}")
     return out_path
+
+
+def preview_stale_reason(out_dir: Path, truth_path: Path) -> str | None:
+    """Why preview_3d is stale against the current bake, or None.
+
+    The runner stamps preview_3d/bake_hash.json with the truth hash
+    and frame count it rendered from. A hash or count mismatch means
+    the frames underneath have changed since the render. Without a
+    stamp (older renders), frame mtimes older than the truth file
+    count as stale. Re-bake plus re-render clears the flag.
+    """
+    import hashlib
+
+    prev = Path(out_dir) / "preview_3d"
+    if not prev.is_dir() or not any(prev.glob("frame_*.png")):
+        return None
+    truth = Path(truth_path)
+    if not truth.exists():
+        return "truth file missing beside preview"
+    stamp_path = prev / "bake_hash.json"
+    if stamp_path.exists():
+        try:
+            stamp = json.loads(stamp_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return "preview bake stamp unreadable"
+        h = hashlib.sha256()
+        with truth.open("rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                h.update(chunk)
+        if stamp.get("truth_frames_sha256") != h.hexdigest():
+            return "bake hash changed since preview render"
+        return None
+    truth_mtime = truth.stat().st_mtime
+    newest = max(p.stat().st_mtime for p in prev.glob("frame_*.png"))
+    if newest < truth_mtime:
+        return "preview frames older than the bake (no bake stamp)"
+    return None
+
+
+def assert_preview_fresh(out_dir: Path, truth_path: Path) -> None:
+    """Refuse to present a stale preview as current (Rig v5)."""
+    reason = preview_stale_reason(out_dir, truth_path)
+    report_dir = Path(out_dir) / "preview_comp"
+    report_dir.mkdir(parents=True, exist_ok=True)
+    (report_dir / "preview_report.json").write_text(json.dumps({
+        "stale": reason is not None,
+        "reason": reason,
+        "truth": str(truth_path),
+    }, indent=2) + "\n", encoding="utf-8")
+    if reason is not None:
+        raise RuntimeError(
+            f"stale preview: {reason}; re-render the preview before "
+            "compositing (make preview re-bakes and re-renders)")
 
 
 _PHRASE_CACHE: dict[str, list] = {}
@@ -702,6 +756,7 @@ def _composite_five_cards(args, spec) -> int:
         return layers
 
     if args.preview:
+        assert_preview_fresh(args.out, Path(args.truth))
         src_dir = args.out / "preview_3d"
         dst_dir = args.out / "preview_comp"
         dst_dir.mkdir(parents=True, exist_ok=True)
@@ -838,6 +893,7 @@ def main() -> int:
     print("Gate B2 HUD bounds:", json.dumps(gate.metrics))
 
     if args.preview:
+        assert_preview_fresh(args.out, Path(args.truth))
         prev_3d_dir = args.out / "preview_3d"
         prev_comp_dir = args.out / "preview_comp"
         prev_comp_dir.mkdir(parents=True, exist_ok=True)

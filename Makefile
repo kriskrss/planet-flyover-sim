@@ -99,6 +99,7 @@ bootstrap-data:
 
 verify-data:
 	$(UV) run python tools/bootstrap_data.py --verify-only
+	$(UV) run python tools/check_catalogue_consistency.py
 
 verify-claims:
 	$(UV) run python -m verify.verify_claims $(SPEC) $(OUT_DIR)/truth_summary.json

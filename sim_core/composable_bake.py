@@ -1532,11 +1532,15 @@ def bake_composable_film(
                 shadow_diam = 2.0 * (3.0 * float(np.sqrt(3.0)) / 2.0) * rs_km_per_msun
                 summary["black_holes_first_shadow_diameter_km"] = float(shadow_diam * sizes[0])
                 summary["black_holes_last_shadow_diameter_km"] = float(shadow_diam * sizes[-1])
+            from sim_core.scale_maps import scale_journey_radii as _radii_fn
+
             actors_meta.append({
                 "id": aid, "kind": "scale_journey", "ladder": actor.ladder,
                 "names": names, "names_key": f"{prefix}_names",
                 "pos_key": f"{prefix}_scene_xyz",
                 "sizes": [float(v) for v in sizes],
+                # Single source: radii computed here, runner reads data.
+                "radii": [float(v) for v in _radii_fn(sizes)],
                 "sizes_key": f"{prefix}_sizes",
                 "morphology": [str(r.get("morphology", "")) for r in rungs],
                 "teff_k": [float(r.get("teff_k", 0.0) or 0.0) for r in rungs],

@@ -419,6 +419,72 @@ def render_card_image(card: dict, truth: dict, size: tuple[int, int] = (1080, 19
     return image
 
 
+def label_and_pin_boxes(anchors_frame: dict | None,
+                        size: tuple[int, int] = (1080, 1920),
+                        max_labels: int = 5,
+                        home_pin: dict | None = None) -> list[tuple]:
+    """(x0, y0, x1, y1, kind, label) boxes the label layer will draw.
+
+    Mirrors render_labels_image placement exactly, so Gate B2 measures
+    the boxes that actually land on screen: tracked label pills plus
+    the home-pin pill. kind is "label" or "pin".
+    """
+    width, height = int(size[0]), int(size[1])
+    scale = width / 1080.0
+    anchors = dict((anchors_frame or {}).get("anchors") or {})
+    scratch = ImageDraw.Draw(Image.new("RGBA", (8, 8)))
+    font = _load_font(max(10, int(round(30 * scale))), bold=True)
+    placed: list[tuple] = []
+    boxes: list[tuple] = []
+
+    pin_on = bool(home_pin and home_pin.get("enabled"))
+    home = find_home_anchor(anchors, home_pin) if pin_on else None
+    home_name = home[0] if home else None
+
+    candidates = [
+        (name, entry) for name, entry in anchors.items()
+        if name != home_name and _visible_anchor(entry, width, height)
+    ]
+    candidates.sort(key=lambda kv: (-float(kv[1].get("r_px", 0.0)), kv[0].lower()))
+    limit = max(0, min(int(max_labels), MAX_FIVE_CARD_LABELS))
+    drawn = 0
+    for name, entry in candidates:
+        if drawn >= limit:
+            break
+        u, v = _anchor_xy(entry)
+        r = min(max(float(entry.get("r_px", 10.0)), 6.0), 90.0) * scale
+        label = str(name).strip()
+        if not label:
+            continue
+        tw = scratch.textlength(label, font=font)
+        pw, ph = tw + 36 * scale, 52 * scale
+        x = u + r + 14 * scale
+        if x + pw > 1016 * scale:
+            x = u - r - 14 * scale - pw
+        y = v - ph - 10 * scale
+        x, y = _safe_clamp(x, y, pw, ph, width, height)
+        box = (x, y, x + pw, y + ph)
+        if any(_overlaps(box, other) for other in placed):
+            continue
+        placed.append(box)
+        boxes.append((*box, "label", label))
+        drawn += 1
+
+    if pin_on and home and _visible_anchor(home[1], width, height):
+        label = str(home_pin.get("label") or "YOU ARE HERE").upper()
+        u, v = _anchor_xy(home[1])
+        ring = 26 * scale
+        tw = scratch.textlength(label, font=font)
+        pw, ph = tw + 36 * scale, 52 * scale
+        x = u + ring + 14 * scale
+        if x + pw > 1016 * scale:
+            x = u - ring - 14 * scale - pw
+        y = v - ph / 2
+        x, y = _safe_clamp(x, y, pw, ph, width, height)
+        boxes.append((x, y, x + pw, y + ph, "pin", label))
+    return boxes
+
+
 def sparkline_layer(card: dict, sparkline: dict, arrays: dict,
                     frame_idx: int, size: tuple[int, int] = (1080, 1920),
                     total_frames: int | None = None) -> Image.Image:

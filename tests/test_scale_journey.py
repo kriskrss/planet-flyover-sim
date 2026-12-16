@@ -66,8 +66,10 @@ def test_pairwise_ratios_exact():
     assert len(checks) == 11
     assert all(c["ascending"] and c["ratio"] > 1.0 for c in checks)
     mw = next(c for c in checks if c["from"] == "Milky Way")
-    assert mw["to"] == "M31 Andromeda"
-    assert mw["ratio"] == pytest.approx(1.52)
+    # Rig v5 catalogue reconciliation: M87 stellar diameter 132,000 ly
+    # now sits between the Milky Way and M31 in size order.
+    assert mw["to"] == "M87"
+    assert mw["ratio"] == pytest.approx(1.32)
     total = math.prod(c["ratio"] for c in checks)
     assert total == pytest.approx(rung_size(rungs[-1]) / rung_size(rungs[0]))
 

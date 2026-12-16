@@ -1763,7 +1763,14 @@ class SubjectsSpec(BaseModel):
 
 
 class ScaleMapSpec(BaseModel):
-    """Declared 3D display scale mapping parameters."""
+    """Declared 3D display scale mapping parameters.
+
+    Reader trace (Rig v5 Phase 2): inner_scale is read, not dead.
+    sim_core/scale_maps.py solar_system_log_v1 and gravity_sheet_v1
+    consume it, sim_core/gravity_sheet.py forwards spec inner_scale,
+    and live specs (star-types-ladder, voyager-light-day-v3, and
+    others) set it to 3.0. It stays in the schema.
+    """
 
     model_config = ConfigDict(extra="allow")
 

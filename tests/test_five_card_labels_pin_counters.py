@@ -81,10 +81,11 @@ def test_composite_preview_draws_labels_pin_live_counter(tmp_path):
     spec.hud.cards[0].counter_fmt = "{:,.0f}"
     out = tmp_path / "out"
     (out / "preview_3d").mkdir(parents=True)
-    for idx in (0, 900):
-        Image.new("RGB", (1080, 1920), (5, 7, 11)).save(out / "preview_3d" / f"frame_{idx:04d}.png")
     (out / "truth_summary.json").write_text(json.dumps({"voyager_1_dist_au": 173.14}))
     np.savez(out / "truth_frames.npz", live_dist=np.linspace(10, 999, 1350))
+    # Production order: bake first, preview frames after (Rig v5 stale guard).
+    for idx in (0, 900):
+        Image.new("RGB", (1080, 1920), (5, 7, 11)).save(out / "preview_3d" / f"frame_{idx:04d}.png")
     frames = [ANCHORS] * 1350
     (out / "screen_anchors.json").write_text(json.dumps(
         {"width": 1080, "height": 1920, "fps": 30, "frames": frames}))

@@ -92,6 +92,71 @@ def fetch_horizons(horizons_id: str) -> dict[str, Any]:
     }
 
 
+def parse_horizons_vectors(text: str) -> list[dict[str, Any]]:
+    """Parse a Horizons vector-table $$SOE..$$EOE block into rows.
+
+    Each data line carries JD, calendar date, then X Y Z VX VY VZ in
+    km and km/s. Returns [{jd_tdb, pos_km, vel_kms}] in the pinned
+    trajectory format sim_core.trajectory reads. Text only, offline.
+    """
+    rows: list[dict[str, Any]] = []
+    inside = False
+    for line in str(text).splitlines():
+        if "$$SOE" in line:
+            inside = True
+            continue
+        if "$$EOE" in line:
+            break
+        if not inside:
+            continue
+        parts = line.replace(",", " ").split()
+        try:
+            jd = float(parts[0])
+        except (IndexError, ValueError):
+            continue
+        nums: list[float] = []
+        for tok in parts[1:]:
+            try:
+                nums.append(float(tok))
+            except ValueError:
+                continue
+        if len(nums) < 6:
+            continue
+        rows.append({"jd_tdb": jd, "pos_km": nums[0:3], "vel_kms": nums[3:6]})
+    if len(rows) < 2:
+        raise ValueError("Horizons vector block holds fewer than 2 states")
+    return rows
+
+
+def fetch_horizons_state_vectors(horizons_id: str, start: str, stop: str,
+                                 step: str) -> dict[str, Any]:
+    """Horizons state vectors (network) in pinned trajectory format."""
+    query = urllib.parse.urlencode({
+        "format": "json",
+        "COMMAND": f"'{horizons_id}'",
+        "OBJ_DATA": "'NO'",
+        "MAKE_EPHEM": "'YES'",
+        "EPHEM_TYPE": "'VECTORS'",
+        "CENTER": "'500@0'",
+        "START_TIME": f"'{start}'",
+        "STOP_TIME": f"'{stop}'",
+        "STEP_SIZE": f"'{step}'",
+        "VEC_TABLE": "'2'",
+        "CSV_FORMAT": "'YES'",
+    })
+    payload = _fetch_json(f"{HORIZONS_URL}?{query}")
+    result = str(payload.get("result", ""))
+    if "No matches found" in result or "$$SOE" not in result:
+        raise ValueError(f"Horizons returned no vectors for {horizons_id!r}")
+    return {
+        "name": f"Horizons state vectors {horizons_id}",
+        "designation": horizons_id,
+        "source": "NASA JPL Horizons",
+        "source_url": f"{HORIZONS_URL}?{query}",
+        "rows": parse_horizons_vectors(result),
+    }
+
+
 def load_paper_record(path: Path) -> dict[str, Any]:
     """Validate a local paper/release record. Works offline."""
     record = json.loads(Path(path).read_text())
@@ -167,12 +232,24 @@ def main(argv: list[str] | None = None) -> int:
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--sbdb", metavar="DESIGNATION")
     group.add_argument("--horizons-id", metavar="ID")
+    group.add_argument("--horizons-vectors", metavar="ID",
+                       help="pin Horizons state vectors, needs --start/--stop/--step")
     group.add_argument("--paper-json", metavar="FILE")
+    parser.add_argument("--start", default=None)
+    parser.add_argument("--stop", default=None)
+    parser.add_argument("--step", default="1d")
     parser.add_argument("--out-dir", default=str(REPO_ROOT / "data" / "pinned"))
     args = parser.parse_args(argv)
     try:
         if args.sbdb:
             record = fetch_sbdb(args.sbdb)
+        elif args.horizons_vectors:
+            if not args.start or not args.stop:
+                print("pin_object: --horizons-vectors needs --start and --stop",
+                      file=sys.stderr)
+                return 2
+            record = fetch_horizons_state_vectors(
+                args.horizons_vectors, args.start, args.stop, args.step)
         elif args.horizons_id:
             record = fetch_horizons(args.horizons_id)
         else:

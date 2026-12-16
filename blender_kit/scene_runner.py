@@ -425,17 +425,18 @@ def render_scene_package(
                     is_home = actor.get("is_home", [])
                     ladder = str(actor.get("ladder", "galaxies"))
                     n_rungs = max(len(names), 1)
-                    log_sizes = [math.log10(v) if v > 0 else 0.0 for v in sizes]
-                    lo = min(log_sizes) if log_sizes else 0.0
-                    hi = max(log_sizes) if log_sizes else 1.0
+                    # Single source for rung radii (Rig v5): the bake
+                    # computes them with scale_maps.scale_journey_radii
+                    # and ships them in the actor record. The runner
+                    # stays zero-dependency and only reads data. Old
+                    # packages without radii fall back to even spacing.
+                    baked_radii = actor.get("radii", [])
                     for r_i, r_name in enumerate(names):
-                        # Log-normalized scene radius from true size, not
-                        # rung index: equal log steps, honest ordering.
-                        if log_sizes and hi > lo:
-                            frac = (log_sizes[r_i] - lo) / (hi - lo)
+                        if r_i < len(baked_radii):
+                            radius = float(baked_radii[r_i])
                         else:
                             frac = r_i / max(n_rungs - 1, 1)
-                        radius = 1.5 + 9.5 * frac
+                            radius = 1.5 + 9.5 * frac
                         if ladder == "black_holes":
                             # Dormant Gaia holes have no bright disc.
                             dormant = str(r_name).startswith("Gaia BH")
@@ -760,6 +761,20 @@ def render_scene_package(
             scene.render.filepath = str(out_png)
             bpy.ops.render.render(write_still=True)
 
+    if preview:
+        # Stamp the preview with the bake it rendered from (Rig v5):
+        # the composite refuses frames whose stamp no longer matches.
+        import hashlib as _hl
+
+        _h = _hl.sha256()
+        with open(truth_path, "rb") as _fh:
+            for _chunk in iter(lambda: _fh.read(1 << 20), b""):
+                _h.update(_chunk)
+        (png_dir / "bake_hash.json").write_text(json.dumps({
+            "truth_frames_sha256": _h.hexdigest(),
+            "num_frames": n_frames,
+            "preview_frames": len(render_set),
+        }, indent=2) + "\n", encoding="utf-8")
     anchors_target = Path(anchors_out) if anchors_out is not None else (out_dir / "screen_anchors.json")
     return write_screen_anchors(anchors_target, width, height, fps, anchors_frames)
 

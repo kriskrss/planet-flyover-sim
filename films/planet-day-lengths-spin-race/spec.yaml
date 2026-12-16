@@ -124,10 +124,11 @@ camera:
   # makes the hyperbolic dip drive the camera into the hero disc
   # (Gate B0 clipping at 0.16). Geometric projection of the eight
   # discs at half-lit area: frame 0 about 14.6 percent, mid about
-  # 5.4 percent. End distance is about 15.7 units, frame
-  # width about 16.1 units against the 18.2-unit lineup, so the
-  # end frame crops the outermost planets; the reference grid
-  # card carries all eight.
+  # 5.4 percent. End distance is 19.24 units (dist_start 3.56 x
+  # zoom 5.4); projecting all eight lineup centres plus display
+  # radii at the end pose puts Mercury at u 0.034 and Neptune at
+  # u 0.712, so no planet crops in the end frame (closure round 4
+  # projection test).
   shot:
     preset: periapsis_skim_to_system_reveal
     hero: Jupiter

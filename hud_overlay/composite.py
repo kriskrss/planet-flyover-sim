@@ -1469,6 +1469,12 @@ def _composite_five_cards(args, spec) -> int:
                if getattr(spec, "mode", "silent_sim") == "narrated_sim"
                and not wordless else [])
     home_pin = dict(getattr(spec.hud, "home_pin", {}) or {})
+    # Series look colours colour the pin (home_ghost_color is the
+    # scale-journey name for the same home marker).
+    _pin_color = (getattr(spec.look, "home_pin_color", None)
+                  or getattr(spec.look, "home_ghost_color", None))
+    if _pin_color and "color" not in home_pin:
+        home_pin["color"] = _pin_color
     show_labels = bool(getattr(spec.hud, "show_labels", True))
     if wordless or card_locale:
         # Wordless: no text layers at all. Locale: labels and the

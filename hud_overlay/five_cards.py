@@ -534,6 +534,7 @@ def _placement_report(anchors_frame, size, max_labels, home_pin,
                                    width, height, placed, avoid_boxes)
         entry = {"box": box, "kind": "pin", "label": label,
                  "anchor": (u, v), "r_px": ring, "overlap": overlap,
+                 "color": home_pin.get("color"),
                  "drawn": overlap == 0.0}
         if overlap > 0.0:
             # No clean slot: drop like a label. Labels below do not
@@ -1003,13 +1004,19 @@ def render_labels_image(anchors_frame: dict | None, size: tuple[int, int] = (108
         u, v = item["anchor"]
         if item["kind"] == "pin":
             ring = 26 * scale
+            pin_rgb = _GOLD
+            _hex = str(item.get("color") or "")
+            if len(_hex) == 7 and _hex.startswith("#"):
+                pin_rgb = tuple(int(_hex[i:i + 2], 16)
+                                for i in (1, 3, 5)) + (255,)
             draw.ellipse([u - ring, v - ring, u + ring, v + ring],
-                         outline=_GOLD, width=max(2, int(4 * scale)))
+                         outline=pin_rgb, width=max(2, int(4 * scale)))
             draw.ellipse([u - 6 * scale, v - 6 * scale,
-                          u + 6 * scale, v + 6 * scale], fill=_GOLD)
+                          u + 6 * scale, v + 6 * scale], fill=pin_rgb)
             _draw_pill(draw, x, y, item["label"], font, scale,
-                       fill=(20, 16, 6, 190), edge=(255, 210, 125, 170),
-                       text_fill=_GOLD)
+                       fill=(20, 16, 6, 190),
+                       edge=pin_rgb[:3] + (170,),
+                       text_fill=pin_rgb)
         else:
             pw = x1 - x
             draw.line([u, v, x + (0 if x >= u else pw), y + (y1 - y) / 2],

@@ -1411,7 +1411,8 @@ def render_scene_package(
                         init_pts = np.vstack([body_traj[0], body_traj[k_init]])
                         t_mat = make_tapered_trail_material(
                             f"Mat_{aid}_{b_name}_Trail",
-                            color_hex=col,
+                            color_hex=str(look_cfg.get(
+                                "trail_color") or col),
                             head_strength=2.4,
                             tail_strength=0.4,
                             tail_alpha=0.18,

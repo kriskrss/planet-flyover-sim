@@ -2587,9 +2587,12 @@ class LookSpec(BaseModel):
     phase6_drawn_by_current_actor: bool | None = None
     phase6_builder: str | None = None
     # Series-base palette declarations (series/*.yaml look blocks).
-    # Typed so extra="forbid" below does not break series films;
-    # they ride the package look block for the runner/HUD.
-    palette: str | None = None
+    # Wired (closure round 4): background syncs to bg_hex below,
+    # home_pin_color/home_ghost_color colour the HUD home pin,
+    # trail_color colours runner trails. palette names the house
+    # palette only; any other value fails loud instead of
+    # silently rendering observatory_dark.
+    palette: Literal["observatory_dark"] | None = None
     background: str | None = None
     home_pin_color: str | None = None
     home_ghost_color: str | None = None
@@ -2634,6 +2637,21 @@ class LookSpec(BaseModel):
             raise ValueError("look bloom core strength above house 0.5")
         if self.bloom_halo_strength > 0.35:
             raise ValueError("look bloom halo strength above house 0.35")
+        # Series background is the world bg: sync it onto bg_hex
+        # (the runner consumer) or refuse a contradiction.
+        if self.background is not None:
+            if "bg_hex" in fields and \
+                    self.bg_hex.lower() != self.background.lower():
+                raise ValueError(
+                    "look.background and look.bg_hex disagree: "
+                    f"{self.background!r} vs {self.bg_hex!r}")
+            self.bg_hex = self.background
+        for _field in ("home_pin_color", "home_ghost_color",
+                       "trail_color", "background"):
+            _val = getattr(self, _field)
+            if _val is not None and not _HEX_COLOR_RE.match(str(_val)):
+                raise ValueError(
+                    f"look.{_field} must be #RRGGBB, got {_val!r}")
         # Phantom fields: validated-but-unwired declarations fail
         # loud instead of silently doing nothing (ARCH-06).
         if self.phase6_field_width_start_rs is not None or \

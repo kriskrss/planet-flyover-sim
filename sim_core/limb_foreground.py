@@ -194,8 +194,12 @@ def limb_patch_mesh(height_m: np.ndarray | None = None,
         for col in range(n - 1):
             a, b = base + col, base + col + 1
             c, d = a + n, b + n
-            faces.append((a, c, b))
-            faces.append((b, c, d))
+            # Outward winding: (east x north) = +radial. The old
+            # (a, c, b) order pointed every normal into the Moon;
+            # the builder flipped it, but the baked mesh itself
+            # must be outward for any other consumer.
+            faces.append((a, b, c))
+            faces.append((b, d, c))
     return {
         "verts": verts,
         "faces": np.asarray(faces, dtype=np.int64),

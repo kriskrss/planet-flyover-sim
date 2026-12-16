@@ -505,13 +505,23 @@ def _composite_no_hud(args: argparse.Namespace, spec: Any) -> int:
 
     width, height = spec.resolution
     n_frames = int(round(float(spec.duration_sec) * float(spec.fps)))
-    cards_per_frame = resolve_cards_for_sequence(
-        spec=spec,
-        truth_npz_path=args.truth,
-        n_frames=n_frames,
-        width=width,
-        height=height,
-    )
+    _no_hud_variant = _variant_options(args)
+    if _no_hud_variant["locale"]:
+        raise ValueError(
+            "locale variants need five cards to localize; this "
+            "hud.mode none film has no Indic card route")
+    if _no_hud_variant["wordless"]:
+        # Wordless export on a hud.mode none film: declarative
+        # cards are text too, so the export carries none of them.
+        cards_per_frame = [[] for _ in range(n_frames)]
+    else:
+        cards_per_frame = resolve_cards_for_sequence(
+            spec=spec,
+            truth_npz_path=args.truth,
+            n_frames=n_frames,
+            width=width,
+            height=height,
+        )
     has_cards = any(cards_per_frame)
     if has_cards:
         # Gate B2 checks all card safe-zone bounds even on hud.mode == 'none' films.
@@ -1001,6 +1011,251 @@ def _sparkline_config(spec: Any, truth_summary: dict | None = None,
     return cfg
 
 
+
+# --- Rig v6 Phase 5: Indic locale cards + wordless awe A/B export ---
+#
+# A locale variant composites from the same bake and frames as the
+# English cut: --variant-config films/<slug>/variants/hi.yaml (or a
+# variant spec whose cards already carry Indic text, detected by
+# script) routes card text through hud_overlay.indic_render, whose
+# nonzero-winding fill keeps glyph counters as holes. Play has no
+# Indic glyphs, so the five-card renderer must never see these
+# strings. Tracked labels and the home pin turn off in a locale cut
+# for the same reason. --wordless (awe_ab wordless, the B arm)
+# suppresses every text layer and nothing else: base, vignette, and
+# star glare are identical to the carded A arm, so the pair differs
+# only in text. Both flags are opt-in; defaults are the old cut.
+
+_INDIC_TEXT_CACHE: dict = {}
+
+
+def _variant_options(args) -> dict:
+    """Resolve locale / wordless / awe arm from CLI or variant config."""
+    cfg = {}
+    config_path = getattr(args, "variant_config", None)
+    if config_path:
+        from hud_overlay.localize import load_variant_config
+
+        cfg = load_variant_config(config_path)
+    locale = getattr(args, "locale", None) or cfg.get("locale")
+    if cfg.get("locale") and getattr(args, "locale", None) \
+            and cfg["locale"] != args.locale:
+        raise ValueError(
+            f"--locale {args.locale} contradicts variant config "
+            f"locale {cfg['locale']}")
+    awe_ab = getattr(args, "awe_ab", None) or cfg.get("awe_ab")
+    if awe_ab is not None and awe_ab not in ("carded", "wordless"):
+        raise ValueError(f"awe_ab must be carded or wordless, got {awe_ab!r}")
+    wordless = bool(getattr(args, "wordless", False) or cfg.get("wordless"))
+    if awe_ab == "wordless":
+        wordless = True
+    if awe_ab == "carded" and wordless:
+        raise ValueError("awe_ab carded contradicts --wordless")
+    if wordless and locale:
+        raise ValueError(
+            "wordless export has no text to localize; drop the locale")
+    if locale and not cfg.get("translations"):
+        raise ValueError(
+            f"locale {locale} needs --variant-config with translations; "
+            "a pre-localized variant spec needs no locale flag")
+    return {"locale": locale, "translations": cfg.get("translations") or {},
+            "wordless": wordless, "awe_ab": awe_ab,
+            "home_pin_label": cfg.get("home_pin_label")}
+
+
+def _indic_text_image(text: str, locale: str, size_px: int, fill):
+    """Cached shaped-text image; counters tick, card lines repeat."""
+    key = (text, locale, int(size_px), tuple(fill))
+    img = _INDIC_TEXT_CACHE.get(key)
+    if img is None:
+        from hud_overlay.indic_render import render_text_image
+
+        img = render_text_image(text, locale, size_px=int(size_px),
+                                fill=tuple(fill))
+        if len(_INDIC_TEXT_CACHE) >= 512:
+            _INDIC_TEXT_CACHE.clear()
+        _INDIC_TEXT_CACHE[key] = img
+    return img
+
+
+def _line_image(text: str, locale: str, size_px: float, fill, bold=False):
+    """One card line as an image: Indic script via the shaper, pure
+    Latin/digits (counters, AU) in Play, matching the house cards."""
+    from hud_overlay.localize import text_locale
+
+    if text_locale(text) is not None:
+        return _indic_text_image(text, locale, max(10, int(round(size_px))),
+                                 fill)
+    from PIL import ImageDraw
+
+    from hud_overlay.five_cards import _load_font
+
+    font = _load_font(max(10, int(round(size_px))), bold=bold)
+    scratch = ImageDraw.Draw(Image.new("RGBA", (8, 8)))
+    bbox = scratch.textbbox((0, 0), text, font=font)
+    img = Image.new("RGBA", (max(2, bbox[2] - bbox[0] + 4),
+                             max(2, bbox[3] - bbox[1] + 4)), (0, 0, 0, 0))
+    ImageDraw.Draw(img).text((2 - bbox[0], 2 - bbox[1]), text,
+                             font=font, fill=tuple(fill))
+    return img
+
+
+def _wrap_line(text: str, locale: str, size_px: float, max_w: float,
+               fill, bold=False) -> list:
+    """Greedy word wrap by rendered width; authored lines stay lines
+    unless a line alone overflows the pill."""
+    if _line_image(text, locale, size_px, fill, bold).width <= max_w:
+        return [text]
+    lines, cur = [], ""
+    for word in str(text).split():
+        trial = f"{cur} {word}".strip()
+        if cur and _line_image(trial, locale, size_px, fill,
+                               bold).width > max_w:
+            lines.append(cur)
+            cur = word
+        else:
+            cur = trial
+    if cur:
+        lines.append(cur)
+    return lines or [str(text)]
+
+
+def _localized_card_layer(card: dict, truth: dict, locale: str,
+                          size=(1080, 1920), sparkline_height: float = 0.0):
+    """Five-card pill with Indic text (Rig v6 Phase 5).
+
+    Geometry starts from five_cards.card_box, so safe zones, the
+    sparkline reserve, and Gate B2 boxes keep their meaning; the
+    pill only grows wider for a longer translation, and line sizes
+    shrink to fit the authored box height instead of pushing the
+    pill into the subject. Colours and sizes mirror five_cards.
+    """
+    from PIL import ImageDraw
+
+    from hud_overlay.five_cards import card_box, counter_text, row_text
+
+    width, height = int(size[0]), int(size[1])
+    scale = width / 1080.0
+    white, gold = (244, 247, 250, 255), (255, 210, 125, 255)
+    mint, cyan, muted = (168, 230, 207, 255), (76, 201, 240, 255), \
+        (190, 202, 216, 255)
+    preset = card.get("preset", "beat_card")
+    x0, y0, x1, y1 = card_box(card, truth, size=size,
+                              sparkline_height=sparkline_height)
+    max_text_w = width - 2 * 64 * scale - 68 * scale
+
+    # Visual lines: (segments, size_px, line_h) where a segment is
+    # (text, fill, bold, align). Reference rows align value right.
+    raw: list[tuple[list, float, float]] = []
+    if preset == "hook_payoff_card":
+        headline = card.get("headline") or card.get("header") or ""
+        authored = [str(x) for x in headline] \
+            if isinstance(headline, (list, tuple)) else [str(headline)]
+        for line in authored:
+            for wrapped in _wrap_line(line, locale, 54 * scale,
+                                      max_text_w, white, bold=True):
+                raw.append(([(wrapped, white, True, "left")],
+                            54 * scale, 66 * scale))
+        if card.get("counter_label"):
+            raw.append(([(str(card["counter_label"]), mint, True, "left")],
+                        24 * scale, 34 * scale))
+        counter = counter_text(card, truth)
+        if counter:
+            raw.append(([(counter, gold, True, "left")],
+                        58 * scale, 78 * scale))
+    elif preset == "reference_end_card":
+        if card.get("header"):
+            for wrapped in _wrap_line(str(card["header"]), locale,
+                                      30 * scale, max_text_w, mint,
+                                      bold=True):
+                raw.append(([(wrapped, mint, True, "left")],
+                            30 * scale, 52 * scale))
+        for row in (card.get("rows") or [])[:3]:
+            label, value = row_text(row, truth)
+            raw.append(([(label, muted, False, "left"),
+                         (value, gold, True, "right")],
+                        34 * scale, 58 * scale))
+        if card.get("takeaway"):
+            raw.append(([(str(card["takeaway"]), cyan, True, "left")],
+                        24 * scale, 52 * scale))
+    else:
+        header = str(card.get("header") or "")
+        if not header and card.get("headline"):
+            headline = card["headline"]
+            header = " ".join(str(x) for x in headline) \
+                if isinstance(headline, (list, tuple)) else str(headline)
+        if header:
+            for wrapped in _wrap_line(header, locale, 36 * scale,
+                                      max_text_w, white, bold=True):
+                raw.append(([(wrapped, white, True, "left")],
+                            36 * scale, 48 * scale))
+        for row in card.get("rows") or []:
+            label, value = row_text(row, truth)
+            text = f"{label}: {value}" if label and value else (label or value)
+            if text:
+                for wrapped in _wrap_line(text, locale, 34 * scale,
+                                          max_text_w, gold):
+                    raw.append(([(wrapped, gold, False, "left")],
+                                34 * scale, 48 * scale))
+        counter = counter_text(card, truth)
+        if counter:
+            raw.append(([(counter, white, True, "left")],
+                        36 * scale, 48 * scale))
+
+    def render_lines(factor: float):
+        rendered = []
+        for segments, size_px, line_h in raw:
+            imgs = []
+            for text, fill, bold, align in segments:
+                if not text:
+                    continue
+                img = _line_image(text, locale, size_px * factor,
+                                  fill, bold)
+                if img.width > max_text_w:
+                    img = _line_image(
+                        text, locale,
+                        size_px * factor * max_text_w / img.width,
+                        fill, bold)
+                imgs.append((img, align))
+            rendered.append((imgs, line_h * factor))
+        return rendered
+
+    text_budget = max(40 * scale,
+                      (y1 - y0) - float(sparkline_height) - 44 * scale)
+    lines_h = sum(line_h for _, _, line_h in raw)
+    factor = min(1.0, text_budget / lines_h) if lines_h > 0 else 1.0
+    rendered = render_lines(factor)
+    widest = 0.0
+    for imgs, _ in rendered:
+        line_w = sum(img.width for img, _ in imgs)
+        if len(imgs) > 1:
+            line_w += 24 * scale
+        widest = max(widest, line_w)
+    box_w = min(width - 2 * 64 * scale,
+                max(x1 - x0, widest + 68 * scale))
+    box_h = y1 - y0
+
+    layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(layer)
+    draw.rounded_rectangle([x0, y0, x0 + box_w, y0 + box_h],
+                           radius=28 * scale, fill=(8, 12, 20, 178),
+                           outline=(76, 201, 240, 120),
+                           width=max(1, int(2 * scale)))
+    if preset == "hook_payoff_card":
+        draw.rectangle([x0, y0 + 24 * scale, x0 + 8 * scale,
+                        y0 + box_h - 24 * scale], fill=cyan)
+    y = y0 + 24 * scale
+    for imgs, line_h in rendered:
+        for img, align in imgs:
+            x = x0 + box_w - 34 * scale - img.width if align == "right" \
+                else x0 + 34 * scale
+            layer.alpha_composite(
+                img, (int(round(x)),
+                      int(round(y + max(0.0, (line_h - img.height) / 2)))))
+        y += line_h
+    return layer
+
+
 def _composite_five_cards(args, spec) -> int:
     """Five-card sparse HUD path (Rig v3 Phase 1). Direct pipe, no PNGs."""
     from hud_overlay.five_cards import (
@@ -1011,6 +1266,37 @@ def _composite_five_cards(args, spec) -> int:
 
     width, height = spec.resolution
     cards = [c.model_dump() for c in spec.hud.cards]
+    # Rig v6 Phase 5: locale cards / wordless awe arm from the same
+    # bake. A variant spec already carrying Indic card text routes
+    # by script detection with no flag at all.
+    variant = _variant_options(args)
+    wordless = variant["wordless"]
+    card_locale = None
+    if variant["locale"]:
+        from hud_overlay.localize import localize_cards
+
+        cards = localize_cards(cards, variant["locale"],
+                               variant["translations"])
+        for card in cards:
+            for helper in ("locale", "untranslated_fields",
+                           "shaping_required"):
+                card.pop(helper, None)
+        card_locale = variant["locale"]
+    elif not wordless:
+        from hud_overlay.localize import card_locale as _detect_locale
+
+        detected = {_detect_locale(card) for card in cards} - {None}
+        if len(detected) > 1:
+            raise ValueError(
+                f"cards mix Indic locales {sorted(detected)}; "
+                "one locale per cut")
+        card_locale = detected.pop() if detected else None
+    if card_locale:
+        # Preflight every card line through the shaper now, so a
+        # missing font fails before frame 0 instead of mid-encode.
+        for card in cards:
+            _localized_card_layer(card, {}, card_locale,
+                                  size=(width, height))
     truth_summary = {}
     summary_path = args.out / "truth_summary.json"
     if summary_path.exists():
@@ -1038,9 +1324,19 @@ def _composite_five_cards(args, spec) -> int:
     if anchors_path is not None and Path(anchors_path).exists():
         anchors_frames = load_screen_anchors(anchors_path).get("frames", [])
     phrases = (_load_phrases_for(spec, args)
-               if getattr(spec, "mode", "silent_sim") == "narrated_sim" else [])
+               if getattr(spec, "mode", "silent_sim") == "narrated_sim"
+               and not wordless else [])
     home_pin = dict(getattr(spec.hud, "home_pin", {}) or {})
     show_labels = bool(getattr(spec.hud, "show_labels", True))
+    if wordless or card_locale:
+        # Wordless: no text layers at all. Locale: labels and the
+        # pin render in Play, which has no Indic glyphs.
+        show_labels = False
+        home_pin = {**home_pin, "enabled": False}
+    if card_locale and phrases:
+        raise ValueError(
+            "locale cut with English phrase captions would ship "
+            "mixed language; localize captions or drop the locale")
     max_labels = min(5, int(getattr(spec.hud, "max_visible_labels", 5)))
 
     # Scene-side vignette (look.vignette_strength in scene_runner)
@@ -1066,6 +1362,8 @@ def _composite_five_cards(args, spec) -> int:
         }
 
     def overlay_for(frame_idx, t_sec):
+        if wordless:
+            return []
         truth = frame_truth(truth_summary, truth_arrays, frame_idx, cards)
         layers = []
         card = active_card(cards, t_sec, spec.duration_sec)
@@ -1086,8 +1384,11 @@ def _composite_five_cards(args, spec) -> int:
                 max_labels=max_labels if show_labels else 0,
                 home_pin=home_pin, avoid_boxes=avoid))
         if card is not None:
-            overlay = render_card_image(card, truth, size=(width, height),
-                                        sparkline_height=spark_h)
+            overlay = (_localized_card_layer(
+                card, truth, card_locale, size=(width, height),
+                sparkline_height=spark_h) if card_locale else
+                render_card_image(card, truth, size=(width, height),
+                                  sparkline_height=spark_h))
             alpha = card_alpha(card, t_sec, spec.duration_sec)
             card_layers = [overlay]
             if spark_h:
@@ -1102,7 +1403,7 @@ def _composite_five_cards(args, spec) -> int:
                     a = layer.split()[3].point(lambda v: int(v * alpha))
                     layer.putalpha(a)
                 layers.append(layer)
-        seg_layer = _mission_segment_layer(
+        seg_layer = None if card_locale else _mission_segment_layer(
             spec, truth_arrays, frame_idx, width, height)
         if seg_layer is not None:
             layers.append(seg_layer)
@@ -1221,7 +1522,20 @@ def main() -> int:
     parser.add_argument("--preview", action="store_true", help="Composite preview_3d frames + 4-up sheet")
     parser.add_argument("--force", action="store_true", help="Drop stale preview_comp frames before compositing")
     parser.add_argument("--workers", type=int, default=8, help="Parallel worker processes for HUD")
+    parser.add_argument("--variant-config", type=Path, default=None,
+                        help="films/<slug>/variants/<name>.yaml "
+                             "(hi/te cards or the wordless awe arm)")
+    parser.add_argument("--locale", choices=("hi", "te"), default=None,
+                        help="localize five cards; needs "
+                             "--variant-config translations")
+    parser.add_argument("--wordless", action="store_true",
+                        help="wordless export: no text layers at all "
+                             "(awe A/B B arm, opt-in)")
+    parser.add_argument("--awe-ab", choices=("carded", "wordless"),
+                        default=None,
+                        help="awe A/B arm: carded (A) or wordless (B)")
     args = parser.parse_args()
+    variant = _variant_options(args)
 
     spec = load_spec(args.spec)
     if args.preview and getattr(args, "force", False):
@@ -1233,6 +1547,11 @@ def main() -> int:
         return _composite_five_cards(args, spec)
     if spec.hud.mode == "none":
         return _composite_no_hud(args, spec)
+    if variant["wordless"] or variant["locale"]:
+        raise ValueError(
+            "--wordless / --locale apply to five-card and hud.mode "
+            "none films; this spec uses the legacy HUD, whose hook "
+            "and labels have no wordless or Indic route")
     anchors_data = load_screen_anchors(args.anchors)
     frames_anchors = anchors_data["frames"]
     width, height = spec.resolution

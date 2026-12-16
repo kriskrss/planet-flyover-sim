@@ -704,6 +704,53 @@ def generate_score(
     return out_path
 
 
+def generate_continuous_score(
+    out_wav: Path | str,
+    duration_sec: float,
+    climax_timestamps_sec: list[float] | tuple[float, ...] = (),
+    segment_times_sec: list[float] | tuple[float, ...] = (),
+    key: str = "D_minor",
+    bpm: int = 72,
+    seed: int | None = None,
+    texture: str = "minimalist_piano_organ",
+) -> Path:
+    """Render one continuous score for a whole compilation.
+
+    A single piece covers the full duration instead of chopping
+    per-episode stems together. Sync accents land on each climax
+    timestamp, and the intensity build steps up at each segment
+    start (the episode starts), so the score carries across the
+    bridge cards without a break. Loudness mastering is separate:
+    master the result with audio_kit.loudness.master_continuous_score
+    to -16 LUFS before muxing.
+    """
+    duration = float(duration_sec)
+    if not math.isfinite(duration) or duration <= 0:
+        raise ValueError(f"duration_sec must be positive, got {duration_sec!r}")
+    if int(bpm) <= 0:
+        raise ValueError(f"bpm must be positive, got {bpm!r}")
+    climaxes = sorted({float(t) for t in climax_timestamps_sec})
+    if any(not math.isfinite(t) or not 0.0 < t < duration for t in climaxes):
+        raise ValueError(
+            f"climax timestamps must lie inside (0, {duration}), got {climaxes}")
+    segments = sorted({float(t) for t in segment_times_sec})
+    if any(not math.isfinite(t) or not 0.0 <= t < duration for t in segments):
+        raise ValueError(
+            f"segment times must lie inside [0, {duration}), got {segments}")
+    return generate_score(
+        out_wav=out_wav,
+        duration_sec=duration,
+        key=key,
+        bpm=int(bpm),
+        pulse_tick=True,
+        intensity_build=bool(segments),
+        seed=seed,
+        segment_times=segments or None,
+        texture=texture,
+        sync_events=climaxes or None,
+    )
+
+
 def apply_slow_swell(
     audio: np.ndarray,
     duration_sec: float,

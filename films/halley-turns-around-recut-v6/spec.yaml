@@ -1,0 +1,164 @@
+# Halley Turns Around - Halley's Comet reached the far end of its
+# orbit in December 2023, out past Neptune, moving at less than one
+# kilometre per second. There it turned around, and it is now
+# falling back toward the Sun, due back in 2061. Truth is an
+# elliptical Kepler propagation from the published NASA JPL
+# Small-Body Database elements for 1P/Halley (see
+# sim_core/kepler_orbit.py, calendar-anchored variant), the way
+# film 4 used published elements for S2. The film opens on the
+# aphelion passage of 9 December 2023 and runs one full orbit at
+# one constant clock rate, so the years counter runs through
+# calendar years and the perihelion whip lands mid-film.
+#
+# Display mapping (declared): focus-centred positions at one
+# linear factor (1.0 scene unit per AU). Neptune's orbit ring is a
+# reference circle at 30.1 AU around the Sun at the focus. Every
+# printed number is the true value from the bake.
+slug: halley-turns-around-recut-v6
+template: kepler_orbit
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+# Rig v6 Phase 5 proof re-cut (D10). Analytics-nominated: 1.50x the
+# same-age 7d cohort median on the Dec 10, 2026 Instagram pull
+# (2,135 views in 5 days, 427.0 views/day, cohort n=24), ranked by
+# tools/recut_nominations.py. No experiment ledger exists in this repo
+# (data/experiment_ledger.jsonl is gitignored and absent), so the
+# nomination basis is that pull, not a ledger join; see SCRIPT.md.
+# Subjects, epoch and scale map are the classic film unchanged. The
+# re-cut adds the named shot, five cards and the v6 script contract.
+packaging:
+  title: Halley Returns to the Sun in 2061
+  topic_class: returning_visitor
+  is_news_peg: false
+  script_contract: v6
+  hero_object: Halley
+  hero_number: 2061
+  comparison: false
+  time_compression:
+    factor: 79241133.6
+    disclosure: Time runs 79,241,133.6 times faster than real time.
+
+hook:
+  lines:
+    - "Halley returns to the"
+    - "Sun in 2061"
+  color: "#A8E6CF"
+
+epoch:
+  start_yr: 2023.94
+  clock_schedule:
+    - { t_sec: 0.0,  rate_yr_per_sec: 2.511, label: "HALLEY CLOCK" }
+    - { t_sec: 30.0, rate_yr_per_sec: 2.511, label: "HALLEY CLOCK" }
+
+subjects:
+  sun_galactic:
+    r0_kpc: 8.2
+    v_circ_kms: 230.0
+    z_amp_pc: 68.0
+    z_period_myr: 64.0
+  tracked_stars: []
+  planets: []
+  kepler_orbits:
+    - name: Halley
+      central_mass_msun: 1.0
+      period_yr: 75.32
+      semi_major_au: 17.834
+      eccentricity: 0.967143
+      orbits: 1.0
+      start_epoch_yr: 2023.94
+      reference_ring_au: 30.1
+      sun_at_focus: true
+      elements_source: "NASA JPL Small-Body Database elements for 1P/Halley"
+  background_stars_mag_limit: 6.5
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 1.0
+  trail_thickness_units: 0.05
+
+# Rig v6 re-cut shot: periapsis skim to system reveal, 4.8x pullback
+# from the inner orbit to the whole ellipse. Hero extent radius
+# 9.63 units frames the inner orbit at frame 0 (1 unit = 1 AU); the
+# solved end distance is about 155 units, the classic film's wide
+# framing, at an oblique elevation instead of near top-down.
+camera:
+  rig: continuous_orbit_pullback
+  dist_interp: log
+  shot:
+    preset: periapsis_skim_to_system_reveal
+    hero: focus
+    hero_radius_units: 9.63
+    fill_frac: 0.58
+    zoom_ratio: 4.8
+    elev_start_deg: 15.0
+    elev_end_deg: 32.0
+    azim_start_deg: -118.0
+    orbit_deg: 54.0
+    foreground_element: Neptune orbit ring edge
+
+hud:
+  format: five_cards_v1
+  star_label_mode: right_column_docked
+  max_visible_labels: 4
+  distance_unit: AU
+  distance_decimals: 1
+  # Classic duration kept, so the card gap is under the 45s house 1.8s.
+  min_card_gap_sec: 1.4
+  cards:
+  - id: c1_hook
+    preset: hook_payoff_card
+    u_start: 0.0
+    u_end: 0.16
+    headline:
+    - Halley returns to the
+    - Sun in 2061
+  - id: c2_beat
+    preset: beat_card
+    u_start: 0.21
+    u_end: 0.36
+    header: APHELION 2023
+    rows:
+    - label: Far end
+      value: 35.08 AU
+    - label: Speed there
+      value: 0.91 km/s
+  - id: c3_beat
+    preset: beat_card
+    u_start: 0.41
+    u_end: 0.56
+    header: BEYOND NEPTUNE
+    rows:
+    - label: Neptune ring
+      value: 30.1 AU
+    - label: Share beyond
+      value: 46.5%
+  - id: c4_beat
+    preset: beat_card
+    u_start: 0.61
+    u_end: 0.76
+    header: PERIHELION
+    rows:
+    - label: Close pass
+      value: 0.586 AU
+    - label: Peak speed
+      value: 54.57 km/s
+  - id: c5_ref
+    preset: reference_end_card
+    u_start: 0.82
+    u_end: 0.98
+    header: HALLEY RETURNS
+    rows:
+    - label: Next perihelion
+      value: '2061'
+    - label: Period
+      value: 75.32 years
+    takeaway: ONE ORBIT, TRUE ELEMENTS
+
+score:
+  style: minimalist_piano_organ
+  key: E_minor
+  bpm: 68
+  pulse_tick: true

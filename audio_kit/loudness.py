@@ -15,6 +15,11 @@ from typing import Any
 import numpy as np
 import soundfile as sf
 
+# House mastering target: -16 LUFS integrated, -1.2 dBTP true-peak
+# ceiling before the AAC mux, so post-AAC peaks stay under -1.0 dBTP.
+TARGET_LUFS = -16.0
+TRUE_PEAK_CEILING_DBTP = -1.2
+
 
 @dataclass(frozen=True)
 class LoudnessMeasurement:
@@ -67,8 +72,8 @@ def measure_loudness(media_path: Path | str) -> LoudnessMeasurement:
 def normalize_audio(
     in_wav: Path | str,
     out_wav: Path | str,
-    target_lufs: float = -16.0,
-    true_peak_ceiling_dbtp: float = -1.2,
+    target_lufs: float = TARGET_LUFS,
+    true_peak_ceiling_dbtp: float = TRUE_PEAK_CEILING_DBTP,
     max_iters: int = 4,
 ) -> LoudnessMeasurement:
     """Normalize WAV to target LUFS with alimiter true-peak ceiling before AAC mux."""
@@ -125,6 +130,35 @@ def normalize_audio(
         shutil.copy2(work_src, dst)
 
     return measure_loudness(dst)
+
+
+def master_continuous_score(
+    in_wav: Path | str,
+    out_wav: Path | str,
+    target_lufs: float = TARGET_LUFS,
+    true_peak_ceiling_dbtp: float = TRUE_PEAK_CEILING_DBTP,
+) -> LoudnessMeasurement:
+    """Master one continuous score WAV to the house loudness target.
+
+    A compilation carries a single score over its whole duration
+    instead of per-episode stems, so the score is mastered once, as
+    one piece, to -16 LUFS with the -1.2 dBTP pre-AAC ceiling. The
+    measurement returned is of the mastered file, read back after
+    the gain and limiter pass.
+    """
+    if not -30.0 <= float(target_lufs) <= -10.0:
+        raise ValueError(f"target_lufs out of range: {target_lufs!r}")
+    if not -6.0 <= float(true_peak_ceiling_dbtp) <= 0.0:
+        raise ValueError(
+            f"true_peak_ceiling_dbtp out of range: {true_peak_ceiling_dbtp!r}")
+    if Path(in_wav).resolve() == Path(out_wav).resolve():
+        raise ValueError("continuous score input and output must differ")
+    return normalize_audio(
+        in_wav,
+        out_wav,
+        target_lufs=float(target_lufs),
+        true_peak_ceiling_dbtp=float(true_peak_ceiling_dbtp),
+    )
 
 
 def check_audio_stem(
@@ -190,8 +224,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Normalize WAV loudness and true peak via FFmpeg.")
     parser.add_argument("input_wav", type=Path, help="Input WAV path")
     parser.add_argument("output_wav", type=Path, help="Normalized output WAV path")
-    parser.add_argument("--target-lufs", type=float, default=-16.0, help="Target integrated LUFS")
-    parser.add_argument("--true-peak", type=float, default=-1.2, help="Pre-AAC true peak ceiling (dBTP)")
+    parser.add_argument("--target-lufs", type=float, default=TARGET_LUFS, help="Target integrated LUFS")
+    parser.add_argument("--true-peak", type=float, default=TRUE_PEAK_CEILING_DBTP, help="Pre-AAC true peak ceiling (dBTP)")
     args = parser.parse_args()
 
     result = normalize_audio(

@@ -1,0 +1,141 @@
+# Rig v6 Phase 6 P6.5 proof: gravity has no down.
+# PREM Earth (Dziewonski & Anderson 1981), piecewise-constant
+# reduction calibrated to Earth's mass and the CMB peak
+# (sim_core.vector_field): 9.82 m/s^2 at the surface, 10.68 at
+# the core-mantle boundary (3,480 km), 0.00 at the centre.
+# Vector-field arrows on exterior shells and the open cutaway
+# planes, plus orthogonal crossing equipotential planes.
+schema_version: 3
+slug: gravity-no-down-prem-earth
+template: composable
+mode: silent_sim
+duration_sec: 48.0
+fps: 30
+resolution: [1080, 1920]
+packaging:
+  title: Gravity Peaks at 10.68 Inside Earth
+  topic_class: misconception_flip
+  is_news_peg: false
+  script_contract: v6
+  hero_object: Earth
+  hero_number: 10.68
+  comparison: false
+  time_compression:
+    factor: 1
+    disclosure: Real time. Earth does not move; only the camera orbits.
+  claims:
+  - label: Surface gravity m/s^2
+    truth_key: prem_g_surface_ms2
+    expected: 9.82
+    tol: 0.01
+  - label: CMB gravity peak m/s^2
+    truth_key: prem_g_cmb_ms2
+    expected: 10.68
+    tol: 0.01
+  - label: Centre gravity m/s^2
+    truth_key: prem_g_centre_ms2
+    expected: 0.0
+    tol: 0.001
+  - label: CMB radius km
+    truth_key: prem_cmb_radius_km
+    expected: 3480
+    tol: 1
+timeline:
+  kind: static_comparison
+  start_yr: 0.0
+  label: PREM EARTH
+actors:
+- id: cut
+  kind: interior
+  body: earth
+  wedge_deg: 105.0
+  radius_units: 6.0
+  solid_cutaway_walls: true
+  hero_world_texture: true
+  dem_slope_gain: 1.0
+  # Phase 6 declaration: g(r) vector field + crossing planes
+  # (sim_core.vector_field). Source note rides Card 5.
+  vector_field:
+    shell_radii_re: [1.0, 1.4, 1.9, 2.8]
+    arrows_per_shell: 160
+    cutaway_radii_km: [1220, 2400, 3480, 4800, 5961]
+    crossing_planes: ["xy", "xz", "yz"]
+    source_note: "Source: Dziewonski & Anderson 1981 (PREM)"
+scale_map:
+  scheme: solar_system_log_v1
+  inner_scale: 3.0
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  shot:
+    preset: oblique_cutaway_orbit
+    hero: origin
+    secondary: earth
+    hero_radius_units: 6.0
+    fill_frac: 0.60
+    zoom_ratio: 1.65
+    elev_start_deg: 26.0
+    elev_end_deg: 32.0
+    azim_start_deg: 40.0
+    orbit_deg: 80.0
+hud:
+  format: five_cards_v1
+  max_visible_labels: 4
+  min_card_gap_sec: 1.8
+  sparkline:
+    truth_key: prem_gravity_ms2
+    card_index: 3
+    height_px: 96
+  cards:
+  - id: c1_hook
+    preset: hook_payoff_card
+    u_start: 0.0
+    u_end: 0.16
+    headline:
+    - "Inside Earth, gravity"
+    - peaks at 10.68
+  - id: c2_beat
+    preset: beat_card
+    u_start: 0.21
+    u_end: 0.36
+    header: NO DOWN
+    rows:
+    - {label: "Pull direction", value: "to the centre"}
+    - {label: "Surface g", truth_key: prem_g_surface_ms2, fmt: "{:.2f}", unit: "m/s^2"}
+  - id: c3_beat
+    preset: beat_card
+    u_start: 0.41
+    u_end: 0.56
+    header: THROUGH THE MANTLE
+    rows:
+    - {label: "g stays near", value: "10 m/s^2"}
+    - {label: "Arrows point", value: "inward, all sides"}
+  - id: c4_beat
+    preset: beat_card
+    u_start: 0.61
+    u_end: 0.76
+    header: CORE-MANTLE BOUNDARY
+    rows:
+    - {label: "Peak g", truth_key: prem_g_cmb_ms2, fmt: "{:.2f}", unit: "m/s^2"}
+    - {label: "At radius km", truth_key: prem_cmb_radius_km, fmt: "{:,.0f}"}
+  - id: c5_ref
+    preset: reference_end_card
+    u_start: 0.82
+    u_end: 0.98
+    header: CENTRE OF EARTH
+    rows:
+    - {label: "Centre g", truth_key: prem_g_centre_ms2, fmt: "{:.2f}", unit: "m/s^2"}
+    - {label: "Peak g", value: "10.68 m/s^2"}
+    notes:
+    - "Source: Dziewonski & Anderson 1981 (PREM)"
+    takeaway: GRAVITY POINTS TO THE CENTRE
+score:
+  style: pedal_drone_swell
+  key: D_minor
+  bpm: 60
+  pulse_tick: false
+look:
+  surface_style: observatory_physical
+  bg_hex: "#05070B"
+  solid_cutaway_walls: true
+  hero_world_texture: true

@@ -1,0 +1,278 @@
+"""Blender builders for Phase 6 limb, landmark and lineup actors.
+
+Rig v6 Phase 6 (P6.1 + P6.2): displaced limb foreground patch,
+horizon landmark silhouette plate with exact-angular sky discs, the
+Sun engulfment reveal shell, and the comparative spin-race lineup.
+
+bpy is imported lazily inside each builder; pure geometry helpers
+stay unit-testable outside Blender. Builders take plain dicts and
+tuples from sim_core.horizon_landmark, sim_core.limb_foreground and
+sim_core.script_shapes, so this file never imports the sim_core
+package at module level (the sheet_mesh pattern). Observatory Dark
+palette: near-black silhouettes with a warm rim, cyan reference
+geometry, gold counters.
+"""
+from __future__ import annotations
+
+import math
+from typing import Any, Sequence
+
+import numpy as np
+
+SILHOUETTE_RGBA = (0.012, 0.016, 0.024, 1.0)
+RIM_RGBA = (1.0, 0.82, 0.49, 1.0)
+REFERENCE_RGBA = (0.30, 0.78, 0.94, 1.0)
+SUN_SHELL_RGBA = (1.0, 0.72, 0.30, 0.16)
+
+
+def _require_bpy() -> Any:
+    try:
+        import bpy
+    except ImportError as exc:
+        raise RuntimeError("phase6_builders requires Blender (bpy)") from exc
+    return bpy
+
+
+def _material(bpy, name: str, rgba, emission: float = 0.0, alpha=None):
+    mat = bpy.data.materials.new(name)
+    mat.use_nodes = True
+    bsdf = mat.node_tree.nodes["Principled BSDF"]
+    bsdf.inputs["Base Color"].default_value = rgba
+    bsdf.inputs["Emission Color"].default_value = rgba
+    bsdf.inputs["Emission Strength"].default_value = emission
+    if alpha is not None:
+        bsdf.inputs["Alpha"].default_value = alpha
+        if hasattr(mat, "surface_render_method"):
+            mat.surface_render_method = "BLENDED"
+        elif hasattr(mat, "blend_method"):
+            mat.blend_method = "BLEND"
+    return mat
+
+
+def _mesh_object(bpy, name: str, verts, faces, material=None, uvs=None,
+                 smooth: bool = True):
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata([tuple(float(c) for c in v) for v in verts], [],
+                     [tuple(int(i) for i in f) for f in faces])
+    mesh.update()
+    if uvs is not None:
+        layer = mesh.uv_layers.new(name="UVMap")
+        for loop in mesh.loops:
+            layer.data[loop.index].uv = tuple(uvs[loop.vertex_index])
+    if material is not None:
+        mesh.materials.append(material)
+    for poly in mesh.polygons:
+        poly.use_smooth = bool(smooth)
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.collection.objects.link(obj)
+    return obj
+
+
+# ---------------------------------------------------------- pure geometry
+
+def disc_radius_units(angular_diameter_deg: float,
+                      disc_distance_units: float) -> float:
+    """Radius of a camera-facing disc subtending theta at distance L."""
+    return float(disc_distance_units) * math.tan(
+        math.radians(float(angular_diameter_deg)) / 2.0)
+
+
+def disc_mesh_data(radius_units: float, segments: int = 96) -> dict[str, Any]:
+    """Flat disc in the XY plane facing +Z, centre vertex first."""
+    if float(radius_units) <= 0.0:
+        raise ValueError("radius_units must be positive")
+    angles = np.linspace(0.0, 2.0 * math.pi, int(segments), endpoint=False)
+    ring = np.stack((float(radius_units) * np.cos(angles),
+                     float(radius_units) * np.sin(angles),
+                     np.zeros_like(angles)), axis=-1)
+    verts = np.vstack((np.zeros((1, 3)), ring))
+    faces = [(0, 1 + i, 1 + (i + 1) % int(segments))
+             for i in range(int(segments))]
+    return {"verts": verts, "faces": np.asarray(faces, dtype=np.int64)}
+
+
+def plate_mesh_data(points_xy: Sequence[tuple[float, float]],
+                    depth_units: float = 0.0) -> dict[str, Any]:
+    """Triangulated silhouette plate from a simple polygon outline.
+
+    Fan triangulation from the first vertex. The landmark profiles
+    are star-shaped from their base-left corner, so the fan stays
+    inside the outline. depth_units extrudes a back face and side
+    walls so a grazing camera never sees a zero-thickness edge.
+    """
+    pts = [(float(x), float(y)) for x, y in points_xy]
+    if len(pts) < 3:
+        raise ValueError("plate polygon needs at least 3 points")
+    front = [(x, y, 0.0) for x, y in pts]
+    faces = [(0, i, i + 1) for i in range(1, len(pts) - 1)]
+    verts = list(front)
+    if float(depth_units) > 0.0:
+        back = [(x, y, -float(depth_units)) for x, y in pts]
+        offset = len(verts)
+        verts.extend(back)
+        faces.extend((offset, offset + i + 1, offset + i)
+                     for i in range(1, len(pts) - 1))
+        for i in range(len(pts)):
+            j = (i + 1) % len(pts)
+            faces.append((i, j, offset + j))
+            faces.append((i, offset + j, offset + i))
+    return {"verts": np.asarray(verts, dtype=np.float64),
+            "faces": np.asarray(faces, dtype=np.int64)}
+
+
+def ring_points(radius_units: float, segments: int = 128,
+                plane: str = "xy") -> np.ndarray:
+    """Closed ring points for orbit and reference circles."""
+    angles = np.linspace(0.0, 2.0 * math.pi, int(segments), endpoint=False)
+    ring = np.stack((float(radius_units) * np.cos(angles),
+                     float(radius_units) * np.sin(angles),
+                     np.zeros_like(angles)), axis=-1)
+    if plane == "xz":
+        ring = ring[:, [0, 2, 1]]
+    elif plane != "xy":
+        raise ValueError("plane must be 'xy' or 'xz'")
+    return ring
+
+
+def lineup_spin_keyframes(row: dict[str, Any], duration_sec: float,
+                          fps: int = 30) -> list[tuple[int, float]]:
+    """(frame, spin angle deg) keys for one lineup body.
+
+    Signed revolutions come from the shared clock truth row, so a
+    retrograde body keys backward. Keys every second plus the final
+    frame keep interpolation exact for constant spin.
+    """
+    total_deg = float(row["revolutions_in_film"]) * 360.0
+    frames = list(range(0, int(duration_sec * fps) + 1, int(fps)))
+    last = int(round(float(duration_sec) * int(fps)))
+    if frames[-1] != last:
+        frames.append(last)
+    return [(frame, total_deg * frame / max(last, 1)) for frame in frames]
+
+
+# ------------------------------------------------------------- builders
+
+def build_limb_foreground(patch: dict[str, Any], name: str = "limb_foreground",
+                          material=None):
+    """Mesh object from a sim_core.limb_foreground patch dict."""
+    bpy = _require_bpy()
+    if material is None:
+        material = _material(bpy, f"{name}_mat", (0.42, 0.40, 0.38, 1.0),
+                             emission=0.02)
+    return _mesh_object(bpy, name, patch["verts"], patch["faces"],
+                        material=material, uvs=patch.get("uvs"), smooth=True)
+
+
+def build_horizon_landmark_plate(points_xy, name: str = "horizon_landmark",
+                                 depth_units: float = 0.08):
+    """Rim-lit silhouette plate. Returns (plate, rim_curve) objects."""
+    bpy = _require_bpy()
+    data = plate_mesh_data(points_xy, depth_units=depth_units)
+    material = _material(bpy, f"{name}_mat", SILHOUETTE_RGBA, emission=0.0)
+    plate = _mesh_object(bpy, name, data["verts"], data["faces"],
+                         material=material, smooth=False)
+    # Warm rim along the skyline edge: the profile polyline itself.
+    rim_mat = _material(bpy, f"{name}_rim_mat", RIM_RGBA, emission=0.9)
+    curve = bpy.data.curves.new(f"{name}_rim", "CURVE")
+    curve.dimensions = "3D"
+    curve.bevel_depth = 0.012
+    curve.bevel_resolution = 2
+    spline = curve.splines.new("POLY")
+    pts = [(float(x), float(y), 0.01) for x, y in points_xy]
+    spline.points.add(len(pts) - 1)
+    for point, co in zip(spline.points, pts):
+        point.co = (co[0], co[1], co[2], 1.0)
+    rim = bpy.data.objects.new(f"{name}_rim", curve)
+    bpy.context.collection.objects.link(rim)
+    curve.materials.append(rim_mat)
+    return plate, rim
+
+
+def build_sky_disc(angular_diameter_deg: float, disc_distance_units: float,
+                   centre=(0.0, 0.0, 0.0), name: str = "sky_disc",
+                   rgba=(0.85, 0.90, 1.0, 1.0), emission: float = 0.35):
+    """Exact-angular sky disc facing +Z at the given centre."""
+    bpy = _require_bpy()
+    radius = disc_radius_units(angular_diameter_deg, disc_distance_units)
+    data = disc_mesh_data(radius)
+    material = _material(bpy, f"{name}_mat", rgba, emission=emission)
+    obj = _mesh_object(bpy, name, data["verts"], data["faces"],
+                       material=material, smooth=False)
+    obj.location = tuple(float(c) for c in centre)
+    obj["angular_diameter_deg"] = float(angular_diameter_deg)
+    obj["disc_radius_units"] = radius
+    return obj
+
+
+def build_sun_engulfment_reveal(sun_radius_units: float,
+                                orbit_radius_units: float,
+                                name: str = "sun_engulfment"):
+    """Translucent photosphere shell plus the buried lunar orbit ring.
+
+    The caller scales km to scene units once and passes both radii,
+    so the ring sits inside the shell by the true ratio
+    384,400 / 695,700. A guard here refuses the dishonest staging
+    where the orbit would sit outside the shell.
+    """
+    bpy = _require_bpy()
+    if float(orbit_radius_units) >= float(sun_radius_units):
+        raise ValueError("engulfment reveal needs orbit radius inside "
+                         "the photosphere shell")
+    bpy.ops.mesh.primitive_uv_sphere_add(
+        radius=float(sun_radius_units), segments=64, ring_count=32)
+    shell = bpy.context.active_object
+    shell.name = f"{name}_photosphere"
+    for poly in shell.data.polygons:
+        poly.use_smooth = True
+    shell.data.materials.append(_material(
+        bpy, f"{name}_shell_mat", SUN_SHELL_RGBA, emission=0.55,
+        alpha=SUN_SHELL_RGBA[3]))
+    ring_mat = _material(bpy, f"{name}_orbit_mat", REFERENCE_RGBA,
+                         emission=0.9)
+    curve = bpy.data.curves.new(f"{name}_lunar_orbit", "CURVE")
+    curve.dimensions = "3D"
+    curve.bevel_depth = 0.02
+    curve.bevel_resolution = 2
+    pts = ring_points(float(orbit_radius_units), plane="xz")
+    spline = curve.splines.new("POLY")
+    spline.points.add(len(pts) - 1)
+    for point, co in zip(spline.points, pts):
+        point.co = (float(co[0]), float(co[1]), float(co[2]), 1.0)
+    spline.use_cyclic_u = True
+    ring = bpy.data.objects.new(f"{name}_lunar_orbit", curve)
+    bpy.context.collection.objects.link(ring)
+    curve.materials.append(ring_mat)
+    return shell, ring
+
+
+def build_comparative_lineup(rows: Sequence[dict[str, Any]],
+                             duration_sec: float = 45.0, fps: int = 30,
+                             name: str = "spin_race"):
+    """Lineup spheres with shared-clock spin keyframes.
+
+    Rows come from sim_core.script_shapes.comparative_lineup. Each
+    sphere keys rotation about its tilted pole axis: the object
+    rotation is set from axial_tilt_deg, and spin keys accumulate
+    the signed revolutions, backward for retrograde bodies.
+    """
+    bpy = _require_bpy()
+    objects = []
+    for row in rows:
+        bpy.ops.mesh.primitive_uv_sphere_add(
+            radius=float(row["display_radius_units"]),
+            segments=48, ring_count=24,
+            location=tuple(float(c) for c in row["position_units"]))
+        obj = bpy.context.active_object
+        obj.name = f"{name}_{row['body'].lower()}"
+        for poly in obj.data.polygons:
+            poly.use_smooth = True
+        tilt = math.radians(float(row["axial_tilt_deg"]))
+        obj.rotation_euler = (tilt, 0.0, 0.0)
+        for frame, angle_deg in lineup_spin_keyframes(
+                row, duration_sec, fps):
+            obj.rotation_euler = (tilt, 0.0, math.radians(angle_deg))
+            obj.keyframe_insert(data_path="rotation_euler", frame=frame)
+        obj["sidereal_period_hours"] = float(row["sidereal_period_hours"])
+        obj["retrograde"] = bool(row["retrograde"])
+        objects.append(obj)
+    return objects

@@ -1,0 +1,173 @@
+# TON 618 Kerr strands and subrings (Rig v6 Phase 6, P6.3 proof).
+# Frame 0 skims MRI plasma strands at 4.6 r_s under the lensed arch;
+# the shot pulls back 5.2x to the Einstein star-lensing halo while
+# geodesic rays of winding order 0..3 wrap the photon sphere.
+# Spin a* = 0.6 is an assumed model value, not a measurement, and
+# the card says so. One ISCO revolution (153.6 days at 5.3e10 Suns)
+# plays across 51 s: speedup 260,281x, computed in sim_core.kerr,
+# disclosed on Card 2 and in SCRIPT.md (truth rule T6.2). The 23.1x
+# subring ratio is the non-spinning baseline (T6.3).
+# Phase 6 look declarations ride in look.phase6_* until the runner
+# wiring lands; morphology.build_black_hole consumes them.
+schema_version: 3
+slug: ton618-kerr-strands-and-subrings
+template: composable
+mode: silent_sim
+duration_sec: 51.0
+fps: 30
+resolution: [1080, 1920]
+variants: [30.0, 51.0]
+packaging:
+  title: TON 618 Rings Shrink 23 Times Each
+  topic_class: superlative_scale
+  is_news_peg: false
+  series_id: scale_journey
+  script_contract: v6
+  hero_object: TON 618
+  hero_number: 23
+  comparison: false
+  time_compression:
+    factor: 260281
+    disclosure: Time runs 260,281 times faster than real time.
+    spin_a_star: 0.6
+    spin_status: assumed_model
+    basis: One ISCO revolution at assumed spin plays across the film.
+  claims:
+  - label: Subring demagnification per order, non-spinning baseline
+    truth_key: ton618_subring_demagnification
+    expected: 23.1407
+    tol: 0.01
+  - label: Kerr ISCO radius at assumed spin, gravitational radii
+    truth_key: ton618_isco_rg
+    expected: 3.829
+    tol: 0.01
+  - label: ISCO period days at assumed spin
+    truth_key: ton618_isco_period_days
+    expected: 153.6
+    tol: 1.0
+  - label: Speedup for one ISCO revolution in 51 s
+    truth_key: ton618_time_compression_x
+    expected: 260281
+    tol: 3000
+  - label: TON 618 mass about 40 to 66 billion Suns
+    truth_key: black_holes_last_rung_size
+    expected: 53000000000.0
+    tol: 1000000000.0
+hook_opening:
+  mode: payoff_frame_zero
+  trail_preroll_yr: 0.0
+loop:
+  seamless: false
+series_id: scale_journey
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+  - { t_sec: 0.0, rate_yr_per_sec: 0.00824, label: SIM TIME }
+  - { t_sec: 51.0, rate_yr_per_sec: 0.00824, label: SIM TIME }
+actors:
+- id: ladder
+  kind: scale_journey
+  ladder: black_holes
+  home_reference: Voyager light-day ring
+scale_map:
+  scheme: scale_journey_v1
+  inner_scale: 3.0
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  # Periapsis skim: opens at 4.6 r_s, elevation 11 deg, pulling
+  # out 5.2x to reveal the full Einstein halo. One continuous
+  # move, no jump cut (D5).
+  shot:
+    preset: periapsis_skim_to_system_reveal
+    hero: origin
+    hero_radius_units: 2.598
+    fill_frac: 0.58
+    zoom_ratio: 5.2
+    zoom_curve: periapsis_hyperbolic
+    elev_start_deg: 11.0
+    elev_end_deg: 24.0
+    azim_start_deg: -45.0
+    orbit_deg: 81.6
+    foreground_element: MRI plasma strand edge
+hud:
+  format: five_cards_v1
+  max_visible_labels: 4
+  min_card_gap_sec: 1.8
+  home_pin:
+    enabled: true
+    target: sagittarius a*
+    label: YOU ARE HERE
+  cards:
+  - id: c1_hook
+    preset: hook_payoff_card
+    u_start: 0.0
+    u_end: 0.16
+    headline:
+    - TON 618 rings shrink
+    - 23 times each
+  - id: c2_beat
+    preset: beat_card
+    u_start: 0.21
+    u_end: 0.36
+    header: TON 618
+    rows:
+    - label: Spin
+      value: a* = 0.6 assumed
+    - label: Speedup
+      value: 260,000x
+  - id: c3_beat
+    preset: beat_card
+    u_start: 0.41
+    u_end: 0.56
+    header: PHOTON SUBRINGS
+    rows:
+    - label: Each order
+      value: 23.1x narrower
+    - label: Basis
+      value: non-spinning baseline
+  - id: c4_beat
+    preset: beat_card
+    u_start: 0.61
+    u_end: 0.76
+    header: LENSED HALO
+    rows:
+    - label: Shadow radius
+      value: 2.598 r_s
+    - label: ISCO
+      value: 3.83 r_g at assumed spin
+  - id: c5_ref
+    preset: reference_end_card
+    u_start: 0.82
+    u_end: 0.98
+    header: TON 618
+    rows:
+    - label: Subring shrink
+      value: 23 times per order
+    - label: Spin
+      value: a* = 0.6 assumed
+    - label: Speedup
+      value: 260,000x
+    takeaway: SPIN ASSUMED · SPEEDUP 260,000x
+look:
+  surface_style: observatory_physical
+  black_hole_jets:
+  - TON 618
+  black_hole_dust_torus:
+  - TON 618
+  black_hole_jets_citation: 'TON 618: Shemmer et al. 2004, ApJ 614, L81; Ge et al. 2019, ApJ 871, 144.'
+  # Rig v6 Phase 6 declarations (P6.3), consumed by
+  # morphology.build_black_hole once runner wiring lands.
+  phase6_disc_strands: mri_filaments
+  phase6_spin_a_star: 0.6
+  phase6_spin_status: assumed_model
+  phase6_lensing_halo: true
+  phase6_geodesic_orders: [0, 1, 2, 3]
+  phase6_subring_orders_declared: 6
+  phase6_field_width_start_rs: 24.0
+  phase6_field_width_end_rs: 5.6
+  bg_hex: '#05070B'
+score:
+  style: pedal_drone_swell
+  loop_turnaround: true

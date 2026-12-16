@@ -1,0 +1,158 @@
+schema_version: 3
+slug: planets-at-moon-distance-horizon
+template: composable
+mode: silent_sim
+duration_sec: 52.0
+fps: 30
+resolution: [1080, 1920]
+packaging:
+  title: Jupiter at the Moon's Distance
+  topic_class: sky_scale
+  awe_film: true
+  is_news_peg: false
+  series_id: horizon_scale
+  script_contract: v6
+  hero_object: Jupiter
+  hero_number: [40.5, 311300]
+  comparison: true
+  time_compression:
+    factor: 1
+    disclosure: Staged sky at mean lunar distance, not a dated event.
+  claims:
+  - label: Jupiter angular width at mean lunar distance
+    truth_key: phase6_jupiter_angular_diameter_deg
+    expected: 20.9575
+    tol: 0.01
+  - label: Jupiter width in Moon widths
+    truth_key: phase6_jupiter_moon_widths
+    expected: 40.4639
+    tol: 0.05
+  - label: Saturn rings angular width at mean lunar distance
+    truth_key: phase6_saturn_rings_angular_diameter_deg
+    expected: 41.6867
+    tol: 0.01
+  - label: Sun engulfment depth past Earth centre km
+    truth_key: phase6_sun_engulfment_depth_centre_km
+    expected: 311300.0
+    tol: 1.0
+  - label: Golden Gate tower angular height deg
+    truth_key: phase6_landmark_angular_height_deg
+    expected: 3.0991
+    tol: 0.01
+hook_opening:
+  mode: payoff_frame_zero
+loop:
+  seamless: false
+series_id: horizon_scale
+timeline:
+  kind: static_comparison
+  label: AT MOON DISTANCE
+actors:
+- id: sol
+  kind: ephemeris_bodies
+  bodies: [Sun, Earth, Moon, Mars, Jupiter, Saturn, Uranus, Neptune]
+  kernel: de440s
+  orientation: iau_2018
+  radii_units:
+    Sun: 0.35
+    Earth: 0.3
+    Moon: 0.12
+    Mars: 0.2
+    Jupiter: 1.2
+    Saturn: 1.0
+    Uranus: 0.6
+    Neptune: 0.6
+scale_map:
+  scheme: solar_system_log_v1
+  inner_scale: 3.0
+  # Rig v6 Phase 6 P6.1 declaration. Interim carrier: scale_map is
+  # the one extra-allow block, so this rides the scene package
+  # today. Wiring needed: horizon_landmark actor kind in
+  # spec_schema + coverage with the T6.1 engulfment guard at load,
+  # bake truth keys phase6_*, scene_runner dispatch to
+  # blender_kit.phase6_builders plate, disc and reveal builders.
+  phase6:
+    horizon_landmark:
+      landmark: golden_gate_south_tower
+      centre_distance_km: 384400.0
+      bodies: [Moon, Earth, Mars, Neptune, Uranus, Saturn, Jupiter, Sun]
+      sun_engulfment_reveal: true
+      opening_mode: horizon_plate
+      dwell_stops: [0.36, 0.62]
+      source_note: "Source: IAU nominal solar radius, NASA fact sheet radii"
+      source_note_card_index: 4
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  shot:
+    preset: observer_sky_to_space_handoff
+    hero: Jupiter
+    hero_radius_units: 1.2
+    fill_frac: 0.64
+    zoom_ratio: 4.2
+    zoom_curve: log_exp_cruise
+    elev_start_deg: 10.0
+    elev_end_deg: 22.0
+    azim_start_deg: -60.0
+    orbit_deg: 83.2
+    foreground_element: Golden Gate tower silhouette
+hud:
+  format: five_cards_v1
+  max_visible_labels: 4
+  min_card_gap_sec: 1.8
+  home_pin:
+    enabled: true
+    target: earth
+    label: YOU ARE HERE
+  cards:
+  - id: c1_hook
+    preset: hook_payoff_card
+    u_start: 0.0
+    u_end: 0.16
+    headline: [Jupiter spans 40.5 Moon widths]
+  - id: c2_beat
+    preset: beat_card
+    u_start: 0.21
+    u_end: 0.36
+    header: THE RULERS
+    rows:
+    - label: Moon width
+      value: 0.518 degrees
+    - label: Bridge tower
+      value: 3.10 degrees tall
+  - id: c3_beat
+    preset: beat_card
+    u_start: 0.41
+    u_end: 0.56
+    header: JUPITER
+    rows:
+    - label: Width
+      value: 20.96 degrees
+  - id: c4_beat
+    preset: beat_card
+    u_start: 0.61
+    u_end: 0.76
+    header: SATURN RINGS
+    rows:
+    - label: Ring width
+      value: 41.69 degrees
+  - id: c5_ref
+    preset: reference_end_card
+    u_start: 0.82
+    u_end: 0.98
+    header: THE SUN TRAP
+    rows:
+    - label: Sun radius
+      value: 695,700 km
+    - label: Moon distance
+      value: 384,400 km
+    - label: Earth inside by
+      value: 311,300 km
+    notes: ["Source: IAU nominal solar radius, NASA fact sheet radii"]
+    takeaway: EARTH INSIDE THE SUN
+score:
+  style: pedal_drone_swell
+  loop_turnaround: true
+look:
+  surface_style: observatory_physical
+  bg_hex: '#05070B'

@@ -1,0 +1,182 @@
+schema_version: 3
+slug: planet-day-lengths-spin-race
+template: composable
+mode: silent_sim
+duration_sec: 45.0
+fps: 30
+resolution: [1080, 1920]
+variants: [30.0, 45.0]
+packaging:
+  title: Jupiter Spins 27 Times
+  topic_class: planet_comparison
+  awe_film: false
+  is_news_peg: false
+  series_id: planet_lineups
+  script_contract: v6
+  hero_object: Jupiter
+  hero_number: 27.2
+  comparison: false
+  time_compression:
+    factor: 21600
+    disclosure: Time runs 21,600 times faster than real time.
+  claims:
+  - label: Jupiter sidereal period hours
+    truth_key: jupiter_sidereal_period_hours
+    expected: 9.9249
+    tol: 0.01
+  - label: Jupiter revolutions in film
+    truth_key: jupiter_revolutions_in_film
+    expected: 27.2043
+    tol: 0.01
+  - label: Venus sidereal period hours
+    truth_key: venus_sidereal_period_hours
+    expected: 5832.4436
+    tol: 0.1
+  - label: Uranus axial tilt deg
+    truth_key: uranus_axial_tilt_deg
+    expected: 97.7218
+    tol: 0.05
+hook_opening:
+  mode: payoff_frame_zero
+loop:
+  seamless: false
+series_id: planet_lineups
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+  - t_sec: 0.0
+    rate_yr_per_sec: 0.0006844627
+    label: 1 SEC = 6 HOURS
+  - t_sec: 45.0
+    rate_yr_per_sec: 0.0006844627
+    label: 1 SEC = 6 HOURS
+actors:
+- id: planets
+  kind: ephemeris_bodies
+  bodies: [Mercury, Venus, Earth, Mars, Jupiter, Saturn, Uranus, Neptune]
+  kernel: de440s
+  orientation: iau_2018
+  spin_mode: "true"
+  trails: false
+  radii_units:
+    Mercury: 0.35
+    Venus: 0.72
+    Earth: 0.75
+    Mars: 0.55
+    Jupiter: 1.2
+    Saturn: 1.12
+    Uranus: 0.9
+    Neptune: 0.89
+scale_map:
+  scheme: solar_system_log_v1
+  inner_scale: 3.0
+  # Rig v6 Phase 6 P6.2 declaration. Interim carrier: scale_map is
+  # the one extra-allow block, so this rides the scene package
+  # today. Wiring needed: packaging.script_shape and caption_essay
+  # in spec_schema, ephemeris_bodies layout_mode comparative_lineup
+  # in the bake, scene_runner dispatch to
+  # blender_kit.phase6_builders.build_comparative_lineup, and
+  # upload_pack caption_essay in tools/gate_record.py.
+  phase6:
+    script_shape:
+      script_shape: simultaneous_spin_race
+      layout_mode: comparative_lineup
+      bodies: [Mercury, Venus, Earth, Mars, Jupiter, Saturn, Uranus, Neptune]
+      clock_hours_per_sec: 6.0
+      reference_grid: true
+      source_note: "Source: IAU 2018 rotational elements"
+      source_note_card_index: 4
+      caption_essay:
+        established_physics: >-
+          Spin periods and pole directions are the IAU 2018 values.
+          Jupiter turns in 9 hours 56 minutes. Venus turns backward
+          in 243 days. Uranus rolls on a 97.7 degree tilt.
+        theoretical_interpretation: >-
+          Why Venus and Uranus ended up tilted so far is an open
+          question. Giant impacts are one candidate. The impact
+          history is unresolved.
+    reference_grid:
+      title: Planet spin periods
+      footer: Sidereal spin period, IAU 2018. One clock for all eight.
+      cells:
+      - {label: Mercury, value: 58.6 days, sub: slow spin}
+      - {label: Venus, value: 243 days, sub: backward}
+      - {label: Earth, value: 23h 56m, sub: one turn}
+      - {label: Mars, value: 24h 37m, sub: near Earth}
+      - {label: Jupiter, value: 9h 56m, sub: fastest}
+      - {label: Saturn, value: 10h 39m, sub: second fastest}
+      - {label: Uranus, value: 17h 14m, sub: on its side}
+      - {label: Neptune, value: 16h 06m, sub: tilt 28 deg}
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  shot:
+    preset: scale_engulf_pullback
+    hero: Jupiter
+    hero_radius_units: 1.2
+    fill_frac: 0.58
+    zoom_ratio: 6.0
+    zoom_curve: log_exp_cruise
+    elev_start_deg: 20.0
+    elev_end_deg: 24.0
+    azim_start_deg: -35.0
+    orbit_deg: 72.0
+hud:
+  format: five_cards_v1
+  max_visible_labels: 4
+  min_card_gap_sec: 1.8
+  cards:
+  - id: c1_hook
+    preset: hook_payoff_card
+    u_start: 0.0
+    u_end: 0.16
+    headline: [Jupiter spins 27.2 times]
+  - id: c2_beat
+    preset: beat_card
+    u_start: 0.21
+    u_end: 0.36
+    header: FASTEST
+    rows:
+    - label: Jupiter
+      value: 9h 56m per turn
+    - label: Earth
+      value: 23h 56m per turn
+  - id: c3_beat
+    preset: beat_card
+    u_start: 0.41
+    u_end: 0.56
+    header: ON ITS SIDE
+    rows:
+    - label: Uranus tilt
+      value: 97.7 degrees
+    - label: Uranus turn
+      value: 17h 14m
+  - id: c4_beat
+    preset: beat_card
+    u_start: 0.61
+    u_end: 0.76
+    header: BACKWARD
+    rows:
+    - label: Venus turn
+      value: 243 days backward
+  - id: c5_ref
+    preset: reference_end_card
+    u_start: 0.82
+    u_end: 0.98
+    header: SPIN EXTREMES
+    rows:
+    - label: Jupiter
+      value: 9h 56m, 27.2 turns
+    - label: Earth
+      value: 23h 56m
+    - label: Venus
+      value: 243 days backward
+    notes: ["Source: IAU 2018 rotational elements"]
+    takeaway: ONE CLOCK, EIGHT SPINS
+score:
+  style: pedal_drone_swell
+  loop_turnaround: true
+look:
+  surface_style: observatory_physical
+  bg_hex: '#05070B'

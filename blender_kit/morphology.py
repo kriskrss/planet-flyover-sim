@@ -622,7 +622,12 @@ def build_black_hole(name: str = "black_hole", rs_units: float = 1.0,
                      object_id: str | None = None,
                      include_jets: bool | None = None,
                      include_dust_torus: bool | None = None,
-                     jet_length_rs: float = 7.0):
+                     jet_length_rs: float = 7.0,
+                     disc_strands: str | None = None,
+                     lensing_halo: bool = False,
+                     geodesic_orders: tuple = (),
+                     spin_a_star: float = 0.0,
+                     strand_phase_time: float = 0.0):
     """Relativistic black hole: shadow, photon ring, beamed disc, arch.
 
     Shadow radius is 2.598 r_s. The accretion disc (256 segments,
@@ -637,6 +642,13 @@ def build_black_hole(name: str = "black_hole", rs_units: float = 1.0,
     explicitly requesting jets or a torus for a dormant object or
     Sgr A* raises ValueError. Returns a dict of objects; jet/torus
     keys appear only when built.
+
+    Rig v6 Phase 6 (P6.3), all opt-in so existing films render
+    unchanged: disc_strands="mri_filaments" swaps the flat annulus
+    for five Kerr-advected MRI strand shells inside the ISCO of
+    spin_a_star; lensing_halo adds the Einstein counter-image
+    annulus to 6.5 r_s; geodesic_orders draws bent photon rays
+    and subring hairlines for the named winding orders.
     """
     bpy = _bpy()
     mat_mod = _materials()
@@ -695,6 +707,10 @@ def build_black_hole(name: str = "black_hole", rs_units: float = 1.0,
     # Annulus, not a solid disc: inner edge at the ISCO (3 r_s) so the
     # disc never covers the shadow. Temperature ramp, Doppler beaming
     # and shear ride in vertex attributes (accretion_disc_mesh_data).
+    if disc_strands not in (None, "mri_filaments"):
+        raise ValueError(
+            f"disc_strands must be None or 'mri_filaments', "
+            f"got {disc_strands!r}")
     disc_data = accretion_disc_mesh_data(
         rs_units=rs_units, beta=beta, disc_strength=float(disc_strength))
     disc_mesh = bpy.data.meshes.new(name + "_accretion_disc")
@@ -717,6 +733,20 @@ def build_black_hole(name: str = "black_hole", rs_units: float = 1.0,
 
     objects: dict = {"shadow": shadow, "photon_ring": ring,
                      "accretion_disc": disc}
+    if disc_strands == "mri_filaments":
+        # Strands carry the disc; keep the flat annulus as a dim
+        # base so gaps between shells never show bare background.
+        objects["disc_strands"] = build_mri_disc_strands(
+            name, rs_units=rs_units, spin_a_star=spin_a_star,
+            tilt_deg=tilt_deg, disc_strength=float(disc_strength),
+            phase_time=strand_phase_time)
+    if lensing_halo:
+        objects["einstein_halo"] = build_einstein_halo(
+            name, rs_units=rs_units, tilt_deg=tilt_deg)
+    if geodesic_orders:
+        objects["geodesic_rays"] = build_geodesic_rays(
+            name, rs_units=rs_units, tilt_deg=tilt_deg,
+            orders=tuple(geodesic_orders))
 
     # Lensing arches: lensed far side over and under the shadow.
     arch_mat = mat_mod.make_lensing_arch_material(
@@ -1161,4 +1191,433 @@ def build_solar_wind_streaks(
         objects.append(_curve_object(
             f"{name}_{i}", line, bevel_depth=float(bevel_depth),
             material=material, fades=fades))
+    return objects
+
+
+# ------------------------------------------------- Rig v6 Phase 6 (P6.3/P6.6)
+# MRI disc strands, Einstein lensing halo, geodesic subring rays,
+# oblique-rotator pulsar magnetosphere. Pure mesh/curve data first
+# (headless-testable); builders below stay lazy-bpy. Physics lives
+# in sim_core.geodesics / sim_core.kerr / sim_core.pulsar_magnetosphere
+# and is imported lazily with a standalone-file fallback, matching
+# the magnetosphere builders above.
+
+
+def _sim_core_module(name: str):
+    try:
+        import importlib
+
+        return importlib.import_module(f"sim_core.{name}")
+    except ImportError:  # standalone module load inside Blender
+        import importlib.util
+        from pathlib import Path
+
+        path = Path(__file__).resolve().parents[1] / "sim_core" / f"{name}.py"
+        spec = importlib.util.spec_from_file_location(f"{name}_core", path)
+        assert spec is not None and spec.loader is not None
+        core = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(core)
+        return core
+
+
+def mri_disc_strand_mesh_data(
+    rs_units: float = 1.0,
+    spin_a_star: float = 0.6,
+    shells: int = 5,
+    segments: int = 256,
+    radial_rings: int = 24,
+    outer_rs: float = 4.5,
+    beta: float = 0.55,
+    disc_strength: float = 1.0,
+    phase_time: float = 0.0,
+    aspect_h_over_r: float = 0.04,
+) -> list[dict]:
+    """Five vertically stratified MRI strand shells, pure mesh data.
+
+    Inner edge is the Kerr ISCO for ``spin_a_star`` (1.915 r_s at
+    a* = 0.6), outer edge ``outer_rs``. Shells stack at h/r =
+    aspect_h_over_r. Per-vertex strength is temperature falloff
+    times delta^3 Doppler beaming times the anisotropic strand
+    factor, with the strand pattern advected by the exact Kerr
+    coordinate rate Omega(r, a*) * phase_time, so inner strands
+    shear visibly ahead of outer ones. ``omega_ratio`` per shell
+    records inner/outer shear for the truth summary.
+    """
+    if rs_units <= 0 or shells < 1 or segments < 8 or radial_rings < 2:
+        raise ValueError("rs_units > 0, shells >= 1, segments >= 8, "
+                         "radial_rings >= 2 required")
+    kerr = _sim_core_module("kerr")
+    mat = _materials()
+    inner_rs = kerr.isco_rs(float(spin_a_star))
+    if outer_rs <= inner_rs:
+        raise ValueError("outer_rs must clear the Kerr ISCO")
+    omega_inner = kerr.omega_coord(2.0 * inner_rs, float(spin_a_star))
+    omega_outer = kerr.omega_coord(2.0 * float(outer_rs), float(spin_a_star))
+    out: list[dict] = []
+    for shell in range(int(shells)):
+        z_off = (shell - (int(shells) - 1) / 2.0) * float(aspect_h_over_r)
+        verts, colors, strengths, alphas = [], [], [], []
+        for ring in range(int(radial_rings)):
+            t = ring / (int(radial_rings) - 1)
+            r_rs = inner_rs * (float(outer_rs) / inner_rs) ** t
+            r = r_rs * rs_units
+            color = mat.accretion_disc_ramp_color(t)
+            temp_falloff = (inner_rs / r_rs) ** 1.2
+            edge_fade = min(1.0, t / 0.10, (1.0 - t) / 0.16 + 0.15)
+            # Kerr coordinate rate at this radius (r_g = 2 r_s).
+            phase = (kerr.omega_coord(2.0 * r_rs, float(spin_a_star))
+                     / omega_inner) * float(phase_time)
+            for seg in range(int(segments)):
+                theta = 2.0 * math.pi * seg / int(segments)
+                verts.append((r * math.cos(theta), r * math.sin(theta),
+                              z_off * r))
+                colors.append((color[0], color[1], color[2], 1.0))
+                beaming = mat.doppler_disc_strength(
+                    theta - math.pi / 2.0, beta=beta)
+                strand = mat.mri_strand_factor(r_rs, theta, shell, phase)
+                strengths.append(float(disc_strength) * temp_falloff
+                                 * beaming * (0.25 + 0.75 * strand))
+                alphas.append(max(0.0, min(1.0, edge_fade))
+                              * (0.35 + 0.65 * strand))
+        faces = []
+        for ring in range(int(radial_rings) - 1):
+            base = ring * int(segments)
+            nxt = (ring + 1) * int(segments)
+            for seg in range(int(segments)):
+                j = (seg + 1) % int(segments)
+                faces.append((base + seg, base + j, nxt + j, nxt + seg))
+        out.append({
+            "verts": verts, "faces": faces, "colors": colors,
+            "strengths": strengths, "alphas": alphas,
+            "shell": shell, "z_offset_over_r": z_off,
+            "inner_radius": inner_rs * rs_units,
+            "outer_radius": float(outer_rs) * rs_units,
+            "inner_rs": inner_rs,
+            "omega_shear_ratio": omega_inner / omega_outer,
+        })
+    return out
+
+
+def einstein_halo_mesh_data(
+    rs_units: float = 1.0,
+    segments: int = 256,
+    radial_rings: int = 32,
+    outer_rs: float = 6.5,
+) -> dict:
+    """Einstein counter-image halo annulus, shadow edge to 6.5 r_s.
+
+    Log-spaced rings; per-vertex halo_alpha from
+    materials.einstein_halo_alpha and deflection_rad from the
+    geodesic lookup, so the drawn halo and the baked truth are
+    the same curve. Lies in the sky plane (disc-local XY); the
+    builder tilts it with the shadow.
+    """
+    if rs_units <= 0 or segments < 8 or radial_rings < 2:
+        raise ValueError("rs_units > 0, segments >= 8, rings >= 2 required")
+    geo = _sim_core_module("geodesics")
+    mat = _materials()
+    lookup = geo.einstein_halo_lookup(b_max_rs=float(outer_rs),
+                                      n=int(radial_rings))
+    verts, alphas, deflections = [], [], []
+    for i, b_rs in enumerate(lookup["b_rs"]):
+        r = float(b_rs) * rs_units
+        alpha = mat.einstein_halo_alpha(float(b_rs),
+                                        shadow_rs=geo.B_CRIT_RS,
+                                        halo_outer_rs=float(outer_rs))
+        for seg in range(int(segments)):
+            theta = 2.0 * math.pi * seg / int(segments)
+            verts.append((r * math.cos(theta), r * math.sin(theta), 0.0))
+            alphas.append(alpha)
+            deflections.append(float(lookup["deflection_rad"][i]))
+    faces = []
+    for ring in range(int(radial_rings) - 1):
+        base = ring * int(segments)
+        nxt = (ring + 1) * int(segments)
+        for seg in range(int(segments)):
+            j = (seg + 1) % int(segments)
+            faces.append((base + seg, base + j, nxt + j, nxt + seg))
+    return {"verts": verts, "faces": faces, "halo_alpha": alphas,
+            "deflection_rad": deflections,
+            "inner_radius": float(lookup["b_rs"][0]) * rs_units,
+            "outer_radius": float(outer_rs) * rs_units}
+
+
+def subring_ring_data(
+    rs_units: float = 1.0,
+    w0_rs: float = 0.05,
+    n_max: int = 6,
+) -> list[dict]:
+    """Photon subring radii and widths, orders 0..n_max.
+
+    Ring n sits at b_crit + offset_n with true width w_n, both
+    shrinking 23.1x per order; display_width applies the declared
+    visibility floor so orders 2..3 draw as hairlines.
+    """
+    if rs_units <= 0:
+        raise ValueError("rs_units must be positive")
+    geo = _sim_core_module("geodesics")
+    mat = _materials()
+    widths = geo.subring_widths(w0_rs, n_max)
+    offsets = geo.subring_impact_offsets(0.5, n_max)
+    return [{
+        "order": n,
+        "radius": (geo.B_CRIT_RS + float(offsets[n])) * rs_units,
+        "width_rs": float(widths[n]),
+        "display_width": mat.subring_display_width_rs(
+            float(widths[n])) * rs_units,
+    } for n in range(int(n_max) + 1)]
+
+
+def geodesic_ray_curves(
+    rs_units: float = 1.0,
+    orders: tuple = (0, 1, 2, 3),
+) -> list[dict]:
+    """Bent photon-ray curves wrapping the photon sphere, scaled.
+
+    Points are disc-local (x, y, 0); each curve carries its
+    winding order and impact parameter for the truth summary.
+    """
+    if rs_units <= 0:
+        raise ValueError("rs_units must be positive")
+    geo = _sim_core_module("geodesics")
+    out = []
+    for ray in geo.geodesic_ray_set(tuple(int(n) for n in orders)):
+        pts = np.column_stack([
+            ray["points"][:, 0] * rs_units,
+            ray["points"][:, 1] * rs_units,
+            np.zeros(len(ray["points"])),
+        ])
+        out.append({"order": ray["order"], "b_rs": ray["b_rs"],
+                    "delta_phi_rad": ray["delta_phi_rad"],
+                    "points": pts})
+    return out
+
+
+def pulsar_beam_cone_mesh_data(
+    axis: np.ndarray,
+    length: float = 6.0,
+    half_angle_deg: float = 11.0,
+    star_radius: float = 1.0,
+    segments: int = 48,
+    axial_rings: int = 12,
+) -> dict:
+    """Twin-cone beam mesh along ``axis`` from the polar cap.
+
+    Per-vertex beam_axial (0 pole, 1 tip) drives
+    materials.make_pulsar_beam_material; beam_fade precomputes
+    pulsar_beam_fade for headless checks.
+    """
+    if length <= 0 or star_radius <= 0 or segments < 8 or axial_rings < 2:
+        raise ValueError("length/star_radius > 0, segments >= 8, "
+                         "axial_rings >= 2 required")
+    if not 0.0 < half_angle_deg < 45.0:
+        raise ValueError("half_angle_deg must be in (0, 45)")
+    mat = _materials()
+    axis = np.asarray(axis, dtype=float)
+    axis = axis / np.linalg.norm(axis)
+    helper = np.array([0.0, 0.0, 1.0])
+    if abs(float(axis @ helper)) > 0.9:
+        helper = np.array([1.0, 0.0, 0.0])
+    e1 = np.cross(helper, axis)
+    e1 /= np.linalg.norm(e1)
+    e2 = np.cross(axis, e1)
+    tan_half = math.tan(math.radians(float(half_angle_deg)))
+    verts, axial, fades = [], [], []
+    for ring in range(int(axial_rings)):
+        frac = ring / (int(axial_rings) - 1)
+        dist = float(star_radius) + frac * float(length)
+        radius = max(0.02 * float(star_radius),
+                     (dist - float(star_radius)) * tan_half
+                     + 0.18 * float(star_radius))
+        for seg in range(int(segments)):
+            theta = 2.0 * math.pi * seg / int(segments)
+            point = (axis * dist
+                     + radius * (math.cos(theta) * e1
+                                 + math.sin(theta) * e2))
+            verts.append(tuple(float(v) for v in point))
+            axial.append(frac)
+            fades.append(mat.pulsar_beam_fade(frac, rim_frac=1.0))
+    faces = []
+    for ring in range(int(axial_rings) - 1):
+        base = ring * int(segments)
+        nxt = (ring + 1) * int(segments)
+        for seg in range(int(segments)):
+            j = (seg + 1) % int(segments)
+            faces.append((base + seg, base + j, nxt + j, nxt + seg))
+    return {"verts": verts, "faces": faces, "beam_axial": axial,
+            "beam_fade": fades, "axis": axis, "length": float(length)}
+
+
+def light_cylinder_ring_segments(
+    r_lc_display: float = 4.0,
+    star_radius: float = 1.0,
+    dashes: int = 36,
+    points_per_dash: int = 6,
+) -> list[np.ndarray]:
+    """Dashed light-cylinder boundary ring in the spin equator.
+
+    Reference geometry: co-rotation reaches light speed on this
+    cylinder; the equatorial ring is its readable trace.
+    """
+    if r_lc_display <= star_radius or dashes < 4 or points_per_dash < 2:
+        raise ValueError("R_LC > star radius, dashes >= 4, points >= 2")
+    radius = float(r_lc_display) * float(star_radius)
+    out = []
+    for d in range(int(dashes)):
+        start = 2.0 * math.pi * d / int(dashes)
+        span = math.pi / int(dashes)  # half dash, half gap
+        ang = np.linspace(start, start + span, int(points_per_dash))
+        out.append(np.column_stack([
+            radius * np.cos(ang), radius * np.sin(ang),
+            np.zeros_like(ang)]))
+    return out
+
+
+def build_mri_disc_strands(name: str, rs_units: float = 1.0,
+                           spin_a_star: float = 0.6,
+                           tilt_deg: float = 72.0,
+                           disc_strength: float = 1.0,
+                           phase_time: float = 0.0) -> list:
+    """Five additive MRI strand shells, tilted with the disc."""
+    bpy = _bpy()
+    mat_mod = _materials()
+    tilt = math.radians(float(tilt_deg))
+    material = mat_mod.make_mri_strand_material(name + "_strand_mat")
+    objects = []
+    for data in mri_disc_strand_mesh_data(
+            rs_units=rs_units, spin_a_star=spin_a_star,
+            disc_strength=disc_strength, phase_time=phase_time):
+        mesh = bpy.data.meshes.new(f"{name}_strand_shell{data['shell']}")
+        mesh.from_pydata(data["verts"], [], data["faces"])
+        mesh.update()
+        for attr_name, attr_type, values in (
+            ("disc_color", "FLOAT_COLOR", data["colors"]),
+            ("disc_strength", "FLOAT", data["strengths"]),
+            ("disc_alpha", "FLOAT", data["alphas"]),
+        ):
+            attr = mesh.attributes.new(attr_name, attr_type, "POINT")
+            key = "color" if attr_type == "FLOAT_COLOR" else "value"
+            attr.data.foreach_set(
+                key, np.asarray(values, dtype=np.float32).reshape(-1))
+        obj = bpy.data.objects.new(
+            f"{name}_strand_shell{data['shell']}", mesh)
+        bpy.context.collection.objects.link(obj)
+        obj.rotation_euler = (tilt, 0.0, 0.0)
+        mesh.materials.append(material)
+        objects.append(obj)
+    return objects
+
+
+def build_einstein_halo(name: str, rs_units: float = 1.0,
+                        tilt_deg: float = 72.0):
+    """Additive Einstein counter-image halo annulus."""
+    mat_mod = _materials()
+    data = einstein_halo_mesh_data(rs_units=rs_units)
+    obj = _mesh_object(
+        name + "_einstein_halo", data,
+        mat_mod.make_einstein_halo_material(name + "_halo_mat"),
+        attributes=("halo_alpha",))
+    obj.rotation_euler = (math.radians(float(tilt_deg)), 0.0, 0.0)
+    return obj
+
+
+def build_geodesic_rays(name: str, rs_units: float = 1.0,
+                        tilt_deg: float = 72.0,
+                        orders: tuple = (0, 1, 2, 3)) -> list:
+    """Bent photon-ray curves plus subring hairlines at b_crit."""
+    bpy = _bpy()
+    mat_mod = _materials()
+    tilt = math.radians(float(tilt_deg))
+    objects = []
+    for curve in geodesic_ray_curves(rs_units=rs_units, orders=orders):
+        material = mat_mod.make_subring_material(
+            f"{name}_ray_n{curve['order']}_mat", order=curve["order"],
+            strength=2.2)
+        obj = _curve_object(
+            f"{name}_geodesic_ray_n{curve['order']}", curve["points"],
+            bevel_depth=0.012 * rs_units, material=material)
+        obj.rotation_euler = (tilt, 0.0, 0.0)
+        objects.append(obj)
+    for ring in subring_ring_data(rs_units=rs_units, n_max=3):
+        bpy.ops.mesh.primitive_torus_add(
+            major_radius=ring["radius"],
+            minor_radius=max(ring["display_width"] / 2.0,
+                             0.004 * rs_units),
+            major_segments=256, minor_segments=8)
+        torus = bpy.context.active_object
+        torus.name = f"{name}_subring_n{ring['order']}"
+        torus.rotation_euler = (tilt, 0.0, 0.0)
+        torus.data.materials.append(mat_mod.make_subring_material(
+            f"{name}_subring_n{ring['order']}_mat",
+            order=ring["order"]))
+        objects.append(torus)
+    return objects
+
+
+def build_pulsar_magnetosphere(
+    name: str = "pulsar",
+    star_radius: float = 1.0,
+    alpha_mag_deg: float = 60.0,
+    phase_rad: float = 0.0,
+    visual_rev_per_sec: float = 0.40,
+    r_lc_display: float = 4.0,
+    beam_half_angle_deg: float = 11.0,
+    include_star: bool = True,
+) -> dict:
+    """Oblique rotator: star, twin beams, closed/open field lines.
+
+    One phase snapshot; the runner re-poses mu(t) per frame from
+    sim_core.pulsar_magnetosphere.magnetic_axis (damped_visual
+    rate, disclosed slowdown). Closed loops (12) stay inside the
+    display light cylinder; open lines (16) sweep back past it;
+    the dashed ring marks the boundary. Returns a dict of object
+    lists by part.
+    """
+    bpy = _bpy()
+    mat_mod = _materials()
+    pulsar = _sim_core_module("pulsar_magnetosphere")
+    # Phase from the visual clock so snapshots match the bake.
+    t_sec = float(phase_rad) / (2.0 * math.pi * float(visual_rev_per_sec)) \
+        if visual_rev_per_sec else 0.0
+    mu = pulsar.magnetic_axis(t_sec, alpha_mag_deg, visual_rev_per_sec)
+    objects: dict = {"closed_loops": [], "open_lines": [],
+                     "beams": [], "light_cylinder": []}
+    if include_star:
+        bpy.ops.mesh.primitive_uv_sphere_add(
+            radius=float(star_radius), segments=96, ring_count=48)
+        star = bpy.context.active_object
+        star.name = name + "_star"
+        for poly in star.data.polygons:
+            poly.use_smooth = True
+        star.data.materials.append(_emissive_material(
+            name + "_star_mat", (0.75, 0.88, 1.0), 2.6))
+        objects["star"] = star
+    loop_mat = mat_mod.make_dipole_loop_material(name + "_loop_mat")
+    for i, (_l_shell, _az, points) in enumerate(
+            pulsar.closed_loop_set(mu, r_lc_display, star_radius)):
+        objects["closed_loops"].append(_curve_object(
+            f"{name}_closed_loop{i}", points,
+            bevel_depth=0.022 * float(star_radius), material=loop_mat))
+    open_mat = _emissive_material(name + "_open_mat", (0.45, 0.80, 1.0), 1.5)
+    for i, (_hemi, _az, points) in enumerate(
+            pulsar.open_line_set(mu, r_lc_display, star_radius)):
+        objects["open_lines"].append(_curve_object(
+            f"{name}_open_line{i}", points,
+            bevel_depth=0.016 * float(star_radius), material=open_mat))
+    beam_mat = mat_mod.make_pulsar_beam_material(name + "_beam_mat")
+    for label, hemisphere in (("north", 1.0), ("south", -1.0)):
+        data = pulsar_beam_cone_mesh_data(
+            pulsar.beam_axis(mu, hemisphere),
+            length=1.6 * float(r_lc_display) * float(star_radius),
+            half_angle_deg=beam_half_angle_deg,
+            star_radius=star_radius)
+        objects["beams"].append(_mesh_object(
+            f"{name}_beam_{label}", data, beam_mat,
+            attributes=("beam_axial",)))
+    lc_mat = mat_mod.make_light_cylinder_material(name + "_lc_mat")
+    for i, segment in enumerate(light_cylinder_ring_segments(
+            r_lc_display, star_radius)):
+        objects["light_cylinder"].append(_curve_object(
+            f"{name}_light_cylinder{i}", segment,
+            bevel_depth=0.014 * float(star_radius), material=lc_mat))
     return objects

@@ -2618,3 +2618,237 @@ def make_umbra_track_material(
     _transparent_emission_mix(
         nt, out, (d, d, d * 1.4, 1.0), 1.0, attr.outputs["Fac"])
     return mat
+
+
+# ------------------------------------------------- Rig v6 Phase 6 (P6.3/P6.6)
+# MRI disc strands, Einstein lensing halo, photon subrings, pulsar
+# beams. Pure factor helpers first (headless-testable, the numbers
+# the shaders use); builders stay lazy-bpy. Optically thin pieces
+# use additive emission (AddShader over transparency) so EEVEE
+# sorting between halo, strands and beams cannot depth-pop; only
+# the shadow core and neutron-star sphere write opaque depth.
+
+
+def mri_strand_factor(r_rs: float, theta_rad: float, shell: int = 0,
+                      phase_rad: float = 0.0) -> float:
+    """Anisotropic MRI filament brightness at (r, theta), 0..1.
+
+    Azimuthally stretched flux-tube pattern: high azimuthal
+    wavenumber, low radial wavenumber, so strands read as long
+    shearing filaments, not blobs. ``phase_rad`` is the advected
+    phase Omega(r, a*) * t the caller computed, so inner shells
+    shear ahead of outer ones. Each of the 5 shells carries its
+    own phase offset.
+    """
+    if r_rs <= 0:
+        raise ValueError("r_rs must be positive")
+    stretched = math.sin(
+        14.0 * (float(theta_rad) - float(phase_rad))
+        + 2.2 * math.log(float(r_rs))
+        + 1.7 * int(shell))
+    fine = math.sin(
+        31.0 * (float(theta_rad) - float(phase_rad))
+        - 4.0 * math.log(float(r_rs))
+        + 0.9 * int(shell))
+    return min(1.0, max(0.0, 0.62 + 0.30 * stretched + 0.16 * fine)) ** 1.6
+
+
+def einstein_halo_alpha(b_rs: float, shadow_rs: float = 2.598076211353316,
+                        halo_outer_rs: float = 6.5) -> float:
+    """Counter-image halo alpha at impact parameter b, 0..1.
+
+    Zero inside the shadow, peaks hard against the shadow edge
+    where the strong-field deflection diverges, then falls off
+    to zero at the halo shell radius. Mirrors the magnification
+    shape of sim_core.geodesics.einstein_halo_lookup.
+    """
+    b = float(b_rs)
+    if b <= shadow_rs or b >= halo_outer_rs:
+        return 0.0
+    x = (b - shadow_rs) / (float(halo_outer_rs) - shadow_rs)
+    return min(1.0, (1.0 - x) ** 1.8 * (0.35 + 0.65 * math.exp(-6.0 * x)))
+
+
+def subring_display_width_rs(width_rs: float,
+                             floor_rs: float = 0.004) -> float:
+    """Drawn subring width with a declared visibility floor.
+
+    True widths shrink 23.1x per order and vanish past n = 1;
+    the floor keeps orders 2..3 visible as hairlines. The floor
+    is a display value and the film script declares it.
+    """
+    if width_rs <= 0 or floor_rs <= 0:
+        raise ValueError("widths must be positive")
+    return max(float(width_rs), float(floor_rs))
+
+
+def pulsar_beam_fade(axial_frac: float, rim_frac: float = 0.0) -> float:
+    """Beam cone fade: bright core at the pole, soft sheath.
+
+    axial_frac 0 at the star, 1 at the cone tip; rim_frac 0 on the
+    cone axis, 1 at the silhouette edge. Axial falloff plus a
+    Fresnel-style rim term so the cone reads volumetric.
+    """
+    a = min(max(float(axial_frac), 0.0), 1.0)
+    r = min(max(float(rim_frac), 0.0), 1.0)
+    return (1.0 - a) ** 1.5 * (1.0 - 0.75 * r * r)
+
+
+def _additive_emission(nt: Any, out: Any, color: tuple,
+                       strength_socket: Any) -> None:
+    """AddShader emission over transparency: order-independent."""
+    emit = nt.nodes.new("ShaderNodeEmission")
+    emit.inputs["Color"].default_value = (
+        float(color[0]), float(color[1]), float(color[2]), 1.0)
+    if isinstance(strength_socket, (int, float)):
+        emit.inputs["Strength"].default_value = float(strength_socket)
+    else:
+        nt.links.new(strength_socket, emit.inputs["Strength"])
+    transparent = nt.nodes.new("ShaderNodeBsdfTransparent")
+    add = nt.nodes.new("ShaderNodeAddShader")
+    nt.links.new(transparent.outputs["BSDF"], add.inputs[0])
+    nt.links.new(emit.outputs["Emission"], add.inputs[1])
+    nt.links.new(add.outputs["Shader"], out.inputs["Surface"])
+
+
+def make_mri_strand_material(name: str, strength_scale: float = 1.0) -> Any:
+    """MRI strand shell material, attribute-driven like the disc.
+
+    Per-vertex disc_color / disc_strength / disc_alpha carry the
+    temperature ramp, delta^3 beaming, strand factor and edge
+    fades computed by morphology.mri_disc_strand_mesh_data.
+    Additive so the 5 shells stack without sorting pops.
+    """
+    b = _require_bpy()
+    mat = b.data.materials.new(name)
+    mat.use_nodes = True
+    set_material_render_method(mat, "BLENDED")
+    if hasattr(mat, "use_backface_culling"):
+        mat.use_backface_culling = False
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    attr_color = nt.nodes.new("ShaderNodeAttribute")
+    attr_color.attribute_name = "disc_color"
+    attr_color.attribute_type = "GEOMETRY"
+    attr_strength = nt.nodes.new("ShaderNodeAttribute")
+    attr_strength.attribute_name = "disc_strength"
+    attr_strength.attribute_type = "GEOMETRY"
+    attr_alpha = nt.nodes.new("ShaderNodeAttribute")
+    attr_alpha.attribute_name = "disc_alpha"
+    attr_alpha.attribute_type = "GEOMETRY"
+    emit = nt.nodes.new("ShaderNodeEmission")
+    nt.links.new(attr_color.outputs["Color"], emit.inputs["Color"])
+    strength = _math_node(
+        nt, "MULTIPLY",
+        [_math_node(nt, "MULTIPLY",
+                    [attr_strength.outputs["Fac"],
+                     attr_alpha.outputs["Fac"]]),
+         float(strength_scale)])
+    nt.links.new(strength, emit.inputs["Strength"])
+    transparent = nt.nodes.new("ShaderNodeBsdfTransparent")
+    add = nt.nodes.new("ShaderNodeAddShader")
+    nt.links.new(transparent.outputs["BSDF"], add.inputs[0])
+    nt.links.new(emit.outputs["Emission"], add.inputs[1])
+    nt.links.new(add.outputs["Shader"], out.inputs["Surface"])
+    return mat
+
+
+def make_einstein_halo_material(
+    name: str,
+    strength: float = 0.85,
+    color: tuple[float, float, float] = (0.82, 0.88, 1.0),
+) -> Any:
+    """Einstein star-lensing halo: additive, halo_alpha attribute.
+
+    The annulus mesh (morphology.einstein_halo_mesh_data) carries
+    per-vertex halo_alpha from einstein_halo_alpha and the
+    deflection lookup; the shader only scales it. Background
+    stars bend tangentially into the counter-image ring outside
+    the 2.598 r_s shadow.
+    """
+    b = _require_bpy()
+    mat = b.data.materials.new(name)
+    mat.use_nodes = True
+    set_material_render_method(mat, "BLENDED")
+    if hasattr(mat, "use_backface_culling"):
+        mat.use_backface_culling = False
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    attr = nt.nodes.new("ShaderNodeAttribute")
+    attr.attribute_name = "halo_alpha"
+    attr.attribute_type = "GEOMETRY"
+    strength_socket = _math_node(
+        nt, "MULTIPLY", [attr.outputs["Fac"], float(strength)])
+    _additive_emission(nt, out, color, strength_socket)
+    return mat
+
+
+def make_subring_material(
+    name: str,
+    order: int = 0,
+    strength: float = 5.0,
+    color: tuple[float, float, float] = (1.0, 0.82, 0.55),
+) -> Any:
+    """Photon subring hairline emission, dimmer per order.
+
+    Brightness follows the same demagnification as the width:
+    each order emits e^-pi of the last, floored so orders 2..3
+    stay visible. The floor is declared in the film script.
+    """
+    if int(order) < 0:
+        raise ValueError("order must be non-negative")
+    dimming = max(math.exp(-math.pi * int(order)), 0.02)
+    return make_emissive_material(
+        name, color, strength=float(strength) * dimming)
+
+
+def make_pulsar_beam_material(
+    name: str,
+    strength: float = 3.4,
+    color: tuple[float, float, float] = (0.62, 0.90, 1.0),
+) -> Any:
+    """Volumetric Fresnel beam cone, additive.
+
+    Bright through the cone axis, fading at the silhouette edge
+    ((1 - Facing)^1.5) and along the axis via the beam_axial
+    vertex attribute (0 at the pole, 1 at the tip), matching
+    pulsar_beam_fade. Core plus sheath in one cone.
+    """
+    b = _require_bpy()
+    mat = b.data.materials.new(name)
+    mat.use_nodes = True
+    set_material_render_method(mat, "BLENDED")
+    if hasattr(mat, "use_backface_culling"):
+        mat.use_backface_culling = False
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    layer = nt.nodes.new("ShaderNodeLayerWeight")
+    layer.inputs["Blend"].default_value = 0.5
+    facing_inv = _math_node(
+        nt, "SUBTRACT", [1.0, layer.outputs["Facing"]], clamp=True)
+    core = _math_node(nt, "POWER", [facing_inv, 1.5], clamp=True)
+    attr = nt.nodes.new("ShaderNodeAttribute")
+    attr.attribute_name = "beam_axial"
+    attr.attribute_type = "GEOMETRY"
+    axial = _math_node(
+        nt, "POWER",
+        [_math_node(nt, "SUBTRACT", [1.0, attr.outputs["Fac"]],
+                    clamp=True), 1.5],
+        clamp=True)
+    strength_socket = _math_node(
+        nt, "MULTIPLY",
+        [_math_node(nt, "MULTIPLY", [core, axial]), float(strength)])
+    _additive_emission(nt, out, color, strength_socket)
+    return mat
+
+
+def make_light_cylinder_material(
+    name: str,
+    strength: float = 0.9,
+    color: tuple[float, float, float] = (0.45, 0.75, 1.0),
+) -> Any:
+    """Dashed light-cylinder boundary ring emission (reference)."""
+    return make_emissive_material(name, color, strength=float(strength))

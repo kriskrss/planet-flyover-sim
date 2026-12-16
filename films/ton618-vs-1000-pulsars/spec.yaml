@@ -1,0 +1,165 @@
+# Rig v6 Phase 6 P6.4 proof: 1,000 pulsars against TON 618.
+# Capture accounting (T6.5): capture_radius_rs 2.598, the
+# relativistic capture cross-section (shadow radius), declared
+# below. Seeded ensemble (sim_core.capture, seed 618): 243
+# swallowed, 757 survived, counters sum to 1,000 every frame.
+# TON 618 mass is a range, about 40 to 66 billion Suns (pinned
+# ladder); the clock uses the 40-billion lower end. Spin a* = 0
+# assumed (Schwarzschild), stated in SCRIPT.md. Pulsar periods are
+# a seeded draw across the ATNF catalogue range, not 1,000 named
+# catalogue pulsars; see SCRIPT.md.
+schema_version: 3
+slug: ton618-vs-1000-pulsars
+template: composable
+mode: silent_sim
+duration_sec: 48.0
+fps: 30
+resolution: [1080, 1920]
+packaging:
+  title: TON 618 Swallows 243 of 1,000 Pulsars
+  topic_class: compact_objects
+  is_news_peg: false
+  script_contract: v6
+  hero_object: pulsars
+  hero_number: 243
+  comparison: false
+  hypothetical: true
+  hypothetical_basis: >-
+    Staged swarm: 1,000 seeded test pulsars thrown at TON 618.
+    No such swarm exists. Capture counts are from the seeded
+    ensemble in sim_core.capture with the declared capture radius.
+  time_compression:
+    factor: 1807000
+    disclosure: Time runs 1,807,000 times faster than real time.
+  claims:
+  - label: Pulsars swallowed
+    truth_key: swallowed_count
+    expected: 243
+    tol: 0
+  - label: Pulsars survived
+    truth_key: survived_count
+    expected: 757
+    tol: 0
+  - label: Capture radius in Schwarzschild radii
+    truth_key: capture_radius_rs
+    expected: 2.598
+    tol: 0.001
+  - label: Pulsars total
+    truth_key: pulsar_total
+    expected: 1000
+    tol: 0
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+  - {t_sec: 0.0, rate_yr_per_sec: 0.0573, label: "TON 618 CLOCK"}
+  - {t_sec: 48.0, rate_yr_per_sec: 0.0573, label: "TON 618 CLOCK"}
+actors:
+- id: ton618
+  kind: kepler_bodies
+  bodies:
+  - name: "TON 618"
+    semi_major_au: 0.001
+    eccentricity: 0.0
+    period_yr: 1000000.0
+    orbit_ring: false
+    radius_units: 2.6
+    color_hex: "#05070B"
+- id: pulsars
+  kind: particle_swarm
+  count: 1000
+  seed: 618
+  parent_body: "TON 618"
+  massive_bodies: ["TON 618"]
+  distribution: shell
+  inner_radius_units: 30.0
+  outer_radius_units: 45.0
+  color_hex: "#4CC9F0"
+  point_radius: 0.06
+  emission_strength: 2.4
+  # Phase 6 declaration: horizon capture sink + dual counters
+  # (sim_core.capture). Counters are live truth arrays, not text.
+  capture:
+    capture_radius_rs: 2.598
+    counter_keys: [swallowed_count, survived_count]
+    period_source: "seeded log-uniform draw, ATNF range 1.40 ms to 8.51 s"
+scale_map:
+  scheme: solar_system_log_v1
+  inner_scale: 3.0
+camera:
+  rig: continuous_orbit_pullback
+  dist_interp: log
+  shot:
+    preset: periapsis_skim_to_system_reveal
+    hero: "TON 618"
+    hero_radius_units: 2.6
+    fill_frac: 0.58
+    zoom_ratio: 4.8
+    elev_start_deg: 18.0
+    elev_end_deg: 36.0
+    azim_start_deg: -40.0
+    orbit_deg: 95.0
+    foreground_element: nearest pulsar stream edge
+hud:
+  format: five_cards_v1
+  max_visible_labels: 4
+  min_card_gap_sec: 1.8
+  cards:
+  - id: c1_hook
+    preset: hook_payoff_card
+    u_start: 0.0
+    u_end: 0.16
+    headline:
+    - "Hypothetical: 243 pulsars"
+    - swallowed whole
+    counter_key: swallowed_count
+    counter_label: SWALLOWED
+  - id: c2_beat
+    preset: beat_card
+    u_start: 0.21
+    u_end: 0.36
+    header: THE GIANT
+    rows:
+    - {label: "Mass", value: "40 to 66 billion Suns"}
+    - {label: "Shadow width", value: "24 to 39 light-days"}
+  - id: c3_beat
+    preset: beat_card
+    u_start: 0.41
+    u_end: 0.56
+    header: CAPTURE RULE
+    rows:
+    - {label: "Capture radius", truth_key: capture_radius_rs, fmt: "{:.3f}", unit: "r_s"}
+    - {label: "Pulsars", truth_key: pulsar_total, fmt: "{:,.0f}"}
+  - id: c4_beat
+    preset: beat_card
+    u_start: 0.61
+    u_end: 0.76
+    header: THE COUNT
+    rows:
+    - {label: "Swallowed", truth_key: swallowed_count, fmt: "{:.0f}"}
+    - {label: "Survived", truth_key: survived_count, fmt: "{:.0f}"}
+  - id: c5_ref
+    preset: reference_end_card
+    u_start: 0.82
+    u_end: 0.98
+    header: TON 618
+    rows:
+    - {label: "Swallowed", value: "243 of 1,000"}
+    - {label: "Spin", value: "a* = 0 assumed"}
+    takeaway: 243 SWALLOWED · 757 SURVIVED
+score:
+  style: pedal_drone_swell
+  key: D_minor
+  bpm: 60
+  pulse_tick: true
+  # Phase 6 declaration: Doppler + GR redshift sonification,
+  # top 24 voices, transposed +2 octaves (declared).
+  sonification:
+    mode: pulsar_doppler_gr
+    gain_db_below_score: 8.0
+    pitch_transpose_octaves: 2
+look:
+  surface_style: observatory_physical
+  bg_hex: "#05070B"
+  black_hole_jets: ["TON 618"]
+  black_hole_jets_citation: "Shemmer et al. 2004; Ge et al. 2019 (ultraluminous quasar)"

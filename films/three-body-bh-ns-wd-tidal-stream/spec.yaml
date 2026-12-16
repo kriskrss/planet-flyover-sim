@@ -46,6 +46,14 @@ packaging:
     truth_key: tidal_stream_count
     expected: 40000
     tol: 0
+  # Non-opt-in Gate A2 guard: the script bound share is checked
+  # against the baked stream on every bake. The white dwarf arrives
+  # unbound about the hole in this selected start, so the bound
+  # share is a minority, not the near-parabolic half.
+  - label: Bound debris fraction
+    truth_key: tidal_bound_fraction
+    expected: 0.37
+    tol: 0.04
 timeline:
   kind: integrated_clock
   start_yr: 0.0
@@ -82,18 +90,14 @@ actors:
   point_radius: 0.03
   emission_strength: 2.0
   # Phase 6 declaration: dynamic Roche-breach trigger. The stream
-  # spawns at t_breach, not at frame 0 (sim_core.tidal_disruption).
-  # Honest carrier state: the generic particle_swarm
-  # tidal_envelope distribution samples particles around the
-  # parent at frame 0. It does not spawn at breach, hide before
-  # breach, or apply the frozen-in energy spread. This block is
-  # the wiring contract for sim_core.tidal_disruption
-  # find_breach + spawn_tidal_stream. Until that wiring lands, no
-  # render from the carrier alone is claimed to show a breach
-  # spawn. Roughly half bound is the frozen-in model expectation
-  # for a near-parabolic donor, not an exact particle count.
-  # The fallback exponent describes the bound-debris return rate,
-  # not the drawn particle count.
+  # spawns at t_breach, not at frame 0, and is hidden before the
+  # crossing (sim_core.tidal_disruption find_breach +
+  # spawn_tidal_stream, wired in the composable bake). Spawn
+  # energies use the integrated white-dwarf velocity at breach.
+  # That pass is unbound about the hole, so the baked bound share
+  # is about 37 percent, not the near-parabolic half. The fallback
+  # exponent describes the bound-debris return rate, not the drawn
+  # particle count.
   tidal_disruption:
     donor_body: "White dwarf"
     bh_body: "Black hole"
@@ -108,11 +112,12 @@ actors:
     spawn_at: t_breach
     visible_before_breach: false
     energy_spread: frozen_in_delta_eps
-    bound_fraction: roughly_half_model_expectation
+    bound_fraction: about_37_percent_baked_unbound_pass
+    donor_orbit: integrated
     fallback_exponent: -1.6666667
     fallback_applies_to: bound_debris_return_rate
-    wiring_status: declared_not_wired
-    drawn_by_current_actor: false
+    wiring_status: wired
+    drawn_by_current_actor: true
 scale_map:
   scheme: solar_system_log_v1
   inner_scale: 3.0

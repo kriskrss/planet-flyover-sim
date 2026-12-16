@@ -1,9 +1,12 @@
 # A Star Is Torn Apart and Jets Ignite
 
 Hypothetical staged event, opened from Earth's night side. A
-Sun-like star passes a black hole of one million Suns. Inside the
+Sun-like star passes a black hole of one million Suns on a
+near-parabolic orbit, the standard tidal disruption staging: its
+orbital energy about the hole is near zero. Inside the
 tidal radius, 100 solar radii from the hole, the star comes apart
-into a 40,000-piece stream. Half the debris is bound. The
+into a 40,000-piece stream. Half the debris is bound, because the
+frozen-in energy spread straddles zero. The
 most-bound material returns in 29 days, and from that peak the
 fallback rate and the twin relativistic jets decay as t^-5/3:
 at twice the fallback time the power is 31 percent of peak, at
@@ -14,7 +17,9 @@ al. 2011), the relativistic tidal disruption event whose jets
 pointed near Earth. This staged event is not that source, and no
 observed light curve is reproduced. The Earth opening is a scale
 anchor: the disruption is not in our sky, and the pullback is a
-declared display move, not a measured distance.
+declared display move, not a measured distance. Earth's position
+comes from the NASA/JPL DE440s ephemeris. Body discs and the drawn
+stream are scaled for visibility; readouts show true values.
 
 Numbers: tidal radius 100 solar radii from r_t = R_* (M_BH/M_*)^1/3
 with eta 1. Fallback time 29 days from the frozen-in energy spread.

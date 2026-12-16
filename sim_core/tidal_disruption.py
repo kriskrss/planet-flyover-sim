@@ -139,6 +139,53 @@ def jet_power(t_since_breach: np.ndarray | float, t0: float,
     return efficiency * fallback_rate(t_since_breach, t0, peak_fallback_rate)
 
 
+def parabolic_donor_velocity(
+    donor_pos: np.ndarray,
+    donor_vel: np.ndarray,
+    bh_pos: np.ndarray,
+    bh_vel: np.ndarray,
+    g: float,
+    bh_mass: float,
+) -> np.ndarray:
+    """Donor velocity on a parabolic orbit about the black hole.
+
+    A tidal disruption donor is scattered onto a near-parabolic
+    orbit, so its centre-of-mass specific energy about the hole is
+    near zero and the frozen-in spread straddles zero: roughly half
+    the debris is bound. The direction comes from the donor's
+    staged approach velocity; the speed is the escape speed at the
+    breach separation, sqrt(2 G M_BH / r). A display orbit drawn
+    around an implicit one-solar-mass centre cannot supply this
+    velocity for a million-solar-mass hole: its speed is far below
+    escape, every spawned particle stays bound, and a half-bound
+    script claim would be false against the bake.
+    """
+    if g <= 0 or bh_mass <= 0:
+        raise ValueError("parabolic_donor_velocity inputs must be positive")
+    donor_pos = np.asarray(donor_pos, dtype=np.float64)
+    donor_vel = np.asarray(donor_vel, dtype=np.float64)
+    bh_pos = np.asarray(bh_pos, dtype=np.float64)
+    bh_vel = np.asarray(bh_vel, dtype=np.float64)
+    rel_pos = donor_pos - bh_pos
+    r = float(np.linalg.norm(rel_pos))
+    if r <= 0:
+        raise ValueError("donor and black hole positions coincide")
+    rel_vel = donor_vel - bh_vel
+    speed = float(np.linalg.norm(rel_vel))
+    if speed > 0:
+        direction = rel_vel / speed
+    else:
+        # No staged approach direction: fall tangentially.
+        radial = rel_pos / r
+        axis = np.array([0.0, 0.0, 1.0])
+        if abs(float(radial @ axis)) > 0.9:
+            axis = np.array([0.0, 1.0, 0.0])
+        direction = np.cross(axis, radial)
+        direction /= np.linalg.norm(direction)
+    escape_speed = math.sqrt(2.0 * g * bh_mass / r)
+    return bh_vel + direction * escape_speed
+
+
 @dataclass
 class TidalStream:
     """Seeded debris spawned at breach."""

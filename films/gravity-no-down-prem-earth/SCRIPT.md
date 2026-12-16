@@ -23,7 +23,10 @@ PREM polynomial table and not a direct measurement. The sparkline
 on Card 4 is g(r) from the same profile the arrows use.
 
 Real time. Earth does not move; only the camera orbits. The
-105-degree cutaway wedge is a declared display cut.
+105-degree cutaway wedge is a declared display cut. The drawn
+Earth and its gravity arrows are scaled for visibility; shell
+radii keep their true ratios in Earth radii and readouts show
+true g values.
 
 Silent sim. Five timed text cards. Licensed music added in Edits at
 full volume. Mac preview and master are still owed; no render is

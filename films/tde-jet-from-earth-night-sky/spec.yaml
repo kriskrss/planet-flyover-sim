@@ -41,6 +41,13 @@ packaging:
     truth_key: fallback_exponent
     expected: -1.667
     tol: 0.001
+  # Non-opt-in Gate A2 guard: the script half-bound line is checked
+  # against the baked stream on every bake, not only in the opt-in
+  # heavy particle test.
+  - label: Bound debris fraction
+    truth_key: tidal_bound_fraction
+    expected: 0.5
+    tol: 0.05
 timeline:
   kind: integrated_clock
   start_yr: 0.0
@@ -63,6 +70,11 @@ actors:
     semi_major_au: 2.0
     eccentricity: 0.97
     period_yr: 2.83
+    # Start inbound, before periapsis, so the donor crosses the
+    # tidal radius (0.465 AU) during the film instead of starting
+    # inside it. This ellipse is the display approach path only;
+    # spawn energies use the near-parabolic donor declared below.
+    m0_deg: -10.0
     orbit_ring: false
     radius_units: 0.42
     color_hex: "#FFD27D"
@@ -91,6 +103,14 @@ actors:
     roche_eta: 1.0
     bh_mass_msun: 1000000
     donor_mass_msun: 1.0
+    # Standard TDE staging: the donor arrives on a near-parabolic
+    # pass, so its centre-of-mass energy about the hole is near
+    # zero and the frozen-in spread gives roughly half bound. The
+    # display ellipse above orbits an implicit one-solar-mass
+    # centre; its speed at breach is far below escape from a
+    # million-solar-mass hole and would bind the whole stream.
+    donor_orbit: near_parabolic
+    bound_fraction: roughly_half_near_parabolic
     fallback_exponent: -1.6666667
     jet_class_citation: "Swift J1644+57 class (Bloom et al. 2011; Burrows et al. 2011)"
 scale_map:

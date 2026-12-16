@@ -20,7 +20,9 @@ implying ray-traced capture. TON 618's mass is a range, about 40
 to 66 billion Suns, so its shadow spans about 24 to 39 light-days.
 Spin a* = 0 assumed: the drawn geometry is Schwarzschild, and no
 spin measurement is claimed. The clock uses the 40-billion-Sun
-lower end of the mass range.
+lower end of the mass range. Separations are scaled for visibility
+in Schwarzschild radii; pulsar markers are display points, not
+true-size stars, and readouts show true values.
 
 Pulsar periods are a seeded log-uniform draw across the ATNF
 catalogue period range, 1.40 milliseconds to 8.51 seconds (ATNF

@@ -68,7 +68,7 @@ actors:
   kind: cosmic_structure
   structure: local_group_field
   scene_radius: 11.0
-  disclosure: Galaxy disks drawn tenfold enlarged against separations. Halo edge drawn at true radius against the Andromeda separation. Halo edge is the virial radius, not a surface. Stellar halo density falls steeply, outer slope 4.6 to 6.
+  disclosure: Galaxy disks are scaled for visibility, drawn tenfold enlarged against separations. Halo edge drawn at true radius against the Andromeda separation. Halo edge is the virial radius, not a surface. Stellar halo density falls steeply, outer slope 4.6 to 6.
 scale_map:
   scheme: cosmic_zoom_v1
   r_ref: 3.0

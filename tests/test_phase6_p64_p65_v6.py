@@ -196,6 +196,36 @@ def test_tidal_stream_spawn_half_bound() -> None:
     assert "Swift J1644+57" in _script(FILMS[2])
 
 
+def test_parabolic_donor_velocity_half_bound() -> None:
+    from sim_core.tidal_disruption import (
+        parabolic_donor_velocity, spawn_tidal_stream)
+
+    # Regression: a display-orbit donor speed (order 10 in these
+    # units) about a million-solar-mass hole binds the whole
+    # stream. The declared near-parabolic donor keeps the approach
+    # direction, takes escape speed, and splits about half bound.
+    g, bh_mass, donor_r, r_t = 1.0, 1e6, 1.0, 100.0
+    donor_pos = np.array([r_t, 0.0, 0.0])
+    display_vel = np.array([-11.0, 5.0, 0.0])
+    rng = np.random.default_rng(1644)
+    slow = spawn_tidal_stream(
+        rng, 40000, donor_pos, display_vel,
+        np.zeros(3), np.zeros(3), g, bh_mass, donor_r, r_t)
+    assert slow.bound_fraction == pytest.approx(1.0)
+
+    vel = parabolic_donor_velocity(
+        donor_pos, display_vel, np.zeros(3), np.zeros(3),
+        g, bh_mass)
+    energy = 0.5 * float(vel @ vel) - g * bh_mass / r_t
+    assert energy == pytest.approx(0.0, abs=1e-6)
+    assert vel @ display_vel > 0  # approach direction kept
+    rng = np.random.default_rng(1644)
+    stream = spawn_tidal_stream(
+        rng, 40000, donor_pos, vel,
+        np.zeros(3), np.zeros(3), g, bh_mass, donor_r, r_t)
+    assert 0.44 < stream.bound_fraction < 0.56
+
+
 # sonification
 
 def test_sonification_doppler_gr_and_true_pitch() -> None:

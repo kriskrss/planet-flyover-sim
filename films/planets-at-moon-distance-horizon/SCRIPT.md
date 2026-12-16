@@ -4,7 +4,7 @@ Jupiter spans 40.5 Moon widths if its centre sits at the mean lunar distance of 
 
 The Sun cannot join this sky. Its radius is 695,700 km. That is larger than the 384,400 km centre distance. Earth would sit 311,300 km inside the Sun, measured to Earth's centre. The film pulls back into space and shows the Moon's whole orbit inside the solar photosphere. It never draws the Sun as a disc above the horizon.
 
-This is a staged sky at mean distance. It is not a dated event. The landmark is a schematic silhouette at its pinned height and declared viewpoint distance. Display distances in the scene are compressed for visibility. Readouts show true values. Synthetic simulation scene. Sizes and distances on screen are compressed for visibility unless a card states a true value.
+This is a staged sky at mean distance. It is not a dated event. Planet positions come from the NASA/JPL DE440s ephemeris. The landmark is a schematic silhouette at its pinned height and declared viewpoint distance. Display distances in the scene are compressed for visibility. Readouts show true values. Synthetic simulation scene. Sizes and distances on screen are scaled for visibility unless a card states a true value.
 
 Silent sim. Five timed text cards. Licensed music added in Edits at full volume. House score stays in the master. Edit cues in out/edit_cues.json.
 

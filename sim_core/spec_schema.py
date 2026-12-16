@@ -294,6 +294,14 @@ class TidalDisruptionSpec(_Phase6Decl):
     visible_before_breach: bool = False
     energy_spread: str | None = None
     bound_fraction: str | None = None
+    # Donor centre-of-mass orbit about the hole at spawn.
+    # near_parabolic: staged TDE donor scattered onto a parabolic
+    # pass, spawn velocity set to escape speed at breach so the
+    # frozen-in spread straddles zero energy. integrated: donor
+    # velocity comes from the film integration as baked (the
+    # three-body encounter), and the bound fraction is whatever
+    # that energy gives. Undeclared keeps the baked velocity.
+    donor_orbit: Literal["near_parabolic", "integrated"] | None = None
     fallback_exponent: float = -5.0 / 3.0
     fallback_applies_to: str | None = None
     jet_class_citation: str | None = None

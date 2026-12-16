@@ -235,6 +235,43 @@ def test_a2_guards_pass_proofs() -> None:
             _raw(slug), script_text=_script(slug)) == [], slug
 
 
+def test_all_proofs_pass_gate_a() -> None:
+    # Gate A is not opt-in: every proof spec and script passes
+    # verify-spec, including attribution, scale and seed
+    # disclosures, the halo D7 line, Mars in DE440s, and the
+    # gravity beat-card word limit.
+    from verify.verify_spec import verify_spec
+
+    for slug in PROOFS:
+        result = verify_spec(
+            REPO / "films" / slug / "spec.yaml",
+            script_path=REPO / "films" / slug / "SCRIPT.md")
+        assert result.passed, (slug, result.errors)
+
+
+def test_a2_tidal_bound_claim_is_not_opt_in() -> None:
+    from verify.verify_claims import check_phase6_guards
+
+    for slug in ("tde-jet-from-earth-night-sky",
+                 "three-body-bh-ns-wd-tidal-stream"):
+        raw = _raw(slug)
+        raw["packaging"]["claims"] = [
+            c for c in raw["packaging"]["claims"]
+            if c.get("truth_key") != "tidal_bound_fraction"]
+        errors = check_phase6_guards(
+            raw, script_text=_script(slug))
+        assert any("tidal_bound_fraction claim" in e
+                   for e in errors), slug
+
+        raw = _raw(slug)
+        for claim in raw["packaging"]["claims"]:
+            if claim.get("truth_key") == "tidal_bound_fraction":
+                claim["tol"] = 0.5
+        errors = check_phase6_guards(
+            raw, script_text=_script(slug))
+        assert any("tol must be" in e for e in errors), slug
+
+
 def test_a2_t61_sun_without_reveal_fails() -> None:
     from verify.verify_claims import check_phase6_guards
 
@@ -455,6 +492,27 @@ def test_mars_ephemeris_fallback() -> None:
     assert pos[0] == pytest.approx(1.0)
     assert vel[1] == pytest.approx(365.25)
     assert fallbacks
+
+
+def test_mars_de440s_barycentre_fallback_real_kernel() -> None:
+    # DE440s has no Mars-centre segment (4, 499). Gate A and the
+    # bake read Mars through the same JPLEphemeris, so the
+    # barycentre fallback lives there and both agree. The state
+    # stays within a Mars radius scale of the DE421 centre state.
+    from sim_core.catalogues import JPLEphemeris
+
+    jd = 2461378.5
+    jpl440 = JPLEphemeris(REPO / "data/de440s.bsp")
+    jpl421 = JPLEphemeris(REPO / "data/de421.bsp")
+    try:
+        pos440, vel440 = jpl440.state_ssb("Mars", jd=jd)
+        pos421, _ = jpl421.state_ssb("Mars", jd=jd)
+    finally:
+        jpl440.close()
+        jpl421.close()
+    assert np.all(np.isfinite(pos440))
+    assert np.all(np.isfinite(vel440))
+    assert np.linalg.norm(pos440 - pos421) < 1e-4  # AU, ~15,000 km
 
 
 # -------------------------------------------------------------------- bake

@@ -2053,7 +2053,8 @@ def bake_composable_film(
                     from sim_core.tidal_disruption import (
                         FALLBACK_EXPONENT, energy_spread, fallback_rate,
                         find_breach, jet_power, most_bound_return_time,
-                        spawn_tidal_stream, tidal_radius)
+                        parabolic_donor_velocity, spawn_tidal_stream,
+                        tidal_radius)
                     td = actor.tidal_disruption
                     donor_low = td.donor_body.strip().lower()
                     bh_low = td.bh_body.strip().lower()
@@ -2102,6 +2103,41 @@ def bake_composable_film(
                         spawn_state = (
                             donor_pos[b_idx], donor_vel[b_idx],
                             bh_pos[b_idx], bh_vel[b_idx])
+                    if td.donor_orbit == "near_parabolic":
+                        # Staged TDE donor: the display orbit cannot
+                        # carry the velocity a near-parabolic pass
+                        # about this hole needs (see
+                        # parabolic_donor_velocity). Direction stays
+                        # the staged approach direction; speed is
+                        # escape speed at breach, so the frozen-in
+                        # spread straddles zero energy and roughly
+                        # half the stream is bound, as claimed.
+                        spawn_state = (
+                            spawn_state[0],
+                            parabolic_donor_velocity(
+                                spawn_state[0], spawn_state[1],
+                                spawn_state[2], spawn_state[3],
+                                G_AU_YR_MSUN, bh_mass),
+                            spawn_state[2], spawn_state[3])
+                    # Donor centre-of-mass specific energy about the
+                    # hole at spawn, in units of the frozen-in
+                    # spread. Near zero is the half-bound case; a
+                    # positive value (unbound pass) puts the bound
+                    # share below half. Recorded so the bound
+                    # fraction claim carries its physics reason.
+                    _rel_pos = np.asarray(
+                        spawn_state[0], dtype=np.float64) - np.asarray(
+                        spawn_state[2], dtype=np.float64)
+                    _rel_vel = np.asarray(
+                        spawn_state[1], dtype=np.float64) - np.asarray(
+                        spawn_state[3], dtype=np.float64)
+                    donor_specific_energy = float(
+                        0.5 * float(_rel_vel @ _rel_vel)
+                        - G_AU_YR_MSUN * bh_mass
+                        / float(np.linalg.norm(_rel_pos)))
+                    delta_eps_au = energy_spread(
+                        G_AU_YR_MSUN, bh_mass,
+                        donor_radius_km / AU_TO_KM, r_t_km / AU_TO_KM)
                     stream = spawn_tidal_stream(
                         rng, cnt,
                         spawn_state[0], spawn_state[1],
@@ -2179,6 +2215,10 @@ def bake_composable_film(
                         breach.t_breach)
                     summary["tidal_bound_fraction"] = bound_fraction
                     summary["tidal_bound_count"] = int(np.sum(bound))
+                    summary["tidal_donor_orbit"] = (
+                        td.donor_orbit or "integrated")
+                    summary["tidal_donor_energy_over_delta_eps"] = float(
+                        donor_specific_energy / delta_eps_au)
                     summary["fallback_time_days"] = float(fallback_days)
                     summary["fallback_exponent"] = float(FALLBACK_EXPONENT)
                     npz_payload["fallback_rate"] = fb_rate
@@ -2234,7 +2274,10 @@ def bake_composable_film(
                         "text": "Stream spawns at tidal-radius breach "
                                 "and is hidden before it. Drawn stream "
                                 "is display-scaled; bound fraction and "
-                                "fallback use the frozen-in model."})
+                                "fallback use the frozen-in model. "
+                                f"Donor orbit at spawn: "
+                                f"{td.donor_orbit or 'integrated'}; "
+                                f"bound fraction {bound_fraction:.3f}."})
                     continue
 
                 mu_p = G_AU_YR_MSUN * float(masses_m[p_idx])

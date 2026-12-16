@@ -106,7 +106,7 @@ hud:
     preset: beat_card
     u_start: 0.41
     u_end: 0.56
-    header: THROUGH THE MANTLE
+    header: THROUGH MANTLE
     rows:
     - {label: "g stays near", value: "10 m/s^2"}
     - {label: "Arrows point", value: "inward, all sides"}

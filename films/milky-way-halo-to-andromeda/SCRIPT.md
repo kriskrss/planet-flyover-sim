@@ -8,7 +8,7 @@ The stellar halo is not the dark halo. Its old stars thin out fast. Density fall
 
 Andromeda sits 2,540,000 light-years away. The halo edge reaches about 37 percent of that distance. The two halo edges do not touch in this film.
 
-Galaxy disks draw tenfold enlarged against separations, so they read on a phone. The halo edge and the Andromeda separation keep true scale against each other. The drawn halo-to-disk ratio therefore understates the true ratio. The true halo diameter is about 19 times the disk width. Readouts show true values.
+Galaxy disks are scaled for visibility, drawn tenfold enlarged against separations, so they read on a phone. The halo edge and the Andromeda separation keep true scale against each other. The drawn halo-to-disk ratio therefore understates the true ratio. The true halo diameter is about 19 times the disk width. Readouts show true values.
 
 Time runs 1,577,880 times faster than real time.
 

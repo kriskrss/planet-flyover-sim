@@ -1015,6 +1015,40 @@ def check_phase6_guards(spec: dict,
                     errors.append(
                         f"actor {aid} tidal {key} {tidal.get(key)!r} "
                         "is not a film body")
+            if tidal.get("donor_orbit") not in (
+                    None, "near_parabolic", "integrated"):
+                errors.append(
+                    f"actor {aid} tidal donor_orbit "
+                    f"{tidal.get('donor_orbit')!r} must be "
+                    "near_parabolic or integrated")
+            # Non-opt-in bound-fraction guard. Every tidal film
+            # states a bound share in its script, so every tidal
+            # film carries a tidal_bound_fraction claim for Gate A2
+            # to check against the bake on every run. The heavy
+            # particle bake test is opt-in; this claim is not. A
+            # missing claim, or a tolerance wide enough to pass any
+            # fraction, fails here instead of shipping a half-bound
+            # line over a bake that bound everything.
+            bound_claim = claims.get("tidal_bound_fraction")
+            if bound_claim is None:
+                errors.append(
+                    f"actor {aid} tidal film declares no "
+                    "tidal_bound_fraction claim; Gate A2 cannot "
+                    "check the script bound share against the bake")
+            else:
+                expected = bound_claim.get("expected")
+                tol = bound_claim.get("tol")
+                if not _is_number(expected) or not (
+                        0.0 <= float(expected) <= 1.0):
+                    errors.append(
+                        "tidal_bound_fraction claim expected must "
+                        f"be a fraction in [0, 1], got {expected!r}")
+                if not _is_number(tol) or not (
+                        0.0 < float(tol) <= 0.1):
+                    errors.append(
+                        "tidal_bound_fraction claim tol must be in "
+                        f"(0, 0.1], got {tol!r}; a wider tolerance "
+                        "passes any bound share")
         meteor = actor.get("meteor_stream")
         if isinstance(meteor, dict):
             if not _is_number(meteor.get("zhr")) or \

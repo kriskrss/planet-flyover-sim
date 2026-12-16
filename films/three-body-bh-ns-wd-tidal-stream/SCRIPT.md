@@ -5,9 +5,11 @@ Hypothetical staged encounter. A 10-solar-mass black hole and a
 0.6-solar-mass white dwarf is thrown at the pair. In most starts it
 is ejected or survives. In this selected start it crosses its tidal
 radius, 17,881 km from the black hole, and comes apart into a
-40,000-piece stream. Roughly half the debris is bound and roughly
-half is unbound. That split is the frozen-in model expectation,
-not an exact counted split.
+40,000-piece stream. About 37 percent of the debris is bound and
+about 63 percent is unbound. The white dwarf reaches the hole on
+an unbound pass in this selected start, so its energy spread sits
+above zero and the bound share is a minority. A near-parabolic
+donor would split about half and half; this one does not.
 
 Base rate (truth rule T6.4): the committed ensemble ledger beside
 the spec (ensemble_ledger.json, sim_core.ensemble, seeds 6100 to
@@ -24,11 +26,10 @@ gravitational-wave damping in this film. The declared stream
 spawns at the tidal-radius crossing, seed 6103, with the frozen-in
 energy spread, and is absent before that crossing. The bound
 debris return rate follows t^-5/3; that exponent describes the
-return rate, not the drawn particle count. Declaration state: the
-generic particle-swarm carrier samples its envelope at frame 0 and
-does not do the breach spawn by itself. The tidal-disruption block
-in the spec is the wiring contract for the breach trigger. No
-render from the carrier alone is claimed to show the spawn.
+return rate, not the drawn particle count. Body discs and the
+drawn stream are scaled for visibility; the ensemble separations
+and the tidal radius keep the declared length unit of 1,000,000 km
+in the truth record, and readouts show true values.
 Particle ensembles in this film are seeded simulations (seed
 declared in the film's spec); individual particle paths are not
 observations.

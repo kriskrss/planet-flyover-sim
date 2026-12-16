@@ -133,6 +133,111 @@ def schwarzschild_radius_km(mass_msun: float) -> float:
     return float(RS_KM_PER_MSUN * mass_msun)
 
 
+C_KM_S = C_SI / 1000.0
+TRUE_SCALE_DEPTH_CAP = 17.0
+
+# Played scale for the well ladder (Dec 3, 2026, Sai's decision: "We
+# can play with scale so that everything is visible"). The Stage 4
+# true scale (depth = k * v_esc^2, radius = radius_km / km_per_unit)
+# put the Moon, Earth, Jupiter and Sirius below render resolution:
+# their stops read as flat empty sheet. The mapping below keeps the
+# true ordering and the true story points (depths still follow escape
+# velocity, Betelgeuse stays shallower than the Sun, black holes
+# share the maximum depth and grow by throat width) while compressing
+# the range so every body and funnel renders. See
+# films/the-well-ladder/BUILD-NOTES.md (Stage 5).
+#
+# Depth: a log map on surface potential (v_esc^2), normalised so a
+# black hole (v_esc = c at its horizon) lands exactly on the sheet's
+# depth cap and the Moon (the reference rung) lands at about 0.5.
+LADDER_DEPTH_FLOOR = 0.0
+LADDER_DEPTH_CAP = TRUE_SCALE_DEPTH_CAP
+# Size: a power map on true radius (the horizon radius for a black
+# hole). The exponent is set by the row: at 0.4, any coefficient that
+# lifts the Crab Pulsar (10 km) above mesh resolution also makes
+# Betelgeuse (5.9e8 km) wider than the rung spacing and runs TON 618
+# (1.95e11 km) off the sheet; 0.22 keeps the whole range on one row.
+LADDER_RADIUS_EXPONENT = 0.22
+LADDER_RADIUS_COEF = 0.035
+# Black hole funnel width follows the display horizon radius, with a
+# floor at the renderable width the neutron star funnels proved out
+# at (eps about 0.5 to 0.6 in Stage 1): below it the mesh draws the
+# throat as a one-vertex needle and the stop reads as flat sheet
+# (the Stage 4 failure on Cygnus X-1 and Sagittarius A*).
+LADDER_BH_EPS_FRACTION = 0.55
+LADDER_BH_EPS_FLOOR = 1.2
+LADDER_BH_RCUT_FACTOR = 2.0
+LADDER_BH_RCUT_MIN = 2.6
+LADDER_BH_RCUT_MAX = 20.0
+
+
+def escape_velocity_km_s(mass_msun: float, radius_km: float) -> float:
+    """Surface escape velocity of a body from its mass and radius, km/s."""
+    mass_kg = float(mass_msun) * M_SUN_KG
+    radius_m = float(radius_km) * 1000.0
+    return float(np.sqrt(2.0 * G_SI * mass_kg / radius_m)) / 1000.0
+
+
+def ladder_reference_v_esc(rungs: list[dict[str, Any]]) -> float:
+    """Reference escape velocity for the ladder depth map, km/s.
+
+    The depth map is normalised on the Moon rung when one is declared
+    (the ladder's smallest well), else on the smallest escape velocity
+    among the non-black-hole rungs. The bake and Gate B1 derive it
+    from the same declared inputs through this one function, so the
+    two can never drift apart.
+    """
+    cands = []
+    for r in rungs:
+        if r.get("kind") == "black_hole":
+            continue
+        v = escape_velocity_km_s(float(r["mass_msun"]), float(r["radius_km"]))
+        if str(r.get("name", "")).lower() == "moon":
+            return v
+        cands.append(v)
+    if not cands:
+        raise ValueError("ladder depth map needs a non-black-hole rung")
+    return min(cands)
+
+
+def ladder_display_depth(v_esc_km_s: float, v_ref_km_s: float) -> float:
+    """Played-scale well depth from an escape velocity.
+
+    depth = FLOOR + (CAP - FLOOR) * log10(1 + (v/v_ref)^2)
+            / log10(1 + (c/v_ref)^2)
+
+    A black hole passes v = c and lands exactly on the cap, so all
+    black holes share the maximum depth; the Moon passes v = v_ref
+    and lands at about 0.5 units, small but visible.
+    """
+    num = np.log10(1.0 + (float(v_esc_km_s) / float(v_ref_km_s)) ** 2)
+    den = np.log10(1.0 + (C_KM_S / float(v_ref_km_s)) ** 2)
+    return float(LADDER_DEPTH_FLOOR + (LADDER_DEPTH_CAP - LADDER_DEPTH_FLOOR) * num / den)
+
+
+def ladder_display_radius(radius_km: float) -> float:
+    """Played-scale body radius from a true radius in km."""
+    return float(LADDER_RADIUS_COEF * float(radius_km) ** LADDER_RADIUS_EXPONENT)
+
+
+def ladder_black_hole_eps(radius_units: float) -> float:
+    """Funnel width for a black hole rung: follows its display
+    horizon radius, floored at the smallest renderable width."""
+    return float(max(LADDER_BH_EPS_FLOOR, LADDER_BH_EPS_FRACTION * float(radius_units)))
+
+
+def ladder_black_hole_r_cut(radius_units: float) -> float:
+    """Funnel mouth radius for a black hole rung, from its display
+    horizon radius, clamped so the big end stays its own funnel in
+    the row and the small end still reads as a funnel."""
+    return float(
+        min(
+            LADDER_BH_RCUT_MAX,
+            max(LADDER_BH_RCUT_MIN, LADDER_BH_RCUT_FACTOR * float(radius_units)),
+        )
+    )
+
+
 def well_weight(mass_msun: float, sun_well_weight: float = 5.0, gamma: float = 0.18) -> float:
     """Display well weight from true mass, monotonic in mass."""
     return float(sun_well_weight * (float(mass_msun) ** gamma))
@@ -266,6 +371,27 @@ def evaluate_sheet_height_and_normals(
     normals = np.stack([-dzdx, -dzdy, np.ones(n_pts)], axis=-1)
     normals = normals / np.linalg.norm(normals, axis=-1, keepdims=True)
     return z, normals
+
+
+def resolve_wells_at_frame(
+    wells_spec: list[dict[str, Any]],
+    frame_idx: int,
+) -> list[dict[str, float]]:
+    """Resolve static or time-varying (per-frame array) well parameters for frame_idx."""
+    f = int(frame_idx)
+    resolved: list[dict[str, float]] = []
+    for w in wells_spec:
+        entry: dict[str, float] = {}
+        for key in ("x", "y", "W", "eps", "r_cut"):
+            val = w[key]
+            if isinstance(val, (list, tuple, np.ndarray)):
+                arr = np.asarray(val, dtype=np.float64)
+                idx = max(0, min(len(arr) - 1, f))
+                entry[key] = float(arr[idx])
+            else:
+                entry[key] = float(val)
+        resolved.append(entry)
+    return resolved
 
 
 def seat_spheres_on_sheet(
@@ -476,6 +602,250 @@ def kepler_orbit_scene_xy(
     return np.stack([r_scene * np.cos(az), r_scene * np.sin(az)], axis=1)
 
 
+def bake_gravity_sheet_ladder(spec, out_path, time_curve, npz_payload, summary):
+    """Pass 1 bake for a static well ladder film (the-well-ladder).
+
+    Fixed rungs stand in a row on one sheet. Nothing orbits and no
+    time passes. The rungs declare true masses and radii and the bake
+    derives each well and body size from them under the played scale
+    (see ladder_display_depth and ladder_display_radius): depths and
+    sizes are compressed so the full range renders in one film, while
+    the true masses and radii stay declared on the rungs and in the
+    truth block. The original declared display values remain
+    supported for rungs without radius_km. Each
+    body is seated once on the full sheet with the same z-only seat
+    lift as the sheet film, which rests it at the bottom of its
+    funnel, and the seated row is tiled across every frame. The npz
+    mirrors the sheet film's keys (planet_names / planet_scene_xyz
+    hold the rung names and their fixed positions) so the gravity_grid
+    template renders it unchanged apart from its declared-well branch.
+    """
+    from pathlib import Path
+
+    from sim_core.milkyway import (
+        CameraAnchorInterpolator,
+        build_frame_manifest,
+        write_frame_manifest,
+    )
+
+    out_path = Path(out_path)
+    t_yr = np.asarray(time_curve["t_yr"], dtype=np.float64)
+    t_sec = np.asarray(time_curve["t_sec"], dtype=np.float64)
+    n_frames = len(t_yr)
+    sheet = spec.sheet
+    hud_mode = spec.hud.mode
+
+    rungs = list(spec.subjects.ladder)
+    names = [r.name for r in rungs]
+    xy = np.array([[float(r.x_units), 0.0] for r in rungs], dtype=np.float64)
+
+    # Played-scale derivation (Dec 3, 2026, Sai's decision): when a
+    # rung declares radius_km, its display radius and well depth are
+    # derived from its true mass and radius by the one mapping in
+    # ladder_display_depth / ladder_display_radius, never hand-set
+    # per rung. Depths follow a log map on escape velocity squared,
+    # normalised on the Moon rung; sizes follow a power map on the
+    # true radius. A black hole's funnel width and mouth follow its
+    # display horizon radius (ladder_black_hole_eps / _r_cut), so the
+    # black holes share the cap depth and grow by throat width; eps
+    # and r_cut for the other rungs stay declared display choices
+    # (funnel width only, never depth).
+    v_ref = ladder_reference_v_esc(
+        [
+            {"name": r.name, "mass_msun": r.mass_msun, "radius_km": r.radius_km, "kind": r.kind}
+            for r in rungs
+            if r.radius_km is not None and r.mass_msun is not None
+        ]
+    ) if any(r.radius_km is not None for r in rungs) else None
+    wells: list[dict[str, Any]] = []
+    radii_list: list[float] = []
+    truth: dict[str, dict[str, Any]] = {}
+    for r in rungs:
+        if r.radius_km is not None:
+            if r.mass_msun is None:
+                raise ValueError(
+                    f"Ladder rung '{r.name}' declares radius_km but no mass_msun"
+                )
+            radius_units = ladder_display_radius(float(r.radius_km))
+            v_esc = (
+                C_KM_S
+                if r.kind == "black_hole"
+                else escape_velocity_km_s(float(r.mass_msun), float(r.radius_km))
+            )
+            depth = ladder_display_depth(v_esc, float(v_ref))
+            if r.kind == "black_hole":
+                eps = ladder_black_hole_eps(radius_units)
+                r_cut = ladder_black_hole_r_cut(radius_units)
+            else:
+                eps = float(r.eps)
+                r_cut = float(r.r_cut)
+            truth[r.name] = {
+                "mass_msun": float(r.mass_msun),
+                "radius_km": float(r.radius_km),
+                "kind": r.kind,
+                "v_esc_km_s": v_esc,
+                "depth": depth,
+                "radius_units": radius_units,
+                "eps": eps,
+                "r_cut": r_cut,
+            }
+        else:
+            radius_units = float(r.radius)
+            eps = float(r.eps)
+            r_cut = float(r.r_cut)
+            depth = well_depth(float(r.weight), eps)
+        wells.append(
+            {
+                "x": float(r.x_units),
+                "y": 0.0,
+                "W": depth * eps,
+                "eps": eps,
+                "r_cut": r_cut,
+            }
+        )
+        radii_list.append(radius_units)
+    radii = np.array(radii_list, dtype=np.float64)
+    seated_row = seat_spheres_on_sheet(
+        xy, radii, wells, eta=[seat_eta(n) for n in names]
+    )
+    seated_xyz = np.tile(seated_row[None, :, :], (n_frames, 1, 1))
+    planet_scene_xyz = np.zeros((n_frames, len(rungs), 3), dtype=np.float64)
+    planet_scene_xyz[:, :, 0] = xy[None, :, 0]
+
+    npz_payload.update(
+        {
+            "seated_names": np.asarray(names),
+            "seated_xyz": seated_xyz,
+            "moons_names": np.asarray([], dtype=str),
+            "moons_scene_xyz": np.zeros((n_frames, 0, 3), dtype=np.float64),
+            "bh_tests_scene_xyz": np.zeros((n_frames, 0, 3), dtype=np.float64),
+            "bh_test_r_rs": np.zeros((n_frames, 0), dtype=np.float64),
+            "planet_names": np.asarray(names),
+            "planet_scene_xyz": planet_scene_xyz,
+        }
+    )
+    summary["orbit_paths"] = []
+
+    row_centre_x = 0.5 * (float(rungs[0].x_units) + float(rungs[-1].x_units))
+    # Camera anchors sit on the seated bodies, not the sheet plane: the
+    # deep rungs seat several units below z=0, and a plane anchor leaves
+    # the body at the bottom of its funnel out of the stop's framing
+    # (seen in the first preview pass, Dec 2, 2026).
+    anchor_map: dict[str, np.ndarray] = {
+        name.lower(): seated_xyz[:, i, :]
+        for i, name in enumerate(names)
+    }
+    anchor_map["row centre"] = np.tile(
+        np.array([row_centre_x, 0.0, 0.0]), (n_frames, 1)
+    )
+    # Needle-well rungs (eps far below the sheet mesh resolution)
+    # seat their bodies at the bottom of a throat the mesh cannot
+    # draw, so a body anchor would take the camera under the visible
+    # sheet. Their stops target a surface anchor instead: the rung's
+    # x at the sheet height the other wells make there, its own well
+    # left out. Under the played scale no rung is a needle well (the
+    # black hole eps floor sees to that), so no surface anchors are
+    # written for the current ladder; the mechanism stays for any
+    # future rung that needs it.
+    for i, r in enumerate(rungs):
+        if wells[i]["eps"] < 0.01:
+            others = wells[:i] + wells[i + 1 :]
+            z_bg, _n = evaluate_sheet_height_and_normals(xy[i : i + 1], others)
+            anchor_map[f"{r.name.lower()} surface"] = np.tile(
+                np.array([float(r.x_units), 0.0, float(z_bg[0])]), (n_frames, 1)
+            )
+    cam_interp = CameraAnchorInterpolator.from_camera_spec(
+        spec.camera, width=spec.resolution[0], height=spec.resolution[1]
+    )
+    camera_poses = cam_interp.evaluate_sequence(t_sec, anchor_map)
+    sun_idx = names.index("Sun")
+    manifest = build_frame_manifest(
+        slug=spec.slug,
+        template=spec.template,
+        mode=spec.mode,
+        width=spec.resolution[0],
+        height=spec.resolution[1],
+        fps=spec.fps,
+        duration_sec=spec.duration_sec,
+        hook_lines=spec.hook.lines if spec.hook is not None else [],
+        hook_color=spec.hook.color if spec.hook is not None else "#A8E6CF",
+        hud_cfg=spec.hud.model_dump(),
+        scale_map_cfg=spec.scale_map.model_dump(),
+        sun_galactic_cfg=spec.subjects.sun_galactic.model_dump(),
+        tracked_stars=[],
+        t_sec=t_sec,
+        t_yr=t_yr,
+        rate_yr_per_sec=time_curve["rate_yr_per_sec"],
+        schedule_labels=time_curve["clock_labels"],
+        sun_scene_xyz=planet_scene_xyz[:, sun_idx, :],
+        camera_poses=camera_poses,
+        galaxy_rotation_sign=1.0,
+        omega_gal_rad_per_myr=0.0,
+        camera_keyframes=[kf.model_dump() for kf in spec.camera.keyframes],
+        camera_settings={
+            "dist_interp": spec.camera.dist_interp,
+            "sensor_fit": spec.camera.sensor_fit,
+            "fov_x_deg": spec.camera.fov_x_deg,
+            "lens_mm": float(cam_interp.rig.lens_mm),
+            "lens_mm_spec": float(spec.camera.lens_mm),
+            "motion_blur": bool(spec.camera.motion_blur),
+            "motion_blur_shutter": float(spec.camera.motion_blur_shutter),
+            "max_ang_vel_deg_s": float(spec.camera.max_ang_vel_deg_s),
+        },
+    )
+    manifest_path = write_frame_manifest(manifest, out_path / "frame_manifest.json")
+
+    masses = {
+        r.name: float(r.mass_msun) for r in rungs if r.mass_msun is not None
+    }
+    summary["moons"] = []
+    summary["compact_objects"] = []
+    summary["sheet_layout"] = {
+        "sun_center_xy": [float(xy[sun_idx, 0]), 0.0],
+        "bh_center_xy": [0.0, 0.0],
+        "rh_units": 0.55,
+        "sun_well_weight": sheet.sun_well_weight,
+        "mass_exponent": sheet.mass_exponent,
+        "bh_throat_depth": sheet.bh_throat_depth,
+        "masses_msun": masses,
+        "well_depths_frame0": {
+            name: well_depth(w["W"], w["eps"]) for name, w in zip(names, wells)
+        },
+        "sphere_radii": {
+            name: float(rad) for name, rad in zip(names, radii_list)
+        },
+        "ladder_order": names,
+        "ladder_wells": {name: dict(w) for name, w in zip(names, wells)},
+        "ladder_black_holes": [r.name for r in rungs if r.kind == "black_hole"],
+        "ladder_truth": truth,
+        "ladder_scale": (
+            {
+                "depth_floor": LADDER_DEPTH_FLOOR,
+                "depth_cap": LADDER_DEPTH_CAP,
+                "radius_coef": LADDER_RADIUS_COEF,
+                "radius_exponent": LADDER_RADIUS_EXPONENT,
+                "v_ref_km_s": float(v_ref),
+                "bh_eps_fraction": LADDER_BH_EPS_FRACTION,
+                "bh_eps_floor": LADDER_BH_EPS_FLOOR,
+                "bh_rcut_factor": LADDER_BH_RCUT_FACTOR,
+                "bh_rcut_min": LADDER_BH_RCUT_MIN,
+                "bh_rcut_max": LADDER_BH_RCUT_MAX,
+            }
+            if truth
+            else None
+        ),
+        "ladder_label_xyz": {
+            name: [float(v) for v in seated_row[i]] for i, name in enumerate(names)
+        },
+        "ladder_body_hex": {
+            r.name: r.body_hex for r in rungs if r.body_hex is not None
+        },
+    }
+    summary["frame_manifest_path"] = str(manifest_path)
+    summary["hud_mode"] = hud_mode
+    return summary
+
+
 def bake_gravity_sheet(spec, out_path, resolved_data, time_curve, npz_payload, summary):
     """Pass 1 bake for gravity_grid / gravity_sheet films.
 
@@ -499,6 +869,11 @@ def bake_gravity_sheet(spec, out_path, resolved_data, time_curve, npz_payload, s
     n_frames = len(t_yr)
     sheet = spec.sheet
     hud_mode = spec.hud.mode
+
+    if spec.subjects.ladder:
+        return bake_gravity_sheet_ladder(
+            spec, out_path, time_curve, npz_payload, summary
+        )
 
     planet_names = [str(n) for n in npz_payload["planet_names"]]
     planet_scene_xyz = np.asarray(npz_payload["planet_scene_xyz"], dtype=np.float64)
@@ -689,7 +1064,9 @@ def bake_gravity_sheet(spec, out_path, resolved_data, time_curve, npz_payload, s
         anchor_map["black_hole"] = np.tile(
             np.array([bh_center[0], bh_center[1], 0.0]), (n_frames, 1)
         )
-    cam_interp = CameraAnchorInterpolator(spec.camera.keyframes)
+    cam_interp = CameraAnchorInterpolator.from_camera_spec(
+        spec.camera, width=spec.resolution[0], height=spec.resolution[1]
+    )
     camera_poses = cam_interp.evaluate_sequence(t_sec, anchor_map)
     manifest = build_frame_manifest(
         slug=spec.slug,
@@ -713,6 +1090,17 @@ def bake_gravity_sheet(spec, out_path, resolved_data, time_curve, npz_payload, s
         camera_poses=camera_poses,
         galaxy_rotation_sign=1.0,
         omega_gal_rad_per_myr=0.0,
+        camera_keyframes=[kf.model_dump() for kf in spec.camera.keyframes],
+        camera_settings={
+            "dist_interp": spec.camera.dist_interp,
+            "sensor_fit": spec.camera.sensor_fit,
+            "fov_x_deg": spec.camera.fov_x_deg,
+            "lens_mm": float(cam_interp.rig.lens_mm),
+            "lens_mm_spec": float(spec.camera.lens_mm),
+            "motion_blur": bool(spec.camera.motion_blur),
+            "motion_blur_shutter": float(spec.camera.motion_blur_shutter),
+            "max_ang_vel_deg_s": float(spec.camera.max_ang_vel_deg_s),
+        },
     )
     manifest_path = write_frame_manifest(manifest, out_path / "frame_manifest.json")
 

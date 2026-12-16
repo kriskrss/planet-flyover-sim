@@ -421,3 +421,155 @@ def build_procedural_galaxy(
             c_obj.parent = root
 
     return root
+
+
+# ---------------------------------------------------------------------------
+# Phase 3 A3: particle-scene instancer. Reads particles_scene.npz written
+# by sim_core.particles.export_particles_npz and builds ONE mesh whose
+# vertices are the particle positions, with a Geometry-Nodes Instance on
+# Points group instancing a small icosphere per point (crisp discrete
+# points, Option 1B). No per-object Python loops over particles.
+# ---------------------------------------------------------------------------
+
+
+_PARTICLE_NPZ_CACHE: dict[str, tuple[int, int, dict[str, np.ndarray]]] = {}
+
+
+def _normalize_rgba(color: Any) -> tuple[float, float, float, float]:
+    if isinstance(color, str):
+        rgba = hex_to_linear_rgba(color)
+        return (float(rgba[0]), float(rgba[1]), float(rgba[2]), float(rgba[3]))
+    vals = tuple(float(x) for x in color)
+    if len(vals) == 3:
+        return (vals[0], vals[1], vals[2], 1.0)
+    if len(vals) == 4:
+        return vals
+    raise ValueError(f"Expected hex string or 3/4-tuple RGBA color, got {color!r}")
+
+
+def _load_particle_npz(
+    source: str | Path | np.ndarray | dict[str, np.ndarray],
+) -> dict[str, np.ndarray]:
+    """Load particle arrays once per (resolved_path, mtime_ns, size) or wrap preloaded arrays."""
+    if isinstance(source, np.ndarray):
+        return {"pos": np.asarray(source, dtype=np.float32)}
+    if isinstance(source, dict):
+        return source
+    path = Path(source).resolve()
+    st = path.stat()
+    key = str(path)
+    cached = _PARTICLE_NPZ_CACHE.get(key)
+    if cached is not None and cached[0] == st.st_mtime_ns and cached[1] == st.st_size:
+        return cached[2]
+    loaded: dict[str, np.ndarray] = {}
+    with np.load(path, allow_pickle=False) as data:
+        loaded["pos"] = np.asarray(data["pos"], dtype=np.float32)
+        if "age" in data.files:
+            loaded["age"] = np.asarray(data["age"], dtype=np.float32)
+        if "vel" in data.files:
+            loaded["vel"] = np.asarray(data["vel"], dtype=np.float32)
+    _PARTICLE_NPZ_CACHE[key] = (st.st_mtime_ns, st.st_size, loaded)
+    return loaded
+
+
+def _particle_emission_material(b: Any, name: str, color: Any, strength: float) -> Any:
+    mat = b.data.materials.new(f"{name}_Mat")
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    emis = nt.nodes.new("ShaderNodeEmission")
+    emis.inputs["Color"].default_value = _normalize_rgba(color)
+    emis.inputs["Strength"].default_value = float(strength)
+    nt.links.new(emis.outputs["Emission"], out.inputs["Surface"])
+    return mat
+
+
+def build_particle_points(
+    name: str,
+    npz_path: str | Path,
+    frame: int = 0,
+    point_radius: float = 0.01,
+    color: Any = (1.0, 1.0, 1.0, 1.0),
+    emission_strength: float = 2.0,
+) -> Any:
+    """Build the instanced point cloud for one frame of a particle scene."""
+    b = _require_bpy()
+    data = _load_particle_npz(npz_path)
+    pos_all = data["pos"]
+    pos = np.asarray(pos_all[frame] if pos_all.ndim == 3 else pos_all, dtype=np.float32)
+    age_all = data.get("age")
+    if age_all is not None:
+        age = np.asarray(age_all[frame] if age_all.ndim == 2 else age_all, dtype=np.float32)
+    else:
+        age = np.zeros(len(pos), dtype=np.float32)
+    speed = None
+    vel_all = data.get("vel")
+    if vel_all is not None:
+        v_frame = vel_all[frame] if vel_all.ndim == 3 else vel_all
+        speed = np.linalg.norm(v_frame, axis=-1).astype(np.float32)
+
+    mesh = b.data.meshes.new(f"{name}_Mesh")
+    mesh.from_pydata(pos.tolist(), [], [])
+    mesh.update()
+
+    attr_age = mesh.attributes.new("particle_age", "FLOAT", "POINT")
+    attr_age.data.foreach_set("value", age.reshape(-1))
+    if speed is not None:
+        attr_speed = mesh.attributes.new("particle_speed", "FLOAT", "POINT")
+        attr_speed.data.foreach_set("value", speed.reshape(-1))
+
+    obj = b.data.objects.new(name, mesh)
+    b.context.scene.collection.objects.link(obj)
+
+    material = _particle_emission_material(b, name, color, emission_strength)
+    mod = obj.modifiers.new("ParticleInstances", "NODES")
+    ng = b.data.node_groups.new(f"{name}_GeoNodes", "GeometryNodeTree")
+    ng.interface.new_socket("Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
+    ng.interface.new_socket("Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
+    mod.node_group = ng
+
+    gi = ng.nodes.new("NodeGroupInput")
+    go = ng.nodes.new("NodeGroupOutput")
+    ico = ng.nodes.new("GeometryNodeMeshIcoSphere")
+    ico.inputs["Subdivisions"].default_value = 1
+    ico.inputs["Radius"].default_value = float(point_radius)
+    inst = ng.nodes.new("GeometryNodeInstanceOnPoints")
+    real = ng.nodes.new("GeometryNodeRealizeInstances")
+    set_mat = ng.nodes.new("GeometryNodeSetMaterial")
+    set_mat.inputs["Material"].default_value = material
+
+    ng.links.new(gi.outputs["Geometry"], inst.inputs["Points"])
+    ng.links.new(ico.outputs["Mesh"], inst.inputs["Instance"])
+    ng.links.new(inst.outputs["Instances"], real.inputs["Geometry"])
+    ng.links.new(real.outputs["Geometry"], set_mat.inputs["Geometry"])
+    ng.links.new(set_mat.outputs["Geometry"], go.inputs["Geometry"])
+    return obj
+
+
+def set_particle_frame(
+    obj: Any,
+    npz_path: str | Path | np.ndarray | dict[str, np.ndarray],
+    frame: int,
+) -> None:
+    """Rewrite a particle cloud's vertex positions from a cached npz or preloaded array."""
+    data = _load_particle_npz(npz_path)
+    pos_all = data["pos"]
+    pos = np.asarray(pos_all[frame] if pos_all.ndim == 3 else pos_all, dtype=np.float32)
+    mesh = obj.data
+    if len(mesh.vertices) != len(pos):
+        raise ValueError(
+            f"Frame {frame} has {len(pos)} particles, mesh has {len(mesh.vertices)}"
+        )
+    mesh.vertices.foreach_set("co", pos.reshape(-1))
+    vel_all = data.get("vel")
+    if vel_all is not None and "particle_speed" in mesh.attributes:
+        v_frame = vel_all[frame] if vel_all.ndim == 3 else vel_all
+        speed = np.linalg.norm(v_frame, axis=-1).astype(np.float32)
+        mesh.attributes["particle_speed"].data.foreach_set("value", speed.reshape(-1))
+    age_all = data.get("age")
+    if age_all is not None and age_all.ndim == 2 and "particle_age" in mesh.attributes:
+        mesh.attributes["particle_age"].data.foreach_set(
+            "value", np.asarray(age_all[frame], dtype=np.float32).reshape(-1)
+        )
+    mesh.update()

@@ -1,0 +1,342 @@
+# Quaoar's Impossible Ring: 4,057 km From the Centre
+# F2-18, Planet Flyover week slate. Format 2 schematic sim.
+#
+# Stellar occultations between 2018 and 2021, from the ground and
+# ESA's CHEOPS telescope, found a dense ring around the Kuiper belt
+# world Quaoar (Morgado et al., Nature 2023). That paper put the ring
+# near 4,100 km from the centre, about 7.4 Quaoar radii out. A later
+# occultation on 9 August 2022 refined the ring radius to
+# 4,057 plus or minus 6 km and found a second, fainter ring at
+# 2,520 plus or minus 20 km (Pereira et al., Astronomy and
+# Astrophysics 2023). Both rings sit outside Quaoar's classical Roche
+# limit, near 1,780 km for ring particles of density 400 kg per cubic
+# metre, where material was expected to clump into a moon within a
+# few decades.
+#
+# The sim draws the system at true scale. Quaoar, radius 543 km, sits
+# at the centre. The red dashed circle is the Roche limit at
+# 1,780 km. Blue clumps circle on the inner ring Q2R at 2,520 km.
+# Gold clumps circle on the outer ring Q1R at 4,057 km, unevenly
+# spaced because the ring is clumpy. Orbital periods come from
+# Quaoar's measured mass, and the clock runs about 4.18 days in
+# 30 seconds, so Q1R makes two laps.
+#
+# Display mapping (declared): 1 phys unit = 1,000 kilometres, drawn
+# at 2.0 scene units per phys unit. Quaoar's radius, both ring radii
+# and the Roche circle are true at that one linear scale. The clump
+# dots are enlarged chart markers; real ring particles are far too
+# small to see. Colours are a chart choice. Every printed number is
+# the true value from the cited published sources.
+schema_version: 2
+slug: quaoar-impossible-ring
+template: composable
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "Why is this ring 7.5 radii out,"
+    - "past the Roche limit?"
+  color: "#FFD166"
+
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+    - { t_sec: 0.0, rate_yr_per_sec: 0.0003813625, label: "Q1R ORBIT CLOCK" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.0003813625, label: "Q1R ORBIT CLOCK" }
+
+actors:
+  - id: quaoar-q1r
+    kind: kepler_bodies
+    bodies:
+      - name: Quaoar
+        semi_major_au: 1.0e-12
+        eccentricity: 0.0
+        period_yr: 1.0
+        m0_deg: 0.0
+        radius_units: 1.086
+        color_hex: "#C9B8A3"
+      - name: Q1R clump 1
+        semi_major_au: 4.057
+        eccentricity: 0.0
+        period_yr: 0.0057204374
+        m0_deg: 0.0
+        radius_units: 0.07
+        color_hex: "#FFD166"
+      - name: Q1R clump 2
+        semi_major_au: 4.057
+        eccentricity: 0.0
+        period_yr: 0.0057204374
+        m0_deg: 14.0
+        radius_units: 0.07
+        color_hex: "#FFD166"
+      - name: Q1R clump 3
+        semi_major_au: 4.057
+        eccentricity: 0.0
+        period_yr: 0.0057204374
+        m0_deg: 31.0
+        radius_units: 0.07
+        color_hex: "#FFD166"
+      - name: Q1R clump 4
+        semi_major_au: 4.057
+        eccentricity: 0.0
+        period_yr: 0.0057204374
+        m0_deg: 58.0
+        radius_units: 0.07
+        color_hex: "#FFD166"
+      - name: Q1R clump 5
+        semi_major_au: 4.057
+        eccentricity: 0.0
+        period_yr: 0.0057204374
+        m0_deg: 66.0
+        radius_units: 0.07
+        color_hex: "#FFD166"
+      - name: Q1R clump 6
+        semi_major_au: 4.057
+        eccentricity: 0.0
+        period_yr: 0.0057204374
+        m0_deg: 95.0
+        radius_units: 0.07
+        color_hex: "#FFD166"
+      - name: Q1R clump 7
+        semi_major_au: 4.057
+        eccentricity: 0.0
+        period_yr: 0.0057204374
+        m0_deg: 128.0
+        radius_units: 0.07
+        color_hex: "#FFD166"
+      - name: Q1R clump 8
+        semi_major_au: 4.057
+        eccentricity: 0.0
+        period_yr: 0.0057204374
+        m0_deg: 141.0
+        radius_units: 0.07
+        color_hex: "#FFD166"
+      - name: Q1R clump 9
+        semi_major_au: 4.057
+        eccentricity: 0.0
+        period_yr: 0.0057204374
+        m0_deg: 170.0
+        radius_units: 0.07
+        color_hex: "#FFD166"
+      - name: Q1R clump 10
+        semi_major_au: 4.057
+        eccentricity: 0.0
+        period_yr: 0.0057204374
+        m0_deg: 196.0
+        radius_units: 0.07
+        color_hex: "#FFD166"
+      - name: Q1R clump 11
+        semi_major_au: 4.057
+        eccentricity: 0.0
+        period_yr: 0.0057204374
+        m0_deg: 205.0
+        radius_units: 0.07
+        color_hex: "#FFD166"
+      - name: Q1R clump 12
+        semi_major_au: 4.057
+        eccentricity: 0.0
+        period_yr: 0.0057204374
+        m0_deg: 232.0
+        radius_units: 0.07
+        color_hex: "#FFD166"
+      - name: Q1R clump 13
+        semi_major_au: 4.057
+        eccentricity: 0.0
+        period_yr: 0.0057204374
+        m0_deg: 258.0
+        radius_units: 0.07
+        color_hex: "#FFD166"
+      - name: Q1R clump 14
+        semi_major_au: 4.057
+        eccentricity: 0.0
+        period_yr: 0.0057204374
+        m0_deg: 271.0
+        radius_units: 0.07
+        color_hex: "#FFD166"
+      - name: Q1R clump 15
+        semi_major_au: 4.057
+        eccentricity: 0.0
+        period_yr: 0.0057204374
+        m0_deg: 300.0
+        radius_units: 0.07
+        color_hex: "#FFD166"
+      - name: Q1R clump 16
+        semi_major_au: 4.057
+        eccentricity: 0.0
+        period_yr: 0.0057204374
+        m0_deg: 318.0
+        radius_units: 0.07
+        color_hex: "#FFD166"
+      - name: Q1R clump 17
+        semi_major_au: 4.057
+        eccentricity: 0.0
+        period_yr: 0.0057204374
+        m0_deg: 337.0
+        radius_units: 0.07
+        color_hex: "#FFD166"
+      - name: Q1R clump 18
+        semi_major_au: 4.057
+        eccentricity: 0.0
+        period_yr: 0.0057204374
+        m0_deg: 352.0
+        radius_units: 0.07
+        color_hex: "#FFD166"
+    trails: true
+    trail_px: 2.6
+  - id: quaoar-q2r
+    kind: kepler_bodies
+    bodies:
+      - name: Q2R clump 1
+        semi_major_au: 2.52
+        eccentricity: 0.0
+        period_yr: 0.0028004159
+        m0_deg: 7.0
+        radius_units: 0.05
+        color_hex: "#4CC9F0"
+      - name: Q2R clump 2
+        semi_major_au: 2.52
+        eccentricity: 0.0
+        period_yr: 0.0028004159
+        m0_deg: 37.0
+        radius_units: 0.05
+        color_hex: "#4CC9F0"
+      - name: Q2R clump 3
+        semi_major_au: 2.52
+        eccentricity: 0.0
+        period_yr: 0.0028004159
+        m0_deg: 67.0
+        radius_units: 0.05
+        color_hex: "#4CC9F0"
+      - name: Q2R clump 4
+        semi_major_au: 2.52
+        eccentricity: 0.0
+        period_yr: 0.0028004159
+        m0_deg: 97.0
+        radius_units: 0.05
+        color_hex: "#4CC9F0"
+      - name: Q2R clump 5
+        semi_major_au: 2.52
+        eccentricity: 0.0
+        period_yr: 0.0028004159
+        m0_deg: 127.0
+        radius_units: 0.05
+        color_hex: "#4CC9F0"
+      - name: Q2R clump 6
+        semi_major_au: 2.52
+        eccentricity: 0.0
+        period_yr: 0.0028004159
+        m0_deg: 157.0
+        radius_units: 0.05
+        color_hex: "#4CC9F0"
+      - name: Q2R clump 7
+        semi_major_au: 2.52
+        eccentricity: 0.0
+        period_yr: 0.0028004159
+        m0_deg: 187.0
+        radius_units: 0.05
+        color_hex: "#4CC9F0"
+      - name: Q2R clump 8
+        semi_major_au: 2.52
+        eccentricity: 0.0
+        period_yr: 0.0028004159
+        m0_deg: 217.0
+        radius_units: 0.05
+        color_hex: "#4CC9F0"
+      - name: Q2R clump 9
+        semi_major_au: 2.52
+        eccentricity: 0.0
+        period_yr: 0.0028004159
+        m0_deg: 247.0
+        radius_units: 0.05
+        color_hex: "#4CC9F0"
+      - name: Q2R clump 10
+        semi_major_au: 2.52
+        eccentricity: 0.0
+        period_yr: 0.0028004159
+        m0_deg: 277.0
+        radius_units: 0.05
+        color_hex: "#4CC9F0"
+      - name: Q2R clump 11
+        semi_major_au: 2.52
+        eccentricity: 0.0
+        period_yr: 0.0028004159
+        m0_deg: 307.0
+        radius_units: 0.05
+        color_hex: "#4CC9F0"
+      - name: Q2R clump 12
+        semi_major_au: 2.52
+        eccentricity: 0.0
+        period_yr: 0.0028004159
+        m0_deg: 337.0
+        radius_units: 0.05
+        color_hex: "#4CC9F0"
+    trails: true
+    trail_px: 2.2
+  - id: roche-limit
+    kind: reference_geometry
+    geom_type: dashed_circle
+    center_body: Quaoar
+    radius_units: 3.56
+    color_hex: "#FF5A5F"
+    alpha: 0.9
+    dash_length: 0.45
+    gap_length: 0.3
+    label: "ROCHE LIMIT"
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 2.0
+
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0, dist: 31.0, elev_deg: 68.0, azim_deg: -80.0, target: origin, screen_uv: [0.5, 0.47] }
+    - { t_sec: 15.0, dist: 29.0, elev_deg: 68.0, azim_deg: -90.0, target: origin, screen_uv: [0.5, 0.47] }
+    - { t_sec: 30.0, dist: 27.0, elev_deg: 68.0, azim_deg: -100.0, target: origin, screen_uv: [0.5, 0.47] }
+
+hud:
+  mode: "none"
+  cards:
+    - id: ring-found
+      preset: table
+      anchor: top_center
+      header: "STAR SHADOWS FOUND A RING"
+      rows:
+        - { label: "Ring Q1R, gold", value: "4,057 km out" }
+        - { label: "Quaoar radius", value: "543 km" }
+      notes: ["Found by stellar occultations,", "2018 to 2021, CHEOPS and ground."]
+      t_start_sec: 0.0
+      t_end_sec: 10.0
+    - id: roche
+      preset: table
+      anchor: top_center
+      header: "IT SHOULD NOT SURVIVE THERE"
+      rows:
+        - { label: "Roche limit, red", value: "1,780 km" }
+        - { label: "Ring is farther by", value: "2.3 times" }
+      notes: ["Out there, ring material should", "clump into a moon in decades."]
+      t_start_sec: 10.0
+      t_end_sec: 20.0
+    - id: second-ring
+      preset: table
+      anchor: top_center
+      header: "A SECOND RING, TOO"
+      rows:
+        - { label: "Ring Q2R, blue", value: "2,520 km out" }
+        - { label: "Both rings sit", value: "outside the limit" }
+      notes: ["Resonances and bouncy collisions", "may be what keeps them apart."]
+      t_start_sec: 20.0
+      t_end_sec: 30.0
+
+look:
+  surface_style: schematic_matte
+
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 70
+  pulse_tick: true

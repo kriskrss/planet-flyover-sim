@@ -1,0 +1,93 @@
+{
+  "slug": "polaris-not-always",
+  "template": "precession",
+  "duration_sec": 30.0,
+  "fps": 30,
+  "num_frames": 900,
+  "start_yr": -2999.0,
+  "end_yr": 13999.564488413498,
+  "scale_map_spec": {
+    "scheme": "linear_v1",
+    "galaxy_radius_units": 42.0,
+    "galaxy_radius_kpc": 15.0,
+    "local_bubble_exaggeration": 14.0,
+    "local_bubble_radius_kpc": 0.5,
+    "trail_thickness_units": 0.05,
+    "inner_scale": 4.0,
+    "log_base": 1.0,
+    "units_per_phys": 1.0,
+    "sphere_radius_units": 60.0
+  },
+  "credits": [
+    "Star data: HYG Database (Astronexus), CC BY-SA 4.0."
+  ],
+  "energy_drift_max": 0.0,
+  "angmom_drift_max": 0.0,
+  "precession_stats": {
+    "model": "uniform precession, obliquity held at J2000 value",
+    "precession_rate_arcsec_yr": 50.288,
+    "period_yr": 25771.6,
+    "obliquity_deg": 23.4392911,
+    "dense_step_yr": 0.25,
+    "dense_samples": 68015,
+    "span_years": [
+      -2999.0,
+      14004.5
+    ],
+    "sphere_radius_units": 60.0,
+    "stars": [
+      {
+        "name": "Thuban",
+        "ra_deg": 211.09722,
+        "dec_deg": 64.37583,
+        "closest_year": -2829.03,
+        "closest_year_text": "2,830 BCE",
+        "closest_sep_deg": 0.199,
+        "window_years": [
+          -2999.0,
+          -2526.8
+        ],
+        "era_frames": [
+          0,
+          157
+        ]
+      },
+      {
+        "name": "Polaris",
+        "ra_deg": 37.95454,
+        "dec_deg": 89.26411,
+        "closest_year": 2102.54,
+        "closest_year_text": "2,103 CE",
+        "closest_sep_deg": 0.459,
+        "window_years": [
+          1763.0,
+          2442.2
+        ],
+        "era_frames": [
+          374,
+          556
+        ]
+      },
+      {
+        "name": "Vega",
+        "ra_deg": 279.23473,
+        "dec_deg": 38.78369,
+        "closest_year": 13789.31,
+        "closest_year_text": "13,789 CE",
+        "closest_sep_deg": 4.828,
+        "window_years": [
+          13114.5,
+          14004.5
+        ],
+        "era_frames": [
+          769,
+          899
+        ]
+      }
+    ]
+  },
+  "bg_stars_count": 900,
+  "frame_manifest_path": "films/polaris-not-always/out/frame_manifest.json",
+  "truth_frames_sha256": "960665b1ef9f89913d03ccfcf8158e2177be0b850148caf2f9dde2e1d243d4f2",
+  "truth_frames_bytes": 1489307
+}

@@ -1,0 +1,298 @@
+# SN 1987A's Neutron Star, Weighed by Its Light
+# F3-21, Planet Flyover week slate. Format 3, stage A plain sim.
+#
+# Angle: the spectral-line evidence, distinct from F1-12.
+# SN 1987A exploded in the Large Magellanic Cloud in 1987.
+# JWST spectroscopy on 16 July 2022, published February 2024
+# (Fransson et al., Science 383, 2024), found narrow infrared
+# emission lines of ionized argon and sulfur at the remnant
+# centre, spatially unresolved and blueshifted. The narrow
+# [Ar II] component sits about 260 km/s blueward of the
+# supernova rest frame. Photoionization models fit the line
+# ratios with a cooling neutron star of about a million
+# kelvin at the surface, or a pulsar wind nebula. That
+# temperature is a model requirement, not a measurement, and
+# the neutron star is inferred from the lines, not directly
+# imaged. The velocity shift could be evidence of a natal
+# kick of several hundred km/s. Ejecta mass is estimated at
+# about 14 solar masses; the progenitor was 15 to 20 solar
+# masses. The equatorial ring radius is about 0.65 light
+# years, tilted about 43 degrees.
+#
+# Display: phys unit is 1 light year, drawn at 10 scene units
+# per light year, so the ring knots sit at 6.5 units and the
+# inner ejecta knots at 2.2 units. Knot discs and the central
+# source disc are enlarged chart markers; the real neutron
+# star is about 20 km across and would be invisible. Knot
+# periods are schematic placeholders so the chart barely
+# turns in 37 years; the real ejecta expand outward and the
+# ring gas does not circle like this. Every printed number
+# is a published value.
+schema_version: 2
+slug: sn1987a-neutron-star-lines
+template: composable
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "What two spectral lines ended"
+    - "a 37-year search?"
+  color: "#BFE3FF"
+
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+    - { t_sec: 0.0, rate_yr_per_sec: 1.2333333, label: "SEARCH CLOCK" }
+    - { t_sec: 30.0, rate_yr_per_sec: 1.2333333, label: "SEARCH CLOCK" }
+
+actors:
+  - id: remnant
+    kind: kepler_bodies
+    bodies:
+      - name: Central ionizing source
+        semi_major_au: 1.0e-12
+        eccentricity: 0.0
+        period_yr: 1.0
+        m0_deg: 0.0
+        radius_units: 0.55
+        color_hex: "#BFE3FF"
+      - name: Equatorial ring knot 1
+        semi_major_au: 0.65
+        eccentricity: 0.0
+        period_yr: 4000.0
+        inclination_deg: 43.0
+        node_deg: 0.0
+        arg_peri_deg: 0.0
+        m0_deg: 0.0
+        radius_units: 0.15
+        color_hex: "#FFD166"
+      - name: Equatorial ring knot 2
+        semi_major_au: 0.65
+        eccentricity: 0.0
+        period_yr: 4000.0
+        inclination_deg: 43.0
+        node_deg: 0.0
+        arg_peri_deg: 0.0
+        m0_deg: 30.0
+        radius_units: 0.15
+        color_hex: "#FFD166"
+      - name: Equatorial ring knot 3
+        semi_major_au: 0.65
+        eccentricity: 0.0
+        period_yr: 4000.0
+        inclination_deg: 43.0
+        node_deg: 0.0
+        arg_peri_deg: 0.0
+        m0_deg: 60.0
+        radius_units: 0.15
+        color_hex: "#FFD166"
+      - name: Equatorial ring knot 4
+        semi_major_au: 0.65
+        eccentricity: 0.0
+        period_yr: 4000.0
+        inclination_deg: 43.0
+        node_deg: 0.0
+        arg_peri_deg: 0.0
+        m0_deg: 90.0
+        radius_units: 0.15
+        color_hex: "#FFD166"
+      - name: Equatorial ring knot 5
+        semi_major_au: 0.65
+        eccentricity: 0.0
+        period_yr: 4000.0
+        inclination_deg: 43.0
+        node_deg: 0.0
+        arg_peri_deg: 0.0
+        m0_deg: 120.0
+        radius_units: 0.15
+        color_hex: "#FFD166"
+      - name: Equatorial ring knot 6
+        semi_major_au: 0.65
+        eccentricity: 0.0
+        period_yr: 4000.0
+        inclination_deg: 43.0
+        node_deg: 0.0
+        arg_peri_deg: 0.0
+        m0_deg: 150.0
+        radius_units: 0.15
+        color_hex: "#FFD166"
+      - name: Equatorial ring knot 7
+        semi_major_au: 0.65
+        eccentricity: 0.0
+        period_yr: 4000.0
+        inclination_deg: 43.0
+        node_deg: 0.0
+        arg_peri_deg: 0.0
+        m0_deg: 180.0
+        radius_units: 0.15
+        color_hex: "#FFD166"
+      - name: Equatorial ring knot 8
+        semi_major_au: 0.65
+        eccentricity: 0.0
+        period_yr: 4000.0
+        inclination_deg: 43.0
+        node_deg: 0.0
+        arg_peri_deg: 0.0
+        m0_deg: 210.0
+        radius_units: 0.15
+        color_hex: "#FFD166"
+      - name: Equatorial ring knot 9
+        semi_major_au: 0.65
+        eccentricity: 0.0
+        period_yr: 4000.0
+        inclination_deg: 43.0
+        node_deg: 0.0
+        arg_peri_deg: 0.0
+        m0_deg: 240.0
+        radius_units: 0.15
+        color_hex: "#FFD166"
+      - name: Equatorial ring knot 10
+        semi_major_au: 0.65
+        eccentricity: 0.0
+        period_yr: 4000.0
+        inclination_deg: 43.0
+        node_deg: 0.0
+        arg_peri_deg: 0.0
+        m0_deg: 270.0
+        radius_units: 0.15
+        color_hex: "#FFD166"
+      - name: Equatorial ring knot 11
+        semi_major_au: 0.65
+        eccentricity: 0.0
+        period_yr: 4000.0
+        inclination_deg: 43.0
+        node_deg: 0.0
+        arg_peri_deg: 0.0
+        m0_deg: 300.0
+        radius_units: 0.15
+        color_hex: "#FFD166"
+      - name: Equatorial ring knot 12
+        semi_major_au: 0.65
+        eccentricity: 0.0
+        period_yr: 4000.0
+        inclination_deg: 43.0
+        node_deg: 0.0
+        arg_peri_deg: 0.0
+        m0_deg: 330.0
+        radius_units: 0.15
+        color_hex: "#FFD166"
+      - name: Inner ejecta knot 1
+        semi_major_au: 0.22
+        eccentricity: 0.05
+        period_yr: 1500.0
+        inclination_deg: 20.0
+        node_deg: 30.0
+        arg_peri_deg: 0.0
+        m0_deg: 15.0
+        radius_units: 0.19
+        color_hex: "#FF8C66"
+      - name: Inner ejecta knot 2
+        semi_major_au: 0.22
+        eccentricity: 0.05
+        period_yr: 1500.0
+        inclination_deg: 20.0
+        node_deg: 30.0
+        arg_peri_deg: 0.0
+        m0_deg: 75.0
+        radius_units: 0.19
+        color_hex: "#FF8C66"
+      - name: Inner ejecta knot 3
+        semi_major_au: 0.22
+        eccentricity: 0.05
+        period_yr: 1500.0
+        inclination_deg: 20.0
+        node_deg: 30.0
+        arg_peri_deg: 0.0
+        m0_deg: 135.0
+        radius_units: 0.19
+        color_hex: "#FF8C66"
+      - name: Inner ejecta knot 4
+        semi_major_au: 0.22
+        eccentricity: 0.05
+        period_yr: 1500.0
+        inclination_deg: 20.0
+        node_deg: 30.0
+        arg_peri_deg: 0.0
+        m0_deg: 195.0
+        radius_units: 0.19
+        color_hex: "#FF8C66"
+      - name: Inner ejecta knot 5
+        semi_major_au: 0.22
+        eccentricity: 0.05
+        period_yr: 1500.0
+        inclination_deg: 20.0
+        node_deg: 30.0
+        arg_peri_deg: 0.0
+        m0_deg: 255.0
+        radius_units: 0.19
+        color_hex: "#FF8C66"
+      - name: Inner ejecta knot 6
+        semi_major_au: 0.22
+        eccentricity: 0.05
+        period_yr: 1500.0
+        inclination_deg: 20.0
+        node_deg: 30.0
+        arg_peri_deg: 0.0
+        m0_deg: 315.0
+        radius_units: 0.19
+        color_hex: "#FF8C66"
+    trails: true
+    trail_px: 3.2
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 10.0
+
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0, dist: 21.0, elev_deg: 55.0, azim_deg: -70.0, target: origin, screen_uv: [0.5, 0.47] }
+    - { t_sec: 15.0, dist: 22.0, elev_deg: 55.0, azim_deg: -63.0, target: origin, screen_uv: [0.5, 0.47] }
+    - { t_sec: 30.0, dist: 23.0, elev_deg: 55.0, azim_deg: -56.0, target: origin, screen_uv: [0.5, 0.47] }
+
+hud:
+  mode: "none"
+  cards:
+    - id: lines
+      preset: table
+      anchor: top_center
+      header: "TWO LINES AT THE CENTRE"
+      rows:
+        - { label: "Argon line [Ar VI]", value: "4.53 microns" }
+        - { label: "Sulfur lines", value: "narrow, central" }
+      notes: ["Webb spectra, paper Feb 2024.", "37 years after the explosion."]
+      t_start_sec: 0.0
+      t_end_sec: 10.0
+    - id: source
+      preset: table
+      anchor: top_center
+      header: "WHAT STRIPS THE ATOMS?"
+      rows:
+        - { label: "Hot neutron star", value: "about 1 million K" }
+        - { label: "Or pulsar wind", value: "also fits" }
+      notes: ["The temperature is a model figure.", "Inferred from lines, not imaged."]
+      t_start_sec: 10.0
+      t_end_sec: 21.0
+    - id: kick
+      preset: table
+      anchor: top_center
+      header: "SHIFTED BY A KICK"
+      rows:
+        - { label: "Line blueshift", value: "about 260 km/s" }
+        - { label: "Natal kick", value: "several 100 km/s" }
+      notes: ["About 14 solar masses of ejecta", "surround the hidden star."]
+      t_start_sec: 21.0
+      t_end_sec: 30.0
+
+look:
+  surface_style: schematic_matte
+
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 72
+  pulse_tick: true

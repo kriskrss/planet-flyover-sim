@@ -1,0 +1,73 @@
+slug: sixteen-years-around-nothing
+template: kepler_orbit
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "This star orbits a point"
+    - "where nothing can be seen."
+  color: "#A8E6CF"
+
+epoch:
+  start_yr: 0.0
+  clock_schedule:
+    - { t_sec: 0.0,  rate_yr_per_sec: 1.07, label: "S2 CLOCK" }
+    - { t_sec: 30.0, rate_yr_per_sec: 1.07, label: "S2 CLOCK" }
+
+subjects:
+  sun_galactic:
+    r0_kpc: 8.2
+    v_circ_kms: 230.0
+    z_amp_pc: 68.0
+    z_period_myr: 64.0
+  tracked_stars: []
+  planets: []
+  kepler_orbits:
+    - name: S2
+      central_mass_msun: 4150000.0
+      period_yr: 16.05
+      semi_major_au: 970.0
+      eccentricity: 0.885
+  background_stars_mag_limit: 6.5
+
+# Display mapping: focus-centred positions at one linear factor
+# (0.021 scene units per AU). The ellipse spans 1,940 AU across its
+# long axis, drawn 40.7 units wide; the star disc and the focus
+# marker are set for visibility in the template.
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 0.021
+  trail_thickness_units: 0.05
+
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0,  dist: 90.0, elev_deg: 57.0, azim_deg: -118.0, target: center }
+    - { t_sec: 4.5,  dist: 72.0, elev_deg: 55.0, azim_deg: -107.0, target: center }
+    - { t_sec: 6.5,  dist: 12.0, elev_deg: 52.0, azim_deg: -99.0,  target: s2 }
+    - { t_sec: 7.5,  dist: 10.0, elev_deg: 51.0, azim_deg: -96.0,  target: s2 }
+    - { t_sec: 9.5,  dist: 14.0, elev_deg: 52.0, azim_deg: -90.0,  target: s2 }
+    - { t_sec: 12.0, dist: 24.0, elev_deg: 53.0, azim_deg: -83.0,  target: s2 }
+    - { t_sec: 15.0, dist: 84.0, elev_deg: 54.0, azim_deg: -78.0,  target: center }
+    - { t_sec: 17.5, dist: 26.0, elev_deg: 53.0, azim_deg: -74.0,  target: s2 }
+    - { t_sec: 19.0, dist: 20.0, elev_deg: 52.0, azim_deg: -72.0,  target: s2 }
+    - { t_sec: 21.5, dist: 12.0, elev_deg: 52.0, azim_deg: -68.0,  target: s2 }
+    - { t_sec: 22.5, dist: 10.5, elev_deg: 51.0, azim_deg: -66.0,  target: s2 }
+    - { t_sec: 24.5, dist: 16.0, elev_deg: 52.0, azim_deg: -63.0,  target: s2 }
+    - { t_sec: 27.0, dist: 66.0, elev_deg: 54.0, azim_deg: -60.0,  target: center }
+    - { t_sec: 30.0, dist: 86.0, elev_deg: 55.0, azim_deg: -57.0,  target: center }
+
+hud:
+  star_label_mode: right_column_docked
+  max_visible_labels: 4
+  distance_unit: AU
+  distance_decimals: 0
+
+score:
+  style: minimalist_piano_organ
+  key: C_minor
+  bpm: 70
+  pulse_tick: true

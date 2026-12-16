@@ -1,0 +1,102 @@
+# Crossing the Horizon Whole - one Sun-like star falls at two
+# black holes, and the bake (sim_core/horizon_crossing.py) works
+# out where it breaks. For each hole the bake computes the
+# Schwarzschild radius from the published mass and the star's
+# tidal disruption radius from the standard form
+# r_t = R_star (M / m)^(1/3). At Sagittarius A* the disruption
+# radius comes out about 9.12 times the horizon radius, so the
+# star breaks in the open. At M87* it comes out about 0.068 of
+# the horizon radius, inside the horizon, so the star crosses
+# whole.
+#
+# Display mapping (declared): the two encounters cannot share
+# one true scale and stay readable (the horizons differ by a
+# factor of about 1,566), so each encounter is drawn at its own
+# scale. Sagittarius A*'s horizon is drawn at 0.55 units of
+# radius and its disruption radius at the true ratio, 5.02
+# units. M87*'s horizon is drawn at 3.2 units; its disruption
+# radius would sit at 0.22 units, inside the drawn horizon, and
+# is not drawn. The star is drawn at 0.30 units of radius in
+# both encounters, enlarged against each encounter's scale.
+slug: crossing-the-horizon-whole
+template: horizon_crossing
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "One black hole shreds a star before it can fall in."
+    - "The bigger one swallows it whole."
+  color: "#F0D9B5"
+
+# No simulated time passes: the encounters are staged drawings
+# of the computed outcomes. The readout states that plainly on
+# every frame.
+epoch:
+  start_yr: 0.0
+  clock_schedule:
+    - { t_sec: 0.0,  rate_yr_per_sec: 0.0001, label: "TWO STAGED ENCOUNTERS" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.0001, label: "TWO STAGED ENCOUNTERS" }
+
+subjects:
+  sun_galactic:
+    r0_kpc: 8.2
+    v_circ_kms: 230.0
+    z_amp_pc: 68.0
+    z_period_myr: 64.0
+  tracked_stars: []
+  planets: []
+  background_stars_mag_limit: 6.5
+  horizon_crossing:
+    sagra_mass_msun: 4150000.0
+    m87_mass_msun: 6500000000.0
+    star_mass_msun: 1.0
+    star_radius_km: 695700.0
+    sun_mass_kg: 1.9885e30
+    sgra_centre_x_units: -16.0
+    m87_centre_x_units: 16.0
+    sgra_rs_units: 0.55
+    m87_rs_units: 3.2
+    star_display_radius_units: 0.30
+    enc1_disruption_sec: 8.0
+    enc1_freeze_sec: 14.0
+    enc2_start_sec: 15.5
+    enc2_crossing_sec: 24.0
+    fragment_count: 90
+    fragment_seed: 18018
+    values_source: "Sagittarius A* mass from Gillessen et al. 2017 and the GRAVITY Collaboration 2019; M87* mass from the Event Horizon Telescope Collaboration 2019; the star's mass and radius and the solar mass from the NASA Sun Fact Sheet; the tidal disruption radius in the standard form of Rees 1988"
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 1.0
+  trail_thickness_units: 0.03
+
+# One continuous shot: the camera sits with Sagittarius A* while
+# the star falls and breaks, swings across open space (13 to
+# 17.5 seconds, no labels), then sits with M87* while the same
+# star crosses its horizon whole, and ends over the empty
+# horizon.
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0,  dist: 21.0, elev_deg: 28.0, azim_deg: -84.0, target: sgra }
+    - { t_sec: 4.0,  dist: 16.0, elev_deg: 32.0, azim_deg: -76.0, target: sgra }
+    - { t_sec: 8.0,  dist: 11.5, elev_deg: 35.0, azim_deg: -68.0, target: sgra }
+    - { t_sec: 13.0, dist: 12.5, elev_deg: 37.0, azim_deg: -60.0, target: sgra }
+    - { t_sec: 17.5, dist: 21.0, elev_deg: 40.0, azim_deg: -58.0, target: m87 }
+    - { t_sec: 24.0, dist: 15.5, elev_deg: 43.0, azim_deg: -50.0, target: m87 }
+    - { t_sec: 30.0, dist: 17.0, elev_deg: 46.0, azim_deg: -44.0, target: m87 }
+
+hud:
+  star_label_mode: right_column_docked
+  max_visible_labels: 9
+  distance_unit: km
+  distance_decimals: 0
+
+score:
+  style: minimalist_piano_organ
+  key: A_minor
+  bpm: 56
+  pulse_tick: true

@@ -1,0 +1,138 @@
+# Sirius B: Half the Mass, Deeper Well - Earth, Sirius A and Sirius B
+# compared by gravity well depth, computed in the bake
+# (sim_core/well_comparison.py) from the published radii and
+# masses declared below. Well depth follows escape speed under the
+# well ladder scale (the log map on surface potential in
+# sim_core/rogue_well_math.py): Earth sits at 2.27 units, Sirius A
+# (2.06 solar masses) at 8.18 units, and Sirius B (1.02 solar
+# masses, half of Sirius A) deeper still at 11.52 units, because
+# its mass is packed into a 5,844-kilometre sphere smaller than
+# Earth, driving its escape speed to 6,800 km/s, ten times Sirius
+# A's 678 km/s. The three bodies are drawn under one shared factor
+# (display_units_per_km) except Sirius A: at true relative size it
+# would be 187 Earth widths wide, so its disc is drawn at 3.60
+# units, 1/47 of its true relative size, with the reduction stated
+# in drawn_radius_note and in SCRIPT.md. Earth and Sirius B keep
+# their true relative sizes. Bright tangent lines mark the slope of
+# each funnel wall at the body's surface: Earth's wall pitches
+# 32.9 degrees there, Sirius A's 30.2 degrees, Sirius B's 74.4
+# degrees, nearly vertical down its narrow shaft.
+slug: sirius-b-deeper-well
+template: well_comparison
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "How does the tiny companion of Sirius"
+    - "dig a deeper well than Sirius itself?"
+  color: "#FFD27A"
+
+# No simulated time passes: the film is one fixed comparison with a
+# moving camera. The readout states that plainly on every frame.
+epoch:
+  start_yr: 0.0
+  clock_schedule:
+    - { t_sec: 0.0,  rate_yr_per_sec: 0.0001, label: "ONE FIXED COMPARISON" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.0001, label: "ONE FIXED COMPARISON" }
+
+subjects:
+  sun_galactic:
+    r0_kpc: 8.2
+    v_circ_kms: 230.0
+    z_amp_pc: 68.0
+    z_period_myr: 64.0
+  tracked_stars: []
+  planets: []
+  background_stars_mag_limit: 6.5
+  well_comparison:
+    bodies:
+      - name: "Earth"
+        radius_km: 6371.0
+        mass_kg: 5.9724e24
+        x_units: -12.0
+        texture: "Earth"
+        reference: true
+      - name: "Sirius A"
+        radius_km: 1191438.0
+        mass_kg: 4.1022e30
+        x_units: 0.0
+        body_hex: "#BDD7FF"
+        drawn_radius_units: 3.6
+        emissive_strength: 2.0
+      - name: "Sirius B"
+        radius_km: 5844.0
+        mass_kg: 2.0243e30
+        x_units: 12.0
+        body_hex: "#FFFFFF"
+        emissive_strength: 3.0
+    well_measure: "ladder_depth"
+    display_units_per_km: 0.000141263
+    funnel_eps_factor: 1.5
+    funnel_rim_units: 6.0
+    slope_line_start_sec: 12.0
+    slope_line_end_sec: 18.0
+    slope_half_len_units: 2.5
+    values_source: "Bond et al. 2017, ApJ 840, 70 (HST astrometry) for Sirius A and B; NASA Planetary Fact Sheet for Earth"
+    card_title: "HALF THE MASS, DEEPER WELL"
+    card_mid_rows: ["mass_ratio", "radius", "escape_speed"]
+    card_notes:
+      - "Sirius B holds half of Sirius A's mass,"
+      - "packed into a ball barely wider than Earth."
+    end_title: "THE FULL COUNT"
+    end_rows: ["escape_speed", "well_depth", "slope"]
+    end_notes:
+      - "Well depth follows escape speed."
+      - "Sirius B's wall runs nearly vertical."
+    # Docked labels carry names only: a wide value label would be
+    # pushed up into the table card as the camera closes in on
+    # Sirius A's big disc during the plunge. The numbers live in
+    # the table cards.
+    label_values: false
+    drawn_radius_note: "Sirius A's disc is drawn at 3.60 units, 1/47 of its true size relative to Earth, so all three wells fit one sheet. Earth and Sirius B keep their true relative sizes. Every funnel depth, mass, radius and escape speed is exact."
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 1.0
+  trail_thickness_units: 0.03
+
+# One continuous shot: high and wide over the three wells, then
+# gliding across Sirius A's wide bowl and plunging down Sirius B's
+# narrow shaft. The wide stops hold at distance 52 so the whole row
+# (half-extent 15.6 units) fits the portrait frame. The glide closes
+# to distance 22 over Sirius A, close enough that the bowl fills the
+# frame. The plunge closes to distance 14 at 68 degrees elevation,
+# looking down the shaft at Sirius B's disc: steep enough that the
+# sight line clears the funnel wall all the way to the disc, and the
+# camera stays above the sheet. The tangent slope lines draw in
+# between 12 and 18 seconds, while the camera is still wide. The
+# mid-film card carries mass, radius and escape speed (nine rows);
+# the end card carries well depth and slope (six rows), when only
+# Sirius B's label is left, sitting low in the frame. The docked
+# labels are names only, so the camera's close pass over Sirius A
+# cannot push a wide value label into the table card.
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0,  dist: 52.0, elev_deg: 32.0, azim_deg: -90.0, target: row }
+    - { t_sec: 10.0, dist: 52.0, elev_deg: 30.0, azim_deg: -90.0, target: row }
+    - { t_sec: 20.0, dist: 22.0, elev_deg: 30.0, azim_deg: -90.0, target: "Sirius A" }
+    - { t_sec: 30.0, dist: 14.0, elev_deg: 68.0, azim_deg: -88.0, target: "Sirius B" }
+
+sheet:
+  palette: matte_grey
+  grid_lines: true
+
+hud:
+  star_label_mode: right_column_docked
+  max_visible_labels: 3
+  distance_unit: AU
+  distance_decimals: 2
+
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 72
+  pulse_tick: true

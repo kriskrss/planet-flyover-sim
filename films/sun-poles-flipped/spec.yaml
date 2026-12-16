@@ -1,0 +1,120 @@
+# The Sun's Magnetic Poles Flipped in 2024-25
+# F3-27, Planet Flyover week slate. Format 3, stage A plain sim.
+#
+# Angle: the polar field reversal of Solar Cycle 25, measured from
+# the ground by the Wilcox Solar Observatory, and Solar Orbiter's
+# first direct views of the south pole in 2025. Smoothed WSO data:
+# south pole crossed zero Sep 2023, north pole Jan 2024; the poles
+# did not flip at the same moment and both fields hovered near
+# zero into the maximum. Solar Orbiter viewed from 17 degrees
+# below the solar equator on 23 Mar 2025; first south-pole images
+# released 11 Jun 2025 (ESA). Full magnetic repeat is the 22-year
+# Hale cycle. Orbits schematic: Earth 1 AU, Solar Orbiter drawn
+# a=0.6 AU, e=0.5 (perihelion 0.3, aphelion 0.9 AU, near its real
+# 0.28-0.91 AU range); its real out-of-ecliptic tilt cannot be
+# drawn in this planar template and is carried by the cards.
+schema_version: 2
+slug: sun-poles-flipped
+template: composable
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "How do we know the Sun's north pole"
+    - "became its south pole - again?"
+  color: "#FFD166"
+
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+    - { t_sec: 0.0, rate_yr_per_sec: 0.05, label: "SUN CLOCK" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.05, label: "SUN CLOCK" }
+
+actors:
+  - id: orbit
+    kind: kepler_bodies
+    bodies:
+      - name: Sun
+        semi_major_au: 1.0e-12
+        eccentricity: 0.0
+        period_yr: 1.0
+        m0_deg: 0.0
+        radius_units: 3.0
+        color_hex: "#FFC94D"
+      - name: Solar Orbiter
+        semi_major_au: 0.6
+        eccentricity: 0.5
+        period_yr: 0.46
+        m0_deg: 30.0
+        radius_units: 0.28
+        color_hex: "#7FD4FF"
+      - name: Earth
+        semi_major_au: 1.0
+        eccentricity: 0.0
+        period_yr: 1.0
+        m0_deg: -60.0
+        radius_units: 0.35
+        color_hex: "#6FA8DC"
+    trails: true
+    trail_px: 3.2
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 8.0
+
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0, dist: 15.0, elev_deg: 58.0, azim_deg: -70.0, target: origin }
+    - { t_sec: 15.0, dist: 16.0, elev_deg: 58.0, azim_deg: -64.0, target: origin }
+    - { t_sec: 30.0, dist: 17.0, elev_deg: 58.0, azim_deg: -58.0, target: origin }
+
+hud:
+  mode: "none"
+  cards:
+    - id: flipped
+      preset: table
+      anchor: top_center
+      header: "THE POLES FLIPPED"
+      rows:
+        - { label: "South crossed zero", value: "Sep 2023" }
+        - { label: "North crossed zero", value: "Jan 2024" }
+        - { label: "Source", value: "Wilcox Solar Observatory" }
+      notes: ["Smoothed polar-field data.", "Not at the same moment."]
+      t_start_sec: 0.0
+      t_end_sec: 10.0
+    - id: firstlook
+      preset: table
+      anchor: top_center
+      header: "FIRST LOOK AT A POLE"
+      rows:
+        - { label: "Solar Orbiter tilt", value: "17 deg below equator" }
+        - { label: "South pole imaged", value: "23 Mar 2025" }
+        - { label: "Images released", value: "11 Jun 2025" }
+      notes: ["First direct view of a solar pole.", "ESA Solar Orbiter."]
+      t_start_sec: 10.0
+      t_end_sec: 21.0
+    - id: hale
+      preset: table
+      anchor: top_center
+      header: "A 22-YEAR MAGNET"
+      rows:
+        - { label: "Sunspot cycle", value: "about 11 years" }
+        - { label: "Full magnetic repeat", value: "22 years (Hale cycle)" }
+        - { label: "South pole now", value: "both polarities mixed" }
+      notes: ["The flip is still settling.", "Tilt will reach 33 degrees."]
+      t_start_sec: 21.0
+      t_end_sec: 30.0
+
+look:
+  surface_style: schematic_matte
+
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 60
+  pulse_tick: true

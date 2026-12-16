@@ -1,0 +1,69 @@
+slug: the-moon-never-loops-back
+template: moon_path
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "How many loops in the Moon's"
+    - "path around the Sun?"
+  color: "#A8E6CF"
+
+epoch:
+  start_yr: 0.0
+  clock_schedule:
+    - { t_sec: 0.0,  rate_yr_per_sec: 0.0137, label: "MOON CLOCK" }
+    - { t_sec: 12.0, rate_yr_per_sec: 0.0137, label: "MOON CLOCK" }
+    - { t_sec: 15.0, rate_yr_per_sec: 0.20,   label: "MOON CLOCK" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.20,   label: "MOON CLOCK" }
+
+subjects:
+  sun_galactic:
+    r0_kpc: 8.2
+    v_circ_kms: 230.0
+    z_amp_pc: 68.0
+    z_period_myr: 64.0
+  tracked_stars: []
+  planets:
+    - Earth
+  moons:
+    Earth:
+      - Moon
+  epoch_jd: 2461041.5
+  background_stars_mag_limit: 6.5
+
+# Display mapping: heliocentric positions at one linear factor
+# (16 scene units per AU). The Moon's offset from the Earth is drawn
+# 14 times wider than the true value so the Earth-Moon pair reads at
+# phone size in the close phase. The drawn path keeps the true shape:
+# waves, no loops, always curving toward the Sun.
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 16.0
+  moon_offset_exaggeration: 14.0
+  trail_thickness_units: 0.035
+
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0,  dist: 3.0,  elev_deg: 58.0, azim_deg: -120.0, target: earth }
+    - { t_sec: 6.0,  dist: 3.3,  elev_deg: 55.0, azim_deg: -97.0,  target: earth }
+    - { t_sec: 12.0, dist: 6.0,  elev_deg: 52.0, azim_deg: -74.0,  target: earth }
+    - { t_sec: 15.0, dist: 11.0, elev_deg: 51.0, azim_deg: -64.0,  target: earth }
+    - { t_sec: 20.0, dist: 44.0, elev_deg: 48.0, azim_deg: -50.0,  target: sun }
+    - { t_sec: 25.0, dist: 72.0, elev_deg: 48.0, azim_deg: -40.0,  target: sun }
+    - { t_sec: 30.0, dist: 80.0, elev_deg: 47.0, azim_deg: -32.0,  target: sun }
+
+hud:
+  star_label_mode: right_column_docked
+  max_visible_labels: 4
+  distance_unit: AU
+  distance_decimals: 2
+
+score:
+  style: minimalist_piano_organ
+  key: A_minor
+  bpm: 76
+  pulse_tick: true

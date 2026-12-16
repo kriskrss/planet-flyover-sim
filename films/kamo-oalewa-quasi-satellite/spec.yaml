@@ -1,0 +1,100 @@
+# The Asteroid That Circles Earth Without Being Caught -
+# 469219 Kamo'oalewa, a quasi-satellite of Earth. Three years of
+# Sun-Earth-asteroid N-body motion from the JPL Small-Body Database
+# orbit (epoch 2024-03-31), integrated with the Phase 3 A2 IAS15
+# integrator: the first half shows the two nearly overlapping
+# heliocentric ellipses from the Sun, then the frame blends over
+# three seconds into Earth's co-rotating frame, where the asteroid's
+# yearly overtake-and-lag winds into a closed kidney-bean loop
+# around Earth. The bake measures the orbital period at 365.34 days
+# (published osculating 365.772 days), the Earth-relative distance
+# from 16.5 to 42.5 million kilometres, and a Hill-sphere clearance
+# of at least eleven times, so the asteroid is never caught and
+# never leaves.
+#
+# Display mapping (declared): focus-centred positions at one
+# linear factor (20.0 scene units per AU). Every sample keeps the
+# true direction of the integrated position; the drawn radius
+# follows an ellipse of the measured semi-major axis with the
+# measured eccentricity times 1.0, so the Sun stays at the focus of
+# both drawn ellipses and the near-overlap of the two orbits reads
+# true. Earth's Hill sphere is drawn as a gold ring at five times
+# its true 1.50-million-kilometre radius so it reads at phone size;
+# the asteroid stays ten to twenty-five times outside the true Hill
+# radius. Every printed number is the true value from the bake.
+slug: kamo-oalewa-quasi-satellite
+template: kamo_oalewa
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "An asteroid shares Earth's orbit"
+    - "and is never caught. Why?"
+  color: "#FF8A66"
+
+epoch:
+  start_yr: 2024.2459016393443
+  clock_schedule:
+    - { t_sec: 0.0,  rate_yr_per_sec: 0.1, label: "KAMO'OALEWA ORBIT CLOCK" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.1, label: "KAMO'OALEWA ORBIT CLOCK" }
+
+subjects:
+  sun_galactic:
+    r0_kpc: 8.2
+    v_circ_kms: 230.0
+    z_amp_pc: 68.0
+    z_period_myr: 64.0
+  tracked_stars: []
+  planets: []
+  kamo_oalewa:
+    asteroid: "Kamo'oalewa"
+    start_jd: 2460400.5
+    eccentricity_exaggeration: 1.0
+    hill_exaggeration: 5.0
+    earth_radius_units: 1.0
+    sun_radius_units: 2.4
+    asteroid_radius_units: 0.5
+    hill_ring_width_units: 0.28
+    hill_ring_opacity: 0.8
+    trail_taper_units: 0.28
+  background_stars_mag_limit: 6.5
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 20.0
+  trail_thickness_units: 0.05
+
+# One continuous shot. The camera holds the whole orbit in frame
+# from near the top for the first half, then locks to Earth and
+# pulls in close while the frame blends into the co-rotating view,
+# so the asteroid's yearly loop winds around Earth at the centre.
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0,  dist: 95.0, elev_deg: 86.0, azim_deg: -90.0, target: focus, screen_uv: [0.5, 0.521] }
+    - { t_sec: 11.0, dist: 95.0, elev_deg: 86.0, azim_deg: -90.0, target: focus, screen_uv: [0.5, 0.521] }
+    - { t_sec: 14.0, dist: 14.0, elev_deg: 86.0, azim_deg: -90.0, target: earth, screen_uv: [0.5, 0.5] }
+    - { t_sec: 30.0, dist: 14.0, elev_deg: 86.0, azim_deg: -90.0, target: earth, screen_uv: [0.5, 0.5] }
+
+frame:
+  kind: corotating
+  primary: Sun
+  secondary: Earth
+  origin_mode: secondary
+  blend_start_sec: 11.0
+  blend_end_sec: 14.0
+
+hud:
+  star_label_mode: right_column_docked
+  max_visible_labels: 4
+  distance_unit: AU
+  distance_decimals: 1
+
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 72
+  pulse_tick: true

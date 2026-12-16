@@ -117,6 +117,49 @@ def load_hyg_slice(
     else:
         hyg = HYGCatalogue(hyg_or_path)
 
+    if getattr(hyg, "has_vector_cache", False) and hyg._cache is not None:
+        c = hyg._cache
+        dist_pc = c["dist_pc"]
+        absmag = c["absmag"]
+        mag = c["mag"]
+        x, y, z = c["x"], c["y"], c["z"]
+        dist_ly = dist_pc * PC_TO_LY
+        mask = (
+            (c["proper"] != "Sol")
+            & np.isfinite(dist_pc)
+            & (dist_pc > 0.0)
+            & np.isfinite(absmag)
+            & np.isfinite(mag)
+            & np.isfinite(x)
+            & np.isfinite(y)
+            & np.isfinite(z)
+            & (dist_ly <= float(max_dist_ly))
+            & (absmag <= float(max_absmag))
+        )
+        idxs = np.where(mask)[0]
+        if len(idxs) == 0:
+            return {
+                "hyg_id": np.zeros(0, dtype=np.int64),
+                "pos_pc": np.zeros((0, 3), dtype=np.float64),
+                "dist_ly": np.zeros(0, dtype=np.float64),
+                "mag": np.zeros(0, dtype=np.float64),
+                "absmag": np.zeros(0, dtype=np.float64),
+                "ci": np.zeros(0, dtype=np.float64),
+            }
+        order = np.lexsort((c["hyg_id"][idxs], absmag[idxs]))
+        sel = idxs[order]
+        if max_stars > 0 and len(sel) > int(max_stars):
+            sel = sel[: int(max_stars)]
+        ci = c["ci"][sel]
+        return {
+            "hyg_id": c["hyg_id"][sel].astype(np.int64),
+            "pos_pc": np.column_stack([x[sel], y[sel], z[sel]]).astype(np.float64),
+            "dist_ly": dist_ly[sel].astype(np.float64),
+            "mag": mag[sel].astype(np.float64),
+            "absmag": absmag[sel].astype(np.float64),
+            "ci": np.where(np.isfinite(ci), ci, 0.5).astype(np.float64),
+        }
+
     records: list[tuple[float, int, float, float, float, float, float, float]] = []
     for row in hyg.rows:
         if (row.get("proper") or "").strip() == "Sol":
@@ -171,8 +214,47 @@ def load_hyg_slice(
 class CameraAnchorInterpolator:
     """Interpolate camera spherical waypoints and blend named 3D target anchors."""
 
-    def __init__(self, keyframes: Sequence[Any]) -> None:
-        self.rig = ContinuousOrbitRig.from_spec_keyframes(list(keyframes))
+    def __init__(
+        self,
+        keyframes: Sequence[Any],
+        dist_interp: str = "linear",
+        sensor_fit: str = "HORIZONTAL",
+        fov_x_deg: float | None = None,
+        lens_mm: float = 30.0,
+        width: int = 1080,
+        height: int = 1920,
+        lens_explicit: bool = False,
+    ) -> None:
+        self.rig = ContinuousOrbitRig.from_spec_keyframes(
+            list(keyframes),
+            dist_interp=dist_interp,
+            sensor_fit=sensor_fit,
+            fov_x_deg=fov_x_deg,
+            lens_mm=lens_mm,
+            width=width,
+            height=height,
+            lens_explicit=lens_explicit,
+        )
+
+    @classmethod
+    def from_camera_spec(
+        cls,
+        camera_spec: Any,
+        width: int = 1080,
+        height: int = 1920,
+    ) -> CameraAnchorInterpolator:
+        """Build from a full CameraSpec so dist_interp, sensor_fit, fov_x_deg
+        and lens_mm (with the Fix 5 portrait resolution) reach the rig."""
+        return cls(
+            keyframes=list(camera_spec.keyframes),
+            dist_interp=str(getattr(camera_spec, "dist_interp", "linear")),
+            sensor_fit=str(getattr(camera_spec, "sensor_fit", "HORIZONTAL")),
+            fov_x_deg=getattr(camera_spec, "fov_x_deg", None),
+            lens_mm=float(getattr(camera_spec, "lens_mm", 30.0)),
+            width=width,
+            height=height,
+            lens_explicit="lens_mm" in getattr(camera_spec, "model_fields_set", set()),
+        )
 
     def evaluate_frame(
         self,
@@ -180,7 +262,7 @@ class CameraAnchorInterpolator:
         t_sec: float,
         anchors_by_name: Mapping[str, np.ndarray],
     ) -> dict[str, Any]:
-        """Evaluate camera world position, target point, and spherical state at frame_idx."""
+        """Evaluate camera world position, target point, up vector, and spherical state at frame_idx."""
         def _lookup(name: str, _t: float) -> np.ndarray:
             if name not in anchors_by_name:
                 raise KeyError(f"Camera target anchor '{name}' not found")
@@ -190,11 +272,12 @@ class CameraAnchorInterpolator:
             clamped = max(0, min(len(arr) - 1, int(frame_idx)))
             return arr[clamped]
 
-        cam_pos, cam_target = self.rig.evaluate(float(t_sec), _lookup)
+        cam_pos, cam_target, _xr, y_up, _zb = self.rig.evaluate_full(float(t_sec), _lookup)
         dist, elev_deg, azim_deg = self.rig.evaluate_spherical(float(t_sec))
         return {
             "cam_pos": [float(v) for v in cam_pos],
             "cam_target": [float(v) for v in cam_target],
+            "cam_up": [float(v) for v in y_up],
             "dist": float(dist),
             "elev_deg": float(elev_deg),
             "azim_deg": float(azim_deg),
@@ -205,12 +288,44 @@ class CameraAnchorInterpolator:
         t_sec_arr: np.ndarray | Sequence[float],
         anchors_by_name: Mapping[str, np.ndarray],
     ) -> list[dict[str, Any]]:
-        """Evaluate camera poses across every frame timestamp in t_sec_arr."""
+        """Evaluate camera poses across every frame timestamp in t_sec_arr.
+
+        Delegates directly to self.rig.evaluate_sequence so both cam_up and
+        any screen_uv aim offset use the parallel-transported (x_t, y_t) axes
+        across polar crossings (elev = +/-90 deg).
+        """
         t_vals = np.asarray(t_sec_arr, dtype=np.float64)
-        return [
-            self.evaluate_frame(idx, float(t_vals[idx]), anchors_by_name)
-            for idx in range(len(t_vals))
-        ]
+        cur_idx = [0]
+
+        def _iter_t():
+            for i, tv in enumerate(t_vals):
+                cur_idx[0] = i
+                yield float(tv)
+
+        def _lookup(name: str, _t: float) -> np.ndarray:
+            if name not in anchors_by_name:
+                raise KeyError(f"Camera target anchor '{name}' not found")
+            arr = np.asarray(anchors_by_name[name], dtype=np.float64)
+            if arr.ndim == 1:
+                return arr
+            clamped = max(0, min(len(arr) - 1, cur_idx[0]))
+            return arr[clamped]
+
+        poses = self.rig.evaluate_sequence(_iter_t(), _lookup)
+        frames: list[dict[str, Any]] = []
+        for idx, (cam_pos, cam_target, _xr, y_up, _zb) in enumerate(poses):
+            dist, elev_deg, azim_deg = self.rig.evaluate_spherical(float(t_vals[idx]))
+            frames.append(
+                {
+                    "cam_pos": [float(v) for v in cam_pos],
+                    "cam_target": [float(v) for v in cam_target],
+                    "cam_up": [float(v) for v in y_up],
+                    "dist": float(dist),
+                    "elev_deg": float(elev_deg),
+                    "azim_deg": float(azim_deg),
+                }
+            )
+        return frames
 
 
 def format_rate_label(rate_yr_per_sec: float, schedule_label: str = "") -> str:
@@ -246,6 +361,8 @@ def build_frame_manifest(
     camera_poses: Sequence[Mapping[str, Any]],
     galaxy_rotation_sign: float,
     omega_gal_rad_per_myr: float,
+    camera_keyframes: Sequence[Mapping[str, Any]] | None = None,
+    camera_settings: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build the JSON-serializable per-frame manifest shared with Blender templates."""
     n_frames = len(t_sec)
@@ -265,13 +382,14 @@ def build_frame_manifest(
                 "sun_scene_xyz": [float(v) for v in sun_scene_xyz[idx]],
                 "cam_pos": [float(v) for v in pose["cam_pos"]],
                 "cam_target": [float(v) for v in pose["cam_target"]],
+                "cam_up": [float(v) for v in pose.get("cam_up", [0.0, 0.0, 1.0])],
                 "cam_dist": float(pose["dist"]),
                 "cam_elev_deg": float(pose["elev_deg"]),
                 "cam_azim_deg": float(pose["azim_deg"]),
             }
         )
 
-    return {
+    payload = {
         "slug": str(slug),
         "template": str(template),
         "mode": str(mode),
@@ -292,6 +410,14 @@ def build_frame_manifest(
         "omega_gal_rad_per_myr": float(omega_gal_rad_per_myr),
         "frames": frames,
     }
+    if camera_keyframes is not None:
+        payload["camera_keyframes"] = [dict(kf) for kf in camera_keyframes]
+    if camera_settings is not None:
+        # Fix 6: resolved camera settings (dist_interp, sensor_fit, fov_x_deg,
+        # effective lens_mm) so Blender templates render with the same
+        # projection the bake used.
+        payload["camera"] = dict(camera_settings)
+    return payload
 
 
 def write_frame_manifest(manifest: Mapping[str, Any], path: Path | str) -> Path:

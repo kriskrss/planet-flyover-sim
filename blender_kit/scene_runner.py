@@ -1,0 +1,656 @@
+"""Zero-dependency Blender 5.3 composable scene runner reading scene_package.json + truth_frames.npz."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import sys
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from blender_kit.camera_rigs import (
+    apply_camera_pose,
+    camera_settings_from_manifest,
+    create_camera,
+)
+from blender_kit.compat_53 import (
+    PALETTE_HEX,
+    configure_eevee_render,
+    hex_to_linear_rgba,
+    reset_scene,
+    set_material_render_method,
+    setup_fog_glow_compositor,
+    setup_observatory_world,
+    update_motion_blur_for_frame,
+    update_scene_frame,
+)
+from blender_kit.curves_gn import (
+    build_arrowhead,
+    build_connector_strut,
+    build_curve_object,
+    build_dashed_circle,
+    build_slope_tangent,
+    build_swept_area_fan,
+    update_arrowhead,
+    update_connector_strut,
+    update_curve_points,
+    update_slope_tangent,
+)
+from blender_kit.galaxy_builder import (
+    build_particle_points,
+    build_point_cloud_starfield,
+    set_particle_frame,
+    starfield_attributes_from_hyg,
+)
+from blender_kit.materials import (
+    PLANET_TEXTURES,
+    make_black_hole_lens_material,
+    make_emissive_material,
+    make_hero_planet,
+    make_regolith_material,
+    make_silicone_sheet_material,
+    make_star_surface_material,
+    make_tapered_trail_material,
+)
+from blender_kit.preview_plan import select_preview_frames
+from blender_kit.project_2d import project_world_points, write_screen_anchors
+from blender_kit.shard_cli import add_shard_args, resolve_frame_range
+from blender_kit.sheet_mesh import create_sheet_object, update_sheet
+
+_TRAIL_PALETTE = [
+    PALETTE_HEX["cyan_wave"],
+    PALETTE_HEX["trail_coral"],
+    PALETTE_HEX["trail_amber"],
+    PALETTE_HEX["core_gold"],
+    "#8FB8DE",
+    "#A8E6CF",
+]
+
+
+def _build_body_object(
+    name: str,
+    radius: float,
+    location: tuple[float, float, float],
+    color_hex: str | None = None,
+    surface_style: str = "observatory_physical",
+    textures_dir: Path | None = None,
+    actor_kind: str = "",
+) -> Any:
+    import bpy
+
+    known = {k.lower(): k for k in PLANET_TEXTURES}
+    low = name.strip().lower()
+    if low in known:
+        return make_hero_planet(
+            name,
+            radius=float(radius),
+            location=location,
+            textures_dir=textures_dir,
+            segments=40,
+            rings=24,
+            surface_style=surface_style,
+            sun_direction=(1.0, 0.0, 0.0) if surface_style == "observatory_physical" else None,
+        )
+
+    if surface_style == "observatory_physical" and low in ("black hole", "sgr a*", "sagittarius a*", "m87*", "bh"):
+        bpy.ops.mesh.primitive_circle_add(
+            vertices=64,
+            radius=float(radius),
+            fill_type="NGON",
+            location=location,
+        )
+        obj = bpy.context.active_object
+        obj.name = name
+        obj.data.materials.append(make_black_hole_lens_material(f"Mat_{name}_Lens"))
+        return obj
+
+    bpy.ops.mesh.primitive_uv_sphere_add(
+        segments=32,
+        ring_count=16,
+        radius=float(radius),
+        location=location,
+    )
+    obj = bpy.context.active_object
+    obj.name = name
+    for poly in obj.data.polygons:
+        poly.use_smooth = True
+    if surface_style == "observatory_physical" and actor_kind == "star_field_6d":
+        obj.data.materials.append(make_star_surface_material(f"Mat_{name}_Star", teff_k=5778.0, strength=5.0))
+    elif surface_style == "observatory_physical":
+        obj.data.materials.append(make_regolith_material(f"Mat_{name}_Regolith", color_hex=color_hex or "#8A8378"))
+    else:
+        obj.data.materials.append(
+            make_emissive_material(f"Mat_{name}", color_hex or PALETTE_HEX["core_gold"], strength=3.5)
+        )
+    return obj
+
+
+def _make_translucent_emissive_material(name: str, color_hex: str, alpha: float = 0.35, strength: float = 1.2) -> Any:
+    import bpy
+
+    mat = bpy.data.materials.new(name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    trans = nt.nodes.new("ShaderNodeBsdfTransparent")
+    emit = nt.nodes.new("ShaderNodeEmission")
+    emit.inputs["Color"].default_value = hex_to_linear_rgba(color_hex, alpha=1.0)
+    emit.inputs["Strength"].default_value = float(strength)
+    mix = nt.nodes.new("ShaderNodeMixShader")
+    mix.inputs["Fac"].default_value = float(max(0.0, min(1.0, alpha)))
+    nt.links.new(trans.outputs["BSDF"], mix.inputs[1])
+    nt.links.new(emit.outputs["Emission"], mix.inputs[2])
+    nt.links.new(mix.outputs["Shader"], out.inputs["Surface"])
+    set_material_render_method(mat, "BLENDED")
+    return mat
+
+
+def _build_wire_sphere(name: str, radius: float, color_hex: str) -> Any:
+    import bpy
+
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=24, ring_count=12, radius=float(radius), location=(0.0, 0.0, 0.0))
+    obj = bpy.context.active_object
+    obj.name = name
+    mod = obj.modifiers.new("Wireframe", "WIREFRAME")
+    mod.thickness = 0.015
+    mod.use_replace = True
+    obj.data.materials.append(make_emissive_material(f"Mat_{name}", color_hex, strength=0.9))
+    return obj
+
+
+def render_scene_package(
+    package_path: Path | None,
+    truth_path: Path,
+    out_dir: Path,
+    manifest_path: Path | None = None,
+    preview: bool = False,
+    force: bool = False,
+    samples: int = 16,
+    lens_mm: float = 30.0,
+    frame_start: int | None = None,
+    frame_end: int | None = None,
+    anchors_out: Path | None = None,
+) -> Path:
+    """Build and render a composable v2 scene strictly from scene_package.json and truth_frames.npz."""
+    from mathutils import Quaternion, Vector
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    pkg_p = package_path
+    if pkg_p is None:
+        for cand in (out_dir / "scene_package.json", truth_path.parent / "scene_package.json"):
+            if cand.exists():
+                pkg_p = cand
+                break
+    if pkg_p is None or not pkg_p.exists():
+        raise FileNotFoundError("Missing scene_package.json for scene_runner")
+
+    pkg = json.loads(pkg_p.read_text(encoding="utf-8"))
+    m_path = manifest_path if manifest_path is not None else (out_dir / "frame_manifest.json")
+    if not m_path.exists():
+        m_path = truth_path.parent / "frame_manifest.json"
+    if not m_path.exists():
+        raise FileNotFoundError(f"Missing frame_manifest.json at {m_path}")
+
+    manifest = json.loads(m_path.read_text(encoding="utf-8"))
+    width = int(manifest["width"])
+    height = int(manifest["height"])
+    fps = int(manifest["fps"])
+    frames_meta: list[dict[str, Any]] = manifest["frames"]
+    n_frames = len(frames_meta)
+
+    look_cfg = pkg.get("look", {})
+    surface_style = str(look_cfg.get("surface_style", "observatory_physical"))
+    tex_dir_str = pkg.get("textures_dir")
+    tex_dir = Path(tex_dir_str) if tex_dir_str and Path(tex_dir_str).exists() else None
+
+    scene = reset_scene()
+    configure_eevee_render(scene, width=width, height=height, samples=int(samples), fps=fps)
+    setup_observatory_world(scene, bg_hex=str(look_cfg.get("bg_hex", PALETTE_HEX["space_bg"])))
+    setup_fog_glow_compositor(
+        scene,
+        threshold=float(look_cfg.get("bloom_threshold", 0.85)),
+        strength=float(look_cfg.get("bloom_strength", 0.65)),
+        size=0.68,
+    )
+
+    bg_file = pkg.get("bg_stars_file")
+    if bg_file:
+        bg_path = truth_path.parent / str(bg_file)
+        if not bg_path.exists():
+            bg_path = out_dir / str(bg_file)
+        if bg_path.exists():
+            with np.load(bg_path, allow_pickle=False) as bg:
+                bg_xyz = bg["scene_xyz"].astype(np.float32)
+                bg_mag = bg["mag"].astype(np.float64)
+                bg_ci = bg["ci"].astype(np.float64)
+            if len(bg_xyz) > 0:
+                bg_attrs = starfield_attributes_from_hyg(bg_xyz, bg_mag, bg_ci)
+                build_point_cloud_starfield(
+                    name="HYG_Starfield",
+                    positions=bg_attrs["positions"],
+                    radii=bg_attrs["radii"],
+                    colors_linear=bg_attrs["colors"],
+                    strengths=bg_attrs["strengths"],
+                    subdivisions=1,
+                )
+
+    truth_data: dict[str, np.ndarray] = {}
+    with np.load(truth_path, allow_pickle=False) as tr:
+        for k in tr.files:
+            truth_data[k] = tr[k]
+
+    cam_settings = camera_settings_from_manifest(manifest, lens_mm)
+    cam = create_camera(scene, clip_start=0.05, clip_end=2500.0, **cam_settings)
+    fov_x_deg = float(cam_settings.get("fov_x_deg") or math.degrees(cam.data.angle_x))
+
+    body_tracks: list[dict[str, Any]] = []
+    trail_tracks: list[dict[str, Any]] = []
+    vector_tracks: list[dict[str, Any]] = []
+    ref_tracks: list[dict[str, Any]] = []
+    swarm_tracks: list[dict[str, Any]] = []
+    sheet_actors: list[dict[str, Any]] = []
+    sun_light_added = False
+
+    import bpy
+
+    for a_idx, actor in enumerate(pkg.get("actors", [])):
+        kind = actor.get("kind")
+        aid = str(actor.get("id", f"actor_{a_idx}"))
+
+        if kind in ("ephemeris_bodies", "kepler_bodies", "nbody_group", "star_field_6d"):
+            pos_key = actor.get("pos_key")
+            names_key = actor.get("names_key")
+            if not pos_key or pos_key not in truth_data:
+                continue
+            pos_arr = truth_data[pos_key].astype(np.float64)
+            if pos_arr.ndim == 2:
+                pos_arr = pos_arr[:, None, :]
+            b_names = [str(n) for n in truth_data[names_key]] if (names_key and names_key in truth_data) else list(actor.get("names", []))
+            radii_map = actor.get("radii_units", {})
+            colors_map = actor.get("colors", {})
+            ell_keys = actor.get("ellipse_keys", {})
+
+            for b_i, b_name in enumerate(b_names):
+                rad = float(radii_map.get(b_name, 0.22))
+                col = colors_map.get(b_name, _TRAIL_PALETTE[(a_idx + b_i) % len(_TRAIL_PALETTE)])
+                obj = _build_body_object(
+                    b_name,
+                    radius=rad,
+                    location=tuple(pos_arr[0, b_i]),
+                    color_hex=col,
+                    surface_style=surface_style,
+                    textures_dir=tex_dir,
+                    actor_kind=str(kind),
+                )
+                quat_key = f"actor_{aid}_quat_wxyz_{b_name}"
+                quat_arr = truth_data[quat_key].astype(np.float64) if quat_key in truth_data else None
+                body_tracks.append({"name": b_name, "obj": obj, "pos": pos_arr[:, b_i, :], "radius": rad, "quat": quat_arr})
+
+                if b_name.strip().lower() == "sun" and not sun_light_added:
+                    ldata = bpy.data.lights.new(name="SunLight", type="POINT")
+                    ldata.energy = 2500.0
+                    lobj = bpy.data.objects.new(name="SunLight", object_data=ldata)
+                    scene.collection.objects.link(lobj)
+                    lobj.parent = obj
+                    lobj.location = (0.0, 0.0, 0.0)
+                    sun_light_added = True
+
+                if b_name in ell_keys and ell_keys[b_name] in truth_data:
+                    ell_pts = truth_data[ell_keys[b_name]].astype(np.float64)
+                    if len(ell_pts) >= 4:
+                        ring_mat = make_tapered_trail_material(
+                            f"Mat_{aid}_{b_name}_OrbitRing",
+                            color_hex="#F4F7FA",
+                            head_strength=0.45,
+                            tail_strength=0.45,
+                            tail_alpha=0.28,
+                            alpha_power=1.0,
+                        )
+                        build_curve_object(
+                            name=f"{aid}_{b_name}_OrbitRing",
+                            points=np.vstack([ell_pts, ell_pts[0]]),
+                            camera_obj=cam,
+                            fov_x_deg=fov_x_deg,
+                            width_px=float(width),
+                            target_px=1.8,
+                            r_min=0.004,
+                            r_max=0.03,
+                            profile_segments=6,
+                            material=ring_mat,
+                            taper_tail_ratio=1.0,
+                        )
+
+                if actor.get("trails", True) and n_frames >= 2:
+                    body_traj = pos_arr[:, b_i, :]
+                    step_norms = np.linalg.norm(np.diff(body_traj, axis=0), axis=1)
+                    moved_idx = np.where(step_norms > 1e-6)[0]
+                    if len(moved_idx) > 0:
+                        k_init = int(moved_idx[0]) + 1
+                        init_pts = np.vstack([body_traj[0], body_traj[k_init]])
+                        t_mat = make_tapered_trail_material(
+                            f"Mat_{aid}_{b_name}_Trail",
+                            color_hex=col,
+                            head_strength=2.4,
+                            tail_strength=0.4,
+                            tail_alpha=0.18,
+                            alpha_power=1.6,
+                        )
+                        t_obj = build_curve_object(
+                            name=f"{aid}_{b_name}_Trail",
+                            points=init_pts,
+                            camera_obj=cam,
+                            fov_x_deg=fov_x_deg,
+                            width_px=float(width),
+                            target_px=float(actor.get("trail_px", 3.2)),
+                            r_min=0.004,
+                            r_max=0.08,
+                            profile_segments=8,
+                            material=t_mat,
+                            taper_tail_ratio=0.25,
+                        )
+                        trail_tracks.append({"obj": t_obj, "pos": body_traj})
+
+        elif kind == "particle_swarm":
+            p_file = actor.get("particles_file")
+            if p_file:
+                npz_p = truth_path.parent / str(p_file)
+                if not npz_p.exists():
+                    npz_p = out_dir / str(p_file)
+                if npz_p.exists():
+                    with np.load(npz_p, allow_pickle=False) as pdata:
+                        pos_seq = np.asarray(pdata["pos"], dtype=np.float32)
+                    p_obj = build_particle_points(
+                        name=f"{aid}_Swarm",
+                        npz_path=str(npz_p),
+                        frame=0,
+                        point_radius=float(actor.get("point_radius", 0.035)),
+                        color=str(actor.get("color_hex", "#FFD27D")),
+                        emission_strength=float(actor.get("emission_strength", 2.0)),
+                    )
+                    swarm_tracks.append({"mode": "integrated", "obj": p_obj, "pos": pos_seq})
+                    continue
+            off_key = actor.get("offsets_key")
+            par_key = actor.get("parent_key")
+            if off_key in truth_data and par_key in truth_data:
+                offsets = truth_data[off_key].astype(np.float32)
+                parents = truth_data[par_key].astype(np.float32)
+                cnt = len(offsets)
+                cols = np.ones((cnt, 4), dtype=np.float32)
+                p_obj = build_point_cloud_starfield(
+                    name=f"{aid}_Swarm",
+                    positions=offsets + parents[0][None, :],
+                    radii=np.full(cnt, 0.035, dtype=np.float32),
+                    colors_linear=cols,
+                    strengths=np.full(cnt, 1.4, dtype=np.float32),
+                    subdivisions=1,
+                )
+                swarm_tracks.append({"mode": "static", "obj": p_obj, "parents": parents})
+
+        elif kind == "potential_sheet":
+            palette = str(actor.get("palette", "matte_grey"))
+            is_neon = palette == "neon"
+            he = float(actor.get("half_extent_units", 95.0))
+            smat = make_silicone_sheet_material(
+                base_hex="#060714" if is_neon else "#33373E",
+                grid_lines=True if is_neon else bool(actor.get("grid_lines", True)),
+                contour_lines=bool(actor.get("contour_lines", True)),
+                palette=palette,
+                half_extent=he,
+            )
+            sobj, suv = create_sheet_object(f"{aid}_Sheet", int(actor.get("grid_res", 384)), smat, uniform=True)
+            sheet_actors.append({"obj": sobj, "uv": suv, "half_extent": he, "wells": list(actor.get("wells", []))})
+
+        elif kind == "reference_geometry":
+            gtype = actor.get("geom_type", "circle")
+            c_key = actor.get("center_key")
+            if c_key not in truth_data:
+                continue
+            c_pos = truth_data[c_key].astype(np.float64)
+            t_key = actor.get("target_key")
+            t_pos = truth_data[t_key].astype(np.float64) if (t_key and t_key in truth_data) else None
+            col = str(actor.get("color_hex", "#4CC9F0"))
+            rad = float(actor.get("radius_units", 1.0))
+            alpha_v = float(actor.get("alpha", 0.35))
+            if gtype == "hill_sphere":
+                robj = _build_wire_sphere(f"{aid}_HillSphere", rad, col)
+                ref_tracks.append({"kind": gtype, "obj": robj, "pos": c_pos, "target": t_pos, "radius": rad})
+            elif gtype == "dashed_circle":
+                dash_l = float(actor.get("dash_length", 0.5))
+                gap_l = float(actor.get("gap_length", 0.35))
+                frac = max(0.05, min(0.95, dash_l / max(dash_l + gap_l, 1e-6)))
+                rmat = make_emissive_material(f"Mat_{aid}_{gtype}", col, strength=1.1)
+                robj = build_dashed_circle(
+                    f"{aid}_{gtype}",
+                    radius=rad,
+                    dash_fraction=frac,
+                    material=rmat,
+                    camera_obj=cam,
+                    fov_x_deg=fov_x_deg,
+                    width_px=float(width),
+                )
+                ref_tracks.append({"kind": gtype, "obj": robj, "pos": c_pos, "target": t_pos, "radius": rad})
+            elif gtype == "swept_sector":
+                a0 = math.radians(float(actor.get("angle_start_deg", 0.0)))
+                a1 = math.radians(float(actor.get("angle_end_deg", 90.0)))
+                ang = np.linspace(a0, a1, 48)
+                arc_pts = np.column_stack([rad * np.cos(ang), rad * np.sin(ang), np.zeros_like(ang)])
+                fmat = _make_translucent_emissive_material(f"Mat_{aid}_{gtype}", col, alpha=alpha_v, strength=1.2)
+                robj = build_swept_area_fan(f"{aid}_{gtype}", (0.0, 0.0, 0.0), arc_pts, material=fmat)
+                ref_tracks.append({"kind": gtype, "obj": robj, "pos": c_pos, "target": t_pos, "radius": rad})
+            elif gtype == "connector_strut":
+                end0 = t_pos[0] if t_pos is not None else (c_pos[0] + np.array([rad, 0.0, 0.0]))
+                smat = make_emissive_material(f"Mat_{aid}_{gtype}", col, strength=1.4)
+                robj = build_connector_strut(
+                    f"{aid}_{gtype}",
+                    c_pos[0],
+                    end0,
+                    camera_obj=cam,
+                    fov_x_deg=fov_x_deg,
+                    width_px=float(width),
+                    material=smat,
+                )
+                ref_tracks.append({"kind": gtype, "obj": robj, "pos": c_pos, "target": t_pos, "radius": rad})
+            elif gtype == "slope_tangent":
+                dir0 = (t_pos[0] - c_pos[0]) if t_pos is not None else np.array([1.0, 0.0, 0.0])
+                tmat = make_emissive_material(f"Mat_{aid}_{gtype}", col, strength=1.4)
+                robj = build_slope_tangent(
+                    f"{aid}_{gtype}",
+                    c_pos[0],
+                    dir0,
+                    half_length=rad,
+                    camera_obj=cam,
+                    fov_x_deg=fov_x_deg,
+                    width_px=float(width),
+                    material=tmat,
+                )
+                ref_tracks.append({"kind": gtype, "obj": robj, "pos": c_pos, "target": t_pos, "radius": rad})
+            else:
+                ang = np.linspace(0.0, 2.0 * math.pi, 97, endpoint=True)
+                pts = np.column_stack([rad * np.cos(ang), rad * np.sin(ang), np.zeros_like(ang)])
+                cmat = make_tapered_trail_material(
+                    f"Mat_{aid}_{gtype}",
+                    color_hex=col,
+                    head_strength=0.65,
+                    tail_strength=0.65,
+                    tail_alpha=max(0.1, alpha_v),
+                    alpha_power=1.0,
+                )
+                robj = build_curve_object(
+                    f"{aid}_{gtype}",
+                    pts,
+                    camera_obj=cam,
+                    fov_x_deg=fov_x_deg,
+                    width_px=float(width),
+                    target_px=2.0,
+                    r_min=0.005,
+                    r_max=0.03,
+                    profile_segments=6,
+                    material=cmat,
+                )
+                ref_tracks.append({"kind": gtype, "obj": robj, "pos": c_pos, "target": t_pos, "radius": rad})
+
+        elif kind == "body_vectors":
+            okey = actor.get("origin_key")
+            dkey = actor.get("dir_key")
+            if okey in truth_data and dkey in truth_data:
+                vmat = make_emissive_material(f"Mat_{aid}_Vector", str(actor.get("color_hex", "#4CC9F0")), strength=2.2)
+                orig_arr = truth_data[okey].astype(np.float64)
+                dir_arr = truth_data[dkey].astype(np.float64)
+                aobj = build_arrowhead(
+                    f"{aid}_Vector",
+                    origin=orig_arr[0],
+                    direction=dir_arr[0],
+                    length=float(actor.get("length_units", 1.5)),
+                    material=vmat,
+                )
+                vector_tracks.append({"obj": aobj, "origin": orig_arr, "dir": dir_arr})
+
+    if preview:
+        render_set = set(select_preview_frames(manifest))
+        png_dir = out_dir / "preview_3d"
+        loop_start, loop_end = 0, n_frames
+    else:
+        loop_start, loop_end = resolve_frame_range(n_frames, frame_start, frame_end)
+        render_set = set(range(loop_start, loop_end))
+        png_dir = out_dir / "frames_3d"
+    png_dir.mkdir(parents=True, exist_ok=True)
+
+    anchors_frames: list[dict[str, Any]] = []
+    for f_idx in range(loop_start, loop_end):
+        m_frame = frames_meta[f_idx]
+        pts_map: dict[str, np.ndarray] = {}
+        rad_map: dict[str, float] = {}
+
+        sun_pos_f = None
+        for bt in body_tracks:
+            if bt["name"].strip().lower() == "sun":
+                sun_pos_f = bt["pos"][f_idx]
+                break
+
+        for bt in body_tracks:
+            p = bt["pos"][f_idx]
+            bt["obj"].location = (float(p[0]), float(p[1]), float(p[2]))
+            if bt["quat"] is not None:
+                q = bt["quat"][f_idx]
+                bt["obj"].rotation_mode = "QUATERNION"
+                bt["obj"].rotation_quaternion = Quaternion((float(q[0]), float(q[1]), float(q[2]), float(q[3])))
+            if sun_pos_f is not None and bt["name"].strip().lower() != "sun":
+                for child in bt["obj"].children:
+                    for mat in getattr(child.data, "materials", []):
+                        if mat and mat.use_nodes and "SunDirection" in mat.node_tree.nodes:
+                            s_vec = sun_pos_f - p
+                            s_n = float(np.linalg.norm(s_vec))
+                            if s_n > 1e-9:
+                                s_u = s_vec / s_n
+                                sd = mat.node_tree.nodes["SunDirection"]
+                                sd.inputs["X"].default_value = float(s_u[0])
+                                sd.inputs["Y"].default_value = float(s_u[1])
+                                sd.inputs["Z"].default_value = float(s_u[2])
+            pts_map[bt["name"]] = p
+            rad_map[bt["name"]] = bt["radius"]
+
+        for rt in ref_tracks:
+            gtype = rt["kind"]
+            p = rt["pos"][f_idx]
+            if gtype == "connector_strut":
+                t_arr = rt["target"]
+                end_p = t_arr[f_idx] if t_arr is not None else (p + np.array([rt["radius"], 0.0, 0.0]))
+                update_connector_strut(rt["obj"], p, end_p)
+            elif gtype == "slope_tangent":
+                t_arr = rt["target"]
+                dir_p = (t_arr[f_idx] - p) if t_arr is not None else np.array([1.0, 0.0, 0.0])
+                update_slope_tangent(rt["obj"], p, dir_p, half_length=rt["radius"])
+            else:
+                rt["obj"].location = (float(p[0]), float(p[1]), float(p[2]))
+
+        for sw in swarm_tracks:
+            if sw.get("mode") == "integrated":
+                set_particle_frame(sw["obj"], sw["pos"], f_idx)
+            else:
+                p = sw["parents"][f_idx] - sw["parents"][0]
+                sw["obj"].location = (float(p[0]), float(p[1]), float(p[2]))
+
+        for vt in vector_tracks:
+            update_arrowhead(vt["obj"], vt["origin"][f_idx], vt["dir"][f_idx])
+
+        for sa in sheet_actors:
+            wells_f = []
+            for w in sa["wells"]:
+                w_val = float(truth_data[w["W_key"]][f_idx]) if w.get("W_key") in truth_data else float(w["W"])
+                e_val = float(truth_data[w["eps_key"]][f_idx]) if w.get("eps_key") in truth_data else float(w["eps"])
+                r_val = float(truth_data[w["rcut_key"]][f_idx]) if w.get("rcut_key") in truth_data else float(w["r_cut"])
+                wells_f.append({"x": float(w["x"]), "y": float(w["y"]), "W": w_val, "eps": e_val, "r_cut": r_val})
+            update_sheet(sa["obj"], sa["uv"], (0.0, 0.0), sa["half_extent"], wells_f, None)
+
+        apply_camera_pose(cam, m_frame["cam_pos"], m_frame["cam_target"], up_vec=m_frame.get("cam_up"))
+        update_motion_blur_for_frame(scene, manifest.get("camera"), frames_meta, f_idx, fps)
+        update_scene_frame(scene, f_idx)
+
+        proj = project_world_points(scene, cam, pts_map, radii_world=rad_map)
+        anchors_frames.append(
+            {
+                "frame": f_idx,
+                "t_sec": float(m_frame["t_sec"]),
+                "t_yr": float(m_frame["t_yr"]),
+                "rate_label": str(m_frame["rate_label"]),
+                "anchors": proj,
+            }
+        )
+
+        if f_idx in render_set:
+            out_png = png_dir / f"frame_{f_idx:04d}.png"
+            if not force and out_png.exists() and out_png.stat().st_size > 0:
+                continue
+            for tt in trail_tracks:
+                if f_idx >= 1:
+                    pts = tt["pos"][: f_idx + 1]
+                    if len(pts) > 400:
+                        idx_sub = np.unique(np.round(np.linspace(0, len(pts) - 1, 400)).astype(int))
+                        pts = pts[idx_sub]
+                    if float(np.max(np.linalg.norm(np.diff(pts, axis=0), axis=1))) > 1e-6:
+                        update_curve_points(tt["obj"], pts)
+            scene.render.filepath = str(out_png)
+            bpy.ops.render.render(write_still=True)
+
+    anchors_target = Path(anchors_out) if anchors_out is not None else (out_dir / "screen_anchors.json")
+    return write_screen_anchors(anchors_target, width, height, fps, anchors_frames)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Render composable v2 scene package in Blender 5.3.")
+    parser.add_argument("--package", type=Path, default=None, help="Path to scene_package.json")
+    parser.add_argument("--spec", type=Path, default=None, help="Accepted for Makefile compatibility")
+    parser.add_argument("--truth", type=Path, required=True, help="Path to truth_frames.npz")
+    parser.add_argument("--out", type=Path, required=True, help="Output directory")
+    parser.add_argument("--manifest", type=Path, default=None, help="Optional path to frame_manifest.json")
+    parser.add_argument("--preview", action="store_true", help="Render keyframe-smart preview stills")
+    parser.add_argument("--force", action="store_true", help="Re-render existing frames")
+    parser.add_argument("--samples", type=int, default=16, help="EEVEE TAA render samples")
+    parser.add_argument("--lens", type=float, default=30.0, help="Fallback focal length in mm")
+    add_shard_args(parser)
+    argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else sys.argv[1:]
+    args = parser.parse_args(argv)
+
+    anchors_path = render_scene_package(
+        package_path=args.package,
+        truth_path=args.truth,
+        out_dir=args.out,
+        manifest_path=args.manifest,
+        preview=bool(args.preview),
+        force=bool(args.force),
+        samples=int(args.samples),
+        lens_mm=float(args.lens),
+        frame_start=args.frame_start,
+        frame_end=args.frame_end,
+        anchors_out=Path(args.anchors_out) if args.anchors_out else None,
+    )
+    print(f"Wrote screen anchors: {anchors_path}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

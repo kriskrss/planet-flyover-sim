@@ -1,0 +1,129 @@
+# Why Venus Has No Moon - the Hill spheres of Mercury, Venus,
+# Earth and Pluto compared, computed in the bake
+# (sim_core/hill_spheres.py) from the published masses and mean
+# distances declared below. Each Hill radius comes from
+# r = a (m / 3M)^(1/3) with the Sun's mass. Pluto's sphere uses
+# the mass of the whole Pluto system, Pluto and Charon together,
+# because the five moons circle the pair. The stable zone drawn
+# inside each sphere is one half of its Hill radius, the drawn
+# form of the prograde stability limit in Domingos et al. 2006.
+#
+# Display mapping (declared): both spheres share one factor of
+# display_units_per_km, so their drawn radii keep the true ratio
+# (Pluto's sphere drawn 9.00 units, Venus's 1.14). Venus is drawn
+# at 0.34 units, about 50 times wider than the sphere scale. The
+# Pluto system's rings use system_units_per_km, about 22 times
+# the sphere scale, and its bodies sit at declared display radii.
+slug: why-venus-has-no-moon
+template: hill_spheres
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "Pluto, far out in the dark, keeps five moons."
+    - "Venus, close to the Sun, keeps none."
+  color: "#F0D9B5"
+
+# No simulated time passes: the film is one fixed comparison with a
+# moving camera. The readout states that plainly on every frame.
+epoch:
+  start_yr: 0.0
+  clock_schedule:
+    - { t_sec: 0.0,  rate_yr_per_sec: 0.0001, label: "ONE FIXED COMPARISON" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.0001, label: "ONE FIXED COMPARISON" }
+
+subjects:
+  sun_galactic:
+    r0_kpc: 8.2
+    v_circ_kms: 230.0
+    z_amp_pc: 68.0
+    z_period_myr: 64.0
+  tracked_stars: []
+  planets: []
+  background_stars_mag_limit: 6.5
+  hill_spheres:
+    sun_mass_kg: 1.9885e30
+    au_km: 149597870.7
+    stable_fraction: 0.5
+    planets:
+      - name: "Mercury"
+        mass_kg: 3.301e23
+        semi_major_au: 0.387
+      - name: "Venus"
+        mass_kg: 4.867e24
+        semi_major_au: 0.723
+      - name: "Earth"
+        mass_kg: 5.972e24
+        semi_major_au: 1.0
+    moon_distance_km: 384400.0
+    pluto_mass_kg: 1.303e22
+    charon_mass_kg: 1.586e21
+    pluto_semi_major_au: 39.48
+    pluto_charon_separation_km: 19596.0
+    pluto_radius_km: 1188.3
+    charon_radius_km: 606.0
+    moons:
+      - name: "Styx"
+        distance_km: 42656.0
+        phase_deg: 205.0
+        display_radius_units: 0.048
+        body_hex: "#9A938A"
+      - name: "Nix"
+        distance_km: 48694.0
+        phase_deg: 118.0
+        display_radius_units: 0.062
+        body_hex: "#B0A696"
+      - name: "Kerberos"
+        distance_km: 57783.0
+        phase_deg: 292.0
+        display_radius_units: 0.046
+        body_hex: "#8E8578"
+      - name: "Hydra"
+        distance_km: 64738.0
+        phase_deg: 163.0
+        display_radius_units: 0.062
+        body_hex: "#A79E93"
+    venus_radius_km: 6051.8
+    venus_x_units: -19.0
+    venus_display_radius_units: 0.34
+    pluto_display_radius_units: 0.19
+    charon_display_radius_units: 0.097
+    charon_phase_deg: 35.0
+    display_units_per_km: 1.1304e-6
+    system_units_per_km: 2.4716e-5
+    values_source: "NASA Sun Fact Sheet (Sun mass); NASA Planetary Fact Sheets (Mercury, Venus and Earth masses and mean distances, Venus radius, the Moon's distance); NASA Pluto and Charon Fact Sheets (Pluto and Charon masses and radii); Pluto and Charon separation from Brozovic et al. 2015, as carried by NASA and JPL; the small moons' distances from Showalter and Hamilton 2015"
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 1.0
+  trail_thickness_units: 0.03
+
+# One continuous shot: the camera sits with Venus and its small
+# empty sphere, then pulls back and swings slowly across to Pluto
+# (the swing runs from 10 to 24 seconds; a faster swing broke the
+# Gate B2 label slew limit at the first preview), where the far
+# larger sphere holds the whole five-moon system at its centre,
+# and ends high over it.
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0,  dist: 5.6,  elev_deg: 32.0, azim_deg: -86.0, target: venus }
+    - { t_sec: 8.0,  dist: 5.0,  elev_deg: 38.0, azim_deg: -76.0, target: venus }
+    - { t_sec: 10.0, dist: 7.0,  elev_deg: 42.0, azim_deg: -73.0, target: venus }
+    - { t_sec: 24.0, dist: 34.0, elev_deg: 50.0, azim_deg: -64.0, target: pluto }
+    - { t_sec: 30.0, dist: 36.0, elev_deg: 55.0, azim_deg: -55.0, target: pluto }
+
+hud:
+  star_label_mode: right_column_docked
+  max_visible_labels: 9
+  distance_unit: AU
+  distance_decimals: 2
+
+score:
+  style: minimalist_piano_organ
+  key: C_minor
+  bpm: 58
+  pulse_tick: true

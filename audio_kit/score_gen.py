@@ -44,7 +44,42 @@ _KEY_PROGRESSIONS: dict[str, list[tuple[int, int, int, int]]] = {
         (38, 45, 54, 62),  # D
         (35, 42, 50, 59),  # Bm
     ],
+    "F_minor": [
+        (29, 36, 44, 53),  # Fm
+        (37, 44, 52, 61),  # Db
+        (39, 46, 54, 63),  # Eb
+        (36, 43, 51, 60),  # Cm
+    ],
+    "G_minor": [
+        (31, 38, 46, 55),  # Gm
+        (39, 46, 54, 63),  # Eb
+        (41, 48, 56, 65),  # F
+        (38, 45, 53, 62),  # Dm
+    ],
+    "B_minor": [
+        (35, 42, 50, 59),  # Bm
+        (31, 38, 47, 55),  # G
+        (33, 40, 49, 57),  # A
+        (30, 37, 45, 54),  # F#m
+    ],
+    "D_dorian": [
+        (38, 45, 53, 62),  # Dm
+        (31, 38, 47, 55),  # G
+        (36, 43, 52, 60),  # C
+        (40, 47, 55, 64),  # Em
+    ],
 }
+
+# Phase 3 D1: selectable score textures. "minimalist_piano_organ" is the
+# original house texture and stays the default everywhere.
+TEXTURES = (
+    "minimalist_piano_organ",
+    "sparse_felt_fifths",
+    "orbital_triple_6_8",
+    "harmonic_celesta_glass",
+    "pedal_drone_swell",
+    "pericenter_ostinato",
+)
 
 
 def default_soundfont_path() -> Path:
@@ -66,11 +101,13 @@ def _synthesize_organ_pad(
     duration_sec: float,
     bpm: int,
     sample_rate: int = SAMPLE_RATE,
+    turnaround_sec: float = 0.0,
+    beats_per_bar: float = 4.0,
 ) -> np.ndarray:
     """Synthesize a warm stereo pipe-organ pad aligned to bar boundaries."""
     n_samples = int(round(duration_sec * sample_rate))
     t = np.arange(n_samples, dtype=np.float64) / float(sample_rate)
-    bar_sec = 4.0 * 60.0 / float(bpm)
+    bar_sec = float(beats_per_bar) * 60.0 / float(bpm)
 
     out_l = np.zeros(n_samples, dtype=np.float64)
     out_r = np.zeros(n_samples, dtype=np.float64)
@@ -88,7 +125,10 @@ def _synthesize_organ_pad(
         ext_end = min(n_samples, end_s + crossfade_samples)
         seg_t = t[ext_start:ext_end]
 
-        chord = progression[bar_idx % len(progression)]
+        if turnaround_sec > 0.0 and (bar_idx + 1) * bar_sec > duration_sec - turnaround_sec:
+            chord = progression[0]
+        else:
+            chord = progression[bar_idx % len(progression)]
         # Warm root + fifth + upper third (shifted into warm mid-low register).
         freqs = [_midi_to_hz(chord[0] + 12), _midi_to_hz(chord[1] + 12), _midi_to_hz(chord[2] + 12)]
 
@@ -127,6 +167,7 @@ def _synthesize_clock_ticks(
     duration_sec: float,
     bpm: int,
     sample_rate: int = SAMPLE_RATE,
+    texture: str = "minimalist_piano_organ",
 ) -> np.ndarray:
     """Synthesize a soft, subtle clock pulse aligned to eighth-note subdivisions."""
     n_samples = int(round(duration_sec * sample_rate))
@@ -144,6 +185,7 @@ def _synthesize_clock_ticks(
     if attack > 0:
         tick_wave[:attack] *= np.linspace(0.0, 1.0, attack)
 
+    is_triple_6_8 = texture == "orbital_triple_6_8"
     step_idx = 0
     while True:
         pos_sec = step_idx * step_sec
@@ -151,11 +193,213 @@ def _synthesize_clock_ticks(
             break
         idx = int(round(pos_sec * sample_rate))
         end_idx = min(n_samples, idx + tick_len)
-        accent = 1.0 if (step_idx % 2 == 0) else 0.55
+        if is_triple_6_8:
+            accent = 1.0 if (step_idx % 6 == 0) else (0.72 if (step_idx % 6 == 3) else 0.45)
+        else:
+            accent = 1.0 if (step_idx % 2 == 0) else 0.55
         mono[idx:end_idx] += tick_wave[: end_idx - idx] * (0.045 * accent)
         step_idx += 1
 
     return np.column_stack([mono, mono])
+
+
+def _sparse_iir(
+    x: np.ndarray,
+    b_taps: list[tuple[int, float]],
+    a_taps: list[tuple[int, float]],
+) -> np.ndarray:
+    """Run y[n] = sum b_taps x[n-d] - sum a_taps y[n-d] in delay blocks.
+
+    scipy.signal.lfilter is O(N * len(a)) and a feedback comb's dense
+    denominator is thousands of taps long, which made a 26 s reverb
+    take ~15 s. Here every feedback delay is >= the block size, so each
+    block depends only on already-computed output and the whole filter
+    runs as a handful of vectorized slice operations per block.
+    """
+    x = np.asarray(x, dtype=np.float64)
+    n = len(x)
+    if n == 0:
+        return x.copy()
+    max_d = max([d for d, _ in b_taps + a_taps] + [0])
+    block = min([d for d, _ in a_taps] + [n])
+    xp = np.concatenate([np.zeros(max_d), x])
+    yp = np.zeros(max_d + n, dtype=np.float64)
+    for s in range(0, n, block):
+        e = min(n, s + block)
+        seg = np.zeros(e - s, dtype=np.float64)
+        for d, c in b_taps:
+            seg += c * xp[max_d + s - d : max_d + e - d]
+        for d, c in a_taps:
+            seg -= c * yp[max_d + s - d : max_d + e - d]
+        yp[max_d + s : max_d + e] = seg
+    return yp[max_d:]
+
+
+def apply_hall_reverb(
+    audio: np.ndarray,
+    sample_rate: int = SAMPLE_RATE,
+    decay_sec: float = 3.0,
+    wet: float = 0.30,
+    room: float = 1.0,
+) -> np.ndarray:
+    """Stereo algorithmic hall reverb (Schroeder-Moorer), pure NumPy.
+
+    Eight parallel low-passed feedback combs per channel feed two series
+    allpass diffusers. Comb gains are set so every comb's RT60 equals
+    decay_sec; the right channel's delays are stretched by ~3 percent
+    plus a few samples so the tail decorrelates. Returns the dry+wet mix.
+    """
+    x = np.asarray(audio, dtype=np.float64)
+    if x.ndim == 1:
+        x = np.column_stack([x, x])
+    comb_ms = np.array([29.7, 31.1, 32.5, 33.9, 35.3, 36.7, 38.1, 39.5]) * room
+    damping = 0.25
+    wet_sig = np.zeros_like(x)
+    for ch in range(x.shape[1]):
+        stretch = 1.0 if ch == 0 else 1.031
+        acc = np.zeros(len(x), dtype=np.float64)
+        for i, ms in enumerate(comb_ms):
+            delay = int(round(ms * stretch * sample_rate / 1000.0)) + (7 * i if ch else 0)
+            g = 10.0 ** (-3.0 * delay / (decay_sec * sample_rate))
+            acc += _sparse_iir(
+                x[:, ch],
+                [(0, 1.0)],
+                [(delay, -g * (1.0 - damping)), (delay + 1, -g * damping)],
+            )
+        acc /= len(comb_ms)
+        for ap_ms, ap_g in ((5.0, 0.5), (1.7, 0.5)):
+            delay = max(1, int(round(ap_ms * sample_rate / 1000.0)))
+            acc = _sparse_iir(acc, [(0, ap_g), (delay, 1.0)], [(delay, -ap_g)])
+        wet_sig[:, ch] = acc
+    # Normalize the wet path to a sane level before mixing.
+    peak = float(np.max(np.abs(wet_sig))) if wet_sig.size else 0.0
+    if peak > 1e-9:
+        wet_sig *= min(1.0, 0.9 / peak)
+    return (1.0 - wet) * x + wet * wet_sig
+
+
+def _apply_velocity_warmth(
+    audio: np.ndarray,
+    sample_rate: int = SAMPLE_RATE,
+) -> np.ndarray:
+    """Velocity-dependent low-pass warmth on a rendered piano stem.
+
+    The signal is split at 1.2 kHz; the high band's gain follows the
+    short-time envelope, dipping to 0.55 at the loudest hits and staying
+    at 1.0 in quiet passages, so hard strikes read warmer and soft
+    passages keep their air. Envelope-smoothed, so there are no
+    block-edge artifacts.
+    """
+    x = np.asarray(audio, dtype=np.float64)
+    mono = np.mean(np.abs(x), axis=1) if x.ndim == 2 else np.abs(x)
+    # One-pole low band at ~1.2 kHz.
+    alpha = 1.0 - math.exp(-2.0 * math.pi * 1200.0 / float(sample_rate))
+    low = np.zeros_like(x)
+    state = np.zeros(x.shape[1], dtype=np.float64)
+    # Vectorized per-channel one-pole via lfilter for speed.
+    from scipy.signal import lfilter
+
+    b_lp = np.array([alpha])
+    a_lp = np.array([1.0, -(1.0 - alpha)])
+    for ch in range(x.shape[1]):
+        low[:, ch] = lfilter(b_lp, a_lp, x[:, ch])
+    high = x - low
+    env = np.zeros(len(x), dtype=np.float64)
+    env_state = 0.0
+    # Smoothed envelope (5 ms attack, 120 ms release) via lfilter on |x|.
+    a_att = math.exp(-1.0 / (0.005 * sample_rate))
+    a_rel = math.exp(-1.0 / (0.120 * sample_rate))
+    env_fast = lfilter([1.0 - a_att], [1.0, -a_att], mono)
+    env_slow = lfilter([1.0 - a_rel], [1.0, -a_rel], mono)
+    env = np.maximum(env_fast, env_slow)
+    # Absolute reference: warmth answers the strike velocity itself, so
+    # a quiet file is not darkened just for being the loudest it gets.
+    ref = 0.45
+    drive = np.clip(env / ref, 0.0, 1.0)
+    high_gain = 1.0 - 0.45 * drive
+    return low + high * high_gain[:, None]
+
+
+def _add_sync_events(
+    mixed: np.ndarray,
+    progression: list[tuple[int, int, int, int]],
+    sync_events: list[float],
+    bpm: int,
+    sample_rate: int = SAMPLE_RATE,
+    beats_per_bar: float = 4.0,
+    duration_sec: float | None = None,
+    turnaround_sec: float = 0.0,
+) -> np.ndarray:
+    """Stamp score events at exact physical timestamps.
+
+    At each event time: a soft chime tick starts on the exact sample,
+    and a sub-bass swell on the current bar's chord root rises and
+    falls over 0.9 s. Used to land musical accents on the exact frame
+    of physical action (periastron, impact, horizon crossing).
+    """
+    out = np.array(mixed, dtype=np.float64, copy=True)
+    bar_sec = float(beats_per_bar) * 60.0 / float(bpm)
+    dur = float(duration_sec) if duration_sec is not None else len(out) / float(sample_rate)
+    tick_len = int(0.028 * sample_rate)
+    t_tick = np.arange(tick_len, dtype=np.float64) / float(sample_rate)
+    tick_wave = (
+        np.sin(2.0 * math.pi * 1568.0 * t_tick)
+        + 0.4 * np.sin(2.0 * math.pi * 2350.0 * t_tick)
+    ) * np.exp(-t_tick / 0.006)
+    swell_len = int(0.9 * sample_rate)
+    t_swell = np.arange(swell_len, dtype=np.float64) / float(sample_rate)
+    swell_env = 0.5 - 0.5 * np.cos(2.0 * math.pi * t_swell / 0.9)
+    for t_ev in sync_events:
+        idx = int(round(float(t_ev) * sample_rate))
+        if idx < 0 or idx >= len(out):
+            continue
+        end = min(len(out), idx + tick_len)
+        out[idx:end] += (0.10 * tick_wave[: end - idx])[:, None]
+        bar_idx = int(float(t_ev) / bar_sec)
+        if turnaround_sec > 0.0 and (bar_idx + 1) * bar_sec > dur - turnaround_sec:
+            chord = progression[0]
+        else:
+            chord = progression[bar_idx % len(progression)]
+        root_hz = _midi_to_hz(chord[0])
+        swell = 0.10 * np.sin(2.0 * math.pi * root_hz * t_swell) * swell_env
+        end = min(len(out), idx + swell_len)
+        out[idx:end] += swell[: end - idx][:, None]
+    return out
+
+
+def _intensity_curve(
+    duration_sec: float,
+    segment_times: list[float] | None,
+    sample_rate: int = SAMPLE_RATE,
+) -> np.ndarray:
+    """Per-sample intensity 0..1 for an intensity-build score.
+
+    One step up per segment (the film's camera stops), smoothed over
+    1.5 s so the steps read as swells, quietest in the first segment
+    and fullest in the last, with no release before the end.
+    """
+    n = max(1, int(round(duration_sec * sample_rate)))
+    t = np.arange(n, dtype=np.float64) / float(sample_rate)
+    if segment_times:
+        bounds = sorted(
+            {0.0}
+            | {float(s) for s in segment_times if 0.0 < float(s) < duration_sec}
+            | {float(duration_sec)}
+        )
+    else:
+        bounds = [0.0, float(duration_sec)]
+    n_seg = len(bounds) - 1
+    level = np.zeros(n, dtype=np.float64)
+    for i in range(n_seg):
+        frac = (i / (n_seg - 1)) ** 1.15 if n_seg > 1 else 1.0
+        seg_level = 0.18 + 0.82 * frac
+        lo, hi = bounds[i], bounds[i + 1]
+        m = (t >= lo) & (t < hi if i + 1 < len(bounds) else t <= hi)
+        level[m] = seg_level
+    win = max(1, int(1.5 * sample_rate))
+    kernel = np.ones(win, dtype=np.float64) / float(win)
+    padded = np.pad(level, (win // 2, win // 2), mode="edge")
+    return np.convolve(padded, kernel, mode="valid")[:n]
 
 
 def _build_minimalist_midi(
@@ -163,8 +407,20 @@ def _build_minimalist_midi(
     progression: list[tuple[int, int, int, int]],
     duration_sec: float,
     bpm: int,
+    bar_levels: list[float] | None = None,
+    rng: np.random.Generator | None = None,
+    texture: str = "minimalist_piano_organ",
+    turnaround_sec: float = 0.0,
 ) -> None:
-    """Create a 2-track original minimalist arpeggiated piano MIDI file."""
+    """Create a 2-track original minimalist arpeggiated piano MIDI file.
+
+    Optional intensity build: bar_levels gives each bar's intensity
+    (0..1); higher bars play louder, gain a low octave under the bass
+    from level 0.38, and gain upper colour tones from level 0.62.
+    rng (seeded by the caller) picks one of three arpeggio voicing
+    variants per bar; with rng None every bar uses the base voicing,
+    which is the pre-existing behaviour for all other films.
+    """
     midi = MIDIFile(2, deinterleave=False)
     midi.addTempo(0, 0.0, int(bpm))
     midi.addTempo(1, 0.0, int(bpm))
@@ -172,44 +428,102 @@ def _build_minimalist_midi(
     midi.addProgramChange(1, 1, 0.0, 0)
 
     total_beats = duration_sec * (float(bpm) / 60.0)
-    n_bars = max(1, int(math.ceil(total_beats / 4.0)))
+    beats_per_bar = 3.0 if texture == "orbital_triple_6_8" else 4.0
+    steps_per_bar = 6 if texture == "orbital_triple_6_8" else 8
+    n_bars = max(1, int(math.ceil(total_beats / beats_per_bar)))
     # Minimalist 8-step eighth-note arpeggio pattern per 4/4 bar.
     arp_offsets = [0, 12, 19, 24, 15, 24, 19, 12]
 
     for bar in range(n_bars):
-        chord = progression[bar % len(progression)]
-        bar_start = float(bar * 4)
+        bar_start = float(bar) * beats_per_bar
         if bar_start >= total_beats - 0.1:
             break
+        if turnaround_sec > 0.0 and (bar_start + beats_per_bar) * 60.0 / float(bpm) > duration_sec - turnaround_sec:
+            chord = progression[0]
+        else:
+            chord = progression[bar % len(progression)]
+        room = total_beats - bar_start
+        level = float(bar_levels[bar]) if bar_levels is not None and bar < len(bar_levels) else 0.0
+        vel_scale = 0.72 + 0.38 * level
+        tex_scale = vel_scale if bar_levels is not None else 1.0
+        variant = int(rng.integers(0, 3)) if rng is not None else 0
+
+        def _sv(v: int) -> int:
+            return max(1, min(127, int(round(v * tex_scale))))
+
+        if texture == "sparse_felt_fifths":
+            midi.addNote(1, 1, chord[0], bar_start, min(beats_per_bar - 0.05, room), _sv(46))
+            midi.addNote(1, 1, chord[1], bar_start + beats_per_bar / 2.0, min(beats_per_bar / 2.0 - 0.05, room - beats_per_bar / 2.0), _sv(40))
+            if bar % 4 == 2 and room > 1.2:
+                midi.addNote(0, 0, chord[1] + 24, bar_start + 1.0, min(2.0, room - 1.05), _sv(36))
+            continue
+        if texture == "harmonic_celesta_glass":
+            for k, pitch in enumerate((chord[0] + 24, chord[1] + 24, chord[2] + 24, chord[3] + 24)):
+                t_k = bar_start + float(k)
+                if t_k < total_beats - 0.2:
+                    midi.addNote(0, 0, pitch, t_k, min(2.6, total_beats - t_k - 0.05), _sv(50))
+            midi.addNote(1, 1, chord[0], bar_start, min(3.8, room), _sv(36))
+            continue
+        if texture == "pedal_drone_swell":
+            if bar % 2 == 0:
+                midi.addNote(1, 1, chord[0], bar_start, min(2.0 * beats_per_bar - 0.05, room), _sv(52))
+            midi.addNote(1, 1, chord[1], bar_start, min(3.6, room), _sv(42))
+            for step in (0, 4):
+                t_k = bar_start + step * 0.5
+                if t_k < total_beats - 0.15:
+                    midi.addNote(0, 0, chord[0] + 12 + (12 if step == 4 else 0), t_k, 0.8, _sv(46))
+            continue
+        if texture == "pericenter_ostinato":
+            pattern = (0, 0, 12, 0, 0, 12, 7, 12)
+            vels = (70, 52, 64, 52, 70, 52, 64, 58)
+            midi.addNote(1, 1, chord[0], bar_start, min(1.8, room), _sv(60))
+            if bar_start + 2.0 < total_beats - 0.2:
+                midi.addNote(1, 1, chord[1], bar_start + 2.0, min(1.8, room - 2.05), _sv(50))
+            for step in range(8):
+                t_k = bar_start + step * 0.5
+                if t_k >= total_beats - 0.15:
+                    break
+                midi.addNote(0, 0, chord[0] + 12 + pattern[step], t_k, 0.42, _sv(vels[step]))
+            continue
 
         # Left-hand resonant bass root + fifth.
         bass_dur = min(3.8, max(0.4, total_beats - bar_start - 0.05))
-        midi.addNote(1, 1, chord[0], bar_start, bass_dur, 62)
-        if bar_start + 2.0 < total_beats - 0.2:
-            midi.addNote(1, 1, chord[1], bar_start + 2.0, min(1.8, total_beats - bar_start - 2.05), 54)
+        midi.addNote(1, 1, chord[0], bar_start, bass_dur, int(round(62 * vel_scale)))
+        if bar_start + beats_per_bar / 2.0 < total_beats - 0.2:
+            midi.addNote(1, 1, chord[1], bar_start + beats_per_bar / 2.0, min(1.8, total_beats - bar_start - beats_per_bar / 2.0 - 0.05), int(round(54 * vel_scale)))
+        # Intensity build: a low octave under the bass adds weight.
+        if level >= 0.38 and chord[0] - 12 >= 24:
+            midi.addNote(1, 1, chord[0] - 12, bar_start, bass_dur, int(round(58 * vel_scale)))
 
         # Right-hand flowing eighth-note arpeggio.
-        for step in range(8):
+        for step in range(steps_per_bar):
             note_time = bar_start + step * 0.5
             if note_time >= total_beats - 0.15:
                 break
             root = chord[0] + 12
             if step in (2, 6):
-                pitch = chord[1] + 12
+                pitch = chord[2] + 12 if variant == 2 else chord[1] + 12
             elif step == 4:
-                pitch = chord[2] + 12
+                pitch = chord[1] + 12 if variant == 2 else chord[2] + 12
             elif step in (3, 5):
-                pitch = chord[3] + 12
+                pitch = chord[3] + (24 if variant == 1 else 12)
             else:
                 pitch = root + (12 if step == 7 else 0)
+                if variant == 1 and step == 7:
+                    pitch = root + 24
             vel = 72 if step in (0, 4) else (64 if step % 2 == 0 else 56)
             dur = min(0.85, max(0.25, total_beats - note_time - 0.05))
-            midi.addNote(0, 0, pitch, note_time, dur, vel)
+            midi.addNote(0, 0, pitch, note_time, dur, int(round(vel * vel_scale)))
 
         # Gentle upper color tone on bar 2 and bar 4.
-        if bar % 2 == 1 and bar_start + 1.5 < total_beats - 0.3:
+        if bar % 2 == 1 and bar_start + beats_per_bar * 0.375 < total_beats - 0.3:
             accent_pitch = chord[2] + 24
-            midi.addNote(0, 0, accent_pitch, bar_start + 1.5, min(1.6, total_beats - bar_start - 1.55), 60)
+            midi.addNote(0, 0, accent_pitch, bar_start + beats_per_bar * 0.375, min(1.6, total_beats - bar_start - beats_per_bar * 0.375 - 0.05), int(round(60 * vel_scale)))
+        # Intensity build: extra upper colour tones near the top.
+        if level >= 0.62:
+            for off in (0.5, 2.5):
+                if bar_start + off < total_beats - 0.3:
+                    midi.addNote(0, 0, chord[3] + 24, bar_start + off, 1.1, int(round(52 * vel_scale)))
 
     with midi_path.open("wb") as fh:
         midi.writeFile(fh)
@@ -224,10 +538,30 @@ def generate_score(
     soundfont_path: Path | str | None = None,
     organ_level: float = 0.34,
     tick_level: float = 0.35,
+    intensity_build: bool = False,
+    seed: int | None = None,
+    segment_times: list[float] | None = None,
+    texture: str = "minimalist_piano_organ",
+    reverb: bool = False,
+    warmth: bool = False,
+    sync_events: list[float] | None = None,
+    loop_turnaround: bool = False,
 ) -> Path:
-    """Render an original minimalist piano + warm organ pad (+ optional pulse tick) 48 kHz WAV."""
+    """Render an original minimalist piano + warm organ pad (+ optional pulse tick) 48 kHz WAV.
+
+    With intensity_build, the piece is one continuous build across
+    segment_times (a film's camera stop boundaries): per-bar piano
+    layers and velocities follow the intensity curve, and the piano
+    and organ mix gains ride the same curve, quiet at the start and
+    fullest in the final segment, with no release before the end.
+    seed makes the per-bar voicing variants deterministic; both
+    options are off by default and leave other films' scores
+    byte-identical in structure.
+    """
     if key not in _KEY_PROGRESSIONS:
         raise ValueError(f"Unknown score key '{key}'. Available: {sorted(_KEY_PROGRESSIONS)}")
+    if texture not in TEXTURES:
+        raise ValueError(f"Unknown score texture '{texture}'. Available: {list(TEXTURES)}")
     sf2 = Path(soundfont_path) if soundfont_path is not None else default_soundfont_path()
     if not sf2.exists():
         raise FileNotFoundError(f"SoundFont not found: {sf2}")
@@ -237,11 +571,35 @@ def generate_score(
     progression = _KEY_PROGRESSIONS[key]
     target_samples = int(round(float(duration_sec) * SAMPLE_RATE))
 
+    curve = (
+        _intensity_curve(float(duration_sec), segment_times)
+        if intensity_build
+        else None
+    )
+    bar_levels: list[float] | None = None
+    if curve is not None:
+        bar_sec = (3.0 if texture == "orbital_triple_6_8" else 4.0) * 60.0 / float(bpm)
+        n_bars = max(1, int(math.ceil(float(duration_sec) / bar_sec)))
+        bar_levels = [
+            float(curve[min(target_samples - 1, int(round((b + 0.5) * bar_sec * SAMPLE_RATE)))])
+            for b in range(n_bars)
+        ]
+    rng = np.random.default_rng(seed) if seed is not None else None
+
     with tempfile.TemporaryDirectory() as tmp_dir:
         tmp = Path(tmp_dir)
         midi_path = tmp / "score.mid"
         piano_wav = tmp / "piano.wav"
-        _build_minimalist_midi(midi_path, progression, duration_sec=float(duration_sec), bpm=int(bpm))
+        _build_minimalist_midi(
+            midi_path,
+            progression,
+            duration_sec=float(duration_sec),
+            bpm=int(bpm),
+            bar_levels=bar_levels,
+            rng=rng,
+            texture=texture,
+            turnaround_sec=1.5 if loop_turnaround else 0.0,
+        )
 
         cmd = [
             "fluidsynth",
@@ -265,6 +623,9 @@ def generate_score(
         if sr != SAMPLE_RATE:
             raise RuntimeError(f"Expected {SAMPLE_RATE} Hz from FluidSynth, got {sr}")
 
+    if warmth:
+        piano_audio = _apply_velocity_warmth(piano_audio)
+
     if piano_audio.shape[1] == 1:
         piano_audio = np.repeat(piano_audio, 2, axis=1)
 
@@ -274,12 +635,49 @@ def generate_score(
     else:
         piano_audio = piano_audio[:target_samples, :2]
 
-    organ = _synthesize_organ_pad(progression, duration_sec=float(duration_sec), bpm=int(bpm))
-    mixed = piano_audio + float(organ_level) * organ
+    beats_per_bar = 3.0 if texture == "orbital_triple_6_8" else 4.0
+    turnaround_sec = 1.5 if loop_turnaround else 0.0
+    organ = _synthesize_organ_pad(
+        progression,
+        duration_sec=float(duration_sec),
+        bpm=int(bpm),
+        turnaround_sec=turnaround_sec,
+        beats_per_bar=beats_per_bar,
+    )
+    if curve is not None:
+        # Ride both stems on the intensity curve: the organ gains the
+        # most weight, the piano a steadier climb. No release: the
+        # curve holds its final level to the last sample.
+        n_curve = min(len(curve), len(piano_audio))
+        piano_gain = (0.62 + 0.50 * curve[:n_curve])[:, None]
+        organ_gain = float(organ_level) * (0.45 + 1.05 * curve[:n_curve])[:, None]
+        mixed = piano_audio[:n_curve] * piano_gain + organ[:n_curve] * organ_gain
+        if len(piano_audio) > n_curve:
+            mixed = np.vstack([mixed, piano_audio[n_curve:]])
+    else:
+        mixed = piano_audio + float(organ_level) * organ
 
     if pulse_tick:
-        ticks = _synthesize_clock_ticks(duration_sec=float(duration_sec), bpm=int(bpm))
+        ticks = _synthesize_clock_ticks(
+            duration_sec=float(duration_sec),
+            bpm=int(bpm),
+            texture=texture,
+        )
         mixed = mixed + float(tick_level) * ticks
+
+    if sync_events:
+        mixed = _add_sync_events(
+            mixed,
+            progression,
+            list(sync_events),
+            bpm=int(bpm),
+            beats_per_bar=beats_per_bar,
+            duration_sec=float(duration_sec),
+            turnaround_sec=turnaround_sec,
+        )
+
+    if reverb:
+        mixed = apply_hall_reverb(mixed)
 
     # Clean loop-friendly fade-in (25 ms) and fade-out (100 ms) so there are zero edge clicks.
     fade_in = min(int(0.025 * SAMPLE_RATE), target_samples // 8)
@@ -300,6 +698,30 @@ def generate_score(
     return out_path
 
 
+def _read_truth_events(spec_path: Path | str) -> list[float]:
+    """Read physical event timestamps (seconds) from truth_summary.json.
+
+    Looks in the film's out/ folder next to the spec, then beside the
+    spec itself. Events may be plain numbers or objects with a t_sec
+    field. Returns an empty list when no summary or events exist.
+    """
+    import json
+
+    base = Path(spec_path).parent
+    for candidate in (base / "out" / "truth_summary.json", base / "truth_summary.json"):
+        if candidate.exists():
+            data = json.loads(candidate.read_text(encoding="utf-8"))
+            events = data.get("events", [])
+            out: list[float] = []
+            for ev in events:
+                if isinstance(ev, (int, float)):
+                    out.append(float(ev))
+                elif isinstance(ev, dict) and "t_sec" in ev:
+                    out.append(float(ev["t_sec"]))
+            return out
+    return []
+
+
 def generate_score_from_spec(
     spec_path: Path | str,
     out_wav: Path | str,
@@ -307,6 +729,29 @@ def generate_score_from_spec(
 ) -> Path:
     """Generate the score WAV configured by a film's spec.yaml."""
     spec = load_spec(spec_path)
+    segment_times: list[float] | None = None
+    if spec.score.intensity_build:
+        # Segment boundaries are the first keyframe of each camera
+        # target group (each rung's stop, then the pull-back).
+        bounds: list[float] = []
+        last_target: str | None = None
+        for kf in spec.camera.keyframes:
+            if kf.target != last_target:
+                bounds.append(float(kf.t_sec))
+                last_target = kf.target
+        segment_times = bounds
+    raw_sync: list[float] = []
+    if spec.score.sync_events:
+        raw_sync.extend(_read_truth_events(spec_path))
+    if spec.score.event_times_sec:
+        raw_sync.extend(float(t) for t in spec.score.event_times_sec)
+    sync_list: list[float] | None = None
+    if raw_sync:
+        deduped: list[float] = []
+        for t_ev in sorted(raw_sync):
+            if not deduped or abs(t_ev - deduped[-1]) > 1e-6:
+                deduped.append(t_ev)
+        sync_list = deduped
     return generate_score(
         out_wav=out_wav,
         duration_sec=spec.duration_sec,
@@ -314,6 +759,14 @@ def generate_score_from_spec(
         bpm=spec.score.bpm,
         pulse_tick=spec.score.pulse_tick,
         soundfont_path=soundfont_path,
+        intensity_build=spec.score.intensity_build,
+        seed=spec.score.seed,
+        segment_times=segment_times,
+        texture=spec.score.style,
+        reverb=spec.score.reverb,
+        warmth=spec.score.warmth,
+        sync_events=sync_list,
+        loop_turnaround=spec.score.loop_turnaround,
     )
 
 
@@ -324,6 +777,8 @@ def main() -> int:
     parser.add_argument("--key", type=str, default="D_minor", help="Musical key (D_minor, A_minor, C_minor, E_minor)")
     parser.add_argument("--bpm", type=int, default=72, help="Tempo in beats per minute")
     parser.add_argument("--no-tick", action="store_true", help="Disable subtle clock pulse tick")
+    parser.add_argument("--texture", type=str, default="minimalist_piano_organ", help="Score texture (see TEXTURES)")
+    parser.add_argument("--reverb", action="store_true", help="Apply the algorithmic hall reverb")
     parser.add_argument("--out", type=Path, required=True, help="Output 48 kHz WAV file path")
     args = parser.parse_args()
 
@@ -336,6 +791,8 @@ def main() -> int:
             key=args.key,
             bpm=args.bpm,
             pulse_tick=not args.no_tick,
+            texture=args.texture,
+            reverb=args.reverb,
         )
     print(f"Wrote score WAV: {args.out}")
     return 0

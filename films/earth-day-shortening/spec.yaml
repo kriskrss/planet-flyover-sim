@@ -1,0 +1,1188 @@
+# Earth's Day Is Lengthening, But 2020s Days Got Shorter
+# F2-29, Planet Flyover week slate. Format 2 schematic sim.
+#
+# Tidal braking lengthens the day by about 2.3 milliseconds
+# per century in the long term (Stephenson 2003; NASA eclipse
+# pages). The observed change over the eclipse record is
+# smaller, about 1.7 to 1.8 ms per century, because post
+# glacial rebound partly offsets the tides.
+#
+# Blue dots are annual mean length of day excess over
+# 86,400 seconds, 1962 to 2026, computed from the real
+# IERS EOP 20 C04 daily series downloaded 10 Dec 2026
+# (23,690 daily rows, 1 Jan 1962 to 10 Nov 2026; the 2026
+# mean covers 314 days to 10 November). The white dotted
+# line is exactly 24 hours. Annual means sat at or below
+# it from 2020 to 2025, then 2026 rose back above it.
+# The red dot is the shortest day in the series, 5 July
+# 2024 at 1.6508 ms under 24 hours. The orange dot is
+# 29 June 2022 at 1.5972 ms under, the record the slate
+# brief named; it was superseded in 2024. The whole chart
+# turns slowly as one rigid piece so the film moves; the
+# turn carries no data.
+#
+# Display mapping (declared): phys x is (year minus 1994)
+# divided by 18, phys y is (excess in ms minus 1.0) divided
+# by 1.6, drawn at 2.0 scene units per phys unit. Time and
+# milliseconds use different scales, chosen for readability.
+# Every printed number is the true value from the cited
+# published sources.
+schema_version: 2
+slug: earth-day-shortening
+template: composable
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "Why did Earth record its"
+    - "shortest days ever?"
+  color: "#FFD166"
+
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+    - { t_sec: 0.0, rate_yr_per_sec: 0.0222222, label: "IERS DAY LENGTH 1962 TO 2026" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.0222222, label: "IERS DAY LENGTH 1962 TO 2026" }
+
+actors:
+  - id: annual
+    kind: kepler_bodies
+    bodies:
+      - name: annual 1962
+        semi_major_au: 1.760365
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 173.7794
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 1963
+        semi_major_au: 1.726023
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 169.0233
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 1964
+        semi_major_au: 1.742142
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 160.1749
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 1965
+        semi_major_au: 1.750857
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 154.7317
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 1966
+        semi_major_au: 1.770685
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 149.6344
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 1967
+        semi_major_au: 1.701699
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 149.8996
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 1968
+        semi_major_au: 1.693894
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 146.7553
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 1969
+        semi_major_au: 1.715867
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 142.4902
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 1970
+        semi_major_au: 1.686940
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 140.7072
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 1971
+        semi_major_au: 1.726444
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 136.3883
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 1972
+        semi_major_au: 1.786309
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 131.9642
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 1973
+        semi_major_au: 1.711611
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 131.7123
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 1974
+        semi_major_au: 1.524431
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 135.2876
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 1975
+        semi_major_au: 1.474437
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 134.1920
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 1976
+        semi_major_au: 1.535078
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 129.2968
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 1977
+        semi_major_au: 1.440909
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 129.5070
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 1978
+        semi_major_au: 1.456394
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 126.2467
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 1979
+        semi_major_au: 1.290574
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 128.6223
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 1980
+        semi_major_au: 1.105240
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 132.7332
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 1981
+        semi_major_au: 1.001033
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 133.9259
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 1982
+        semi_major_au: 0.968362
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 131.2818
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 1983
+        semi_major_au: 0.989716
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 126.1141
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 1984
+        semi_major_au: 0.620012
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 148.3466
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 1985
+        semi_major_au: 0.548197
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 149.4753
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 1986
+        semi_major_au: 0.442447
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 160.3445
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 1987
+        semi_major_au: 0.426415
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 147.8710
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 1988
+        semi_major_au: 0.362579
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 147.4292
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 1989
+        semi_major_au: 0.410200
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 127.5503
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 1990
+        semi_major_au: 0.622090
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 108.2139
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 1991
+        semi_major_au: 0.663403
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 102.0848
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 1992
+        semi_major_au: 0.766574
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 96.2409
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 1993
+        semi_major_au: 0.852700
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 91.8668
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 1994
+        semi_major_au: 0.746767
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 87.8683
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 1995
+        semi_major_au: 0.823816
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 84.1943
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 1996
+        semi_major_au: 0.531475
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 74.8512
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 1997
+        semi_major_au: 0.558999
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 69.6445
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 1998
+        semi_major_au: 0.342509
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 43.1214
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 1999
+        semi_major_au: 0.305625
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -1.2205
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 2000
+        semi_major_au: 0.401988
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -26.0629
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 2001
+        semi_major_au: 0.494977
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -32.6704
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 2002
+        semi_major_au: 0.574630
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -34.7361
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 2003
+        semi_major_au: 0.695886
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -40.6744
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 2004
+        semi_major_au: 0.724830
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -36.4104
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 2005
+        semi_major_au: 0.730812
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -29.0475
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 2006
+        semi_major_au: 0.703078
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -8.9881
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 2007
+        semi_major_au: 0.755738
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -7.0649
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 2008
+        semi_major_au: 0.809441
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -5.6160
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 2009
+        semi_major_au: 0.869813
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -8.1113
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 2010
+        semi_major_au: 0.935911
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -11.6390
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 2011
+        semi_major_au: 0.983570
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -8.7119
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 2012
+        semi_major_au: 1.033200
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -5.8726
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 2013
+        semi_major_au: 1.083443
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 0.8138
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 2014
+        semi_major_au: 1.138894
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -0.1760
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 2015
+        semi_major_au: 1.205034
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 7.6014
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 2016
+        semi_major_au: 1.268003
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 9.6664
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 2017
+        semi_major_au: 1.305668
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 0.7514
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 2018
+        semi_major_au: 1.374684
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -8.0582
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 2019
+        semi_major_au: 1.467556
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -15.1327
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 2020
+        semi_major_au: 1.600256
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -23.0751
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 2021
+        semi_major_au: 1.696070
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -25.7399
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 2022
+        semi_major_au: 1.765236
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -26.2396
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 2023
+        semi_major_au: 1.772174
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -22.3633
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 2024
+        semi_major_au: 1.829198
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -22.1300
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 2025
+        semi_major_au: 1.874895
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -21.0311
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+      - name: annual 2026
+        semi_major_au: 1.838561
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -10.8728
+        radius_units: 0.055
+        color_hex: "#7FB2E5"
+    trails: false
+    trail_px: 2.0
+  - id: zero-line
+    kind: kepler_bodies
+    bodies:
+      - name: zero 0
+        semi_major_au: 1.952722
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -161.3331
+        radius_units: 0.028
+        color_hex: "#E8E8E8"
+      - name: zero 1
+        semi_major_au: 1.843551
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -160.1828
+        radius_units: 0.028
+        color_hex: "#E8E8E8"
+      - name: zero 2
+        semi_major_au: 1.735217
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -158.8884
+        radius_units: 0.028
+        color_hex: "#E8E8E8"
+      - name: zero 3
+        semi_major_au: 1.627885
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -157.4224
+        radius_units: 0.028
+        color_hex: "#E8E8E8"
+      - name: zero 4
+        semi_major_au: 1.521769
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -155.7508
+        radius_units: 0.028
+        color_hex: "#E8E8E8"
+      - name: zero 5
+        semi_major_au: 1.417142
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -153.8305
+        radius_units: 0.028
+        color_hex: "#E8E8E8"
+      - name: zero 6
+        semi_major_au: 1.314359
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -151.6070
+        radius_units: 0.028
+        color_hex: "#E8E8E8"
+      - name: zero 7
+        semi_major_au: 1.213889
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -149.0109
+        radius_units: 0.028
+        color_hex: "#E8E8E8"
+      - name: zero 8
+        semi_major_au: 1.116356
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -145.9541
+        radius_units: 0.028
+        color_hex: "#E8E8E8"
+      - name: zero 9
+        semi_major_au: 1.022601
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -142.3247
+        radius_units: 0.028
+        color_hex: "#E8E8E8"
+      - name: zero 10
+        semi_major_au: 0.933763
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -137.9843
+        radius_units: 0.028
+        color_hex: "#E8E8E8"
+      - name: zero 11
+        semi_major_au: 0.851383
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -132.7688
+        radius_units: 0.028
+        color_hex: "#E8E8E8"
+      - name: zero 12
+        semi_major_au: 0.777516
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -126.5014
+        radius_units: 0.028
+        color_hex: "#E8E8E8"
+      - name: zero 13
+        semi_major_au: 0.714806
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -119.0303
+        radius_units: 0.028
+        color_hex: "#E8E8E8"
+      - name: zero 14
+        semi_major_au: 0.666409
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -110.3045
+        radius_units: 0.028
+        color_hex: "#E8E8E8"
+      - name: zero 15
+        semi_major_au: 0.635605
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -100.4812
+        radius_units: 0.028
+        color_hex: "#E8E8E8"
+      - name: zero 16
+        semi_major_au: 0.625000
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -90.0000
+        radius_units: 0.028
+        color_hex: "#E8E8E8"
+      - name: zero 17
+        semi_major_au: 0.635605
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -79.5188
+        radius_units: 0.028
+        color_hex: "#E8E8E8"
+      - name: zero 18
+        semi_major_au: 0.666409
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -69.6955
+        radius_units: 0.028
+        color_hex: "#E8E8E8"
+      - name: zero 19
+        semi_major_au: 0.714806
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -60.9697
+        radius_units: 0.028
+        color_hex: "#E8E8E8"
+      - name: zero 20
+        semi_major_au: 0.777516
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -53.4986
+        radius_units: 0.028
+        color_hex: "#E8E8E8"
+      - name: zero 21
+        semi_major_au: 0.851383
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -47.2312
+        radius_units: 0.028
+        color_hex: "#E8E8E8"
+      - name: zero 22
+        semi_major_au: 0.933763
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -42.0157
+        radius_units: 0.028
+        color_hex: "#E8E8E8"
+      - name: zero 23
+        semi_major_au: 1.022601
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -37.6753
+        radius_units: 0.028
+        color_hex: "#E8E8E8"
+      - name: zero 24
+        semi_major_au: 1.116356
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -34.0459
+        radius_units: 0.028
+        color_hex: "#E8E8E8"
+      - name: zero 25
+        semi_major_au: 1.213889
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -30.9891
+        radius_units: 0.028
+        color_hex: "#E8E8E8"
+      - name: zero 26
+        semi_major_au: 1.314359
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -28.3930
+        radius_units: 0.028
+        color_hex: "#E8E8E8"
+      - name: zero 27
+        semi_major_au: 1.417142
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -26.1695
+        radius_units: 0.028
+        color_hex: "#E8E8E8"
+      - name: zero 28
+        semi_major_au: 1.521769
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -24.2492
+        radius_units: 0.028
+        color_hex: "#E8E8E8"
+      - name: zero 29
+        semi_major_au: 1.627885
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -22.5776
+        radius_units: 0.028
+        color_hex: "#E8E8E8"
+      - name: zero 30
+        semi_major_au: 1.735217
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -21.1116
+        radius_units: 0.028
+        color_hex: "#E8E8E8"
+      - name: zero 31
+        semi_major_au: 1.843551
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -19.8172
+        radius_units: 0.028
+        color_hex: "#E8E8E8"
+      - name: zero 32
+        semi_major_au: 1.952722
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -18.6669
+        radius_units: 0.028
+        color_hex: "#E8E8E8"
+    trails: false
+    trail_px: 2.0
+  - id: grid
+    kind: kepler_bodies
+    bodies:
+      - name: grid2 0
+        semi_major_au: 1.952722
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 161.3331
+        radius_units: 0.024
+        color_hex: "#33404F"
+      - name: grid2 1
+        semi_major_au: 1.843551
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 160.1828
+        radius_units: 0.024
+        color_hex: "#33404F"
+      - name: grid2 2
+        semi_major_au: 1.735217
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 158.8884
+        radius_units: 0.024
+        color_hex: "#33404F"
+      - name: grid2 3
+        semi_major_au: 1.627885
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 157.4224
+        radius_units: 0.024
+        color_hex: "#33404F"
+      - name: grid2 4
+        semi_major_au: 1.521769
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 155.7508
+        radius_units: 0.024
+        color_hex: "#33404F"
+      - name: grid2 5
+        semi_major_au: 1.417142
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 153.8305
+        radius_units: 0.024
+        color_hex: "#33404F"
+      - name: grid2 6
+        semi_major_au: 1.314359
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 151.6070
+        radius_units: 0.024
+        color_hex: "#33404F"
+      - name: grid2 7
+        semi_major_au: 1.213889
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 149.0109
+        radius_units: 0.024
+        color_hex: "#33404F"
+      - name: grid2 8
+        semi_major_au: 1.116356
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 145.9541
+        radius_units: 0.024
+        color_hex: "#33404F"
+      - name: grid2 9
+        semi_major_au: 1.022601
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 142.3247
+        radius_units: 0.024
+        color_hex: "#33404F"
+      - name: grid2 10
+        semi_major_au: 0.933763
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 137.9843
+        radius_units: 0.024
+        color_hex: "#33404F"
+      - name: grid2 11
+        semi_major_au: 0.851383
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 132.7688
+        radius_units: 0.024
+        color_hex: "#33404F"
+      - name: grid2 12
+        semi_major_au: 0.777516
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 126.5014
+        radius_units: 0.024
+        color_hex: "#33404F"
+      - name: grid2 13
+        semi_major_au: 0.714806
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 119.0303
+        radius_units: 0.024
+        color_hex: "#33404F"
+      - name: grid2 14
+        semi_major_au: 0.666409
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 110.3045
+        radius_units: 0.024
+        color_hex: "#33404F"
+      - name: grid2 15
+        semi_major_au: 0.635605
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 100.4812
+        radius_units: 0.024
+        color_hex: "#33404F"
+      - name: grid2 16
+        semi_major_au: 0.625000
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 90.0000
+        radius_units: 0.024
+        color_hex: "#33404F"
+      - name: grid2 17
+        semi_major_au: 0.635605
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 79.5188
+        radius_units: 0.024
+        color_hex: "#33404F"
+      - name: grid2 18
+        semi_major_au: 0.666409
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 69.6955
+        radius_units: 0.024
+        color_hex: "#33404F"
+      - name: grid2 19
+        semi_major_au: 0.714806
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 60.9697
+        radius_units: 0.024
+        color_hex: "#33404F"
+      - name: grid2 20
+        semi_major_au: 0.777516
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 53.4986
+        radius_units: 0.024
+        color_hex: "#33404F"
+      - name: grid2 21
+        semi_major_au: 0.851383
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 47.2312
+        radius_units: 0.024
+        color_hex: "#33404F"
+      - name: grid2 22
+        semi_major_au: 0.933763
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 42.0157
+        radius_units: 0.024
+        color_hex: "#33404F"
+      - name: grid2 23
+        semi_major_au: 1.022601
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 37.6753
+        radius_units: 0.024
+        color_hex: "#33404F"
+      - name: grid2 24
+        semi_major_au: 1.116356
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 34.0459
+        radius_units: 0.024
+        color_hex: "#33404F"
+      - name: grid2 25
+        semi_major_au: 1.213889
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 30.9891
+        radius_units: 0.024
+        color_hex: "#33404F"
+      - name: grid2 26
+        semi_major_au: 1.314359
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 28.3930
+        radius_units: 0.024
+        color_hex: "#33404F"
+      - name: grid2 27
+        semi_major_au: 1.417142
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 26.1695
+        radius_units: 0.024
+        color_hex: "#33404F"
+      - name: grid2 28
+        semi_major_au: 1.521769
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 24.2492
+        radius_units: 0.024
+        color_hex: "#33404F"
+      - name: grid2 29
+        semi_major_au: 1.627885
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 22.5776
+        radius_units: 0.024
+        color_hex: "#33404F"
+      - name: grid2 30
+        semi_major_au: 1.735217
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 21.1116
+        radius_units: 0.024
+        color_hex: "#33404F"
+      - name: grid2 31
+        semi_major_au: 1.843551
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 19.8172
+        radius_units: 0.024
+        color_hex: "#33404F"
+      - name: grid2 32
+        semi_major_au: 1.952722
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 18.6669
+        radius_units: 0.024
+        color_hex: "#33404F"
+    trails: false
+    trail_px: 2.0
+  - id: markers
+    kind: kepler_bodies
+    bodies:
+      - name: record 5 July 2024
+        semi_major_au: 2.370199
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -44.3462
+        radius_units: 0.15
+        color_hex: "#FF5A3C"
+      - name: 29 June 2022
+        semi_major_au: 2.267185
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -45.7233
+        radius_units: 0.11
+        color_hex: "#FF8C5A"
+    trails: false
+    trail_px: 2.0
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 2.0
+
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0, dist: 15.0, elev_deg: 72.0, azim_deg: -90.0, target: origin, screen_uv: [0.5, 0.48] }
+    - { t_sec: 15.0, dist: 14.0, elev_deg: 72.0, azim_deg: -90.0, target: origin, screen_uv: [0.5, 0.48] }
+    - { t_sec: 30.0, dist: 13.0, elev_deg: 72.0, azim_deg: -90.0, target: origin, screen_uv: [0.5, 0.48] }
+
+hud:
+  mode: "none"
+  cards:
+    - id: tides
+      preset: table
+      anchor: top_center
+      header: "THE DAY SHOULD LENGTHEN"
+      rows:
+        - { label: "Tidal braking", value: "+2.3 ms a century" }
+        - { label: "Last leap second", value: "31 Dec 2016" }
+      notes: ["Blue: yearly mean day length.", "White line: exactly 24 hours."]
+      t_start_sec: 0.0
+      t_end_sec: 10.0
+    - id: record
+      preset: table
+      anchor: top_center
+      header: "SHORTEST DAY: 5 JULY 2024"
+      rows:
+        - { label: "Record, red dot", value: "1.66 ms under 24 h" }
+        - { label: "29 June 2022, orange", value: "1.60 ms under" }
+      notes: ["2020 to 2025 means at or below", "the 24-hour line. A first here."]
+      t_start_sec: 10.0
+      t_end_sec: 20.0
+    - id: leap
+      preset: table
+      anchor: top_center
+      header: "LEAP SECONDS END IN 2027"
+      rows:
+        - { label: "Voted", value: "October 2026" }
+        - { label: "Continuous UTC from", value: "20 May 2027" }
+      notes: ["No negative leap second now.", "2026 mean back above the line."]
+      t_start_sec: 20.0
+      t_end_sec: 30.0
+
+look:
+  surface_style: schematic_matte
+
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 70
+  pulse_tick: true

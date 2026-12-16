@@ -1,0 +1,818 @@
+# Saturn's Rings Are Raining Away at up to 2,870 kg/s
+# F2-23, Planet Flyover week slate. Format 2 schematic sim.
+#
+# One cited figure is used throughout: 2,870 kg per second,
+# the upper end of the 432 to 2,870 kg per second water influx
+# O'Donoghue and colleagues (Icarus, 2019) inferred from Keck
+# H3+ emission at mid-latitudes near 45 degrees north and
+# 39 degrees south. Published values differ by method and
+# latitude: Cassini INMS found a far larger equatorial influx
+# of 4,800 to 45,000 kg per second (Waite et al., Science,
+# 2018). That equatorial figure is named for contrast only;
+# the chart uses 2,870 kg per second alone.
+#
+# Ring mass is 1.54 x 10^19 kg, 0.41 Mimas masses, from
+# Cassini gravity (Iess et al., Science, 2019). The chart is
+# remaining mass against time if 2,870 kg per second held
+# constant: a straight line to zero at 170 million years.
+# That is simple division, not a forecast. The rate need not
+# stay constant, and O'Donoghue's own ring-rain-only estimate
+# was 292 million years, with a wide range. Ring age from
+# Iess is 10 to 100 million years and is model-dependent.
+#
+# Display mapping (declared): scene x is (million years minus
+# 85) divided by 35, scene y is (mass in 10^19 kg minus 0.77)
+# divided by 0.45, drawn at 2.0 scene units per phys unit.
+# Time and mass use different scales, chosen for readability.
+schema_version: 2
+slug: saturn-ring-rain
+template: composable
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "How fast is Saturn losing"
+    - "its rings, in kg per second?"
+  color: "#FFD166"
+
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+    - { t_sec: 0.0, rate_yr_per_sec: 0.0222222, label: "RING MASS VS TIME" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.0222222, label: "RING MASS VS TIME" }
+
+actors:
+  - id: curve
+    kind: kepler_bodies
+    bodies:
+      - name: mass 0 Myr
+        semi_major_au: 1.485417
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 139.8324
+        radius_units: 0.07
+        color_hex: "#FFB35C"
+      - name: mass 5 Myr
+        semi_major_au: 1.398046
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 139.8321
+        radius_units: 0.07
+        color_hex: "#FFB35C"
+      - name: mass 10 Myr
+        semi_major_au: 1.310674
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 139.8317
+        radius_units: 0.07
+        color_hex: "#FFB35C"
+      - name: mass 15 Myr
+        semi_major_au: 1.223302
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 139.8313
+        radius_units: 0.07
+        color_hex: "#FFB35C"
+      - name: mass 20 Myr
+        semi_major_au: 1.135930
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 139.8308
+        radius_units: 0.07
+        color_hex: "#FFB35C"
+      - name: mass 25 Myr
+        semi_major_au: 1.048559
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 139.8302
+        radius_units: 0.07
+        color_hex: "#FFB35C"
+      - name: mass 30 Myr
+        semi_major_au: 0.961187
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 139.8295
+        radius_units: 0.07
+        color_hex: "#FFB35C"
+      - name: mass 35 Myr
+        semi_major_au: 0.873815
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 139.8287
+        radius_units: 0.07
+        color_hex: "#FFB35C"
+      - name: mass 40 Myr
+        semi_major_au: 0.786443
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 139.8277
+        radius_units: 0.07
+        color_hex: "#FFB35C"
+      - name: mass 45 Myr
+        semi_major_au: 0.699072
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 139.8264
+        radius_units: 0.07
+        color_hex: "#FFB35C"
+      - name: mass 50 Myr
+        semi_major_au: 0.611700
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 139.8248
+        radius_units: 0.07
+        color_hex: "#FFB35C"
+      - name: mass 55 Myr
+        semi_major_au: 0.524328
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 139.8226
+        radius_units: 0.07
+        color_hex: "#FFB35C"
+      - name: mass 60 Myr
+        semi_major_au: 0.436956
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 139.8196
+        radius_units: 0.07
+        color_hex: "#FFB35C"
+      - name: mass 65 Myr
+        semi_major_au: 0.349585
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 139.8151
+        radius_units: 0.07
+        color_hex: "#FFB35C"
+      - name: mass 70 Myr
+        semi_major_au: 0.262213
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 139.8075
+        radius_units: 0.07
+        color_hex: "#FFB35C"
+      - name: mass 75 Myr
+        semi_major_au: 0.174841
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 139.7924
+        radius_units: 0.07
+        color_hex: "#FFB35C"
+      - name: mass 80 Myr
+        semi_major_au: 0.087469
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 139.7471
+        radius_units: 0.07
+        color_hex: "#FFB35C"
+      - name: mass 85 Myr
+        semi_major_au: 0.000169
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 85.0000
+        radius_units: 0.07
+        color_hex: "#FFB35C"
+      - name: mass 90 Myr
+        semi_major_au: 0.087274
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -40.0714
+        radius_units: 0.07
+        color_hex: "#FFB35C"
+      - name: mass 95 Myr
+        semi_major_au: 0.174646
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -40.1168
+        radius_units: 0.07
+        color_hex: "#FFB35C"
+      - name: mass 100 Myr
+        semi_major_au: 0.262018
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -40.1320
+        radius_units: 0.07
+        color_hex: "#FFB35C"
+      - name: mass 105 Myr
+        semi_major_au: 0.349390
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -40.1395
+        radius_units: 0.07
+        color_hex: "#FFB35C"
+      - name: mass 110 Myr
+        semi_major_au: 0.436761
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -40.1441
+        radius_units: 0.07
+        color_hex: "#FFB35C"
+      - name: mass 115 Myr
+        semi_major_au: 0.524133
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -40.1471
+        radius_units: 0.07
+        color_hex: "#FFB35C"
+      - name: mass 120 Myr
+        semi_major_au: 0.611505
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -40.1493
+        radius_units: 0.07
+        color_hex: "#FFB35C"
+      - name: mass 125 Myr
+        semi_major_au: 0.698877
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -40.1509
+        radius_units: 0.07
+        color_hex: "#FFB35C"
+      - name: mass 130 Myr
+        semi_major_au: 0.786248
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -40.1522
+        radius_units: 0.07
+        color_hex: "#FFB35C"
+      - name: mass 135 Myr
+        semi_major_au: 0.873620
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -40.1532
+        radius_units: 0.07
+        color_hex: "#FFB35C"
+      - name: mass 140 Myr
+        semi_major_au: 0.960992
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -40.1540
+        radius_units: 0.07
+        color_hex: "#FFB35C"
+      - name: mass 145 Myr
+        semi_major_au: 1.048364
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -40.1547
+        radius_units: 0.07
+        color_hex: "#FFB35C"
+      - name: mass 150 Myr
+        semi_major_au: 1.135735
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -40.1553
+        radius_units: 0.07
+        color_hex: "#FFB35C"
+      - name: mass 155 Myr
+        semi_major_au: 1.223107
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -40.1558
+        radius_units: 0.07
+        color_hex: "#FFB35C"
+      - name: mass 160 Myr
+        semi_major_au: 1.310479
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -40.1562
+        radius_units: 0.07
+        color_hex: "#FFB35C"
+      - name: mass 165 Myr
+        semi_major_au: 1.397851
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -40.1566
+        radius_units: 0.07
+        color_hex: "#FFB35C"
+      - name: mass 170 Myr
+        semi_major_au: 1.485223
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -40.1569
+        radius_units: 0.07
+        color_hex: "#FFB35C"
+    trails: false
+    trail_px: 2.0
+  - id: zero-line
+    kind: kepler_bodies
+    bodies:
+      - name: zero 0 Myr
+        semi_major_au: 1.485417
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -149.8324
+        radius_units: 0.035
+        color_hex: "#8A93A6"
+      - name: zero 10 Myr
+        semi_major_au: 1.371107
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -146.3920
+        radius_units: 0.035
+        color_hex: "#8A93A6"
+      - name: zero 20 Myr
+        semi_major_au: 1.262624
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -142.3435
+        radius_units: 0.035
+        color_hex: "#8A93A6"
+      - name: zero 30 Myr
+        semi_major_au: 1.161603
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -137.5634
+        radius_units: 0.035
+        color_hex: "#8A93A6"
+      - name: zero 40 Myr
+        semi_major_au: 1.070159
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -131.9209
+        radius_units: 0.035
+        color_hex: "#8A93A6"
+      - name: zero 50 Myr
+        semi_major_au: 0.990947
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -125.3027
+        radius_units: 0.035
+        color_hex: "#8A93A6"
+      - name: zero 60 Myr
+        semi_major_au: 0.927106
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -117.6576
+        radius_units: 0.035
+        color_hex: "#8A93A6"
+      - name: zero 70 Myr
+        semi_major_au: 0.881983
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -109.0613
+        radius_units: 0.035
+        color_hex: "#8A93A6"
+      - name: zero 80 Myr
+        semi_major_au: 0.858532
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -99.7724
+        radius_units: 0.035
+        color_hex: "#8A93A6"
+      - name: zero 90 Myr
+        semi_major_au: 0.858532
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -90.2276
+        radius_units: 0.035
+        color_hex: "#8A93A6"
+      - name: zero 100 Myr
+        semi_major_au: 0.881983
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -80.9387
+        radius_units: 0.035
+        color_hex: "#8A93A6"
+      - name: zero 110 Myr
+        semi_major_au: 0.927106
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -72.3424
+        radius_units: 0.035
+        color_hex: "#8A93A6"
+      - name: zero 120 Myr
+        semi_major_au: 0.990947
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -64.6973
+        radius_units: 0.035
+        color_hex: "#8A93A6"
+      - name: zero 130 Myr
+        semi_major_au: 1.070159
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -58.0791
+        radius_units: 0.035
+        color_hex: "#8A93A6"
+      - name: zero 140 Myr
+        semi_major_au: 1.161603
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -52.4366
+        radius_units: 0.035
+        color_hex: "#8A93A6"
+      - name: zero 150 Myr
+        semi_major_au: 1.262624
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -47.6565
+        radius_units: 0.035
+        color_hex: "#8A93A6"
+      - name: zero 160 Myr
+        semi_major_au: 1.371107
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -43.6080
+        radius_units: 0.035
+        color_hex: "#8A93A6"
+      - name: zero 170 Myr
+        semi_major_au: 1.485417
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -40.1676
+        radius_units: 0.035
+        color_hex: "#8A93A6"
+      - name: zero 180 Myr
+        semi_major_au: 1.604310
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -37.2277
+        radius_units: 0.035
+        color_hex: "#8A93A6"
+    trails: false
+    trail_px: 2.0
+  - id: grid
+    kind: kepler_bodies
+    bodies:
+      - name: grid 0.5 0
+        semi_major_au: 1.250796
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -171.1225
+        radius_units: 0.028
+        color_hex: "#3D465C"
+      - name: grid 0.5 20
+        semi_major_au: 0.975830
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -167.0956
+        radius_units: 0.028
+        color_hex: "#3D465C"
+      - name: grid 0.5 40
+        semi_major_au: 0.709412
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -159.9831
+        radius_units: 0.028
+        color_hex: "#3D465C"
+      - name: grid 0.5 60
+        semi_major_au: 0.466424
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -144.9697
+        radius_units: 0.028
+        color_hex: "#3D465C"
+      - name: grid 0.5 80
+        semi_major_au: 0.308386
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -108.3925
+        radius_units: 0.028
+        color_hex: "#3D465C"
+      - name: grid 0.5 100
+        semi_major_au: 0.368671
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -59.4623
+        radius_units: 0.028
+        color_hex: "#3D465C"
+      - name: grid 0.5 120
+        semi_major_au: 0.583095
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -35.9638
+        radius_units: 0.028
+        color_hex: "#3D465C"
+      - name: grid 0.5 140
+        semi_major_au: 0.841039
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -25.8978
+        radius_units: 0.028
+        color_hex: "#3D465C"
+      - name: grid 0.5 160
+        semi_major_au: 1.112636
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -20.6422
+        radius_units: 0.028
+        color_hex: "#3D465C"
+      - name: grid 0.5 180
+        semi_major_au: 1.389905
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -17.4649
+        radius_units: 0.028
+        color_hex: "#3D465C"
+      - name: grid 1.0 0
+        semi_major_au: 1.240886
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 163.1151
+        radius_units: 0.028
+        color_hex: "#3D465C"
+      - name: grid 1.0 20
+        semi_major_au: 0.963096
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 159.6124
+        radius_units: 0.028
+        color_hex: "#3D465C"
+      - name: grid 1.0 40
+        semi_major_au: 0.691790
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 153.3207
+        radius_units: 0.028
+        color_hex: "#3D465C"
+      - name: grid 1.0 60
+        semi_major_au: 0.439158
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 139.4142
+        radius_units: 0.028
+        color_hex: "#3D465C"
+      - name: grid 1.0 80
+        semi_major_au: 0.265350
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 100.6158
+        radius_units: 0.028
+        color_hex: "#3D465C"
+      - name: grid 1.0 100
+        semi_major_au: 0.333507
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 45.0199
+        radius_units: 0.028
+        color_hex: "#3D465C"
+      - name: grid 1.0 120
+        semi_major_au: 0.561524
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 22.0721
+        radius_units: 0.028
+        color_hex: "#3D465C"
+      - name: grid 1.0 140
+        semi_major_au: 0.826230
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 13.0172
+        radius_units: 0.028
+        color_hex: "#3D465C"
+      - name: grid 1.0 160
+        semi_major_au: 1.101484
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 8.4154
+        radius_units: 0.028
+        color_hex: "#3D465C"
+      - name: grid 1.0 180
+        semi_major_au: 1.380994
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 5.6642
+        radius_units: 0.028
+        color_hex: "#3D465C"
+      - name: grid 1.5 0
+        semi_major_au: 1.460271
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 141.2581
+        radius_units: 0.028
+        color_hex: "#3D465C"
+      - name: grid 1.5 20
+        semi_major_au: 1.232942
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 133.8626
+        radius_units: 0.028
+        color_hex: "#3D465C"
+      - name: grid 1.5 40
+        semi_major_au: 1.034972
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 123.3991
+        radius_units: 0.028
+        color_hex: "#3D465C"
+      - name: grid 1.5 60
+        semi_major_au: 0.886257
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 108.7645
+        radius_units: 0.028
+        color_hex: "#3D465C"
+      - name: grid 1.5 80
+        semi_major_au: 0.814250
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 90.0326
+        radius_units: 0.028
+        color_hex: "#3D465C"
+      - name: grid 1.5 100
+        semi_major_au: 0.838940
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 70.2013
+        radius_units: 0.028
+        color_hex: "#3D465C"
+      - name: grid 1.5 120
+        semi_major_au: 0.952839
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 53.3487
+        radius_units: 0.028
+        color_hex: "#3D465C"
+      - name: grid 1.5 140
+        semi_major_au: 1.129269
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 40.9112
+        radius_units: 0.028
+        color_hex: "#3D465C"
+      - name: grid 1.5 160
+        semi_major_au: 1.343823
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 32.1271
+        radius_units: 0.028
+        color_hex: "#3D465C"
+      - name: grid 1.5 180
+        semi_major_au: 1.581056
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 25.8651
+        radius_units: 0.028
+        color_hex: "#3D465C"
+    trails: false
+    trail_px: 2.0
+  - id: markers
+    kind: kepler_bodies
+    bodies:
+      - name: today
+        semi_major_au: 1.485417
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: 139.8324
+        radius_units: 0.16
+        color_hex: "#FFFFFF"
+      - name: 100 Myr point
+        semi_major_au: 0.262018
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -40.1320
+        radius_units: 0.13
+        color_hex: "#FFD166"
+      - name: zero crossing
+        semi_major_au: 1.485768
+        eccentricity: 0.0
+        period_yr: 24.0
+        orbit_ring: false
+        m0_deg: -40.1581
+        radius_units: 0.16
+        color_hex: "#FF5A3C"
+    trails: false
+    trail_px: 2.0
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 2.0
+
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0, dist: 15.0, elev_deg: 72.0, azim_deg: -90.0, target: origin, screen_uv: [0.5, 0.48] }
+    - { t_sec: 15.0, dist: 14.0, elev_deg: 72.0, azim_deg: -90.0, target: origin, screen_uv: [0.5, 0.48] }
+    - { t_sec: 30.0, dist: 13.0, elev_deg: 72.0, azim_deg: -90.0, target: origin, screen_uv: [0.5, 0.48] }
+
+hud:
+  mode: "none"
+  cards:
+    - id: rate
+      preset: table
+      anchor: top_center
+      header: "RING RAIN: UP TO 2,870 KG/S"
+      rows:
+        - { label: "Keck H3+ range", value: "432 to 2,870 kg/s" }
+        - { label: "Where it lands", value: "mid-latitudes" }
+      notes: ["Upper end used in chart.", "O'Donoghue et al. 2019."]
+      t_start_sec: 0.0
+      t_end_sec: 10.0
+    - id: mass
+      preset: table
+      anchor: top_center
+      header: "RINGS WEIGH 0.41 MIMAS"
+      rows:
+        - { label: "Ring mass", value: "1.54 x 10^19 kg" }
+        - { label: "At 100 Myr, model", value: "0.63 x 10^19 kg" }
+      notes: ["Cassini gravity, Iess 2019.", "Straight line: constant rate."]
+      t_start_sec: 10.0
+      t_end_sec: 20.0
+    - id: caution
+      preset: table
+      anchor: top_center
+      header: "METHOD CHANGES THE ANSWER"
+      rows:
+        - { label: "Equatorial INMS", value: "4,800 to 45,000 kg/s" }
+        - { label: "Ring age estimate", value: "10 to 100 Myr" }
+      notes: ["Waite et al. 2018, equator.", "Age is model-dependent."]
+      t_start_sec: 20.0
+      t_end_sec: 30.0
+
+look:
+  surface_style: schematic_matte
+
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 64
+  pulse_tick: true

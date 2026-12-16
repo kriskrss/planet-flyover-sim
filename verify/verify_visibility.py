@@ -1,0 +1,1005 @@
+"""Gate B0 pre-Blender NumPy visibility, hero pixel-size, and sight-line occlusion verifier."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from blender_kit.camera_rigs import compute_fov_xy, project_points_numpy, resolve_effective_lens_mm
+from sim_core.gravity_sheet import evaluate_sheet_height_and_normals, well_eps, well_weight
+from sim_core.spec_schema import load_spec
+
+
+@dataclass
+class GateB0Result:
+    """Structured output of Gate B0 pre-render visibility verification."""
+
+    passed: bool
+    errors: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+    metrics: dict[str, Any] = field(default_factory=dict)
+
+
+def _camera_basis_from_look(
+    cam_pos: np.ndarray,
+    cam_target: np.ndarray,
+    cam_up: np.ndarray | None = None,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    fwd = np.asarray(cam_target, dtype=np.float64) - np.asarray(cam_pos, dtype=np.float64)
+    fn = max(float(np.linalg.norm(fwd)), 1e-12)
+    fwd /= fn
+    z_back = -fwd
+    up_ref = np.asarray(cam_up, dtype=np.float64) if cam_up is not None else np.array([0.0, 0.0, 1.0], dtype=np.float64)
+    if abs(float(np.dot(up_ref / max(float(np.linalg.norm(up_ref)), 1e-12), fwd))) > 0.995:
+        up_ref = np.array([0.0, 1.0, 0.0], dtype=np.float64)
+    x_right = np.cross(fwd, up_ref)
+    xn = float(np.linalg.norm(x_right))
+    if xn < 1e-9:
+        x_right = np.array([1.0, 0.0, 0.0], dtype=np.float64)
+    else:
+        x_right /= xn
+    y_up = np.cross(z_back, x_right)
+    y_up /= max(float(np.linalg.norm(y_up)), 1e-12)
+    return x_right, y_up, z_back
+
+
+def _v2_actors_list(spec: Any, scene_package: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    if scene_package and isinstance(scene_package.get("actors"), list):
+        return list(scene_package["actors"])
+    out: list[dict[str, Any]] = []
+    for actor in getattr(spec, "actors", []) or []:
+        if isinstance(actor, dict):
+            out.append(actor)
+        elif hasattr(actor, "model_dump"):
+            out.append(actor.model_dump())
+    return out
+
+
+def _extract_hero_targets(
+    spec: Any,
+    truth: Any,
+    summary: dict[str, Any],
+    scene_package: dict[str, Any] | None = None,
+) -> tuple[dict[str, np.ndarray], dict[str, float], dict[str, float], dict[str, tuple[list[str], str]], dict[str, np.ndarray]]:
+    """Return (positions_by_name, radii_by_name, min_px_override_by_name, aliases, presence).
+
+    aliases maps a camera target that is not itself a body ("row centre",
+    "barycenter", "pair", ...) to (member body keys, mode): mode "group"
+    runs the full per-member checks; mode "row" runs only the horizontal
+    viewport-extent check across all members (full ladder-row clearance).
+    presence optionally maps a body key to a per-frame bool array: the body
+    is featured only on frames where it is actually presented (the template's
+    own inclusion conditions, e.g. belt members fading in, era pole stars).
+    """
+    positions: dict[str, np.ndarray] = {}
+    radii: dict[str, float] = {}
+    min_px_override: dict[str, float] = {}
+    aliases: dict[str, tuple[list[str], str]] = {}
+    presence: dict[str, np.ndarray] = {}
+
+    if "seated_names" in truth.files and "seated_xyz" in truth.files:
+        names = [str(n) for n in truth["seated_names"]]
+        xyz = truth["seated_xyz"].astype(np.float64)
+        layout = summary.get("sheet_layout", {})
+        s_radii = layout.get("sphere_radii", {})
+        # Stage 6 scale-ladder exemption (Fix 14): bodies declared as rungs of
+        # the spec's scale ladder are drawn at true relative scale, so their
+        # smallness on screen is the film's point. They are exempt from the
+        # 6 px hero floor and held to a 1 px presence floor instead. The
+        # exemption is scoped to scale-ladder bakes (summary carries
+        # ladder_scale), not to every seated sheet film.
+        ladder_names = {
+            str(r.name).lower()
+            for r in getattr(spec.subjects, "ladder", []) or []
+            if getattr(r, "name", None)
+        } if "ladder_scale" in layout else set()
+        seated_keys: list[str] = []
+        for idx, name in enumerate(names):
+            key = name.lower()
+            positions[key] = xyz[:, idx, :]
+            radii[key] = float(s_radii.get(name, 0.2))
+            seated_keys.append(key)
+            if key in ladder_names:
+                min_px_override[key] = 1.0
+        if seated_keys:
+            aliases["row centre"] = (seated_keys, "row")
+            aliases["row center"] = (seated_keys, "row")
+            aliases["row"] = (seated_keys, "row")
+
+    body_xyz_key = None
+    if "body_names" in truth.files and "body_xyz" in truth.files:
+        body_xyz_key = "body_xyz"
+    elif "body_names" in truth.files and "body_centre_xyz" in truth.files:
+        body_xyz_key = "body_centre_xyz"
+    if body_xyz_key is not None:
+        names = [str(n) for n in truth["body_names"]]
+        xyz = truth[body_xyz_key].astype(np.float64)
+        b_rad = truth["body_radius_units"].astype(np.float64) if "body_radius_units" in truth.files else np.full(len(names), 0.35)
+        n_frames_hint = len(truth["t_sec"]) if "t_sec" in truth.files else None
+        body_keys: list[str] = []
+        for idx, name in enumerate(names):
+            if xyz.ndim == 2 and xyz.shape[1] == 3:
+                pos_arr = xyz
+            elif (
+                xyz.ndim == 3
+                and n_frames_hint is not None
+                and xyz.shape[0] == len(names)
+                and xyz.shape[1] == n_frames_hint
+            ):
+                # Body-major (n_bodies, n_frames, 3): body_centre_xyz
+                # as written by size_weight, eighty_jupiters and
+                # well_comparison. The old code read it frame-major
+                # (xyz[:, idx, :]), which returned the wrong body's
+                # position at the wrong frame whenever a camera
+                # keyframe targeted a single body (Sirius B film:
+                # B0 checked Sirius B's seat for Sirius A and
+                # failed the frame as clipped).
+                pos_arr = xyz[idx, :, :]
+            else:
+                # Frame-major (n_frames, n_bodies, 3): body_xyz
+                # as written by kamo_oalewa.
+                pos_arr = xyz[:, idx, :]
+            positions[name.lower()] = pos_arr
+            radii[name.lower()] = float(b_rad[idx])
+            body_keys.append(name.lower())
+        if body_keys:
+            aliases.setdefault("pair", (body_keys, "group"))
+            if getattr(spec, "template", "") == "size_weight_wells":
+                # The size_weight row is a line of hero bodies, each checked
+                # in full (not a scale ladder's wide-shot row).
+                aliases["row"] = (body_keys, "group")
+                aliases["row_low"] = (body_keys, "group")
+            if getattr(spec, "template", "") == "well_comparison":
+                # The well_comparison row is a line of hero bodies, each
+                # checked in full (the size_weight pattern).
+                aliases["row"] = (body_keys, "group")
+                aliases["row_low"] = (body_keys, "group")
+
+    # rogue_well specific arrays
+    if getattr(spec, "template", "") == "rogue_well" and "planet_name" in truth.files:
+        b_rad = truth["body_radius_units"].astype(np.float64) if "body_radius_units" in truth.files else np.array([0.675, 0.447])
+        s_rad = float(b_rad[0])
+        p_rad = float(b_rad[1])
+        if "planet_bound_seat_xyz" in truth.files:
+            positions["planet_bound"] = truth["planet_bound_seat_xyz"].astype(np.float64)
+            radii["planet_bound"] = p_rad
+        if "planet_rogue_seat_xyz" in truth.files:
+            positions["planet_rogue"] = truth["planet_rogue_seat_xyz"].astype(np.float64)
+            radii["planet_rogue"] = p_rad
+        if "sun_seat_xyz" in truth.files:
+            positions["sun"] = truth["sun_seat_xyz"].astype(np.float64)
+            radii["sun"] = s_rad
+
+    if "planet_names" in truth.files and "planet_scene_xyz" in truth.files and not positions:
+        names = [str(n) for n in truth["planet_names"]]
+        xyz = truth["planet_scene_xyz"].astype(np.float64)
+        for idx, name in enumerate(names):
+            positions[name.lower()] = xyz[:, idx, :]
+            radii[name.lower()] = 0.25
+
+    if "sun_scene_xyz" in truth.files and "sun" not in positions:
+        positions["sun"] = truth["sun_scene_xyz"].astype(np.float64)
+        radii["sun"] = float(truth["sun_radius_units"]) if "sun_radius_units" in truth.files else 0.6
+
+    # --- Fix 14 coverage: array conventions of the remaining Brief 45 bakes ---
+    n_frames_hint = None
+    if "t_sec" in truth.files:
+        n_frames_hint = len(truth["t_sec"])
+
+    def _zeros() -> np.ndarray:
+        return np.zeros(3, dtype=np.float64)
+
+    # Galactic bake (bake.py): tracked stars
+    if "tracked_names" in truth.files and "tracked_scene_xyz" in truth.files:
+        names = [str(n) for n in truth["tracked_names"]]
+        xyz = truth["tracked_scene_xyz"].astype(np.float64)
+        for idx, name in enumerate(names):
+            if name.lower() not in positions:
+                positions[name.lower()] = xyz[:, idx, :]
+                radii[name.lower()] = 0.35
+
+    # kepler_orbit: single orbiting body in star_scene_xyz, named by kepler_names
+    if "kepler_names" in truth.files and "star_scene_xyz" in truth.files:
+        k_names = [str(n) for n in truth["kepler_names"]]
+        if len(k_names) == 1:
+            key = k_names[0].lower()
+            positions[key] = truth["star_scene_xyz"].astype(np.float64)
+            radii[key] = float(truth["star_radius_units"]) if "star_radius_units" in truth.files else 0.24
+            aliases.setdefault("focus", ([key], "group"))
+            aliases.setdefault("center", ([key], "group"))
+
+    # pluto_charon: Pluto + Charon around their barycenter
+    if "pluto_scene_xyz" in truth.files and "charon_scene_xyz" in truth.files:
+        positions["pluto"] = truth["pluto_scene_xyz"].astype(np.float64)
+        radii["pluto"] = float(truth["pluto_radius_units"]) if "pluto_radius_units" in truth.files else 0.35
+        positions["charon"] = truth["charon_scene_xyz"].astype(np.float64)
+        radii["charon"] = float(truth["charon_radius_units"]) if "charon_radius_units" in truth.files else 0.3
+        aliases.setdefault("barycenter", (["pluto", "charon"], "group"))
+
+    # barycenter film: the featured disc is the Sun around the barycenter point
+    if getattr(spec, "template", "") == "barycenter" and "sun" in positions:
+        aliases.setdefault("barycenter", (["sun"], "group"))
+
+    # hill_spheres: Venus / Pluto centres (static) + Pluto's moons (static)
+    if "venus_centre_units" in truth.files and "pluto_pos_units" in truth.files:
+        positions["venus"] = truth["venus_centre_units"].astype(np.float64)
+        radii["venus"] = float(truth["venus_display_radius_units"]) if "venus_display_radius_units" in truth.files else 0.35
+        positions["pluto"] = truth["pluto_pos_units"].astype(np.float64)
+        radii["pluto"] = float(truth["pluto_display_radius_units"]) if "pluto_display_radius_units" in truth.files else 0.35
+        if "moon_names" in truth.files and "moon_pos_units" in truth.files:
+            m_names = [str(n) for n in truth["moon_names"]]
+            m_pos = truth["moon_pos_units"].astype(np.float64)
+            m_rad = truth["moon_display_radius_units"].astype(np.float64) if "moon_display_radius_units" in truth.files else np.full(len(m_names), 0.1)
+            for idx, name in enumerate(m_names):
+                positions[name.lower()] = m_pos[idx]
+                radii[name.lower()] = float(m_rad[idx]) if np.ndim(m_rad) > 0 else float(m_rad)
+
+    # horizon_crossing: the two black holes (static centres, horizon radii)
+    if "bh_names" in truth.files and "bh_centre_units" in truth.files:
+        bh_names = [str(n) for n in truth["bh_names"]]
+        bh_c = truth["bh_centre_units"].astype(np.float64)
+        bh_r = truth["bh_rs_units"].astype(np.float64) if "bh_rs_units" in truth.files else np.full(len(bh_names), 0.55)
+        for idx, name in enumerate(bh_names):
+            positions[name.lower()] = bh_c[idx]
+            radii[name.lower()] = float(bh_r[idx])
+        aliases.setdefault("sgra", (["sagittarius a*"], "group"))
+        aliases.setdefault("m87", (["m87*"], "group"))
+
+    # belt_rollup: belt members + gathered ball + the Moon
+    if "member_names" in truth.files and "member_centre_xyz" in truth.files:
+        m_names = [str(n) for n in truth["member_names"]]
+        m_xyz = truth["member_centre_xyz"].astype(np.float64)
+        m_rad = truth["member_radius_units"].astype(np.float64) if "member_radius_units" in truth.files else np.full(len(m_names), 0.2)
+        member_keys: list[str] = []
+        # Presence follows the template's own inclusion conditions
+        # (belt_rollup.py: members shown while scale > 0.1 and u < 0.55).
+        m_scale = truth["member_scale_frame"].astype(np.float64) if "member_scale_frame" in truth.files else None
+        m_u = truth["member_u_frame"].astype(np.float64) if "member_u_frame" in truth.files else None
+        for idx, name in enumerate(m_names):
+            positions[name.lower()] = m_xyz[:, idx, :]
+            radii[name.lower()] = float(m_rad[idx])
+            member_keys.append(name.lower())
+            if m_scale is not None and m_u is not None:
+                presence[name.lower()] = (m_scale[idx] > 0.1) & (m_u[idx] < 0.55)
+        group_keys = list(member_keys)
+        if "ball_centre_xyz" in truth.files:
+            positions["the whole belt"] = truth["ball_centre_xyz"].astype(np.float64)
+            radii["the whole belt"] = float(truth["ball_radius_units"]) if "ball_radius_units" in truth.files else 0.5
+            group_keys.append("the whole belt")
+            if "ball_radius_frame" in truth.files:
+                presence["the whole belt"] = truth["ball_radius_frame"].astype(np.float64) > 0.3
+        if "moon_centre_xyz" in truth.files:
+            positions["the moon"] = truth["moon_centre_xyz"].astype(np.float64)
+            radii["the moon"] = float(truth["moon_radius_units"]) if "moon_radius_units" in truth.files else 0.3
+            group_keys.append("the moon")
+            if "moon_u_frame" in truth.files:
+                presence["the moon"] = truth["moon_u_frame"].astype(np.float64) > 0.05
+        aliases.setdefault("field", (group_keys, "group"))
+        aliases.setdefault("pair", (group_keys, "group"))
+
+    # phobos_decay: Mars sits at the origin; Phobos spirals in
+    if "mars_radius_units" in truth.files and "phobos_scene_xyz" in truth.files:
+        positions["mars"] = _zeros()
+        radii["mars"] = float(truth["mars_radius_units"])
+        positions["phobos"] = truth["phobos_scene_xyz"].astype(np.float64)
+        radii["phobos"] = float(truth["phobos_radius_units"]) if "phobos_radius_units" in truth.files else 0.1
+
+    # precession: the featured heroes are the named pole stars; each is
+    # featured during its own era window (era_start_frame / era_end_frame).
+    # The moving pole point itself is a marker, not a sized hero disc.
+    if "star_names" in truth.files and "star_scene_xyz" in truth.files and "pole_scene_xyz" in truth.files:
+        s_names = [str(n) for n in truth["star_names"]]
+        s_xyz = truth["star_scene_xyz"].astype(np.float64)
+        star_keys: list[str] = []
+        era_lo = truth["era_start_frame"].astype(np.int64) if "era_start_frame" in truth.files else None
+        era_hi = truth["era_end_frame"].astype(np.int64) if "era_end_frame" in truth.files else None
+        n_f = len(truth["pole_scene_xyz"])
+        for idx, name in enumerate(s_names):
+            if name.lower() not in positions:
+                positions[name.lower()] = s_xyz[idx]
+                radii[name.lower()] = 0.36
+            star_keys.append(name.lower())
+            if era_lo is not None and era_hi is not None:
+                mask = np.zeros(n_f, dtype=bool)
+                lo = max(0, int(era_lo[idx]))
+                hi = min(n_f - 1, int(era_hi[idx]))
+                if hi >= lo:
+                    mask[lo : hi + 1] = True
+                presence[name.lower()] = mask
+        if star_keys:
+            aliases.setdefault("pole", (star_keys, "group"))
+            aliases.setdefault("circle", (star_keys, "group"))
+
+    # hypervelocity: the kicked star is the sized hero (the galactic disc is
+    # a backdrop many times wider than the frame, not a hero disc).
+    if getattr(spec, "template", "") == "hypervelocity" and "star_scene_xyz" in truth.files:
+        positions["star"] = truth["star_scene_xyz"].astype(np.float64)
+        radii["star"] = 0.42
+
+    # hyperbolic_visitors: the Sun sits at the origin
+    if getattr(spec, "template", "") == "hyperbolic_visitors" and "sun" not in positions:
+        positions["sun"] = _zeros()
+        radii["sun"] = 0.5
+
+    # white_dwarf_transit / venus_days: the star (planet added when not
+    # already present). Skipped when star_radius_units is per-star
+    # (stellar_kinematics writes one radius per star; its own branch
+    # below handles those).
+    if (
+        "star_scene_xyz" in truth.files
+        and "star_radius_units" in truth.files
+        and "star" not in positions
+        and np.asarray(truth["star_radius_units"]).ndim == 0
+    ):
+        positions["star"] = truth["star_scene_xyz"].astype(np.float64)
+        radii["star"] = float(truth["star_radius_units"])
+    if "planet_scene_xyz" in truth.files and "planet_radius_units" in truth.files and "planet" not in positions:
+        positions["planet"] = truth["planet_scene_xyz"].astype(np.float64)
+        radii["planet"] = float(truth["planet_radius_units"])
+
+    # retrograde: Earth + Mars around the Sun at the origin
+    if getattr(spec, "template", "") == "retrograde":
+        if "earth_scene_xyz" in truth.files:
+            positions["earth"] = truth["earth_scene_xyz"].astype(np.float64)
+            radii["earth"] = 0.30
+        if "mars_scene_xyz" in truth.files:
+            positions["mars"] = truth["mars_scene_xyz"].astype(np.float64)
+            radii["mars"] = 0.24
+        if "sun" not in positions:
+            positions["sun"] = _zeros()
+            radii["sun"] = 0.7
+        aliases.setdefault("loop", (["earth", "mars"], "group"))
+
+    # jupiter_moon_cloud: Jupiter at the origin plus the eight regular
+    # moons as sized hero discs, each featured only while the camera
+    # is close enough to read it (presence masks from the bake).
+    if getattr(spec, "template", "") == "jupiter_moon_cloud" and "moon_names" in truth.files and "moon_scene_xyz" in truth.files:
+        positions["jupiter"] = _zeros()
+        radii["jupiter"] = float(truth["jupiter_radius_units"])
+        if "jupiter_presence_frame" in truth.files:
+            presence["jupiter"] = truth["jupiter_presence_frame"].astype(bool)
+        jm_names = [str(n) for n in truth["moon_names"]]
+        jm_xyz = truth["moon_scene_xyz"].astype(np.float64)
+        jm_rad = truth["moon_radius_units"].astype(np.float64)
+        jm_groups = [str(g) for g in truth["moon_groups"]]
+        jm_presence = truth["moon_presence_frame"] if "moon_presence_frame" in truth.files else None
+        reg_keys: list[str] = []
+        for idx, name in enumerate(jm_names):
+            if jm_groups[idx] != "regular":
+                continue
+            key = name.lower()
+            positions[key] = jm_xyz[:, idx, :]
+            radii[key] = float(jm_rad[idx])
+            reg_keys.append(key)
+            if jm_presence is not None:
+                presence[key] = jm_presence[:, idx].astype(bool)
+        if reg_keys:
+            aliases.setdefault("moon_cloud", (["jupiter"] + reg_keys, "group"))
+
+    # saturn_moons / uranus_moons: the parent planet at the origin plus the regular moons as
+    # sized hero discs, each featured only while the camera is close
+    # enough to read it (presence masks from the bake, which also
+    # hide not-yet-revealed moons).
+    if getattr(spec, "template", "") in ("saturn_moons", "uranus_moons") and "moon_names" in truth.files and "moon_scene_xyz" in truth.files:
+        _parent_key = "uranus" if spec.template == "uranus_moons" else "saturn"
+        positions[_parent_key] = _zeros()
+        radii[_parent_key] = float(truth[f"{_parent_key}_radius_units"])
+        if f"{_parent_key}_presence_frame" in truth.files:
+            presence[_parent_key] = truth[f"{_parent_key}_presence_frame"].astype(bool)
+        sm_names = [str(n) for n in truth["moon_names"]]
+        sm_xyz = truth["moon_scene_xyz"].astype(np.float64)
+        sm_rad = truth["moon_radius_units"].astype(np.float64)
+        sm_groups = [str(g) for g in truth["moon_groups"]]
+        sm_presence = truth["moon_presence_frame"] if "moon_presence_frame" in truth.files else None
+        sm_reg_keys: list[str] = []
+        for idx, name in enumerate(sm_names):
+            if sm_groups[idx] != "regular":
+                continue
+            key = name.lower()
+            positions[key] = sm_xyz[:, idx, :]
+            radii[key] = float(sm_rad[idx])
+            sm_reg_keys.append(key)
+            if sm_presence is not None:
+                presence[key] = sm_presence[:, idx].astype(bool)
+        if sm_reg_keys:
+            aliases.setdefault("moon_cloud", ([_parent_key] + sm_reg_keys, "group"))
+
+    # stellar_kinematics: the Sun at the origin plus the five named
+    # stars as sized hero discs, featured on every frame (presence
+    # masks from the bake are all True; the camera holds the whole
+    # neighbourhood in one wide shot).
+    if getattr(spec, "template", "") == "stellar_kinematics" and "star_names" in truth.files and "star_scene_xyz" in truth.files:
+        positions["sun"] = _zeros()
+        radii["sun"] = float(truth["sun_radius_units"])
+        if "sun_presence_frame" in truth.files:
+            presence["sun"] = truth["sun_presence_frame"].astype(bool)
+        sk_names = [str(n) for n in truth["star_names"]]
+        sk_xyz = truth["star_scene_xyz"].astype(np.float64)
+        sk_rad = truth["star_radius_units"].astype(np.float64)
+        sk_presence = truth["star_presence_frame"] if "star_presence_frame" in truth.files else None
+        sk_keys: list[str] = []
+        for idx, name in enumerate(sk_names):
+            key = name.lower()
+            positions[key] = sk_xyz[:, idx, :]
+            radii[key] = float(sk_rad[idx])
+            sk_keys.append(key)
+            if sk_presence is not None:
+                presence[key] = sk_presence[:, idx].astype(bool)
+        if sk_keys:
+            aliases.setdefault("neighbourhood", (["sun"] + sk_keys, "group"))
+
+    # Composable v2 scene_package / spec actors
+    if int(getattr(spec, "schema_version", 1)) == 2 or (scene_package and int(scene_package.get("schema_version", 1)) == 2):
+        for actor in _v2_actors_list(spec, scene_package):
+            kind = actor.get("kind")
+            if kind not in ("ephemeris_bodies", "kepler_bodies", "nbody_group", "star_field_6d"):
+                continue
+            aid = str(actor.get("id", ""))
+            pos_key = actor.get("pos_key") or f"actor_{aid}_scene_xyz"
+            names_key = actor.get("names_key") or f"actor_{aid}_names"
+            if not pos_key or pos_key not in truth.files:
+                continue
+            xyz = truth[pos_key].astype(np.float64)
+            if xyz.ndim == 2:
+                xyz = xyz[:, None, :]
+            if names_key and names_key in truth.files:
+                names = [str(n) for n in truth[names_key]]
+            elif actor.get("names"):
+                names = [str(n) for n in actor["names"]]
+            elif actor.get("tracked_stars"):
+                names = [str(n) for n in actor["tracked_stars"]]
+            elif actor.get("bodies"):
+                names = [str(b["name"]) if isinstance(b, dict) else str(b) for b in actor["bodies"]]
+            else:
+                names = [f"body_{i}" for i in range(xyz.shape[1])]
+            radii_map = actor.get("radii_units", {})
+            for idx, name in enumerate(names):
+                if idx >= xyz.shape[1]:
+                    break
+                key = name.lower()
+                if key not in positions:
+                    positions[key] = xyz[:, idx, :]
+                if key not in radii:
+                    r_val = radii_map.get(name, radii_map.get(key, 0.22))
+                    radii[key] = float(r_val)
+
+    _ = n_frames_hint
+    return positions, radii, min_px_override, aliases, presence
+
+
+# Outer-ring extent factors from blender_kit.materials.make_hero_planet:
+# Saturn's ring outer radius is 2.35x the body radius, Uranus's 2.15x.
+_RING_OUTER_FACTOR = {"saturn": 2.35, "uranus": 2.15}
+
+
+class _TruthView:
+    """Materialized truth arrays behind the npz access pattern (.files and
+    __getitem__). Per-frame well resolution through the raw npz re-decompressed
+    its arrays on every frame (~2 s on the-gravity-sheet); the view loads each
+    array once (Fix 14c)."""
+
+    def __init__(self, data: dict[str, Any]) -> None:
+        self._data = data
+
+    @property
+    def files(self) -> list[str]:
+        return list(self._data)
+
+    def __getitem__(self, key: str) -> Any:
+        return self._data[key]
+
+    def __contains__(self, key: str) -> bool:
+        return key in self._data
+
+
+def _sheet_height_fast(
+    xy_world: np.ndarray,
+    wells: list[dict[str, float]],
+    throat: dict[str, Any] | None = None,
+    z_cap: float = -17.0,
+) -> np.ndarray:
+    """Height-only sheet evaluation, vectorized across wells. Same formula as
+    sim_core.gravity_sheet.evaluate_sheet_height_and_normals (Plummer dimples
+    with the quintic taper, plus the black-hole basin and core, capped at
+    z_cap), without the normals the ray-march does not use (Fix 14c)."""
+    from sim_core.gravity_sheet import _quintic_taper
+
+    xy = np.asarray(xy_world, dtype=np.float64)
+    if xy.ndim == 1:
+        xy = xy[None, :]
+    z = np.zeros(xy.shape[0], dtype=np.float64)
+    if wells:
+        cx = np.array([float(w["x"]) for w in wells], dtype=np.float64)
+        cy = np.array([float(w["y"]) for w in wells], dtype=np.float64)
+        wgt = np.array([float(w["W"]) for w in wells], dtype=np.float64)
+        eps = np.array([float(w["eps"]) for w in wells], dtype=np.float64)
+        rcut = np.array([float(w["r_cut"]) for w in wells], dtype=np.float64)
+        dx = xy[:, 0][:, None] - cx[None, :]
+        dy = xy[:, 1][:, None] - cy[None, :]
+        d = np.sqrt(dx * dx + dy * dy)
+        tau = _quintic_taper(d / rcut[None, :])
+        z = z + np.sum(-wgt[None, :] / np.sqrt(d * d + eps[None, :] ** 2) * tau, axis=1)
+    if throat is not None:
+        dx = xy[:, 0] - float(throat["x"])
+        dy = xy[:, 1] - float(throat["y"])
+        d = np.sqrt(dx * dx + dy * dy)
+        rh = float(throat["rh"])
+        eps_c = 0.18 * rh
+        tau = _quintic_taper(d / float(throat["r_cut"]))
+        z = z - float(throat["w_bh"]) / np.sqrt(d * d + rh * rh) * tau
+        z = z - float(throat["core_depth"]) * eps_c / np.sqrt(d * d + eps_c * eps_c) * tau
+    return np.maximum(z, z_cap)
+
+
+def _sheet_wells_at_frame(
+    spec: Any,
+    truth: Any,
+    summary: dict[str, Any],
+    f_idx: int,
+    scene_package: dict[str, Any] | None = None,
+) -> tuple[list[dict[str, float]], dict[str, float] | None, tuple[float, float, float, float] | None]:
+    """Return (wells, throat_cfg, optional (xmin, xmax, ymin, ymax) sheet bounds)."""
+    template = str(getattr(spec, "template", ""))
+    if template in ("gravity_grid", "gravity_sheet"):
+        layout = summary.get("sheet_layout", {})
+        masses = layout.get("masses_msun", {})
+        sun_w = float(layout.get("sun_well_weight", 5.0))
+        gamma = float(layout.get("mass_exponent", 0.18))
+        ladder_wells = layout.get("ladder_wells", {})
+        planet_names = [str(n) for n in truth["planet_names"]] if "planet_names" in truth.files else []
+        planet_xyz = truth["planet_scene_xyz"].astype(np.float64) if "planet_scene_xyz" in truth.files else None
+        moon_names = [str(n) for n in truth["moons_names"]] if "moons_names" in truth.files else []
+        seated_names = [str(n) for n in truth["seated_names"]] if "seated_names" in truth.files else []
+        seated_xyz = truth["seated_xyz"].astype(np.float64) if "seated_xyz" in truth.files else None
+
+        wells: list[dict[str, float]] = []
+        if planet_xyz is not None:
+            for i, name in enumerate(planet_names):
+                c = planet_xyz[f_idx, i]
+                if name in ladder_wells:
+                    lw = ladder_wells[name]
+                    wells.append({"x": float(c[0]), "y": float(c[1]), "W": float(lw["W"]), "eps": float(lw["eps"]), "r_cut": float(lw["r_cut"])})
+                else:
+                    w = well_weight(float(masses[name]), sun_well_weight=sun_w, gamma=gamma)
+                    wells.append({"x": float(c[0]), "y": float(c[1]), "W": w, "eps": well_eps(name, w), "r_cut": 30.0 if name == "Sun" else 8.0})
+        if seated_xyz is not None and moon_names:
+            m0 = seated_names.index(moon_names[0])
+            for j, name in enumerate(moon_names):
+                c = seated_xyz[f_idx, m0 + j]
+                w = well_weight(float(masses[name]), sun_well_weight=sun_w, gamma=gamma)
+                wells.append({"x": float(c[0]), "y": float(c[1]), "W": w, "eps": well_eps(name, w), "r_cut": 8.0})
+        throat = None
+        if summary.get("compact_objects"):
+            bh_c = layout.get("bh_center_xy", [62.0, 0.0])
+            throat = {"x": float(bh_c[0]), "y": float(bh_c[1]), "rh": float(layout["rh_units"]), "core_depth": float(layout["bh_throat_depth"]), "r_cut": 30.0, "w_bh": 2.4}
+        return wells, throat, None
+
+    if template == "rogue_well" and spec.subjects.rogue_well is not None:
+        rw = spec.subjects.rogue_well
+        if "sun_well_W" in truth.files and "planet_well_W" in truth.files:
+            s_w = float(truth["sun_well_W"])
+            s_eps = float(truth["sun_well_eps"])
+            s_rcut = float(truth["sun_well_r_cut"])
+            p_w = float(truth["planet_well_W"])
+            p_eps = float(truth["planet_well_eps"])
+            p_rcut = float(truth["planet_well_r_cut"])
+            sx = float(truth["sun_well_x"])
+            px = float(truth["planet_bound_x"])
+            rx = float(truth["rogue_centre_x"])
+        else:
+            p_depth = float(truth["body_depth_units"][1]) if "body_depth_units" in truth.files else 5.73
+            s_depth = float(truth["body_depth_units"][0]) if "body_depth_units" in truth.files else 8.05
+            s_w, s_eps, s_rcut = s_depth * float(rw.sun_funnel_eps), float(rw.sun_funnel_eps), float(rw.sun_funnel_r_cut)
+            p_w, p_eps, p_rcut = p_depth * float(rw.planet_funnel_eps), float(rw.planet_funnel_eps), float(rw.planet_funnel_r_cut)
+            sx, px, rx = float(rw.sun_x_units), float(rw.planet_x_units), float(rw.rogue_centre_x_units)
+        wells = [
+            {"x": sx, "y": 0.0, "W": s_w, "eps": s_eps, "r_cut": s_rcut},
+            {"x": px, "y": 0.0, "W": p_w, "eps": p_eps, "r_cut": p_rcut},
+            {"x": rx, "y": 0.0, "W": p_w, "eps": p_eps, "r_cut": p_rcut},
+        ]
+        return wells, None, None
+
+    # Composable v2 potential_sheet actor(s)
+    v2_sheets = [a for a in _v2_actors_list(spec, scene_package) if a.get("kind") == "potential_sheet"]
+    if v2_sheets:
+        wells_v2: list[dict[str, float]] = []
+        for s_actor in v2_sheets:
+            for w_idx, w in enumerate(s_actor.get("wells", []) or []):
+                wname = str(w.get("name", f"well_{w_idx}"))
+                w_key = w.get("W_key") or f"well_W_{wname}"
+                e_key = w.get("eps_key") or f"well_eps_{wname}"
+                r_key = w.get("rcut_key") or f"well_rcut_{wname}"
+                w_val = float(truth[w_key][f_idx]) if w_key in truth.files else float(w.get("W", w.get("W_start", 2.0)))
+                e_val = float(truth[e_key][f_idx]) if e_key in truth.files else float(w.get("eps", w.get("eps_start", 1.0)))
+                r_val = float(truth[r_key][f_idx]) if r_key in truth.files else float(w.get("r_cut", 8.0))
+                wells_v2.append(
+                    {
+                        "x": float(w.get("x", 0.0)),
+                        "y": float(w.get("y", 0.0)),
+                        "W": w_val,
+                        "eps": e_val,
+                        "r_cut": r_val,
+                    }
+                )
+        return wells_v2, None, None
+
+    return [], None, None
+
+
+def _sheet_occludes(spec: Any, scene_package: dict[str, Any] | None = None) -> bool:
+    """Whether the film's sheet is rendered as an occluding surface.
+
+    The neon palette renders the sheet as an open emissive wireframe
+    (blender_kit/materials.py sheet materials; blender_kit/scene_runner.py
+    applies a Wireframe modifier): it has no surface that can hide a
+    body, and the delivered neon renders show seated bodies plainly
+    through the grid (the-well-ladder frames 170 and 300). The matte
+    palettes render a solid surface, which does occlude. A spec with no
+    sheet section defaults to matte_grey, so undeclared films keep the
+    full solid-sheet test.
+    """
+    v2_sheets = [a for a in _v2_actors_list(spec, scene_package) if a.get("kind") == "potential_sheet"]
+    if v2_sheets:
+        return any(str(a.get("palette", "matte_grey")) != "neon" for a in v2_sheets)
+    sheet = getattr(spec, "sheet", None)
+    palette = str(getattr(sheet, "palette", "matte_grey"))
+    return palette != "neon"
+
+
+def verify_visibility(
+    out_dir: Path | str,
+    spec_or_path: Any | Path | str,
+    min_hero_px: float = 6.0,
+    wide_exempt_dist: float = 100.0,
+    ray_steps: int = 40,
+    occlusion_tol: float = 0.08,
+    lens_mm: float | None = None,
+) -> GateB0Result:
+    """Verify hero screen size >= 6 px, portrait framing clearance, and sheet sight-line clearance."""
+    t0 = time.perf_counter()
+    out_path = Path(out_dir)
+    spec = load_spec(spec_or_path) if isinstance(spec_or_path, (Path, str)) else spec_or_path
+    manifest_path = out_path / "frame_manifest.json"
+    truth_path = out_path / "truth_frames.npz"
+    summary_path = out_path / "truth_summary.json"
+
+    for p in (manifest_path, truth_path, summary_path):
+        if not p.exists():
+            return GateB0Result(passed=False, errors=[f"Gate B0 missing required bake artifact: {p}"])
+
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    summary = json.loads(summary_path.read_text(encoding="utf-8"))
+    pkg_path = out_path / "scene_package.json"
+    scene_package = json.loads(pkg_path.read_text(encoding="utf-8")) if pkg_path.exists() else None
+    frames = manifest["frames"]
+    n_frames = len(frames)
+    width = int(manifest.get("width", spec.resolution[0]))
+    height = int(manifest.get("height", spec.resolution[1]))
+
+    cam_spec = spec.camera
+    sensor_fit = str(getattr(cam_spec, "sensor_fit", "HORIZONTAL"))
+    fov_x_deg = getattr(cam_spec, "fov_x_deg", None)
+    if lens_mm is not None:
+        eff_lens = float(lens_mm)
+    else:
+        # Fix 5: v1 portrait specs must be measured at the authored 37.30 deg
+        # horizontal FOV (effective lens 53.333), not the widened 61.93 deg.
+        eff_lens = resolve_effective_lens_mm(
+            float(getattr(cam_spec, "lens_mm", 30.0)),
+            sensor_fit,
+            fov_x_deg,
+            int(width),
+            int(height),
+            lens_explicit="lens_mm" in getattr(cam_spec, "model_fields_set", set()),
+        )
+    fov_x_rad, fov_y_rad = compute_fov_xy(
+        lens_mm=eff_lens,
+        width=width,
+        height=height,
+        sensor_fit=sensor_fit,
+        fov_x_deg=fov_x_deg,
+    )
+    tan_hx = math.tan(fov_x_rad * 0.5)
+
+    # Determine active target at every frame: hold target on stops AND include transition endpoints
+    keyframes = list(cam_spec.keyframes)
+    target_per_frame: list[str] = [""] * n_frames
+    fps = float(manifest.get("fps", 30.0))
+    for f_idx, fr in enumerate(frames):
+        t_s = float(fr["t_sec"])
+        seg_i = 0
+        for k_i in range(len(keyframes) - 1):
+            if t_s >= float(keyframes[k_i].t_sec) - 1e-6:
+                seg_i = k_i
+        if t_s >= float(keyframes[-1].t_sec) - 1e-6:
+            tgt = str(keyframes[-1].target)
+        elif seg_i + 1 < len(keyframes) and str(keyframes[seg_i].target) == str(keyframes[seg_i + 1].target):
+            tgt = str(keyframes[seg_i].target)
+        else:
+            tgt = ""
+        target_per_frame[f_idx] = tgt.lower().removesuffix(" surface")
+    # Always inspect exact keyframe timestamps (including single-keyframe stops like t=12.5s)
+    for kf in keyframes:
+        kf_idx = max(0, min(n_frames - 1, int(round(float(kf.t_sec) * fps))))
+        target_per_frame[kf_idx] = str(kf.target).lower().removesuffix(" surface")
+
+    errors: list[str] = []
+    warnings: list[str] = []
+    min_diam_px = float("inf")
+    occluded_frames = 0
+    clipped_frames = 0
+    has_sheet = (
+        str(getattr(spec, "template", "")) in ("gravity_grid", "gravity_sheet", "rogue_well")
+        or any(a.get("kind") == "potential_sheet" for a in _v2_actors_list(spec, scene_package))
+    )
+    # The solid-sheet occlusion ray-march applies only when the sheet is
+    # rendered as a surface; a neon wireframe sheet cannot occlude (see
+    # _sheet_occludes). Diameter and clipping checks run regardless.
+    sheet_occludes = has_sheet and _sheet_occludes(spec, scene_package=scene_package)
+
+    # Read only the truth arrays needed by Gate B0 (avoids decompressing huge unused arrays)
+    with np.load(truth_path, allow_pickle=False) as truth:
+        positions, radii, min_px_override, aliases, presence = _extract_hero_targets(
+            spec, truth, summary, scene_package=scene_package
+        )
+        truth_view = _TruthView({k: truth[k] for k in truth.files})
+
+        # Ring extent per hero, when the bake states what it draws:
+        # a film that draws no rings records 1.0, so the check
+        # measures the disc actually on screen. Films without the
+        # key keep the old _RING_OUTER_FACTOR behaviour.
+        ring_factor: dict[str, float] = {}
+        if "body_names" in truth_view.files and "body_ring_outer_factor" in truth_view.files:
+            for _i, _n in enumerate([str(n) for n in truth_view["body_names"]]):
+                ring_factor[str(_n).lower()] = float(truth_view["body_ring_outer_factor"][_i])
+
+        # Keyframe-stop frames per target for the row-extent check. The check
+        # applies at SETTLED wide stops only: a row segment opens with a
+        # pull-back keyframe at much closer range (the-well-ladder: dist 150
+        # at 68 s, settling at 270+), where the row legitimately overflows
+        # the frame mid-move. Settled stops are the target's keyframes within
+        # 95% of its maximum keyframe distance.
+        kf_frames_by_target: dict[str, set[int]] = {}
+        _kf_by_target: dict[str, list[tuple[int, float]]] = {}
+        for kf in keyframes:
+            kf_idx = max(0, min(n_frames - 1, int(round(float(kf.t_sec) * fps))))
+            _kf_by_target.setdefault(str(kf.target).lower().removesuffix(" surface"), []).append(
+                (kf_idx, float(kf.dist))
+            )
+        for _tgt, _lst in _kf_by_target.items():
+            _dmax = max(d for _, d in _lst)
+            kf_frames_by_target[_tgt] = {i for i, d in _lst if d >= 0.95 * _dmax}
+
+        # Batch-collect featured frames, then vectorize projection + sheet occlusion in one NumPy pass.
+        # A camera target resolves to itself when it is a body, else to its
+        # alias members (Fix 14 coverage); "row" aliases get the horizontal
+        # extent check and are NOT wide-shot exempt (the wide row shot is
+        # exactly where the full row must fit the portrait frame).
+        feat_indices: list[int] = []
+        feat_tgts: list[str] = []
+        feat_modes: list[str] = []
+        feat_body_pos: list[np.ndarray] = []
+        feat_radii: list[float] = []
+        feat_cam_pos: list[np.ndarray] = []
+        feat_cam_tgt: list[np.ndarray] = []
+        feat_cam_up: list[np.ndarray | None] = []
+
+        for f_idx, fr in enumerate(frames):
+            tgt_key = target_per_frame[f_idx]
+            if not tgt_key:
+                continue
+            if tgt_key in positions:
+                members = [(tgt_key, "single")]
+            elif tgt_key in aliases:
+                member_keys, alias_mode = aliases[tgt_key]
+                members = [(k, alias_mode) for k in member_keys if k in positions]
+            else:
+                continue
+            if not members:
+                continue
+            row_only = all(mode == "row" for _, mode in members)
+            if row_only and f_idx not in kf_frames_by_target.get(tgt_key, set()):
+                continue
+            if not row_only and float(fr.get("cam_dist", 0.0)) >= wide_exempt_dist:
+                continue
+            for member_key, mode in members:
+                pmask = presence.get(member_key)
+                if pmask is not None and not bool(pmask[min(f_idx, len(pmask) - 1)]):
+                    continue
+                pos_arr = positions[member_key]
+                body_pos = pos_arr if pos_arr.ndim == 1 else pos_arr[min(f_idx, len(pos_arr) - 1)]
+                feat_indices.append(f_idx)
+                feat_tgts.append(member_key)
+                feat_modes.append(mode)
+                feat_body_pos.append(body_pos)
+                feat_radii.append(float(radii.get(member_key, 0.2)))
+                feat_cam_pos.append(np.asarray(fr["cam_pos"], dtype=np.float64))
+                feat_cam_tgt.append(np.asarray(fr["cam_target"], dtype=np.float64))
+                feat_cam_up.append(np.asarray(fr["cam_up"], dtype=np.float64) if "cam_up" in fr else None)
+
+        s_grid = np.linspace(0.05, 0.96, int(ray_steps), dtype=np.float64)
+        all_ray_xy: list[np.ndarray] = []
+        all_ray_z: list[np.ndarray] = []
+        ray_meta: list[tuple[int, str, float]] = []
+        wells_cache: dict[int, Any] = {}
+
+        # Precompute sheet wells once when static, or sample moving-well frames at ~2 Hz stride
+        static_wells = False
+        wells_0, throat_0, _ = (
+            _sheet_wells_at_frame(spec, truth_view, summary, 0, scene_package=scene_package)
+            if has_sheet
+            else ([], None, None)
+        )
+        if has_sheet and str(getattr(spec, "template", "")) == "rogue_well":
+            static_wells = True
+        elif has_sheet and "planet_scene_xyz" in truth.files:
+            pxyz = truth["planet_scene_xyz"]
+            if len(pxyz) <= 1 or np.allclose(pxyz[0], pxyz[-1], atol=1e-9):
+                static_wells = True
+        elif has_sheet and wells_0:
+            v2_sheets = [a for a in _v2_actors_list(spec, scene_package) if a.get("kind") == "potential_sheet"]
+            if v2_sheets:
+                static_wells = all(
+                    (
+                        w.get("W_key", f"well_W_{w.get('name', '')}") not in truth.files
+                        or np.allclose(truth[w.get("W_key", f"well_W_{w.get('name', '')}")][0], truth[w.get("W_key", f"well_W_{w.get('name', '')}")][-1], atol=1e-9)
+                    )
+                    for s_a in v2_sheets
+                    for w in (s_a.get("wells", []) or [])
+                )
+
+        # Vectorized projection across all featured frames
+        for k, f_idx in enumerate(feat_indices):
+            tgt_key = feat_tgts[k]
+            body_pos = feat_body_pos[k]
+            r_world = feat_radii[k]
+            cam_pos = feat_cam_pos[k]
+            cam_tgt = feat_cam_tgt[k]
+            cam_up = feat_cam_up[k]
+
+            xr, yu, zb = _camera_basis_from_look(cam_pos, cam_tgt, cam_up)
+            proj = project_points_numpy(body_pos, cam_pos, xr, yu, zb, fov_x_rad, fov_y_rad, width, height)
+            z_cam = float(proj["z_cam"][0])
+            u = float(proj["u"][0])
+            v = float(proj["v"][0])
+
+            if z_cam <= 0.0:
+                clipped_frames += 1
+                if len(errors) < 20:
+                    errors.append(f"Frame {f_idx} ({frames[f_idx]['t_sec']:.2f}s): hero '{tgt_key}' behind camera (z_cam={z_cam:.3f})")
+                continue
+
+            mode_k = feat_modes[k]
+            d_px = (2.0 * r_world / (z_cam * tan_hx)) * (width * 0.5)
+            r_px = d_px * 0.5
+            # Horizontal extent uses the outer-ring radius for ringed planets
+            # (Fix 14): Saturn's rings reach 2.35x the body radius, Uranus's 2.15x.
+            r_extent_px = r_px * ring_factor.get(tgt_key, _RING_OUTER_FACTOR.get(tgt_key, 1.0))
+
+            if mode_k == "row":
+                # Full ladder-row clearance: every row member's disc (with its
+                # ring extent) must fit inside the portrait frame horizontally.
+                if u - r_extent_px < 0.0 or u + r_extent_px > float(width):
+                    clipped_frames += 1
+                    if len(errors) < 20:
+                        errors.append(
+                            f"Frame {f_idx} ({frames[f_idx]['t_sec']:.2f}s): ladder row member '{tgt_key}' "
+                            f"outside horizontal frame at u={u:.1f} (extent r={r_extent_px:.1f} px)"
+                        )
+                continue
+
+            min_diam_px = min(min_diam_px, d_px)
+            eff_min_px = float(min_px_override.get(tgt_key, min_hero_px))
+            if d_px < eff_min_px:
+                if len(errors) < 20:
+                    errors.append(
+                        f"Frame {f_idx} ({frames[f_idx]['t_sec']:.2f}s): hero '{tgt_key}' diameter {d_px:.2f} px < {eff_min_px} px"
+                    )
+
+            if u - r_extent_px < 0.0 or u + r_extent_px > float(width) or v - r_px < 0.0 or v + r_px > float(height):
+                clipped_frames += 1
+                if len(errors) < 20:
+                    errors.append(
+                        f"Frame {f_idx} ({frames[f_idx]['t_sec']:.2f}s): hero '{tgt_key}' clipped at ({u:.1f}, {v:.1f}, r={r_px:.1f} px)"
+                    )
+
+            if sheet_occludes:
+                # Sight line runs to the sphere's crown (centre + r * z),
+                # not its centre: a body is visible when any part of it is
+                # visible, and a body seated in its own funnel always has
+                # its centre below the funnel rim plane, so the centre
+                # line reported false occlusions on every seated body
+                # (the-well-ladder: 1,017 frames). The crown line shares
+                # the centre line's xy path and sits at or above it at
+                # every sample, so this can only clear false positives;
+                # it cannot hide a true occlusion on any other film.
+                crown_pos = body_pos + np.array([0.0, 0.0, r_world], dtype=np.float64)
+                ray_pts = cam_pos[None, :] + s_grid[:, None] * (crown_pos[None, :] - cam_pos[None, :])
+                if static_wells:
+                    all_ray_xy.append(ray_pts[:, :2])
+                    all_ray_z.append(ray_pts[:, 2])
+                    ray_meta.append((f_idx, tgt_key, float(frames[f_idx]["t_sec"])))
+                else:
+                    # Fix 14: ray-march 100% of featured frames on moving
+                    # sheets (the old k % 15 stride sampled only ~2 Hz and
+                    # could miss a rim crossing between samples). Each frame's
+                    # sight line is still one vectorized NumPy evaluation, and
+                    # wells are computed once per frame (cached across the
+                    # frame's featured heroes).
+                    if f_idx not in wells_cache:
+                        wells_cache[f_idx] = _sheet_wells_at_frame(
+                            spec, truth_view, summary, f_idx, scene_package=scene_package
+                        )
+                    wells, throat, _ = wells_cache[f_idx]
+                    if wells or throat is not None:
+                        z_sheet = _sheet_height_fast(ray_pts[:, :2], wells, throat=throat)
+                        min_clear = float(np.min(ray_pts[:, 2] - z_sheet))
+                        if min_clear < -float(occlusion_tol):
+                            occluded_frames += 1
+                            if len(errors) < 20:
+                                errors.append(
+                                    f"Frame {f_idx} ({frames[f_idx]['t_sec']:.2f}s): funnel rim occludes '{tgt_key}' "
+                                    f"by {-min_clear:.3f} scene units"
+                                )
+
+        if static_wells and all_ray_xy and (wells_0 or throat_0 is not None):
+            batched_xy = np.vstack(all_ray_xy)
+            batched_z = np.concatenate(all_ray_z)
+            z_sheet_all, _ = evaluate_sheet_height_and_normals(batched_xy, wells_0, throat=throat_0)
+            clear_all = (batched_z - z_sheet_all).reshape(len(ray_meta), len(s_grid))
+            min_clears = np.min(clear_all, axis=1)
+            for idx_m, mc in enumerate(min_clears):
+                if mc < -float(occlusion_tol):
+                    occluded_frames += 1
+                    f_idx, tgt_key, t_s = ray_meta[idx_m]
+                    if len(errors) < 20:
+                        errors.append(
+                            f"Frame {f_idx} ({t_s:.2f}s): funnel rim occludes '{tgt_key}' by {-float(mc):.3f} scene units"
+                        )
+
+    if min_diam_px == float("inf"):
+        min_diam_px = 0.0
+
+    elapsed = time.perf_counter() - t0
+    metrics = {
+        "elapsed_sec": round(elapsed, 4),
+        # Fix 14: frames_checked counts featured (frame, hero) checks actually
+        # performed; the old value reported every manifest frame even when
+        # zero heroes were featured (a silent 0-frame pass).
+        "frames_checked": len(feat_indices),
+        "sheet_occlusion_tested": bool(sheet_occludes),
+        "total_frames": n_frames,
+        "min_hero_diameter_px": round(min_diam_px, 2),
+        "occluded_frames": occluded_frames,
+        "clipped_frames": clipped_frames,
+        "fov_x_deg": round(math.degrees(fov_x_rad), 2),
+    }
+    return GateB0Result(passed=len(errors) == 0, errors=errors, warnings=warnings, metrics=metrics)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Run Gate B0 sub-second NumPy visibility verification.")
+    parser.add_argument("out_dir", type=Path, help="Film out/ directory containing bake artifacts")
+    parser.add_argument("--spec", type=Path, required=True, help="Path to spec.yaml")
+    parser.add_argument("--min-hero-px", type=float, default=6.0, help="Minimum featured hero pixel diameter")
+    args = parser.parse_args()
+
+    res = verify_visibility(args.out_dir, args.spec, min_hero_px=args.min_hero_px)
+    print(
+        json.dumps(
+            {"passed": res.passed, "errors": res.errors, "warnings": res.warnings, "metrics": res.metrics},
+            indent=2,
+        )
+    )
+    return 0 if res.passed else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -24,7 +24,7 @@ except ImportError:
 
 PLANET_TEXTURES: dict[str, str] = {
     "Mercury": "2k_mercury.jpg",
-    "Venus": "2k_venus_surface.jpg",
+    "Venus": "2k_venus_atmosphere.jpg",
     "Earth": "2k_earth_daymap.jpg",
     "Mars": "2k_mars.jpg",
     "Jupiter": "2k_jupiter.jpg",
@@ -32,9 +32,62 @@ PLANET_TEXTURES: dict[str, str] = {
     "Uranus": "2k_uranus.jpg",
     "Neptune": "2k_neptune.jpg",
     "Sun": "2k_sun_bright.jpg",
+    "Moon": "2k_moon.jpg",
+    "Io": "2k_io.jpg",
+    "Europa": "2k_europa.jpg",
+    "Ganymede": "2k_ganymede.jpg",
+    "Callisto": "2k_callisto.jpg",
+    "Titan": "2k_titan.jpg",
+    "Enceladus": "2k_enceladus.jpg",
+    "Phobos": "2k_phobos.jpg",
+    "Pluto": "2k_pluto.jpg",
+    "Charon": "2k_charon.jpg",
+    "Ceres": "2k_ceres.jpg",
 }
 
-# Obliquity to orbit (degrees) from NASA Planetary Fact Sheet.
+PLANET_AUX_TEXTURES: dict[str, dict[str, str]] = {
+    "Mercury": {"normal": "2k_mercury_normal.png"},
+    "Venus": {"surface": "2k_venus_surface.jpg", "clouds": "2k_venus_atmosphere.jpg"},
+    "Earth": {
+        "clouds": "2k_earth_clouds.jpg",
+        "specular": "2k_earth_specular_map.png",
+        "normal": "2k_earth_normal_map.png",
+        "night": "2k_earth_nightmap.jpg",
+    },
+    "Mars": {"normal": "2k_mars_normal.png"},
+    "Saturn": {"ring": "2k_saturn_ring_radial.png"},
+    "Uranus": {"ring": "2k_uranus_ring_radial.png"},
+    "Moon": {"normal": "2k_moon_normal.png"},
+}
+
+AIRLESS_REGOLITH_BODIES: frozenset[str] = frozenset(
+    {
+        "Mercury",
+        "Moon",
+        "Phobos",
+        "Ceres",
+        "Io",
+        "Europa",
+        "Ganymede",
+        "Callisto",
+        "Enceladus",
+        "Pluto",
+        "Charon",
+    }
+)
+
+ATMOSPHERE_RIM_COLORS: dict[str, str] = {
+    "Venus": "#F4D58D",
+    "Earth": "#4CC9F0",
+    "Mars": "#E08E6D",
+    "Jupiter": "#E5C59A",
+    "Saturn": "#EAD6A6",
+    "Uranus": "#9AD8E8",
+    "Neptune": "#5CA8FF",
+    "Titan": "#E8B86D",
+}
+
+# Obliquity to orbit (degrees) from NASA Planetary Fact Sheet & JPL SSD.
 PLANET_AXIAL_TILT_DEG: dict[str, float] = {
     "Mercury": 0.03,
     "Venus": 177.36,
@@ -45,6 +98,17 @@ PLANET_AXIAL_TILT_DEG: dict[str, float] = {
     "Uranus": 97.77,
     "Neptune": 28.32,
     "Sun": 7.25,
+    "Moon": 6.68,
+    "Io": 0.05,
+    "Europa": 0.10,
+    "Ganymede": 0.33,
+    "Callisto": 0.19,
+    "Titan": 0.30,
+    "Enceladus": 0.02,
+    "Phobos": 0.00,
+    "Pluto": 122.53,
+    "Charon": 122.53,
+    "Ceres": 4.00,
 }
 
 
@@ -154,23 +218,82 @@ def make_star_attribute_material(name: str = "StarPointEmission") -> Any:
     return mat
 
 
+def _load_image_non_color(b: Any, path: Path) -> Any:
+    img = b.data.images.load(str(path), check_existing=True)
+    if hasattr(img, "colorspace_settings"):
+        img.colorspace_settings.name = "Non-Color"
+    return img
+
+
+def _orientation_core() -> Any:
+    """Load sim_core/orientation.py (IAU 2018 elements) by file path.
+
+    Inside Blender the system python has no astropy and sim_core's
+    package __init__ imports it, so the module is loaded straight from
+    its file, the same pattern sheet_mesh uses for gravity_sheet.
+    """
+    try:
+        import sim_core.orientation as core
+
+        return core
+    except ImportError:
+        import importlib.util
+
+        path = Path(__file__).resolve().parents[1] / "sim_core" / "orientation.py"
+        spec = importlib.util.spec_from_file_location("orientation_core", path)
+        assert spec is not None and spec.loader is not None
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+
+def apply_iau_orientation(obj: Any, body_name: str, jd_tt: float) -> None:
+    """Orient a body object with the IAU 2018 pole and prime meridian.
+
+    Opt-in replacement for the legacy static X-axis tilt
+    (PLANET_AXIAL_TILT_DEG): sets the object's rotation to the IAU
+    body-fixed -> ICRF quaternion at the given TT Julian date, in scene
+    coordinates (the repo's scene frame is ICRF-aligned, z north).
+    Ring children parented to the object inherit the ring plane, which
+    is perpendicular to the pole by construction.
+    """
+    core = _orientation_core()
+    q = core.rotation_quaternion(body_name, float(jd_tt))
+    obj.rotation_mode = "QUATERNION"
+    obj.rotation_quaternion = (float(q[0]), float(q[1]), float(q[2]), float(q[3]))
+
+
 def make_planet_pbr_material(
     planet_name: str,
     textures_dir: Path | str | None = None,
     roughness: float = 0.88,
     ambient_emission: float = 0.05,
     sun_emission_strength: float = 6.5,
+    use_normal_map: bool = True,
+    normal_strength: float = 0.35,
+    use_cloud_layer: bool = True,
+    venus_radar_surface: bool = False,
+    use_night_lights: bool = True,
+    night_emission_strength: float = 0.85,
+    sun_direction: tuple[float, float, float] | None = None,
+    insolation_factor: float = 1.0,
 ) -> Any:
-    """Create a 2K NASA/Solar System Scope textured material for a planet or the Sun."""
+    """Create a 2K NASA/Solar System Scope textured material for a planet, moon, dwarf planet, or Sun."""
     b = _require_bpy()
     tex_root = Path(textures_dir) if textures_dir is not None else default_textures_dir()
     canonical = next((k for k in PLANET_TEXTURES if k.lower() == planet_name.strip().lower()), None)
     if canonical is None:
         raise KeyError(f"Unknown planet '{planet_name}'. Available: {sorted(PLANET_TEXTURES)}")
 
-    tex_path = tex_root / PLANET_TEXTURES[canonical]
+    aux = PLANET_AUX_TEXTURES.get(canonical, {})
+    tex_name = aux.get("surface", PLANET_TEXTURES[canonical]) if (canonical == "Venus" and venus_radar_surface) else PLANET_TEXTURES[canonical]
+    tex_path = tex_root / tex_name
     if not tex_path.exists():
-        raise FileNotFoundError(f"Missing texture {tex_path}")
+        # Backward-compatible fallback for Venus radar map if cloud deck absent in custom tex_dir
+        if canonical == "Venus" and "surface" in aux and (tex_root / aux["surface"]).exists():
+            tex_path = tex_root / aux["surface"]
+        else:
+            raise FileNotFoundError(f"Missing texture {tex_path}")
 
     mat = b.data.materials.new(f"Mat_{canonical}")
     nt = ensure_node_tree(mat)
@@ -185,32 +308,140 @@ def make_planet_pbr_material(
         emit.inputs["Strength"].default_value = float(sun_emission_strength)
         nt.links.new(tex_node.outputs["Color"], emit.inputs["Color"])
         nt.links.new(emit.outputs["Emission"], out.inputs["Surface"])
-    else:
-        bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
-        bsdf.inputs["Roughness"].default_value = float(roughness)
-        if "Specular IOR Level" in bsdf.inputs:
-            bsdf.inputs["Specular IOR Level"].default_value = 0.15
-        nt.links.new(tex_node.outputs["Color"], bsdf.inputs["Base Color"])
-        # Low fill emission preserves dark-side terminator readability below bloom threshold.
-        if ambient_emission > 0.0:
-            nt.links.new(tex_node.outputs["Color"], bsdf.inputs["Emission Color"])
-            bsdf.inputs["Emission Strength"].default_value = float(ambient_emission)
-        nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+        return mat
+
+    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    eff_roughness = max(float(roughness), 0.92) if canonical in AIRLESS_REGOLITH_BODIES else float(roughness)
+    bsdf.inputs["Roughness"].default_value = eff_roughness
+    if "Specular IOR Level" in bsdf.inputs:
+        bsdf.inputs["Specular IOR Level"].default_value = (
+            0.08 if canonical in AIRLESS_REGOLITH_BODIES else 0.15
+        )
+
+    color_socket = tex_node.outputs["Color"]
+
+    # Earth cloud-deck blend + ocean/land specular roughness modulation.
+    if canonical == "Earth" and use_cloud_layer and "clouds" in aux:
+        cloud_path = tex_root / aux["clouds"]
+        if cloud_path.exists():
+            cloud_node = nt.nodes.new("ShaderNodeTexImage")
+            cloud_node.image = b.data.images.load(str(cloud_path), check_existing=True)
+            cloud_rgb = nt.nodes.new("ShaderNodeRGBToBW")
+            nt.links.new(cloud_node.outputs["Color"], cloud_rgb.inputs["Color"])
+            cloud_fac = nt.nodes.new("ShaderNodeMath")
+            cloud_fac.operation = "MULTIPLY"
+            cloud_fac.inputs[1].default_value = 0.72
+            nt.links.new(cloud_rgb.outputs["Val"], cloud_fac.inputs[0])
+            mix_clouds = nt.nodes.new("ShaderNodeMixRGB")
+            mix_clouds.blend_type = "MIX"
+            mix_clouds.inputs["Color2"].default_value = (1.0, 1.0, 1.0, 1.0)
+            nt.links.new(cloud_fac.outputs["Value"], mix_clouds.inputs["Fac"])
+            nt.links.new(color_socket, mix_clouds.inputs["Color1"])
+            color_socket = mix_clouds.outputs["Color"]
+
+    if canonical == "Earth" and "specular" in aux:
+        spec_path = tex_root / aux["specular"]
+        if spec_path.exists():
+            spec_node = nt.nodes.new("ShaderNodeTexImage")
+            spec_node.image = _load_image_non_color(b, spec_path)
+            rough_map = nt.nodes.new("ShaderNodeMapRange")
+            rough_map.inputs["From Min"].default_value = 0.0
+            rough_map.inputs["From Max"].default_value = 1.0
+            rough_map.inputs["To Min"].default_value = 0.90
+            rough_map.inputs["To Max"].default_value = 0.42
+            rough_map.clamp = True
+            nt.links.new(spec_node.outputs["Color"], rough_map.inputs["Value"])
+            nt.links.new(rough_map.outputs["Result"], bsdf.inputs["Roughness"])
+
+    # Tangent-space normal relief (Moon, Earth, Mars, Mercury).
+    if use_normal_map and "normal" in aux:
+        norm_path = tex_root / aux["normal"]
+        if norm_path.exists():
+            norm_img = nt.nodes.new("ShaderNodeTexImage")
+            norm_img.image = _load_image_non_color(b, norm_path)
+            norm_map = nt.nodes.new("ShaderNodeNormalMap")
+            norm_map.inputs["Strength"].default_value = float(normal_strength)
+            nt.links.new(norm_img.outputs["Color"], norm_map.inputs["Color"])
+            nt.links.new(norm_map.outputs["Normal"], bsdf.inputs["Normal"])
+
+    insol_val = nt.nodes.new("ShaderNodeValue")
+    insol_val.name = "InsolationFactor"
+    insol_val.outputs[0].default_value = float(insolation_factor)
+    insol_scale = nt.nodes.new("ShaderNodeVectorMath")
+    insol_scale.operation = "SCALE"
+    nt.links.new(color_socket, insol_scale.inputs[0])
+    nt.links.new(insol_val.outputs["Value"], insol_scale.inputs["Scale"])
+    lit_color_socket = insol_scale.outputs["Vector"]
+
+    nt.links.new(lit_color_socket, bsdf.inputs["Base Color"])
+    # Low fill emission preserves dark-side terminator readability below bloom threshold.
+    if ambient_emission > 0.0:
+        nt.links.new(lit_color_socket, bsdf.inputs["Emission Color"])
+        bsdf.inputs["Emission Strength"].default_value = float(ambient_emission)
+
+    surface_socket = bsdf.outputs["BSDF"]
+
+    # Earth night-side city lights (PLANET_AUX_TEXTURES["Earth"]["night"]):
+    # emissive night map masked to the dark side by the Sun-direction dot
+    # product against the surface normal, with a smooth terminator band, and
+    # added over the day BSDF so lights stay below the bloom threshold.
+    if canonical == "Earth" and use_night_lights and "night" in aux:
+        night_path = tex_root / aux["night"]
+        if night_path.exists():
+            night_node = nt.nodes.new("ShaderNodeTexImage")
+            night_node.image = b.data.images.load(str(night_path), check_existing=True)
+            sun_vec = (
+                tuple(float(v) for v in sun_direction)
+                if sun_direction is not None
+                else (1.0, 0.0, 0.0)
+            )
+            norm = math.sqrt(sum(v * v for v in sun_vec)) or 1.0
+            sun_vec = tuple(v / norm for v in sun_vec)
+            geo = nt.nodes.new("ShaderNodeNewGeometry")
+            sun_xyz = nt.nodes.new("ShaderNodeCombineXYZ")
+            sun_xyz.inputs["X"].default_value = sun_vec[0]
+            sun_xyz.inputs["Y"].default_value = sun_vec[1]
+            sun_xyz.inputs["Z"].default_value = sun_vec[2]
+            dot = nt.nodes.new("ShaderNodeVectorMath")
+            dot.operation = "DOT_PRODUCT"
+            nt.links.new(geo.outputs["Normal"], dot.inputs[0])
+            nt.links.new(sun_xyz.outputs["Vector"], dot.inputs[1])
+            # dot > 0.12 (day) -> 0; dot < -0.18 (night) -> 1; smooth between.
+            night_mask = nt.nodes.new("ShaderNodeMapRange")
+            night_mask.clamp = True
+            night_mask.inputs["From Min"].default_value = 0.12
+            night_mask.inputs["From Max"].default_value = -0.18
+            night_mask.inputs["To Min"].default_value = 0.0
+            night_mask.inputs["To Max"].default_value = 1.0
+            nt.links.new(dot.outputs["Value"], night_mask.inputs["Value"])
+            night_scaled = nt.nodes.new("ShaderNodeVectorMath")
+            night_scaled.operation = "SCALE"
+            nt.links.new(night_node.outputs["Color"], night_scaled.inputs[0])
+            nt.links.new(night_mask.outputs["Result"], night_scaled.inputs["Scale"])
+            night_emit = nt.nodes.new("ShaderNodeEmission")
+            night_emit.inputs["Strength"].default_value = float(night_emission_strength)
+            nt.links.new(night_scaled.outputs["Vector"], night_emit.inputs["Color"])
+            add_shader = nt.nodes.new("ShaderNodeAddShader")
+            nt.links.new(surface_socket, add_shader.inputs[0])
+            nt.links.new(night_emit.outputs["Emission"], add_shader.inputs[1])
+            surface_socket = add_shader.outputs["Shader"]
+
+    nt.links.new(surface_socket, out.inputs["Surface"])
     return mat
 
 
-def make_saturn_ring_material(
-    textures_dir: Path | str | None = None,
+def _build_ring_material(
+    mat_name: str,
+    tex_path: Path,
     ambient_emission: float = 0.04,
+    sun_direction: tuple[float, float, float] | None = None,
+    planet_radius: float | None = None,
+    umbra_min_factor: float = 0.04,
 ) -> Any:
-    """Create Saturn's ring material using 2k_saturn_ring_alpha.png with dithered alpha."""
     b = _require_bpy()
-    tex_root = Path(textures_dir) if textures_dir is not None else default_textures_dir()
-    tex_path = tex_root / "2k_saturn_ring_alpha.png"
     if not tex_path.exists():
-        raise FileNotFoundError(f"Missing Saturn ring texture {tex_path}")
-
-    mat = b.data.materials.new("Mat_SaturnRing")
+        raise FileNotFoundError(f"Missing ring texture {tex_path}")
+    mat = b.data.materials.new(mat_name)
     nt = ensure_node_tree(mat)
     nt.nodes.clear()
 
@@ -221,22 +452,143 @@ def make_saturn_ring_material(
     tex_node = nt.nodes.new("ShaderNodeTexImage")
     tex_node.image = b.data.images.load(str(tex_path), check_existing=True)
 
-    nt.links.new(tex_node.outputs["Color"], bsdf.inputs["Base Color"])
+    color_socket = tex_node.outputs["Color"]
+    emit_strength_socket = None
+    if sun_direction is not None and planet_radius is not None and float(planet_radius) > 0.0:
+        # Analytical cylindrical planet umbra behind the planet along -sun_direction.
+        s_vec = tuple(float(v) for v in sun_direction)
+        s_len = math.sqrt(sum(v * v for v in s_vec)) or 1.0
+        s_unit = tuple(v / s_len for v in s_vec)
+        r_p = float(planet_radius)
+
+        geo = nt.nodes.new("ShaderNodeNewGeometry")
+        oinfo = nt.nodes.new("ShaderNodeObjectInfo")
+        p_rel = nt.nodes.new("ShaderNodeVectorMath")
+        p_rel.operation = "SUBTRACT"
+        nt.links.new(geo.outputs["Position"], p_rel.inputs[0])
+        nt.links.new(oinfo.outputs["Location"], p_rel.inputs[1])
+
+        sun_xyz = nt.nodes.new("ShaderNodeCombineXYZ")
+        sun_xyz.name = "SunDirection"
+        sun_xyz.inputs["X"].default_value = s_unit[0]
+        sun_xyz.inputs["Y"].default_value = s_unit[1]
+        sun_xyz.inputs["Z"].default_value = s_unit[2]
+
+        proj = nt.nodes.new("ShaderNodeVectorMath")
+        proj.operation = "DOT_PRODUCT"
+        nt.links.new(p_rel.outputs["Vector"], proj.inputs[0])
+        nt.links.new(sun_xyz.outputs["Vector"], proj.inputs[1])
+
+        p_along = nt.nodes.new("ShaderNodeVectorMath")
+        p_along.operation = "SCALE"
+        nt.links.new(sun_xyz.outputs["Vector"], p_along.inputs[0])
+        nt.links.new(proj.outputs["Value"], p_along.inputs["Scale"])
+
+        p_perp = nt.nodes.new("ShaderNodeVectorMath")
+        p_perp.operation = "SUBTRACT"
+        nt.links.new(p_rel.outputs["Vector"], p_perp.inputs[0])
+        nt.links.new(p_along.outputs["Vector"], p_perp.inputs[1])
+
+        d_perp = nt.nodes.new("ShaderNodeVectorMath")
+        d_perp.operation = "LENGTH"
+        nt.links.new(p_perp.outputs["Vector"], d_perp.inputs[0])
+
+        night_side = nt.nodes.new("ShaderNodeMapRange")
+        night_side.clamp = True
+        night_side.inputs["From Min"].default_value = 0.0
+        night_side.inputs["From Max"].default_value = -0.05 * r_p
+        night_side.inputs["To Min"].default_value = 0.0
+        night_side.inputs["To Max"].default_value = 1.0
+        nt.links.new(proj.outputs["Value"], night_side.inputs["Value"])
+
+        in_cyl = nt.nodes.new("ShaderNodeMapRange")
+        in_cyl.clamp = True
+        in_cyl.inputs["From Min"].default_value = 1.04 * r_p
+        in_cyl.inputs["From Max"].default_value = 0.96 * r_p
+        in_cyl.inputs["To Min"].default_value = 0.0
+        in_cyl.inputs["To Max"].default_value = 1.0
+        nt.links.new(d_perp.outputs["Value"], in_cyl.inputs["Value"])
+
+        in_shadow = nt.nodes.new("ShaderNodeMath")
+        in_shadow.operation = "MULTIPLY"
+        nt.links.new(night_side.outputs["Result"], in_shadow.inputs[0])
+        nt.links.new(in_cyl.outputs["Result"], in_shadow.inputs[1])
+
+        lit_fac = nt.nodes.new("ShaderNodeMapRange")
+        lit_fac.clamp = True
+        lit_fac.inputs["From Min"].default_value = 0.0
+        lit_fac.inputs["From Max"].default_value = 1.0
+        lit_fac.inputs["To Min"].default_value = 1.0
+        lit_fac.inputs["To Max"].default_value = float(umbra_min_factor)
+        nt.links.new(in_shadow.outputs["Value"], lit_fac.inputs["Value"])
+
+        col_scaled = nt.nodes.new("ShaderNodeVectorMath")
+        col_scaled.operation = "SCALE"
+        nt.links.new(color_socket, col_scaled.inputs[0])
+        nt.links.new(lit_fac.outputs["Result"], col_scaled.inputs["Scale"])
+        color_socket = col_scaled.outputs["Vector"]
+
+        emit_mul = nt.nodes.new("ShaderNodeMath")
+        emit_mul.operation = "MULTIPLY"
+        emit_mul.inputs[1].default_value = float(ambient_emission)
+        nt.links.new(lit_fac.outputs["Result"], emit_mul.inputs[0])
+        emit_strength_socket = emit_mul.outputs["Value"]
+
+    nt.links.new(color_socket, bsdf.inputs["Base Color"])
     nt.links.new(tex_node.outputs["Alpha"], bsdf.inputs["Alpha"])
     if ambient_emission > 0.0:
-        nt.links.new(tex_node.outputs["Color"], bsdf.inputs["Emission Color"])
-        bsdf.inputs["Emission Strength"].default_value = float(ambient_emission)
+        nt.links.new(color_socket, bsdf.inputs["Emission Color"])
+        if emit_strength_socket is not None:
+            nt.links.new(emit_strength_socket, bsdf.inputs["Emission Strength"])
+        else:
+            bsdf.inputs["Emission Strength"].default_value = float(ambient_emission)
     nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
     set_material_render_method(mat, "DITHERED")
     return mat
 
 
-def _build_saturn_ring_object(
+def make_saturn_ring_material(
+    textures_dir: Path | str | None = None,
+    ambient_emission: float = 0.04,
+    sun_direction: tuple[float, float, float] | None = None,
+    planet_radius: float | None = None,
+) -> Any:
+    """Create Saturn's ring material using 2k_saturn_ring_radial.png (fallback 2k_saturn_ring_alpha.png)."""
+    tex_root = Path(textures_dir) if textures_dir is not None else default_textures_dir()
+    radial_path = tex_root / "2k_saturn_ring_radial.png"
+    tex_path = radial_path if radial_path.exists() else (tex_root / "2k_saturn_ring_alpha.png")
+    return _build_ring_material(
+        "Mat_SaturnRing",
+        tex_path,
+        ambient_emission=ambient_emission,
+        sun_direction=sun_direction,
+        planet_radius=planet_radius,
+    )
+
+
+def make_uranus_ring_material(
+    textures_dir: Path | str | None = None,
+    ambient_emission: float = 0.03,
+    sun_direction: tuple[float, float, float] | None = None,
+    planet_radius: float | None = None,
+) -> Any:
+    """Create Uranus's narrow ring material using 2k_uranus_ring_radial.png."""
+    tex_root = Path(textures_dir) if textures_dir is not None else default_textures_dir()
+    return _build_ring_material(
+        "Mat_UranusRing",
+        tex_root / "2k_uranus_ring_radial.png",
+        ambient_emission=ambient_emission,
+        sun_direction=sun_direction,
+        planet_radius=planet_radius,
+    )
+
+
+def _build_planetary_ring_object(
     name: str,
     inner_radius: float,
     outer_radius: float,
+    ring_material: Any,
     segments: int = 96,
-    textures_dir: Path | str | None = None,
 ) -> Any:
     b = _require_bpy()
     verts: list[tuple[float, float, float]] = []
@@ -267,8 +619,30 @@ def _build_saturn_ring_object(
 
     ring_obj = b.data.objects.new(name, mesh)
     b.context.scene.collection.objects.link(ring_obj)
-    ring_obj.data.materials.append(make_saturn_ring_material(textures_dir=textures_dir))
+    ring_obj.data.materials.append(ring_material)
     return ring_obj
+
+
+def _build_saturn_ring_object(
+    name: str,
+    inner_radius: float,
+    outer_radius: float,
+    segments: int = 96,
+    textures_dir: Path | str | None = None,
+    sun_direction: tuple[float, float, float] | None = None,
+    planet_radius: float | None = None,
+) -> Any:
+    return _build_planetary_ring_object(
+        name=name,
+        inner_radius=inner_radius,
+        outer_radius=outer_radius,
+        ring_material=make_saturn_ring_material(
+            textures_dir=textures_dir,
+            sun_direction=sun_direction,
+            planet_radius=planet_radius,
+        ),
+        segments=segments,
+    )
 
 
 def make_hero_planet(
@@ -280,8 +654,12 @@ def make_hero_planet(
     segments: int = 64,
     rings: int = 32,
     add_saturn_ring: bool = True,
+    add_uranus_ring: bool = True,
+    surface_style: str | None = None,
+    insolation_factor: float = 1.0,
+    sun_direction: tuple[float, float, float] | None = None,
 ) -> Any:
-    """Build a 2K-textured smooth UV sphere planet with real axial tilt and optional Saturn ring."""
+    """Build a 2K-textured smooth UV sphere planet/moon with real axial tilt and optional rings."""
     b = _require_bpy()
     b.ops.mesh.primitive_uv_sphere_add(
         segments=int(segments),
@@ -298,18 +676,102 @@ def make_hero_planet(
     tilt = axial_tilt_deg if axial_tilt_deg is not None else PLANET_AXIAL_TILT_DEG.get(canonical, 0.0)
     obj.rotation_euler = (math.radians(float(tilt)), 0.0, 0.0)
 
-    mat = make_planet_pbr_material(canonical, textures_dir=textures_dir)
+    tex_root = Path(textures_dir) if textures_dir is not None else default_textures_dir()
+    aux = PLANET_AUX_TEXTURES.get(canonical, {})
+
+    if surface_style == "observatory_physical":
+        if canonical == "Sun":
+            mat = make_star_surface_material(f"Mat_{canonical}_Star", teff_k=5778.0, strength=6.5)
+        elif canonical in AIRLESS_REGOLITH_BODIES:
+            tex_file = tex_root / PLANET_TEXTURES[canonical]
+            norm_file = (tex_root / aux["normal"]) if "normal" in aux else None
+            mat = make_regolith_material(
+                f"Mat_{canonical}_Regolith",
+                albedo_path=tex_file if tex_file.exists() else None,
+                normal_path=norm_file if (norm_file is not None and norm_file.exists()) else None,
+                insolation_factor=insolation_factor,
+            )
+        else:
+            mat = make_planet_pbr_material(
+                canonical,
+                textures_dir=textures_dir,
+                sun_direction=sun_direction,
+                insolation_factor=insolation_factor,
+            )
+    elif surface_style == "schematic_matte":
+        mat = make_planet_pbr_material(
+            canonical,
+            textures_dir=textures_dir,
+            roughness=0.96,
+            ambient_emission=0.18,
+            use_normal_map=False,
+            use_night_lights=False,
+            insolation_factor=insolation_factor,
+        )
+    else:
+        mat = make_planet_pbr_material(
+            canonical,
+            textures_dir=textures_dir,
+            insolation_factor=insolation_factor,
+        )
     obj.data.materials.append(mat)
+
+    if (
+        surface_style == "observatory_physical"
+        and canonical in ATMOSPHERE_RIM_COLORS
+        and canonical != "Sun"
+    ):
+        b.ops.mesh.primitive_uv_sphere_add(
+            segments=int(segments),
+            ring_count=int(rings),
+            radius=float(radius) * 1.025,
+            location=(0.0, 0.0, 0.0),
+        )
+        rim_obj = b.context.active_object
+        rim_obj.name = f"{name}_AtmosphereRim"
+        for poly in rim_obj.data.polygons:
+            poly.use_smooth = True
+        rim_obj.data.materials.append(
+            make_atmosphere_rim_material(
+                f"Mat_{canonical}_Rim",
+                color_hex=ATMOSPHERE_RIM_COLORS[canonical],
+                power=3.0,
+                strength=1.2,
+            )
+        )
+        rim_obj.parent = obj
+        rim_obj.location = (0.0, 0.0, 0.0)
+
+    ring_sun_dir = sun_direction if (sun_direction is not None or surface_style == "observatory_physical") else None
+    if ring_sun_dir is None and surface_style == "observatory_physical":
+        ring_sun_dir = (1.0, 0.0, 0.0)
+    eff_sun_dir = sun_direction if sun_direction is not None else ((1.0, 0.0, 0.0) if surface_style == "observatory_physical" else None)
 
     if canonical == "Saturn" and add_saturn_ring:
         ring_obj = _build_saturn_ring_object(
             name=f"{name}_Ring",
-            inner_radius=float(radius) * 1.25,
-            outer_radius=float(radius) * 2.30,
+            inner_radius=float(radius) * 1.20,
+            outer_radius=float(radius) * 2.35,
             textures_dir=textures_dir,
+            sun_direction=eff_sun_dir,
+            planet_radius=float(radius) if eff_sun_dir is not None else None,
         )
         ring_obj.parent = obj
         ring_obj.location = (0.0, 0.0, 0.0)
+    elif canonical == "Uranus" and add_uranus_ring:
+        if (tex_root / "2k_uranus_ring_radial.png").exists():
+            ring_obj = _build_planetary_ring_object(
+                name=f"{name}_Ring",
+                inner_radius=float(radius) * 1.60,
+                outer_radius=float(radius) * 2.15,
+                ring_material=make_uranus_ring_material(
+                    textures_dir=tex_root,
+                    sun_direction=eff_sun_dir,
+                    planet_radius=float(radius) if eff_sun_dir is not None else None,
+                ),
+            )
+            ring_obj.parent = obj
+            ring_obj.location = (0.0, 0.0, 0.0)
     return obj
 
 
@@ -563,6 +1025,54 @@ MOON_ALBEDO_HEX: dict[str, str] = {
 }
 
 
+def _periodic_line_mask(
+    nt: Any,
+    coord_socket: Any,
+    spacing: float,
+    half_width: float,
+    aa_width: float = 0.015,
+) -> Any:
+    """Return a [0, 1] smooth anti-aliased periodic line mask where coord is a multiple of spacing."""
+    div = nt.nodes.new("ShaderNodeMath")
+    div.operation = "DIVIDE"
+    div.inputs[1].default_value = float(spacing)
+    nt.links.new(coord_socket, div.inputs[0])
+
+    add_half = nt.nodes.new("ShaderNodeMath")
+    add_half.operation = "ADD"
+    add_half.inputs[1].default_value = 0.5
+    nt.links.new(div.outputs["Value"], add_half.inputs[0])
+
+    frac = nt.nodes.new("ShaderNodeMath")
+    frac.operation = "FRACT"
+    nt.links.new(add_half.outputs["Value"], frac.inputs[0])
+
+    sub_half = nt.nodes.new("ShaderNodeMath")
+    sub_half.operation = "SUBTRACT"
+    sub_half.inputs[1].default_value = 0.5
+    nt.links.new(frac.outputs["Value"], sub_half.inputs[0])
+
+    absv = nt.nodes.new("ShaderNodeMath")
+    absv.operation = "ABSOLUTE"
+    nt.links.new(sub_half.outputs["Value"], absv.inputs[0])
+
+    # Convert fractional phase in [0, 0.5] back to world units via multiply by spacing.
+    world_dist = nt.nodes.new("ShaderNodeMath")
+    world_dist.operation = "MULTIPLY"
+    world_dist.inputs[1].default_value = float(spacing)
+    nt.links.new(absv.outputs["Value"], world_dist.inputs[0])
+
+    band = nt.nodes.new("ShaderNodeMapRange")
+    band.interpolation_type = "SMOOTHSTEP"
+    band.inputs["From Min"].default_value = float(half_width)
+    band.inputs["From Max"].default_value = float(half_width + aa_width)
+    band.inputs["To Min"].default_value = 1.0
+    band.inputs["To Max"].default_value = 0.0
+    band.clamp = True
+    nt.links.new(world_dist.outputs["Value"], band.inputs["Value"])
+    return band.outputs["Result"]
+
+
 def make_silicone_sheet_material(
     base_hex: str = "#5A5E66",
     deep_hex: str = "#050608",
@@ -570,98 +1080,47 @@ def make_silicone_sheet_material(
     grid_lines: bool = False,
     grid_spacing: float = 2.5,
     half_extent: float = 95.0,
+    depth_min: float = -17.0,
+    contour_lines: bool = True,
+    contour_start_z: float = -6.0,
+    contour_spacing: float = 2.0,
+    palette: str = "matte_grey",
+    line_width: float = 0.045,
+    fade_start_dist: float = 75.0,
+    fade_end_dist: float = 260.0,
 ) -> Any:
-    """Matte slate-grey silicone sheet, darkening smoothly into the wells.
+    """Unified gravity-sheet shader supporting Option 4B matte_grey and neon palettes.
 
-    The base colour mixes toward near-black as world Z falls, so deep
-    funnels read as self-shadowed depths. Optional world-space grid lines
-    (spec sheet.grid_lines) draw thin lighter lines every `grid_spacing`
-    units on X and Y.
+    - matte_grey: matte slate-grey elastic sheet darkening across the full
+      depth range down to depth_min (-17.0), with optional anti-aliased
+      world-XY grid lines, camera-distance fade, and 2-unit depth contours
+      below z = -6.0.
+    - neon: single-mesh open emissive wireframe (#2563EB flat plane easing to
+      #FFFFFF inside funnels) with transparent voids so deep bodies stay visible.
     """
     b = _require_bpy()
-    mat = b.data.materials.new("Mat_SiliconeSheet")
+    is_neon = str(palette).lower() == "neon"
+    mat = b.data.materials.new("Mat_NeonSheet" if is_neon else "Mat_SiliconeSheet")
     nt = ensure_node_tree(mat)
     nt.nodes.clear()
 
     out = nt.nodes.new("ShaderNodeOutputMaterial")
-    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
-    bsdf.inputs["Roughness"].default_value = float(roughness)
-    if "Specular IOR Level" in bsdf.inputs:
-        bsdf.inputs["Specular IOR Level"].default_value = 0.20
-    if "Subsurface Weight" in bsdf.inputs:
-        bsdf.inputs["Subsurface Weight"].default_value = 0.06
-
     geo = nt.nodes.new("ShaderNodeNewGeometry")
     sep = nt.nodes.new("ShaderNodeSeparateXYZ")
     nt.links.new(geo.outputs["Position"], sep.inputs["Vector"])
-    depth_map = nt.nodes.new("ShaderNodeMapRange")
-    depth_map.inputs["From Min"].default_value = -4.5
-    depth_map.inputs["From Max"].default_value = 0.0
-    depth_map.inputs["To Min"].default_value = 0.0
-    depth_map.inputs["To Max"].default_value = 1.0
-    depth_map.clamp = True
-    nt.links.new(sep.outputs["Z"], depth_map.inputs["Value"])
 
-    mix = nt.nodes.new("ShaderNodeMixRGB")
-    mix.blend_type = "MIX"
-    mix.inputs["Color1"].default_value = hex_to_linear_rgba(deep_hex, alpha=1.0)
-    mix.inputs["Color2"].default_value = hex_to_linear_rgba(base_hex, alpha=1.0)
-    nt.links.new(depth_map.outputs["Result"], mix.inputs["Fac"])
+    # Camera-distance fade clamps distant horizon lines so they never moire across top cards.
+    cam_data = nt.nodes.new("ShaderNodeCameraData")
+    cam_fade = nt.nodes.new("ShaderNodeMapRange")
+    cam_fade.interpolation_type = "SMOOTHSTEP"
+    cam_fade.inputs["From Min"].default_value = float(fade_start_dist)
+    cam_fade.inputs["From Max"].default_value = float(fade_end_dist)
+    cam_fade.inputs["To Min"].default_value = 1.0
+    cam_fade.inputs["To Max"].default_value = 0.0
+    cam_fade.clamp = True
+    nt.links.new(cam_data.outputs["View Z Depth"], cam_fade.inputs["Value"])
 
-    if grid_lines:
-        # Thin lines where world X or Y crosses a multiple of the spacing.
-        line_mix = nt.nodes.new("ShaderNodeMixRGB")
-        line_mix.blend_type = "MIX"
-        nt.links.new(mix.outputs["Color"], line_mix.inputs["Color1"])
-        line_mix.inputs["Color2"].default_value = hex_to_linear_rgba("#787F88", alpha=1.0)
-        fac_nodes = []
-        for axis in ("X", "Y"):
-            div = nt.nodes.new("ShaderNodeMath")
-            div.operation = "DIVIDE"
-            div.inputs[1].default_value = float(grid_spacing)
-            nt.links.new(sep.outputs[axis], div.inputs[0])
-            frac = nt.nodes.new("ShaderNodeMath")
-            frac.operation = "FRACT"
-            nt.links.new(div.outputs["Value"], frac.inputs[0])
-            dist = nt.nodes.new("ShaderNodeMath")
-            dist.operation = "ABSOLUTE"
-            dist.inputs[0].default_value = 0.0
-            sub = nt.nodes.new("ShaderNodeMath")
-            sub.operation = "SUBTRACT"
-            sub.inputs[1].default_value = 0.5
-            nt.links.new(frac.outputs["Value"], sub.inputs[0])
-            nt.links.new(sub.outputs["Value"], dist.inputs[0])
-            band = nt.nodes.new("ShaderNodeMapRange")
-            band.inputs["From Min"].default_value = 0.44
-            band.inputs["From Max"].default_value = 0.5
-            band.inputs["To Min"].default_value = 1.0
-            band.inputs["To Max"].default_value = 0.0
-            band.clamp = True
-            nt.links.new(dist.outputs["Value"], band.inputs["Value"])
-            fac_nodes.append(band)
-        add = nt.nodes.new("ShaderNodeMath")
-        add.operation = "ADD"
-        nt.links.new(fac_nodes[0].outputs["Result"], add.inputs[0])
-        nt.links.new(fac_nodes[1].outputs["Result"], add.inputs[1])
-        scale = nt.nodes.new("ShaderNodeMath")
-        scale.operation = "MULTIPLY"
-        scale.inputs[1].default_value = 0.18
-        nt.links.new(add.outputs["Value"], scale.inputs[0])
-        nt.links.new(scale.outputs["Value"], line_mix.inputs["Fac"])
-        colour_socket = line_mix.outputs["Color"]
-    else:
-        colour_socket = mix.outputs["Color"]
-
-    # Distance fade: vertices live in object-local coordinates centred
-    # on the camera focus, so the texture-coordinate Object X/Y measure
-    # true distance from the focus. Fade runs 0 across the inner sheet to
-    # 1 at the rim; the rim melts into the space background so the
-    # sheet's edge never draws a line across the frame. (Generated
-    # coordinates and named vertex attributes both proved unreliable in
-    # this EEVEE build; Object coordinates depend only on the vertices.)
-    fade_mix = nt.nodes.new("ShaderNodeMixRGB")
-    fade_mix.blend_type = "MIX"
-    fade_mix.inputs["Color2"].default_value = hex_to_linear_rgba("#080A0E", alpha=1.0)
+    # Object-space radial rim fade so sheet borders melt cleanly into dark space.
     tex = nt.nodes.new("ShaderNodeTexCoord")
     gsep = nt.nodes.new("ShaderNodeSeparateXYZ")
     nt.links.new(tex.outputs["Object"], gsep.inputs["Vector"])
@@ -672,17 +1131,200 @@ def make_silicone_sheet_material(
     nt.links.new(gsep.outputs["Y"], comb.inputs["Y"])
     nt.links.new(comb.outputs["Vector"], len_node.inputs[0])
     corner = float(half_extent) * 1.41421
-    fade_map = nt.nodes.new("ShaderNodeMapRange")
-    fade_map.interpolation_type = "SMOOTHSTEP"
-    fade_map.inputs["From Min"].default_value = 0.55 * corner
-    fade_map.inputs["From Max"].default_value = 0.98 * corner
-    fade_map.inputs["To Min"].default_value = 0.0
-    fade_map.inputs["To Max"].default_value = 1.0
-    fade_map.clamp = True
-    nt.links.new(len_node.outputs["Value"], fade_map.inputs["Value"])
+    rim_fade = nt.nodes.new("ShaderNodeMapRange")
+    rim_fade.interpolation_type = "SMOOTHSTEP"
+    rim_fade.inputs["From Min"].default_value = 0.55 * corner
+    rim_fade.inputs["From Max"].default_value = 0.98 * corner
+    rim_fade.inputs["To Min"].default_value = 1.0
+    rim_fade.inputs["To Max"].default_value = 0.0
+    rim_fade.clamp = True
+    nt.links.new(len_node.outputs["Value"], rim_fade.inputs["Value"])
+
+    # World-XY grid mask (anti-aliased).
+    grid_mask_socket = None
+    if grid_lines or is_neon:
+        gx = _periodic_line_mask(nt, sep.outputs["X"], grid_spacing, line_width, aa_width=0.025)
+        gy = _periodic_line_mask(nt, sep.outputs["Y"], grid_spacing, line_width, aa_width=0.025)
+        gmax = nt.nodes.new("ShaderNodeMath")
+        gmax.operation = "MAXIMUM"
+        nt.links.new(gx, gmax.inputs[0])
+        nt.links.new(gy, gmax.inputs[1])
+
+        gfade = nt.nodes.new("ShaderNodeMath")
+        gfade.operation = "MULTIPLY"
+        nt.links.new(gmax.outputs["Value"], gfade.inputs[0])
+        nt.links.new(cam_fade.outputs["Result"], gfade.inputs[1])
+        grid_mask_socket = gfade.outputs["Value"]
+
+    # Optional subtle 2-unit horizontal Z-contours below z = -6.0 (Option 4B).
+    contour_mask_socket = None
+    if contour_lines:
+        cmask = _periodic_line_mask(nt, sep.outputs["Z"], contour_spacing, line_width * 0.8, aa_width=0.025)
+        z_gate = nt.nodes.new("ShaderNodeMapRange")
+        z_gate.interpolation_type = "SMOOTHSTEP"
+        z_gate.inputs["From Min"].default_value = float(contour_start_z)
+        z_gate.inputs["From Max"].default_value = float(contour_start_z) - 0.5
+        z_gate.inputs["To Min"].default_value = 0.0
+        z_gate.inputs["To Max"].default_value = 1.0
+        z_gate.clamp = True
+        nt.links.new(sep.outputs["Z"], z_gate.inputs["Value"])
+
+        cmul = nt.nodes.new("ShaderNodeMath")
+        cmul.operation = "MULTIPLY"
+        nt.links.new(cmask, cmul.inputs[0])
+        nt.links.new(z_gate.outputs["Result"], cmul.inputs[1])
+        contour_mask_socket = cmul.outputs["Value"]
+
+    if is_neon:
+        # Option 4B neon single-mesh open wireframe: blue (#2563EB) plane -> white (#FFFFFF) walls.
+        rng = nt.nodes.new("ShaderNodeMapRange")
+        rng.inputs["From Min"].default_value = -1.4
+        rng.inputs["From Max"].default_value = -0.15
+        rng.inputs["To Min"].default_value = 0.0
+        rng.inputs["To Max"].default_value = 1.0
+        rng.clamp = True
+        nt.links.new(sep.outputs["Z"], rng.inputs["Value"])
+
+        ramp = nt.nodes.new("ShaderNodeValToRGB")
+        ramp.color_ramp.interpolation = "EASE"
+        ramp.color_ramp.elements[0].position = 0.0
+        ramp.color_ramp.elements[0].color = (1.0, 1.0, 1.0, 1.0)
+        ramp.color_ramp.elements[1].position = 1.0
+        ramp.color_ramp.elements[1].color = hex_to_linear_rgba("#2563EB", alpha=1.0)
+        nt.links.new(rng.outputs["Result"], ramp.inputs["Fac"])
+
+        line_color_socket = ramp.outputs["Color"]
+        assert grid_mask_socket is not None
+        alpha_socket = grid_mask_socket
+        if contour_mask_socket is not None:
+            c_mix = nt.nodes.new("ShaderNodeMixRGB")
+            c_mix.blend_type = "MIX"
+            c_mix.inputs["Color2"].default_value = hex_to_linear_rgba("#7DD3FC", alpha=1.0)
+            nt.links.new(contour_mask_socket, c_mix.inputs["Fac"])
+            nt.links.new(line_color_socket, c_mix.inputs["Color1"])
+            line_color_socket = c_mix.outputs["Color"]
+
+            c_scale = nt.nodes.new("ShaderNodeMath")
+            c_scale.operation = "MULTIPLY"
+            c_scale.inputs[1].default_value = 0.72
+            nt.links.new(contour_mask_socket, c_scale.inputs[0])
+
+            amax = nt.nodes.new("ShaderNodeMath")
+            amax.operation = "MAXIMUM"
+            nt.links.new(grid_mask_socket, amax.inputs[0])
+            nt.links.new(c_scale.outputs["Value"], amax.inputs[1])
+            alpha_socket = amax.outputs["Value"]
+
+        alpha_rim = nt.nodes.new("ShaderNodeMath")
+        alpha_rim.operation = "MULTIPLY"
+        nt.links.new(alpha_socket, alpha_rim.inputs[0])
+        nt.links.new(rim_fade.outputs["Result"], alpha_rim.inputs[1])
+
+        trans = nt.nodes.new("ShaderNodeBsdfTransparent")
+        emit = nt.nodes.new("ShaderNodeEmission")
+        emit.inputs["Strength"].default_value = 2.8
+        nt.links.new(line_color_socket, emit.inputs["Color"])
+
+        mix_s = nt.nodes.new("ShaderNodeMixShader")
+        nt.links.new(alpha_rim.outputs["Value"], mix_s.inputs["Fac"])
+        nt.links.new(trans.outputs["BSDF"], mix_s.inputs[1])
+        nt.links.new(emit.outputs["Emission"], mix_s.inputs[2])
+        nt.links.new(mix_s.outputs["Shader"], out.inputs["Surface"])
+        set_material_render_method(mat, "BLENDED")
+        return mat
+
+    # Option 4B matte_grey: full -17.0 depth ramp preserving shallow-well contrast + deep-throat readability.
+    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    bsdf.inputs["Roughness"].default_value = float(roughness)
+    if "Specular IOR Level" in bsdf.inputs:
+        bsdf.inputs["Specular IOR Level"].default_value = 0.20
+    if "Subsurface Weight" in bsdf.inputs:
+        bsdf.inputs["Subsurface Weight"].default_value = 0.06
+
+    depth_map = nt.nodes.new("ShaderNodeMapRange")
+    depth_map.inputs["From Min"].default_value = float(depth_min)
+    depth_map.inputs["From Max"].default_value = 0.0
+    depth_map.inputs["To Min"].default_value = 0.0
+    depth_map.inputs["To Max"].default_value = 1.0
+    depth_map.clamp = True
+    nt.links.new(sep.outputs["Z"], depth_map.inputs["Value"])
+
+    depth_ramp = nt.nodes.new("ShaderNodeValToRGB")
+    depth_ramp.color_ramp.interpolation = "EASE"
+    e0 = depth_ramp.color_ramp.elements[0]
+    e0.position = 0.0
+    e0.color = hex_to_linear_rgba(deep_hex, alpha=1.0)
+    e1 = depth_ramp.color_ramp.elements[1]
+    e1.position = 1.0
+    e1.color = hex_to_linear_rgba(base_hex, alpha=1.0)
+    e_mid = depth_ramp.color_ramp.elements.new(0.65)
+    e_mid.color = hex_to_linear_rgba("#1C2027", alpha=1.0)
+    e_hi = depth_ramp.color_ramp.elements.new(0.88)
+    e_hi.color = hex_to_linear_rgba("#3D424B", alpha=1.0)
+    nt.links.new(depth_map.outputs["Result"], depth_ramp.inputs["Fac"])
+
+    colour_socket = depth_ramp.outputs["Color"]
+
+    if grid_mask_socket is not None:
+        g_scale = nt.nodes.new("ShaderNodeMath")
+        g_scale.operation = "MULTIPLY"
+        g_scale.inputs[1].default_value = 0.28
+        nt.links.new(grid_mask_socket, g_scale.inputs[0])
+
+        line_mix = nt.nodes.new("ShaderNodeMixRGB")
+        line_mix.blend_type = "MIX"
+        line_mix.inputs["Color2"].default_value = hex_to_linear_rgba("#8A9BB0", alpha=1.0)
+        nt.links.new(g_scale.outputs["Value"], line_mix.inputs["Fac"])
+        nt.links.new(colour_socket, line_mix.inputs["Color1"])
+        colour_socket = line_mix.outputs["Color"]
+
+    if contour_mask_socket is not None:
+        c_scale = nt.nodes.new("ShaderNodeMath")
+        c_scale.operation = "MULTIPLY"
+        c_scale.inputs[1].default_value = 0.35
+        nt.links.new(contour_mask_socket, c_scale.inputs[0])
+
+        cont_mix = nt.nodes.new("ShaderNodeMixRGB")
+        cont_mix.blend_type = "MIX"
+        cont_mix.inputs["Color2"].default_value = hex_to_linear_rgba("#7898B8", alpha=1.0)
+        nt.links.new(c_scale.outputs["Value"], cont_mix.inputs["Fac"])
+        nt.links.new(colour_socket, cont_mix.inputs["Color1"])
+        colour_socket = cont_mix.outputs["Color"]
+
+    # Invert rim_fade (1 inside -> 0 at edge) into MixRGB fac (0 inside -> 1 at edge).
+    rim_inv = nt.nodes.new("ShaderNodeMath")
+    rim_inv.operation = "SUBTRACT"
+    rim_inv.inputs[0].default_value = 1.0
+    nt.links.new(rim_fade.outputs["Result"], rim_inv.inputs[1])
+
+    fade_mix = nt.nodes.new("ShaderNodeMixRGB")
+    fade_mix.blend_type = "MIX"
+    fade_mix.inputs["Color2"].default_value = hex_to_linear_rgba("#080A0E", alpha=1.0)
     nt.links.new(colour_socket, fade_mix.inputs["Color1"])
-    nt.links.new(fade_map.outputs["Result"], fade_mix.inputs["Fac"])
+    nt.links.new(rim_inv.outputs["Value"], fade_mix.inputs["Fac"])
     nt.links.new(fade_mix.outputs["Color"], bsdf.inputs["Base Color"])
+
+    # Wire analytic vertex normals if provided by sheet_mesh (falls back cleanly when attribute unset).
+    norm_attr = nt.nodes.new("ShaderNodeAttribute")
+    norm_attr.attribute_name = "analytic_normal"
+    norm_attr.attribute_type = "GEOMETRY"
+    norm_len = nt.nodes.new("ShaderNodeVectorMath")
+    norm_len.operation = "LENGTH"
+    nt.links.new(norm_attr.outputs["Vector"], norm_len.inputs[0])
+    has_norm = nt.nodes.new("ShaderNodeMath")
+    has_norm.operation = "GREATER_THAN"
+    has_norm.inputs[1].default_value = 0.5
+    nt.links.new(norm_len.outputs["Value"], has_norm.inputs[0])
+    norm_norm = nt.nodes.new("ShaderNodeVectorMath")
+    norm_norm.operation = "NORMALIZE"
+    nt.links.new(norm_attr.outputs["Vector"], norm_norm.inputs[0])
+    geo_norm = nt.nodes.new("ShaderNodeNewGeometry")
+    norm_mix = nt.nodes.new("ShaderNodeMix")
+    norm_mix.data_type = "VECTOR"
+    nt.links.new(has_norm.outputs["Value"], norm_mix.inputs["Factor"])
+    nt.links.new(geo_norm.outputs["Normal"], norm_mix.inputs["A"])
+    nt.links.new(norm_norm.outputs["Vector"], norm_mix.inputs["B"])
+    nt.links.new(norm_mix.outputs["Result"], bsdf.inputs["Normal"])
 
     nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
     return mat
@@ -704,9 +1346,23 @@ def make_black_hole_throat_material() -> Any:
     return mat
 
 
-def make_moon_material(moon_name: str) -> Any:
-    """Matte rocky/icy material in the moon's true mean albedo colour."""
+def make_moon_material(
+    moon_name: str,
+    textures_dir: Path | str | None = None,
+    ambient_emission: float = 0.04,
+) -> Any:
+    """Textured NASA/USGS PBR material for hero moons, with albedo fallback for unmapped bodies."""
     b = _require_bpy()
+    tex_root = Path(textures_dir) if textures_dir is not None else default_textures_dir()
+    canonical = next((k for k in PLANET_TEXTURES if k.lower() == moon_name.strip().lower()), None)
+    if canonical is not None and (tex_root / PLANET_TEXTURES[canonical]).exists():
+        return make_planet_pbr_material(
+            canonical,
+            textures_dir=tex_root,
+            roughness=0.95,
+            ambient_emission=ambient_emission,
+        )
+
     hex_col = MOON_ALBEDO_HEX.get(moon_name, "#9E9C97")
     mat = b.data.materials.new(f"Mat_Moon_{moon_name}")
     nt = ensure_node_tree(mat)
@@ -716,7 +1372,7 @@ def make_moon_material(moon_name: str) -> Any:
     bsdf.inputs["Base Color"].default_value = hex_to_linear_rgba(hex_col, alpha=1.0)
     bsdf.inputs["Roughness"].default_value = 0.95
     if "Specular IOR Level" in bsdf.inputs:
-        bsdf.inputs["Specular IOR Level"].default_value = 0.10
+        bsdf.inputs["Specular IOR Level"].default_value = 0.08
     nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
     return mat
 
@@ -732,4 +1388,274 @@ def make_test_sphere_material() -> Any:
     bsdf.inputs["Base Color"].default_value = hex_to_linear_rgba("#B9BDC4", alpha=1.0)
     bsdf.inputs["Roughness"].default_value = 0.6
     nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+    return mat
+
+
+# ---------------------------------------------------------------------------
+# Phase 2, proposal C2: physical surface shaders (opt-in).
+#
+# These builders implement the observatory_physical look. Films select
+# it per spec via look.surface_style; the legacy schematic_matte
+# builders above stay the default and are unchanged.
+# ---------------------------------------------------------------------------
+
+
+def blackbody_rgb(teff_k: float) -> tuple[float, float, float]:
+    """Approximate blackbody tint (RGB, 0..1) for a star of the given
+    effective temperature, Tanner Helland's Planckian-locus fit,
+    clamped to 1500-12000 K. 3000 K reads orange-red, 5778 K warm
+    white, 10000 K blue-white."""
+    t = float(min(max(float(teff_k), 1500.0), 12000.0)) / 100.0
+    if t <= 66.0:
+        r = 255.0
+        g = 99.4708025861 * math.log(t) - 161.1195681661
+    else:
+        r = 329.698727446 * (t - 60.0) ** -0.1332047592
+        g = 288.1221695283 * (t - 60.0) ** -0.0755148492
+    if t >= 66.0:
+        bl = 255.0
+    elif t <= 19.0:
+        bl = 0.0
+    else:
+        bl = 138.5177312231 * math.log(t - 10.0) - 305.0447927307
+    clamp = lambda v: float(min(max(v, 0.0), 255.0) / 255.0)
+    return (clamp(r), clamp(g), clamp(bl))
+
+
+def make_star_surface_material(
+    name: str,
+    teff_k: float = 5778.0,
+    u1: float = 0.40,
+    u2: float = 0.26,
+    strength: float = 6.5,
+) -> Any:
+    """Star surface with quadratic limb darkening and granulation.
+
+    I(mu) = I0 * (1 - u1 (1 - mu) - u2 (1 - mu)^2), mu = N.V from a
+    Layer Weight node, modulates the emission strength; a 3D noise
+    texture adds +-10% photospheric granulation. The tint comes from
+    blackbody_rgb(teff_k).
+    """
+    b = _require_bpy()
+    mat = b.data.materials.new(name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    for node in list(nt.nodes):
+        nt.nodes.remove(node)
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    emit = nt.nodes.new("ShaderNodeEmission")
+    tint = blackbody_rgb(teff_k)
+    emit.inputs["Color"].default_value = (tint[0], tint[1], tint[2], 1.0)
+
+    layer = nt.nodes.new("ShaderNodeLayerWeight")
+    layer.inputs["Blend"].default_value = 0.5
+    # LayerWeight.Facing already equals 1 - |N.V| (0 at disc center, 1 at limb).
+    one_minus_mu = layer.outputs["Facing"]
+    sq = nt.nodes.new("ShaderNodeMath")
+    sq.operation = "MULTIPLY"
+    nt.links.new(one_minus_mu, sq.inputs[0])
+    nt.links.new(one_minus_mu, sq.inputs[1])
+    # total = u1*(1-mu) + u2*(1-mu)^2, built from two MULTIPLY nodes.
+    term2 = nt.nodes.new("ShaderNodeMath")
+    term2.operation = "MULTIPLY"
+    term2.inputs[1].default_value = float(u2)
+    nt.links.new(sq.outputs["Value"], term2.inputs[0])
+    term1 = nt.nodes.new("ShaderNodeMath")
+    term1.operation = "MULTIPLY"
+    term1.inputs[1].default_value = float(u1)
+    nt.links.new(one_minus_mu, term1.inputs[0])
+    total = nt.nodes.new("ShaderNodeMath")
+    total.operation = "ADD"
+    nt.links.new(term1.outputs["Value"], total.inputs[0])
+    nt.links.new(term2.outputs["Value"], total.inputs[1])
+    limb = nt.nodes.new("ShaderNodeMath")
+    limb.operation = "SUBTRACT"
+    limb.use_clamp = True
+    limb.inputs[0].default_value = 1.0
+    nt.links.new(total.outputs["Value"], limb.inputs[1])
+
+    noise = nt.nodes.new("ShaderNodeTexNoise")
+    noise.inputs["Scale"].default_value = 6.0
+    noise.inputs["Detail"].default_value = 4.0
+    gran = nt.nodes.new("ShaderNodeMath")
+    gran.operation = "MULTIPLY_ADD"
+    gran.inputs[1].default_value = 0.2
+    gran.inputs[2].default_value = 0.9
+    nt.links.new(noise.outputs["Fac"], gran.inputs[0])
+
+    strg = nt.nodes.new("ShaderNodeMath")
+    strg.operation = "MULTIPLY"
+    strg.inputs[1].default_value = float(strength)
+    nt.links.new(limb.outputs["Value"], strg.inputs[0])
+    final = nt.nodes.new("ShaderNodeMath")
+    final.operation = "MULTIPLY"
+    nt.links.new(strg.outputs["Value"], final.inputs[0])
+    nt.links.new(gran.outputs["Value"], final.inputs[1])
+    nt.links.new(final.outputs["Value"], emit.inputs["Strength"])
+    nt.links.new(emit.outputs["Emission"], out.inputs["Surface"])
+    return mat
+
+
+def make_regolith_material(
+    name: str,
+    color_hex: str = "#8A8378",
+    albedo_path: Path | str | None = None,
+    normal_path: Path | str | None = None,
+    normal_strength: float = 0.35,
+    ambient_emission: float = 0.03,
+    insolation_factor: float = 1.0,
+) -> Any:
+    """Airless-body surface: Oren-Nayar diffuse (Blender's Diffuse BSDF) at full roughness.
+
+    Supports optional 2K albedo + tangent-space normal maps and an
+    ``InsolationFactor`` shader value node for dynamic 1/r^2 flux modulation.
+    """
+    b = _require_bpy()
+    mat = b.data.materials.new(name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    for node in list(nt.nodes):
+        nt.nodes.remove(node)
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    diffuse = nt.nodes.new("ShaderNodeBsdfDiffuse")
+    diffuse.inputs["Roughness"].default_value = 1.0
+
+    alb_p = Path(albedo_path) if albedo_path is not None else None
+    if alb_p is not None and alb_p.exists():
+        tex_node = nt.nodes.new("ShaderNodeTexImage")
+        tex_node.image = b.data.images.load(str(alb_p), check_existing=True)
+        base_socket = tex_node.outputs["Color"]
+    else:
+        rgb_node = nt.nodes.new("ShaderNodeRGB")
+        rgb_node.outputs["Color"].default_value = hex_to_linear_rgba(color_hex, alpha=1.0)
+        base_socket = rgb_node.outputs["Color"]
+
+    insol_val = nt.nodes.new("ShaderNodeValue")
+    insol_val.name = "InsolationFactor"
+    insol_val.outputs[0].default_value = float(insolation_factor)
+    insol_scale = nt.nodes.new("ShaderNodeVectorMath")
+    insol_scale.operation = "SCALE"
+    nt.links.new(base_socket, insol_scale.inputs[0])
+    nt.links.new(insol_val.outputs["Value"], insol_scale.inputs["Scale"])
+    nt.links.new(insol_scale.outputs["Vector"], diffuse.inputs["Color"])
+
+    norm_p = Path(normal_path) if normal_path is not None else None
+    if norm_p is not None and norm_p.exists():
+        norm_img = nt.nodes.new("ShaderNodeTexImage")
+        norm_img.image = _load_image_non_color(b, norm_p)
+        norm_map = nt.nodes.new("ShaderNodeNormalMap")
+        norm_map.inputs["Strength"].default_value = float(normal_strength)
+        nt.links.new(norm_img.outputs["Color"], norm_map.inputs["Color"])
+        nt.links.new(norm_map.outputs["Normal"], diffuse.inputs["Normal"])
+
+    if ambient_emission > 0.0:
+        emit = nt.nodes.new("ShaderNodeEmission")
+        emit.inputs["Strength"].default_value = float(ambient_emission)
+        nt.links.new(insol_scale.outputs["Vector"], emit.inputs["Color"])
+        add = nt.nodes.new("ShaderNodeAddShader")
+        nt.links.new(diffuse.outputs["BSDF"], add.inputs[0])
+        nt.links.new(emit.outputs["Emission"], add.inputs[1])
+        nt.links.new(add.outputs["Shader"], out.inputs["Surface"])
+    else:
+        nt.links.new(diffuse.outputs["BSDF"], out.inputs["Surface"])
+    return mat
+
+
+def make_atmosphere_rim_material(name: str, color_hex: str = "#4CC9F0", power: float = 3.0, strength: float = 2.0) -> Any:
+    """Fresnel/LayerWeight rim shell material for atmosphere-bearing worlds.
+
+    Apply to a sphere scaled ~1.025x the body. Emission strength is
+    LayerWeight.Facing raised to ``power`` over transparency with BLENDED
+    surface alpha so the center stays 0.0 and only the limb glows.
+    """
+    b = _require_bpy()
+    mat = b.data.materials.new(name)
+    mat.use_nodes = True
+    set_material_render_method(mat, "BLENDED")
+    nt = mat.node_tree
+    for node in list(nt.nodes):
+        nt.nodes.remove(node)
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    layer = nt.nodes.new("ShaderNodeLayerWeight")
+    layer.inputs["Blend"].default_value = 0.5
+    pow_node = nt.nodes.new("ShaderNodeMath")
+    pow_node.operation = "POWER"
+    pow_node.inputs[1].default_value = float(power)
+    nt.links.new(layer.outputs["Facing"], pow_node.inputs[0])
+    emit = nt.nodes.new("ShaderNodeEmission")
+    emit.inputs["Color"].default_value = hex_to_linear_rgba(color_hex, alpha=1.0)
+    strg = nt.nodes.new("ShaderNodeMath")
+    strg.operation = "MULTIPLY"
+    strg.inputs[1].default_value = float(strength)
+    nt.links.new(pow_node.outputs["Value"], strg.inputs[0])
+    nt.links.new(strg.outputs["Value"], emit.inputs["Strength"])
+    transparent = nt.nodes.new("ShaderNodeBsdfTransparent")
+    add = nt.nodes.new("ShaderNodeAddShader")
+    nt.links.new(transparent.outputs["BSDF"], add.inputs[0])
+    nt.links.new(emit.outputs["Emission"], add.inputs[1])
+    nt.links.new(add.outputs["Shader"], out.inputs["Surface"])
+    return mat
+
+
+def make_black_hole_lens_material(name: str) -> Any:
+    """Billboard lens disc for a non-sheet black hole.
+
+    A camera-facing disc whose radial ramp paints the honest picture:
+    a pure black shadow disc (impact parameter below about 2.6
+    Schwarzschild radii, here the inner 0.84 of the disc radius), a
+    thin bright photon ring just outside it, and a fading glow to the
+    disc edge. This is a 2D billboard approximation of the lensing
+    picture, not a ray-traced deflection; the docstring and the film
+    scripts must describe it as such.
+    """
+    b = _require_bpy()
+    mat = b.data.materials.new(name)
+    mat.use_nodes = True
+    set_material_render_method(mat, "BLENDED")
+    nt = mat.node_tree
+    for node in list(nt.nodes):
+        nt.nodes.remove(node)
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    tex = nt.nodes.new("ShaderNodeTexCoord")
+    sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+    nt.links.new(tex.outputs["Object"], sep.inputs["Vector"])
+    len2 = nt.nodes.new("ShaderNodeMath")
+    len2.operation = "ADD"
+    xx = nt.nodes.new("ShaderNodeMath")
+    xx.operation = "MULTIPLY"
+    nt.links.new(sep.outputs["X"], xx.inputs[0])
+    nt.links.new(sep.outputs["X"], xx.inputs[1])
+    yy = nt.nodes.new("ShaderNodeMath")
+    yy.operation = "MULTIPLY"
+    nt.links.new(sep.outputs["Y"], yy.inputs[0])
+    nt.links.new(sep.outputs["Y"], yy.inputs[1])
+    nt.links.new(xx.outputs["Value"], len2.inputs[0])
+    nt.links.new(yy.outputs["Value"], len2.inputs[1])
+    radius = nt.nodes.new("ShaderNodeMath")
+    radius.operation = "SQRT"
+    nt.links.new(len2.outputs["Value"], radius.inputs[0])
+
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    elems = ramp.color_ramp.elements
+    elems[0].position = 0.0
+    elems[0].color = (0.0, 0.0, 0.0, 1.0)
+    elems[1].position = 1.0
+    elems[1].color = (0.0, 0.0, 0.0, 0.0)
+    e_shadow = elems.new(0.84)
+    e_shadow.color = (0.0, 0.0, 0.0, 1.0)
+    e_ring = elems.new(0.90)
+    e_ring.color = (1.0, 0.95, 0.85, 1.0)
+    e_halo = elems.new(0.96)
+    e_halo.color = (0.55, 0.40, 0.25, 0.45)
+
+    nt.links.new(radius.outputs["Value"], ramp.inputs["Fac"])
+    emit = nt.nodes.new("ShaderNodeEmission")
+    emit.inputs["Strength"].default_value = 3.0
+    nt.links.new(ramp.outputs["Color"], emit.inputs["Color"])
+    transparent = nt.nodes.new("ShaderNodeBsdfTransparent")
+    mix = nt.nodes.new("ShaderNodeMixShader")
+    nt.links.new(ramp.outputs["Alpha"], mix.inputs["Fac"])
+    nt.links.new(transparent.outputs["BSDF"], mix.inputs[1])
+    nt.links.new(emit.outputs["Emission"], mix.inputs[2])
+    nt.links.new(mix.outputs["Shader"], out.inputs["Surface"])
     return mat

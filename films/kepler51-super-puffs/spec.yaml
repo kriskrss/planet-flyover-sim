@@ -1,0 +1,124 @@
+# Kepler-51's Three Super-Puffs: Planets Less Dense Than Foam
+# F3-25, Planet Flyover week slate. Format 3, stage A plain sim.
+#
+# Angle: three Saturn-sized planets on 45, 85 and 130 day orbits
+# whose TTV masses are only a few Earth masses, so their mean
+# densities run from about 0.04 to about 0.14 g/cm3 (Masuda et al.
+# 2024, inside-2:1 solution). Orbits drawn at true relative size
+# (0.25, 0.38, 0.51 AU at 12 units per AU); planet discs at true
+# relative radius to each other (6.83, 6.4, 9.32 Earth radii at
+# 0.09 units per Earth radius) but enlarged against the star disc,
+# which is a symbol. Clock 0.02 yr per second, so the film spans
+# about 0.6 years. Every printed number is published, with
+# uncertainties where the papers give them.
+schema_version: 2
+slug: kepler51-super-puffs
+template: composable
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "How can Saturn-sized planets"
+    - "weigh only a few Earths?"
+  color: "#FFD166"
+
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+    - { t_sec: 0.0, rate_yr_per_sec: 0.02, label: "KEPLER-51 CLOCK" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.02, label: "KEPLER-51 CLOCK" }
+
+actors:
+  - id: orbit
+    kind: kepler_bodies
+    bodies:
+      - name: Kepler-51 star
+        semi_major_au: 1.0e-12
+        eccentricity: 0.0
+        period_yr: 1.0
+        m0_deg: 0.0
+        radius_units: 1.05
+        color_hex: "#FFE9A8"
+      - name: Kepler-51 b
+        semi_major_au: 0.2514
+        eccentricity: 0.026
+        period_yr: 0.1236
+        m0_deg: -40.0
+        radius_units: 0.61
+        color_hex: "#FFD9A0"
+      - name: Kepler-51 c
+        semi_major_au: 0.384
+        eccentricity: 0.063
+        period_yr: 0.2336
+        m0_deg: 80.0
+        radius_units: 0.58
+        color_hex: "#F2C894"
+      - name: Kepler-51 d
+        semi_major_au: 0.509
+        eccentricity: 0.01
+        period_yr: 0.3565
+        m0_deg: 195.0
+        radius_units: 0.84
+        color_hex: "#E8B87D"
+    trails: true
+    trail_px: 3.2
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 12.0
+
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0, dist: 20.0, elev_deg: 52.0, azim_deg: -70.0, target: origin }
+    - { t_sec: 15.0, dist: 21.0, elev_deg: 52.0, azim_deg: -64.0, target: origin }
+    - { t_sec: 30.0, dist: 22.0, elev_deg: 52.0, azim_deg: -58.0, target: origin }
+
+hud:
+  mode: "none"
+  cards:
+    - id: puffs
+      preset: table
+      anchor: top_center
+      header: "THREE SUPER-PUFFS"
+      rows:
+        - { label: "Kepler-51 b", value: "45 days, 6.8 Earth radii" }
+        - { label: "Kepler-51 c", value: "85 days, 6.4 Earth radii" }
+        - { label: "Kepler-51 d", value: "130 days, 9.3 Earth radii" }
+      notes: ["Star about 500 million years old.", "About 2,600 light-years away."]
+      t_start_sec: 0.0
+      t_end_sec: 10.0
+    - id: density
+      preset: table
+      anchor: top_center
+      header: "DENSITY, WITH UNCERTAINTY"
+      rows:
+        - { label: "b", value: "0.060 +/- 0.037 g/cm3" }
+        - { label: "c", value: "0.140 +/- 0.066 g/cm3" }
+        - { label: "d", value: "0.038 +/- 0.009 g/cm3" }
+      notes: ["Masses only a few Earths each.", "From transit timing, so ranges matter."]
+      t_start_sec: 10.0
+      t_end_sec: 21.0
+    - id: haze
+      preset: table
+      anchor: top_center
+      header: "WEBB SAW HAZE"
+      rows:
+        - { label: "Kepler-51 d", value: "near-featureless spectrum" }
+        - { label: "Cause", value: "thick high-altitude haze" }
+      notes: ["NIRSpec-PRISM, 0.6 to 5.3 microns.", "Libby-Roberts et al. 2026."]
+      t_start_sec: 21.0
+      t_end_sec: 30.0
+
+look:
+  surface_style: schematic_matte
+
+score:
+  style: minimalist_piano_organ
+  key: A_minor
+  bpm: 66
+  pulse_tick: true

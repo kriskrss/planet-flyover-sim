@@ -1,0 +1,239 @@
+# Bennu's Sample: 121.6 Grams, Weighed Twice by Mistake
+# F2-15, Planet Flyover week slate. Format 2 schematic sim.
+#
+# The question is how much asteroid OSIRIS-REx brought home.
+# NASA announced the final bulk sample mass on 15 February 2024:
+# 121.6 grams, over twice the 60 gram mission requirement. The
+# sample was weighed in two pours. The first pour gave 70.3 grams,
+# already past the requirement, before the sampler head was fully
+# open. Two stuck fasteners held the rest back for weeks. The
+# second pour gave 51.2 grams, and particles collected outside
+# the pours brought the total to 121.6 grams.
+#
+# The scene is Bennu itself. The disc is Bennu at true size:
+# mean diameter 490 metres (Lauretta et al., Nature 2019), drawn
+# at 1.6 scene units per kilometre, so its radius is 0.392 units.
+# The cyan marker rides the equator at the true spin period,
+# 4.296 hours, so it is the spin clock. The eleven gold markers
+# stand for the eleven particle ejection events OSIRIS-REx saw
+# in January and February 2019 (Lauretta et al., Science 2019).
+# Each gold marker orbits on a Kepler ellipse whose period is the
+# true circular-orbit period at its distance, from Bennu's mass
+# of 7.329e10 kg. The exact paths of the real particles are not
+# claimed: some fell back, some orbited for days, some escaped.
+# The film runs two days in 30 seconds, so Bennu turns about
+# eleven times. Its day is also getting shorter by about one
+# second per century under the YORP effect (Hergenrother et al.,
+# Nature Communications 2019); that change is far too small to
+# draw, so it is printed on the last card, not shown.
+#
+# Display mapping (declared): 1 phys unit = 1 kilometre, drawn at
+# 1.6 scene units per phys unit. Bennu's disc and every orbit
+# distance are at that one linear scale. Marker discs are set
+# for visibility and disclosed in SCRIPT.md. Every printed
+# number is the true value from the cited published source.
+schema_version: 2
+slug: bennu-sample-121g
+template: composable
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "How much asteroid did"
+    - "OSIRIS-REx bring home?"
+  color: "#FFD166"
+
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+    - { t_sec: 0.0, rate_yr_per_sec: 0.0001825234, label: "BENNU SPIN CLOCK" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.0001825234, label: "BENNU SPIN CLOCK" }
+
+actors:
+  - id: bennu
+    kind: kepler_bodies
+    bodies:
+      - name: Bennu
+        semi_major_au: 1.0e-12
+        eccentricity: 0.0
+        period_yr: 1.0
+        m0_deg: 0.0
+        radius_units: 0.392
+        color_hex: "#40382E"
+      - name: Equator marker
+        semi_major_au: 0.245
+        eccentricity: 0.0
+        period_yr: 0.0004900818
+        m0_deg: 0.0
+        radius_units: 0.09
+        color_hex: "#00E5FF"
+      - name: Particle 1
+        semi_major_au: 0.45
+        eccentricity: 0.2
+        period_yr: 0.0008593487
+        inclination_deg: 4.0
+        node_deg: 10.0
+        arg_peri_deg: 40.0
+        m0_deg: 0.0
+        radius_units: 0.045
+        color_hex: "#FFD166"
+      - name: Particle 2
+        semi_major_au: 0.55
+        eccentricity: 0.28
+        period_yr: 0.0011611671
+        inclination_deg: 9.0
+        node_deg: 55.0
+        arg_peri_deg: 120.0
+        m0_deg: 70.0
+        radius_units: 0.045
+        color_hex: "#FFD166"
+      - name: Particle 3
+        semi_major_au: 0.65
+        eccentricity: 0.15
+        period_yr: 0.0014918347
+        inclination_deg: 14.0
+        node_deg: 100.0
+        arg_peri_deg: 200.0
+        m0_deg: 140.0
+        radius_units: 0.045
+        color_hex: "#FFD166"
+      - name: Particle 4
+        semi_major_au: 0.75
+        eccentricity: 0.32
+        period_yr: 0.0018490241
+        inclination_deg: 6.0
+        node_deg: 145.0
+        arg_peri_deg: 300.0
+        m0_deg: 210.0
+        radius_units: 0.045
+        color_hex: "#FFD166"
+      - name: Particle 5
+        semi_major_au: 0.85
+        eccentricity: 0.22
+        period_yr: 0.0022308947
+        inclination_deg: 18.0
+        node_deg: 190.0
+        arg_peri_deg: 20.0
+        m0_deg: 280.0
+        radius_units: 0.045
+        color_hex: "#FFD166"
+      - name: Particle 6
+        semi_major_au: 0.95
+        eccentricity: 0.3
+        period_yr: 0.0026359434
+        inclination_deg: 11.0
+        node_deg: 235.0
+        arg_peri_deg: 90.0
+        m0_deg: 350.0
+        radius_units: 0.045
+        color_hex: "#FFD166"
+      - name: Particle 7
+        semi_major_au: 1.05
+        eccentricity: 0.18
+        period_yr: 0.0030629128
+        inclination_deg: 22.0
+        node_deg: 280.0
+        arg_peri_deg: 160.0
+        m0_deg: 60.0
+        radius_units: 0.045
+        color_hex: "#FFD166"
+      - name: Particle 8
+        semi_major_au: 1.15
+        eccentricity: 0.26
+        period_yr: 0.0035107301
+        inclination_deg: 8.0
+        node_deg: 325.0
+        arg_peri_deg: 240.0
+        m0_deg: 130.0
+        radius_units: 0.045
+        color_hex: "#FFD166"
+      - name: Particle 9
+        semi_major_au: 1.3
+        eccentricity: 0.2
+        period_yr: 0.0042195458
+        inclination_deg: 16.0
+        node_deg: 20.0
+        arg_peri_deg: 320.0
+        m0_deg: 200.0
+        radius_units: 0.045
+        color_hex: "#FFD166"
+      - name: Particle 10
+        semi_major_au: 1.45
+        eccentricity: 0.3
+        period_yr: 0.0049705298
+        inclination_deg: 12.0
+        node_deg: 70.0
+        arg_peri_deg: 60.0
+        m0_deg: 270.0
+        radius_units: 0.045
+        color_hex: "#FFD166"
+      - name: Particle 11
+        semi_major_au: 1.6
+        eccentricity: 0.24
+        period_yr: 0.0057614348
+        inclination_deg: 20.0
+        node_deg: 120.0
+        arg_peri_deg: 140.0
+        m0_deg: 330.0
+        radius_units: 0.045
+        color_hex: "#FFD166"
+    trails: true
+    trail_px: 2.6
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 1.6
+
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0, dist: 10.8, elev_deg: 58.0, azim_deg: -70.0, target: origin, screen_uv: [0.55, 0.55] }
+    - { t_sec: 15.0, dist: 11.3, elev_deg: 58.0, azim_deg: -65.0, target: origin, screen_uv: [0.55, 0.55] }
+    - { t_sec: 30.0, dist: 11.8, elev_deg: 58.0, azim_deg: -60.0, target: origin, screen_uv: [0.55, 0.55] }
+
+hud:
+  mode: "none"
+  cards:
+    - id: requirement
+      preset: table
+      anchor: top_center
+      header: "HOW MUCH ASTEROID CAME HOME?"
+      rows:
+        - { label: "Mission requirement", value: "60 grams" }
+        - { label: "Capsule landed", value: "24 September 2023" }
+      notes: ["Bennu is about 490 metres across.", "Gold: 11 particle ejection events, 2019."]
+      t_start_sec: 0.0
+      t_end_sec: 10.0
+    - id: first-pour
+      preset: table
+      anchor: top_center
+      header: "FIRST POUR: ALREADY ENOUGH"
+      rows:
+        - { label: "First weighing", value: "70.3 grams" }
+        - { label: "Requirement", value: "beaten, lid still shut" }
+      notes: ["Two stuck fasteners held the rest.", "Cyan marker: one turn in 4.296 hours."]
+      t_start_sec: 10.0
+      t_end_sec: 20.0
+    - id: total
+      preset: table
+      anchor: top_center
+      header: "121.6 GRAMS IN TOTAL"
+      rows:
+        - { label: "Second pour", value: "51.2 grams" }
+        - { label: "Total sample", value: "121.6 grams" }
+      notes: ["Over twice the 60 gram requirement.", "Its day shortens about 1 s per century."]
+      t_start_sec: 20.0
+      t_end_sec: 30.0
+
+look:
+  surface_style: schematic_matte
+
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 70
+  pulse_tick: true

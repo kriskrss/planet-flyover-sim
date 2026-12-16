@@ -14,8 +14,47 @@ from astropy.coordinates import Galactocentric, SkyCoord
 
 from sim_core.catalogues import HYGCatalogue, JPLEphemeris, sun_galactocentric_state
 from sim_core.constants import PC_TO_LY, PLANET_MASSES_MSUN, default_data_dir
+from sim_core.barycenter import bake_barycenter
+from sim_core.black_hole_swap import bake_black_hole_swap
+from sim_core.clipper_detour import bake_clipper_detour
 from sim_core.gravity_sheet import bake_gravity_sheet
 from sim_core.helical import bake_helical
+from sim_core.hyperbolic import bake_hyperbolic_visitors
+from sim_core.hypervelocity import bake_hypervelocity
+from sim_core.nearest_neighbor import bake_nearest_neighbor
+from sim_core.kepler_orbit import bake_kepler_orbit
+from sim_core.seasons import bake_seasons
+from sim_core.venus_days import bake_venus_days
+from sim_core.uranus_daylight import bake_uranus_daylight
+from sim_core.kamo_oalewa import bake_kamo_oalewa
+from sim_core.hd20782b import bake_hd20782b
+from sim_core.apophis_flyby import bake_apophis_flyby
+from sim_core.saturn_moons import bake_saturn_moons
+from sim_core.uranus_moons import bake_uranus_moons
+from sim_core.betelgeuse_companion import bake_betelgeuse_companion
+from sim_core.great_red_spot import bake_great_red_spot
+from sim_core.io_eruptions import bake_io_eruptions
+from sim_core.enceladus_phosphate import bake_enceladus_phosphate
+from sim_core.ligeia_mare import bake_ligeia_mare
+from sim_core.mars_flyby import bake_mars_flyby
+from sim_core.jupiter_moon_cloud import bake_jupiter_moon_cloud
+from sim_core.stellar_kinematics import bake_stellar_kinematics
+from sim_core.light_day import bake_light_day
+from sim_core.light_ladder import bake_light_ladder
+from sim_core.moon_path import bake_moon_path
+from sim_core.precession import bake_precession
+from sim_core.retrograde import bake_retrograde
+from sim_core.white_dwarf_transit import bake_white_dwarf_transit
+from sim_core.yr4_moon_flyby import bake_yr4_moon_flyby
+from sim_core.size_weight import bake_size_weight
+from sim_core.well_comparison import bake_well_comparison
+from sim_core.belt_rollup import bake_belt_rollup
+from sim_core.phobos_decay import bake_phobos_decay
+from sim_core.pluto_charon import bake_pluto_charon
+from sim_core.hill_spheres import bake_hill_spheres
+from sim_core.horizon_crossing import bake_horizon_crossing
+from sim_core.eighty_jupiters import bake_eighty_jupiters
+from sim_core.rogue_well import bake_rogue_well
 from sim_core.integrators import (
     MilkyWayPotential,
     integrate_galactic_orbits,
@@ -68,6 +107,13 @@ def bake_film(
     out_path = Path(out_dir)
     out_path.mkdir(parents=True, exist_ok=True)
     resolved_data = Path(data_dir) if data_dir is not None else default_data_dir()
+
+    if spec.schema_version == 2 or (spec.actors and spec.template == "composable"):
+        from sim_core.composable_bake import bake_composable_film
+
+        return bake_composable_film(spec, out_path, resolved_data)
+
+    assert spec.epoch is not None and spec.subjects is not None
 
     time_curve = build_time_curve(
         duration_sec=spec.duration_sec,
@@ -213,7 +259,9 @@ def bake_film(
         }
         for idx, name in enumerate(spec.subjects.tracked_stars):
             anchor_map[name] = mapped["bodies_scene_xyz"][:, idx, :]
-        cam_interp = CameraAnchorInterpolator(spec.camera.keyframes)
+        cam_interp = CameraAnchorInterpolator.from_camera_spec(
+            spec.camera, width=spec.resolution[0], height=spec.resolution[1]
+        )
         camera_poses = cam_interp.evaluate_sequence(time_curve["t_sec"], anchor_map)
 
         lz0 = float(
@@ -249,6 +297,17 @@ def bake_film(
             camera_poses=camera_poses,
             galaxy_rotation_sign=rot_sign,
             omega_gal_rad_per_myr=local_frame.angular_rate_rad_per_myr(),
+            camera_keyframes=[kf.model_dump() for kf in spec.camera.keyframes],
+            camera_settings={
+                "dist_interp": spec.camera.dist_interp,
+                "sensor_fit": spec.camera.sensor_fit,
+                "fov_x_deg": spec.camera.fov_x_deg,
+                "lens_mm": float(cam_interp.rig.lens_mm),
+                "lens_mm_spec": float(spec.camera.lens_mm),
+                "motion_blur": bool(spec.camera.motion_blur),
+                "motion_blur_shutter": float(spec.camera.motion_blur_shutter),
+                "max_ang_vel_deg_s": float(spec.camera.max_ang_vel_deg_s),
+            },
         )
         manifest_path = write_frame_manifest(manifest, out_path / "frame_manifest.json")
 
@@ -357,6 +416,122 @@ def bake_film(
     if spec.template == "helical_system":
         bake_helical(spec, out_path, resolved_data, time_curve, npz_payload, summary)
 
+    if spec.template == "nearest_neighbor":
+        bake_nearest_neighbor(spec, out_path, resolved_data, time_curve, npz_payload, summary)
+
+    if spec.template == "black_hole_swap":
+        bake_black_hole_swap(spec, out_path, resolved_data, time_curve, npz_payload, summary)
+
+    if spec.template == "barycenter":
+        bake_barycenter(spec, out_path, resolved_data, time_curve, npz_payload, summary)
+
+    if spec.template == "moon_path":
+        bake_moon_path(spec, out_path, resolved_data, time_curve, npz_payload, summary)
+
+    if spec.template == "retrograde":
+        bake_retrograde(spec, out_path, resolved_data, time_curve, npz_payload, summary)
+
+    if spec.template == "precession":
+        bake_precession(spec, out_path, resolved_data, time_curve, npz_payload, summary)
+
+    if spec.template == "hypervelocity":
+        bake_hypervelocity(spec, out_path, resolved_data, time_curve, npz_payload, summary)
+
+    if spec.template == "kepler_orbit":
+        bake_kepler_orbit(spec, out_path, resolved_data, time_curve, npz_payload, summary)
+
+    if spec.template == "seasons":
+        bake_seasons(spec, out_path, resolved_data, time_curve, npz_payload, summary)
+
+    if spec.template == "venus_days":
+        bake_venus_days(spec, out_path, resolved_data, time_curve, npz_payload, summary)
+
+    if spec.template == "uranus_daylight":
+        bake_uranus_daylight(spec, out_path, resolved_data, time_curve, npz_payload, summary)
+    if spec.template == "kamo_oalewa":
+        bake_kamo_oalewa(spec, out_path, resolved_data, time_curve, npz_payload, summary)
+
+    if spec.template == "hd20782b":
+        bake_hd20782b(spec, out_path, resolved_data, time_curve, npz_payload, summary)
+
+    if spec.template == "mars_flyby":
+        bake_mars_flyby(spec, out_path, resolved_data, time_curve, npz_payload, summary)
+
+    if spec.template == "apophis_flyby":
+        bake_apophis_flyby(spec, out_path, resolved_data, time_curve, npz_payload, summary)
+
+    if spec.template == "clipper_detour":
+        bake_clipper_detour(spec, out_path, resolved_data, time_curve, npz_payload, summary)
+
+    if spec.template == "yr4_moon_flyby":
+        bake_yr4_moon_flyby(spec, out_path, resolved_data, time_curve, npz_payload, summary)
+
+    if spec.template == "saturn_moons":
+        bake_saturn_moons(spec, out_path, resolved_data, time_curve, npz_payload, summary)
+
+    if spec.template == "uranus_moons":
+        bake_uranus_moons(spec, out_path, resolved_data, time_curve, npz_payload, summary)
+
+    if spec.template == "betelgeuse_companion":
+        bake_betelgeuse_companion(spec, out_path, resolved_data, time_curve, npz_payload, summary)
+
+    if spec.template == "great_red_spot":
+        bake_great_red_spot(spec, out_path, resolved_data, time_curve, npz_payload, summary)
+
+    if spec.template == "io_eruptions":
+        bake_io_eruptions(spec, out_path, resolved_data, time_curve, npz_payload, summary)
+
+    if spec.template == "enceladus_phosphate":
+        bake_enceladus_phosphate(spec, out_path, resolved_data, time_curve, npz_payload, summary)
+
+    if spec.template == "ligeia_mare":
+        bake_ligeia_mare(spec, out_path, resolved_data, time_curve, npz_payload, summary)
+
+
+    if spec.template == "jupiter_moon_cloud":
+        bake_jupiter_moon_cloud(spec, out_path, resolved_data, time_curve, npz_payload, summary)
+
+    if spec.template == "stellar_kinematics":
+        bake_stellar_kinematics(spec, out_path, resolved_data, time_curve, npz_payload, summary)
+
+    if spec.template == "white_dwarf_transit":
+        bake_white_dwarf_transit(spec, out_path, resolved_data, time_curve, npz_payload, summary)
+
+    if spec.template == "size_weight_wells":
+        bake_size_weight(spec, out_path, resolved_data, time_curve, npz_payload, summary)
+
+    if spec.template == "well_comparison":
+        bake_well_comparison(spec, out_path, resolved_data, time_curve, npz_payload, summary)
+
+    if spec.template == "belt_rollup":
+        bake_belt_rollup(spec, out_path, resolved_data, time_curve, npz_payload, summary)
+
+    if spec.template == "phobos_decay":
+        bake_phobos_decay(spec, out_path, resolved_data, time_curve, npz_payload, summary)
+
+    if spec.template == "pluto_charon":
+        bake_pluto_charon(spec, out_path, resolved_data, time_curve, npz_payload, summary)
+
+    if spec.template == "hill_spheres":
+        bake_hill_spheres(spec, out_path, resolved_data, time_curve, npz_payload, summary)
+
+    if spec.template == "horizon_crossing":
+        bake_horizon_crossing(spec, out_path, resolved_data, time_curve, npz_payload, summary)
+
+    if spec.template == "eighty_jupiters":
+        bake_eighty_jupiters(spec, out_path, resolved_data, time_curve, npz_payload, summary)
+
+    if spec.template == "rogue_well":
+        bake_rogue_well(spec, out_path, resolved_data, time_curve, npz_payload, summary)
+
+    if spec.template == "hyperbolic_visitors":
+        bake_hyperbolic_visitors(spec, out_path, resolved_data, time_curve, npz_payload, summary)
+
+    if spec.template == "light_day":
+        bake_light_day(spec, out_path, resolved_data, time_curve, npz_payload, summary)
+    elif spec.template == "light_ladder":
+        bake_light_ladder(spec, out_path, resolved_data, time_curve, npz_payload, summary)
+
     if spec.template in ("gravity_grid", "gravity_sheet"):
         bake_gravity_sheet(spec, out_path, resolved_data, time_curve, npz_payload, summary)
 
@@ -368,6 +543,11 @@ def bake_film(
 
     summary_path = out_path / "truth_summary.json"
     summary_path.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+
+    from sim_core.scene_package import build_scene_package, write_scene_package
+
+    pkg = build_scene_package(spec, out_path, npz_payload, summary, data_dir=resolved_data)
+    write_scene_package(pkg, out_path / "scene_package.json")
     return summary
 
 

@@ -1,0 +1,83 @@
+# Halley Turns Around - Halley's Comet reached the far end of its
+# orbit in December 2023, out past Neptune, moving at less than one
+# kilometre per second. There it turned around, and it is now
+# falling back toward the Sun, due back in 2061. Truth is an
+# elliptical Kepler propagation from the published NASA JPL
+# Small-Body Database elements for 1P/Halley (see
+# sim_core/kepler_orbit.py, calendar-anchored variant), the way
+# film 4 used published elements for S2. The film opens on the
+# aphelion passage of 9 December 2023 and runs one full orbit at
+# one constant clock rate, so the years counter runs through
+# calendar years and the perihelion whip lands mid-film.
+#
+# Display mapping (declared): focus-centred positions at one
+# linear factor (1.0 scene unit per AU). Neptune's orbit ring is a
+# reference circle at 30.1 AU around the Sun at the focus. Every
+# printed number is the true value from the bake.
+slug: halley-turns-around
+template: kepler_orbit
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "Halley has turned around."
+    - "It is falling back."
+  color: "#A8E6CF"
+
+epoch:
+  start_yr: 2023.94
+  clock_schedule:
+    - { t_sec: 0.0,  rate_yr_per_sec: 2.511, label: "HALLEY CLOCK" }
+    - { t_sec: 30.0, rate_yr_per_sec: 2.511, label: "HALLEY CLOCK" }
+
+subjects:
+  sun_galactic:
+    r0_kpc: 8.2
+    v_circ_kms: 230.0
+    z_amp_pc: 68.0
+    z_period_myr: 64.0
+  tracked_stars: []
+  planets: []
+  kepler_orbits:
+    - name: Halley
+      central_mass_msun: 1.0
+      period_yr: 75.32
+      semi_major_au: 17.834
+      eccentricity: 0.967143
+      orbits: 1.0
+      start_epoch_yr: 2023.94
+      reference_ring_au: 30.1
+      sun_at_focus: true
+      elements_source: "NASA JPL Small-Body Database elements for 1P/Halley"
+  background_stars_mag_limit: 6.5
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 1.0
+  trail_thickness_units: 0.05
+
+# One continuous shot. The camera holds the whole ellipse and
+# Neptune's ring in frame for the full film, drifting slowly around
+# the Sun at the focus while Halley makes its one full orbit.
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0,  dist: 148.0, elev_deg: 58.0, azim_deg: -118.0, target: focus }
+    - { t_sec: 10.0, dist: 152.0, elev_deg: 56.0, azim_deg: -100.0, target: focus }
+    - { t_sec: 20.0, dist: 156.0, elev_deg: 55.0, azim_deg: -82.0,  target: focus }
+    - { t_sec: 30.0, dist: 160.0, elev_deg: 54.0, azim_deg: -64.0,  target: focus }
+
+hud:
+  star_label_mode: right_column_docked
+  max_visible_labels: 4
+  distance_unit: AU
+  distance_decimals: 1
+
+score:
+  style: minimalist_piano_organ
+  key: E_minor
+  bpm: 68
+  pulse_tick: true

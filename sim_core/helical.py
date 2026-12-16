@@ -269,7 +269,9 @@ def bake_helical(
         "sun": npz_payload["sun_scene_xyz"],
         "galactic_center": np.zeros_like(npz_payload["sun_scene_xyz"]),
     }
-    cam_interp = CameraAnchorInterpolator(spec.camera.keyframes)
+    cam_interp = CameraAnchorInterpolator.from_camera_spec(
+        spec.camera, width=spec.resolution[0], height=spec.resolution[1]
+    )
     camera_poses = cam_interp.evaluate_sequence(time_curve["t_sec"], anchor_map)
     local_frame = LocalGalacticFrame(
         r0_pc=r0_kpc * 1000.0,
@@ -299,6 +301,17 @@ def bake_helical(
         camera_poses=camera_poses,
         galaxy_rotation_sign=1.0,
         omega_gal_rad_per_myr=local_frame.angular_rate_rad_per_myr(),
+        camera_keyframes=[kf.model_dump() for kf in spec.camera.keyframes],
+        camera_settings={
+            "dist_interp": spec.camera.dist_interp,
+            "sensor_fit": spec.camera.sensor_fit,
+            "fov_x_deg": spec.camera.fov_x_deg,
+            "lens_mm": float(cam_interp.rig.lens_mm),
+            "lens_mm_spec": float(spec.camera.lens_mm),
+            "motion_blur": bool(spec.camera.motion_blur),
+            "motion_blur_shutter": float(spec.camera.motion_blur_shutter),
+            "max_ang_vel_deg_s": float(spec.camera.max_ang_vel_deg_s),
+        },
     )
     manifest_path = write_frame_manifest(manifest, out_path / "frame_manifest.json")
     summary["frame_manifest_path"] = str(manifest_path)

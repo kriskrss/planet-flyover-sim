@@ -1,0 +1,707 @@
+# Earth's Magnetosphere in the May 2024 G5 Storm: Auroras Over Florida
+# F3-29, Planet Flyover week slate. Format 3, stage A plain sim.
+#
+# On 10-11 May 2024 at least seven coronal mass ejections from
+# active region AR3664 (NOAA AR 13664) drove the first G5
+# geomagnetic storm since the Halloween storms of October 2003.
+# Solar wind speed passed 800 km/s. The provisional Kyoto Dst
+# index reached -412 nT at about 02 UT on 11 May, the strongest
+# storm since March 1989 (-589 nT). Aurora was reported visible
+# as far south as Florida and Mexico, to about 26 degrees
+# magnetic latitude; the reconstructed equatorward boundary of
+# the visual auroral oval reached 29.8 degrees invariant
+# latitude. Visible far south is not the same as overhead there.
+# GPS-guided tractors drifted about 10 feet off their rows;
+# the power grid came through largely unscathed.
+#
+# The sim is a polar schematic, not loaded OVATION or POES data:
+# the oval is drawn schematically from the published extents
+# above. Earth sits at the centre as the north polar cap. Pale
+# dots trace a typical auroral oval near 67 degrees magnetic
+# latitude. Green dots trace the expanded oval edge near
+# 29.8 degrees invariant latitude. The gold dot marks the
+# low-latitude visibility reports near 26 degrees magnetic
+# latitude, outside the oval edge, because aurora high in the
+# sky can be seen from well equatorward of the oval itself.
+#
+# Display mapping (declared): radius from the pole is
+# proportional to colatitude, phys units = colatitude / 20,
+# drawn at 2.0 scene units per phys unit. Normal oval colatitude
+# 23 degrees (a = 1.15), expanded edge colatitude 60.2 degrees
+# (a = 3.01), visibility marker colatitude 64 degrees
+# (a = 3.20). The ovals are drawn as circles; the real oval is
+# offset toward midnight and uneven. Dots are chart markers
+# tracing the boundaries, not particles, and their slow motion
+# carries no data. Every printed number is the sourced value.
+schema_version: 2
+slug: g5-storm-auroras
+template: composable
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "How far south can an aurora reach"
+    - "when the solar wind hits 800 km/s?"
+  color: "#FFD166"
+
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+    - { t_sec: 0.0, rate_yr_per_sec: 0.004, label: "MAY 2024 G5 STORM" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.004, label: "MAY 2024 G5 STORM" }
+
+actors:
+  - id: oval
+    kind: kepler_bodies
+    trails: false
+    bodies:
+      - name: Earth pole
+        semi_major_au: 1.0e-12
+        eccentricity: 0.0
+        period_yr: 1.0
+        m0_deg: 0.0
+        radius_units: 0.55
+        color_hex: "#6FA8DC"
+      - name: normal oval 1
+        semi_major_au: 1.15
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 0.0
+        radius_units: 0.07
+        color_hex: "#9DB8D9"
+      - name: normal oval 2
+        semi_major_au: 1.15
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 15.0
+        radius_units: 0.07
+        color_hex: "#9DB8D9"
+      - name: normal oval 3
+        semi_major_au: 1.15
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 30.0
+        radius_units: 0.07
+        color_hex: "#9DB8D9"
+      - name: normal oval 4
+        semi_major_au: 1.15
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 45.0
+        radius_units: 0.07
+        color_hex: "#9DB8D9"
+      - name: normal oval 5
+        semi_major_au: 1.15
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 60.0
+        radius_units: 0.07
+        color_hex: "#9DB8D9"
+      - name: normal oval 6
+        semi_major_au: 1.15
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 75.0
+        radius_units: 0.07
+        color_hex: "#9DB8D9"
+      - name: normal oval 7
+        semi_major_au: 1.15
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 90.0
+        radius_units: 0.07
+        color_hex: "#9DB8D9"
+      - name: normal oval 8
+        semi_major_au: 1.15
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 105.0
+        radius_units: 0.07
+        color_hex: "#9DB8D9"
+      - name: normal oval 9
+        semi_major_au: 1.15
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 120.0
+        radius_units: 0.07
+        color_hex: "#9DB8D9"
+      - name: normal oval 10
+        semi_major_au: 1.15
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 135.0
+        radius_units: 0.07
+        color_hex: "#9DB8D9"
+      - name: normal oval 11
+        semi_major_au: 1.15
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 150.0
+        radius_units: 0.07
+        color_hex: "#9DB8D9"
+      - name: normal oval 12
+        semi_major_au: 1.15
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 165.0
+        radius_units: 0.07
+        color_hex: "#9DB8D9"
+      - name: normal oval 13
+        semi_major_au: 1.15
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 180.0
+        radius_units: 0.07
+        color_hex: "#9DB8D9"
+      - name: normal oval 14
+        semi_major_au: 1.15
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 195.0
+        radius_units: 0.07
+        color_hex: "#9DB8D9"
+      - name: normal oval 15
+        semi_major_au: 1.15
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 210.0
+        radius_units: 0.07
+        color_hex: "#9DB8D9"
+      - name: normal oval 16
+        semi_major_au: 1.15
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 225.0
+        radius_units: 0.07
+        color_hex: "#9DB8D9"
+      - name: normal oval 17
+        semi_major_au: 1.15
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 240.0
+        radius_units: 0.07
+        color_hex: "#9DB8D9"
+      - name: normal oval 18
+        semi_major_au: 1.15
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 255.0
+        radius_units: 0.07
+        color_hex: "#9DB8D9"
+      - name: normal oval 19
+        semi_major_au: 1.15
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 270.0
+        radius_units: 0.07
+        color_hex: "#9DB8D9"
+      - name: normal oval 20
+        semi_major_au: 1.15
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 285.0
+        radius_units: 0.07
+        color_hex: "#9DB8D9"
+      - name: normal oval 21
+        semi_major_au: 1.15
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 300.0
+        radius_units: 0.07
+        color_hex: "#9DB8D9"
+      - name: normal oval 22
+        semi_major_au: 1.15
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 315.0
+        radius_units: 0.07
+        color_hex: "#9DB8D9"
+      - name: normal oval 23
+        semi_major_au: 1.15
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 330.0
+        radius_units: 0.07
+        color_hex: "#9DB8D9"
+      - name: normal oval 24
+        semi_major_au: 1.15
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 345.0
+        radius_units: 0.07
+        color_hex: "#9DB8D9"
+      - name: expanded oval 1
+        semi_major_au: 3.01
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 3.0
+        radius_units: 0.09
+        color_hex: "#4ADE80"
+      - name: expanded oval 2
+        semi_major_au: 3.01
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 10.5
+        radius_units: 0.09
+        color_hex: "#4ADE80"
+      - name: expanded oval 3
+        semi_major_au: 3.01
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 18.0
+        radius_units: 0.09
+        color_hex: "#4ADE80"
+      - name: expanded oval 4
+        semi_major_au: 3.01
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 25.5
+        radius_units: 0.09
+        color_hex: "#4ADE80"
+      - name: expanded oval 5
+        semi_major_au: 3.01
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 33.0
+        radius_units: 0.09
+        color_hex: "#4ADE80"
+      - name: expanded oval 6
+        semi_major_au: 3.01
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 40.5
+        radius_units: 0.09
+        color_hex: "#4ADE80"
+      - name: expanded oval 7
+        semi_major_au: 3.01
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 48.0
+        radius_units: 0.09
+        color_hex: "#4ADE80"
+      - name: expanded oval 8
+        semi_major_au: 3.01
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 55.5
+        radius_units: 0.09
+        color_hex: "#4ADE80"
+      - name: expanded oval 9
+        semi_major_au: 3.01
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 63.0
+        radius_units: 0.09
+        color_hex: "#4ADE80"
+      - name: expanded oval 10
+        semi_major_au: 3.01
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 70.5
+        radius_units: 0.09
+        color_hex: "#4ADE80"
+      - name: expanded oval 11
+        semi_major_au: 3.01
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 78.0
+        radius_units: 0.09
+        color_hex: "#4ADE80"
+      - name: expanded oval 12
+        semi_major_au: 3.01
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 85.5
+        radius_units: 0.09
+        color_hex: "#4ADE80"
+      - name: expanded oval 13
+        semi_major_au: 3.01
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 93.0
+        radius_units: 0.09
+        color_hex: "#4ADE80"
+      - name: expanded oval 14
+        semi_major_au: 3.01
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 100.5
+        radius_units: 0.09
+        color_hex: "#4ADE80"
+      - name: expanded oval 15
+        semi_major_au: 3.01
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 108.0
+        radius_units: 0.09
+        color_hex: "#4ADE80"
+      - name: expanded oval 16
+        semi_major_au: 3.01
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 115.5
+        radius_units: 0.09
+        color_hex: "#4ADE80"
+      - name: expanded oval 17
+        semi_major_au: 3.01
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 123.0
+        radius_units: 0.09
+        color_hex: "#4ADE80"
+      - name: expanded oval 18
+        semi_major_au: 3.01
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 130.5
+        radius_units: 0.09
+        color_hex: "#4ADE80"
+      - name: expanded oval 19
+        semi_major_au: 3.01
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 138.0
+        radius_units: 0.09
+        color_hex: "#4ADE80"
+      - name: expanded oval 20
+        semi_major_au: 3.01
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 145.5
+        radius_units: 0.09
+        color_hex: "#4ADE80"
+      - name: expanded oval 21
+        semi_major_au: 3.01
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 153.0
+        radius_units: 0.09
+        color_hex: "#4ADE80"
+      - name: expanded oval 22
+        semi_major_au: 3.01
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 160.5
+        radius_units: 0.09
+        color_hex: "#4ADE80"
+      - name: expanded oval 23
+        semi_major_au: 3.01
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 168.0
+        radius_units: 0.09
+        color_hex: "#4ADE80"
+      - name: expanded oval 24
+        semi_major_au: 3.01
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 175.5
+        radius_units: 0.09
+        color_hex: "#4ADE80"
+      - name: expanded oval 25
+        semi_major_au: 3.01
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 183.0
+        radius_units: 0.09
+        color_hex: "#4ADE80"
+      - name: expanded oval 26
+        semi_major_au: 3.01
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 190.5
+        radius_units: 0.09
+        color_hex: "#4ADE80"
+      - name: expanded oval 27
+        semi_major_au: 3.01
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 198.0
+        radius_units: 0.09
+        color_hex: "#4ADE80"
+      - name: expanded oval 28
+        semi_major_au: 3.01
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 205.5
+        radius_units: 0.09
+        color_hex: "#4ADE80"
+      - name: expanded oval 29
+        semi_major_au: 3.01
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 213.0
+        radius_units: 0.09
+        color_hex: "#4ADE80"
+      - name: expanded oval 30
+        semi_major_au: 3.01
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 220.5
+        radius_units: 0.09
+        color_hex: "#4ADE80"
+      - name: expanded oval 31
+        semi_major_au: 3.01
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 228.0
+        radius_units: 0.09
+        color_hex: "#4ADE80"
+      - name: expanded oval 32
+        semi_major_au: 3.01
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 235.5
+        radius_units: 0.09
+        color_hex: "#4ADE80"
+      - name: expanded oval 33
+        semi_major_au: 3.01
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 243.0
+        radius_units: 0.09
+        color_hex: "#4ADE80"
+      - name: expanded oval 34
+        semi_major_au: 3.01
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 250.5
+        radius_units: 0.09
+        color_hex: "#4ADE80"
+      - name: expanded oval 35
+        semi_major_au: 3.01
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 258.0
+        radius_units: 0.09
+        color_hex: "#4ADE80"
+      - name: expanded oval 36
+        semi_major_au: 3.01
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 265.5
+        radius_units: 0.09
+        color_hex: "#4ADE80"
+      - name: expanded oval 37
+        semi_major_au: 3.01
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 273.0
+        radius_units: 0.09
+        color_hex: "#4ADE80"
+      - name: expanded oval 38
+        semi_major_au: 3.01
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 280.5
+        radius_units: 0.09
+        color_hex: "#4ADE80"
+      - name: expanded oval 39
+        semi_major_au: 3.01
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 288.0
+        radius_units: 0.09
+        color_hex: "#4ADE80"
+      - name: expanded oval 40
+        semi_major_au: 3.01
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 295.5
+        radius_units: 0.09
+        color_hex: "#4ADE80"
+      - name: expanded oval 41
+        semi_major_au: 3.01
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 303.0
+        radius_units: 0.09
+        color_hex: "#4ADE80"
+      - name: expanded oval 42
+        semi_major_au: 3.01
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 310.5
+        radius_units: 0.09
+        color_hex: "#4ADE80"
+      - name: expanded oval 43
+        semi_major_au: 3.01
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 318.0
+        radius_units: 0.09
+        color_hex: "#4ADE80"
+      - name: expanded oval 44
+        semi_major_au: 3.01
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 325.5
+        radius_units: 0.09
+        color_hex: "#4ADE80"
+      - name: expanded oval 45
+        semi_major_au: 3.01
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 333.0
+        radius_units: 0.09
+        color_hex: "#4ADE80"
+      - name: expanded oval 46
+        semi_major_au: 3.01
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 340.5
+        radius_units: 0.09
+        color_hex: "#4ADE80"
+      - name: expanded oval 47
+        semi_major_au: 3.01
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 348.0
+        radius_units: 0.09
+        color_hex: "#4ADE80"
+      - name: expanded oval 48
+        semi_major_au: 3.01
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 355.5
+        radius_units: 0.09
+        color_hex: "#4ADE80"
+      - name: Florida visibility
+        semi_major_au: 3.20
+        eccentricity: 0.0
+        period_yr: 0.6
+        orbit_ring: false
+        m0_deg: 250.0
+        radius_units: 0.16
+        color_hex: "#FFD166"
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 2.0
+
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0, dist: 26.0, elev_deg: 66.0, azim_deg: -80.0, target: origin, screen_uv: [0.5, 0.47] }
+    - { t_sec: 15.0, dist: 24.0, elev_deg: 66.0, azim_deg: -90.0, target: origin, screen_uv: [0.5, 0.47] }
+    - { t_sec: 30.0, dist: 22.0, elev_deg: 66.0, azim_deg: -100.0, target: origin, screen_uv: [0.5, 0.47] }
+
+hud:
+  mode: "none"
+  cards:
+    - id: g5
+      preset: table
+      anchor: top_center
+      header: "FIRST G5 SINCE 2003"
+      rows:
+        - { label: "Storm, 10-11 May 2024", value: "G5 extreme" }
+        - { label: "CMEs from AR3664", value: "at least 7" }
+      notes: ["Solar wind past 800 km/s.", "Dst reached -412 nT."]
+      t_start_sec: 0.0
+      t_end_sec: 10.0
+    - id: florida
+      preset: table
+      anchor: top_center
+      header: "AURORA OVER FLORIDA"
+      rows:
+        - { label: "Seen to, magnetic lat.", value: "about 26 deg" }
+        - { label: "Oval edge, invariant lat.", value: "29.8 deg" }
+      notes: ["Seen far south is not", "the same as overhead there."]
+      t_start_sec: 10.0
+      t_end_sec: 21.0
+    - id: impacts
+      preset: table
+      anchor: top_center
+      header: "GPS DRIFTED, GRID HELD"
+      rows:
+        - { label: "Tractors off their rows", value: "about 10 feet" }
+        - { label: "Strongest storm since", value: "March 1989" }
+      notes: ["1989 reached -589 nT.", "This grid largely held."]
+      t_start_sec: 21.0
+      t_end_sec: 30.0
+
+look:
+  surface_style: schematic_matte
+
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 60
+  pulse_tick: true
+

@@ -1,0 +1,103 @@
+# Deeper Well, Lighter Step: Uranus Against Earth - Earth and Uranus
+# compared by gravity well depth and surface pull, computed in the
+# bake (sim_core/well_comparison.py) from the published radii and
+# masses declared below. Well depth follows escape speed under the
+# well ladder scale (the log map on surface potential in
+# sim_core/rogue_well_math.py): Earth (11.19 km/s) sits at 2.27
+# units and Uranus (21.29 km/s) deeper at 3.18 units, yet Uranus's
+# 1-bar surface pull is 8.87 m/s2 against Earth's 9.82 m/s2,
+# because its radius is four times wider. The bodies are drawn at
+# true relative sizes under one shared factor
+# (display_units_per_km), Earth's drawn radius 0.90 units,
+# Uranus's 3.61 units. Bright tangent lines mark the slope of
+# each funnel wall at the body's 1-bar surface: Earth's wall
+# pitches 32.9 degrees there, Uranus's 12.7 degrees.
+slug: uranus-against-earth
+template: well_comparison
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "How can Uranus dig a deeper well"
+    - "yet pull less hard on your feet?"
+  color: "#FFD27A"
+
+# No simulated time passes: the film is one fixed comparison with a
+# moving camera. The readout states that plainly on every frame.
+epoch:
+  start_yr: 0.0
+  clock_schedule:
+    - { t_sec: 0.0,  rate_yr_per_sec: 0.0001, label: "ONE FIXED COMPARISON" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.0001, label: "ONE FIXED COMPARISON" }
+
+subjects:
+  sun_galactic:
+    r0_kpc: 8.2
+    v_circ_kms: 230.0
+    z_amp_pc: 68.0
+    z_period_myr: 64.0
+  tracked_stars: []
+  planets: []
+  background_stars_mag_limit: 6.5
+  well_comparison:
+    bodies:
+      - name: "Earth"
+        radius_km: 6371.0
+        mass_kg: 5.9724e24
+        x_units: -7.5
+        texture: "Earth"
+        reference: true
+      - name: "Uranus"
+        radius_km: 25559.0
+        mass_kg: 8.681e25
+        x_units: 7.5
+        texture: "Uranus"
+    well_measure: "ladder_depth"
+    display_units_per_km: 0.000141263
+    funnel_eps_factor: 1.5
+    funnel_rim_units: 6.0
+    slope_line_start_sec: 12.0
+    slope_line_end_sec: 18.0
+    slope_half_len_units: 2.5
+    values_source: "NASA Planetary Fact Sheet (Earth and Uranus)"
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 1.0
+  trail_thickness_units: 0.03
+
+# One continuous shot: high and wide over the two wells, then
+# dropping low over the sheet while the tangent slope lines draw
+# in. The distance holds at 44 units so Uranus's slope line, which
+# runs out to 14.05 units from the row centre, stays inside the
+# frame at every elevation. The closing elevation is 25 degrees:
+# below about 24 degrees Uranus's slope line sinks behind its own
+# funnel rim (its surface point sits 2.64 units deep, and the
+# sight line from a lower camera passes under the rim), so the
+# camera stops where both lines stay visible.
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0,  dist: 44.0, elev_deg: 32.0, azim_deg: -90.0, target: row }
+    - { t_sec: 10.0, dist: 44.0, elev_deg: 29.0, azim_deg: -90.0, target: row }
+    - { t_sec: 20.0, dist: 44.0, elev_deg: 26.0, azim_deg: -89.0, target: row }
+    - { t_sec: 30.0, dist: 44.0, elev_deg: 25.0, azim_deg: -88.0, target: row }
+
+sheet:
+  palette: matte_grey
+  grid_lines: true
+
+hud:
+  star_label_mode: right_column_docked
+  max_visible_labels: 2
+  distance_unit: AU
+  distance_decimals: 2
+
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 72
+  pulse_tick: true

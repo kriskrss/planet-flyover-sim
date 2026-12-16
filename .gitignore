@@ -12,3 +12,9 @@ data/legacy/
 data/textures/
 data/soundfonts/
 data/fonts/
+
+# Large local data and rendered masters (sources in data/SOURCES.md, masters in Drive)
+data/de440s.bsp
+data/stars_6d_cache.npz
+films/**/*.mp4
+films/*/out-v1/

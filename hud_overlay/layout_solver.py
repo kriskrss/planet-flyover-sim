@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Mapping, Sequence
 
 from hud_overlay.draw_hud import (
     format_distance,
@@ -24,6 +25,9 @@ from hud_overlay.safe_zones import (
     max_right_x_for_band,
 )
 
+if TYPE_CHECKING:
+    from hud_overlay.cards import ResolvedCard
+
 
 @dataclass(frozen=True)
 class AnchorInput:
@@ -36,6 +40,7 @@ class AnchorInput:
     in_frame: bool
     value_text: str
     priority: float = 0.0
+    r_px: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -63,6 +68,7 @@ class FrameLayout:
     hook_box: BBox
     clock_box: BBox
     labels: list[SolvedLabel] = field(default_factory=list)
+    cards: list[ResolvedCard] = field(default_factory=list)
 
 
 def _isotonic_space_1d(
@@ -124,23 +130,135 @@ def _isotonic_space_1d(
     return [z_sol[i] + offsets[i] for i in range(n)]
 
 
+def _segments_intersect(
+    p1: tuple[float, float],
+    p2: tuple[float, float],
+    q1: tuple[float, float],
+    q2: tuple[float, float],
+) -> bool:
+    """Return True if open line segments p1-p2 and q1-q2 cross properly."""
+    def _orient(a: tuple[float, float], b: tuple[float, float], c: tuple[float, float]) -> float:
+        return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+
+    o1 = _orient(p1, p2, q1)
+    o2 = _orient(p1, p2, q2)
+    o3 = _orient(q1, q2, p1)
+    o4 = _orient(q1, q2, p2)
+    return (o1 * o2 < -1e-6) and (o3 * o4 < -1e-6)
+
+
+def _count_leader_crossings(
+    anchors: Sequence[AnchorInput],
+    boxes: Sequence[BBox],
+) -> int:
+    segs: list[tuple[tuple[float, float], tuple[float, float]]] = []
+    for a, b in zip(anchors, boxes):
+        elbow, attach = _right_column_elbow(a.u, a.v, b)
+        segs.append(((a.u, a.v), elbow))
+        segs.append((elbow, attach))
+    crossings = 0
+    for i in range(len(anchors)):
+        for j in range(i + 1, len(anchors)):
+            for s1 in (segs[2 * i], segs[2 * i + 1]):
+                for s2 in (segs[2 * j], segs[2 * j + 1]):
+                    if _segments_intersect(s1[0], s1[1], s2[0], s2[1]):
+                        crossings += 1
+    return crossings
+
+
+def _uncross_docked_2opt(
+    ord_anchors: Sequence[AnchorInput],
+    ord_sizes: Sequence[tuple[float, float]],
+    solved_y: list[float],
+    right_col_x1: float,
+    width: int,
+    height: int,
+    prev: Mapping[str, tuple[float, float]],
+    max_slew_px: float,
+    min_gap_px: float,
+    y_min: float,
+    y_max: float,
+) -> tuple[list[AnchorInput], list[tuple[float, float]], list[float]]:
+    """Run bounded 2-opt pairwise swaps on docked slots to eliminate leader-line crossings."""
+    n = len(ord_anchors)
+    if n < 2:
+        return list(ord_anchors), list(ord_sizes), list(solved_y)
+
+    anchors_cur = list(ord_anchors)
+    sizes_cur = list(ord_sizes)
+    ys_cur = list(solved_y)
+
+    def _make_boxes(szs: Sequence[tuple[float, float]], ys: Sequence[float]) -> list[BBox]:
+        out: list[BBox] = []
+        for (bw, bh), cy in zip(szs, ys):
+            x1 = min(right_col_x1, max_right_x_for_band(cy - bh * 0.5, cy + bh * 0.5, width, height))
+            out.append(BBox(x1 - bw, cy - bh * 0.5, x1, cy + bh * 0.5, kind="label"))
+        return out
+
+    best_cross = _count_leader_crossings(anchors_cur, _make_boxes(sizes_cur, ys_cur))
+    if best_cross == 0:
+        return anchors_cur, sizes_cur, ys_cur
+
+    for _ in range(n * 2):
+        improved = False
+        for i in range(n):
+            for j in range(i + 1, n):
+                # Respect slew limit if both labels were already visible on previous frame.
+                yi, yj = ys_cur[i], ys_cur[j]
+                if anchors_cur[i].name in prev and abs(yj - prev[anchors_cur[i].name][1]) > max_slew_px:
+                    continue
+                if anchors_cur[j].name in prev and abs(yi - prev[anchors_cur[j].name][1]) > max_slew_px:
+                    continue
+                cand_a = list(anchors_cur)
+                cand_s = list(sizes_cur)
+                cand_a[i], cand_a[j] = cand_a[j], cand_a[i]
+                cand_s[i], cand_s[j] = cand_s[j], cand_s[i]
+                cand_ys = _isotonic_space_1d(
+                    ys_cur,
+                    [s[1] for s in cand_s],
+                    min_gap=min_gap_px,
+                    y_min=y_min,
+                    y_max=y_max,
+                )
+                c = _count_leader_crossings(cand_a, _make_boxes(cand_s, cand_ys))
+                if c < best_cross:
+                    anchors_cur, sizes_cur, ys_cur = cand_a, cand_s, cand_ys
+                    best_cross = c
+                    improved = True
+                    break
+            if improved or best_cross == 0:
+                break
+        if not improved or best_cross == 0:
+            break
+    return anchors_cur, sizes_cur, ys_cur
+
+
 def _right_column_elbow(
     anchor_u: float,
     anchor_v: float,
     box: BBox,
+    r_px: float = 0.0,
 ) -> tuple[tuple[float, float], tuple[float, float]]:
     """Compute a clean two-segment leader line from (anchor_u, anchor_v) to box left edge."""
     attach = (box.x0 - 4.0, (box.y0 + box.y1) * 0.5)
-    dx = attach[0] - anchor_u
-    dy = attach[1] - anchor_v
+    start_u, start_v = anchor_u, anchor_v
+    if r_px > 4.0:
+        du = attach[0] - anchor_u
+        dv = attach[1] - anchor_v
+        dist = math.hypot(du, dv)
+        if dist > r_px + 6.0:
+            start_u = anchor_u + (du / dist) * (r_px + 3.0)
+            start_v = anchor_v + (dv / dist) * (r_px + 3.0)
+    dx = attach[0] - start_u
+    dy = attach[1] - start_v
     if dx >= 24.0:
-        elbow_x = anchor_u + min(abs(dy) * 0.75 + 14.0, dx * 0.55)
+        elbow_x = start_u + min(abs(dy) * 0.75 + 14.0, dx * 0.55)
     elif dx >= 0.0:
-        elbow_x = anchor_u + dx * 0.5
+        elbow_x = start_u + dx * 0.5
     else:
         # Anchor lies to the right of the docked box; attach at right edge if safer.
         attach = (box.x1 + 4.0, (box.y0 + box.y1) * 0.5)
-        elbow_x = anchor_u + (attach[0] - anchor_u) * 0.5
+        elbow_x = start_u + (attach[0] - start_u) * 0.5
     return (elbow_x, attach[1]), attach
 
 
@@ -320,6 +438,7 @@ class HudLayoutSolver:
         width: int = 1080,
         height: int = 1920,
         fonts_dir: Path | str | None = None,
+        fade_frames: int = 10,
     ) -> None:
         if mode not in ("right_column_docked", "radial_callout"):
             raise ValueError(f"Unsupported star_label_mode '{mode}'")
@@ -331,6 +450,7 @@ class HudLayoutSolver:
         self.width = int(width)
         self.height = int(height)
         self.fonts_dir = fonts_dir
+        self.fade_frames = max(1, int(fade_frames))
 
     def _select_visible_anchors(
         self,
@@ -365,11 +485,14 @@ class HudLayoutSolver:
         rate_label: str,
         prev_centers: Mapping[str, tuple[float, float]] | None = None,
         clock_text_override: str | None = None,
+        cards: Sequence[ResolvedCard] | None = None,
     ) -> FrameLayout:
-        """Solve non-overlapping HUD layout for one frame given optional previous centers."""
+        """Solve non-overlapping HUD layout for one frame given optional previous centers and cards."""
         prev = prev_centers or {}
         sx = float(self.width) / 1080.0
         sy = float(self.height) / 1920.0
+        active_cards = [c for c in (cards or ()) if float(c.alpha) > 0.004]
+        card_boxes = [c.box for c in active_cards]
 
         hook_box = clamp_box_to_safe_zone(
             measure_hook_box(hook_lines, width=self.width, height=self.height, fonts_dir=self.fonts_dir),
@@ -395,20 +518,51 @@ class HudLayoutSolver:
 
         selected = self._select_visible_anchors(anchors, set(prev.keys()))
         if not selected:
-            return FrameLayout(frame=frame, t_sec=t_sec, t_yr=t_yr, hook_box=hook_box, clock_box=clock_box)
+            return FrameLayout(
+                frame=frame,
+                t_sec=t_sec,
+                t_yr=t_yr,
+                hook_box=hook_box,
+                clock_box=clock_box,
+                cards=list(active_cards),
+            )
 
         sizes = [
             measure_label_size(a.name, a.value_text, scale=sy, fonts_dir=self.fonts_dir)
             for a in selected
         ]
+        # 3D hero-disc repulsion obstacles for planets, rings, or black-hole horizons.
+        disc_obstacles = [
+            BBox(
+                x0=a.u - (a.r_px + 8.0),
+                y0=a.v - (a.r_px + 8.0),
+                x1=a.u + (a.r_px + 8.0),
+                y1=a.v + (a.r_px + 8.0),
+                kind="hero_disc",
+                label_id=f"disc_{a.name}",
+            )
+            for a in anchors
+            if a.z_cam > 0.0 and a.r_px > 4.0
+        ]
 
         if self.mode == "right_column_docked":
             # Uniformly dock right edge inside lower-right safe zone (x <= 890 at 1080p).
             right_col_x1 = (RIGHT_X_LOWER - 8.0) * sx
+            max_lbl_w = max((s[0] for s in sizes), default=120.0)
+            col_x0 = right_col_x1 - max_lbl_w
+
+            # Card avoidance is per label box, never a whole-column band snap
+            # (Fix 9): the old band restriction teleported every label when a
+            # card edge crossed col_x0, even when the label boxes sat clear
+            # of the card (polaris-not-always Frame 245: 287.79 px jump).
+            # Individual boxes are shifted in the placement loop below, and
+            # any vertical displacement is slew-limited after spacing.
+            eff_y_min, eff_y_max = y_min, y_max
+
             desired_y: list[float] = []
             for idx, a in enumerate(selected):
                 h = sizes[idx][1]
-                raw_y = max(y_min + h * 0.5, min(y_max - h * 0.5, a.v))
+                raw_y = max(eff_y_min + h * 0.5, min(eff_y_max - h * 0.5, a.v))
                 if a.name in prev:
                     py = prev[a.name][1]
                     blended = py + self.smooth_alpha * (raw_y - py)
@@ -432,8 +586,8 @@ class HudLayoutSolver:
                 ord_desired,
                 ord_heights,
                 min_gap=self.min_gap_px,
-                y_min=y_min,
-                y_max=y_max,
+                y_min=eff_y_min,
+                y_max=eff_y_max,
             )
 
             # Enforce slew-rate bound for labels present on the previous frame via alternating projection.
@@ -453,9 +607,39 @@ class HudLayoutSolver:
                     solved_y,
                     ord_heights,
                     min_gap=self.min_gap_px,
-                    y_min=y_min,
-                    y_max=y_max,
+                    y_min=eff_y_min,
+                    y_max=eff_y_max,
                 )
+            # The slew clamp is applied last (Fix 9): re-running the spacing
+            # solve after clamping used to override the 15 px bound.
+            for idx, a in enumerate(ord_anchors):
+                if a.name in prev:
+                    py = prev[a.name][1]
+                    solved_y[idx] = py + max(
+                        -self.max_slew_px, min(self.max_slew_px, solved_y[idx] - py)
+                    )
+
+            ord_anchors, ord_sizes, solved_y = _uncross_docked_2opt(
+                ord_anchors=ord_anchors,
+                ord_sizes=ord_sizes,
+                solved_y=solved_y,
+                right_col_x1=right_col_x1,
+                width=self.width,
+                height=self.height,
+                prev=prev,
+                max_slew_px=self.max_slew_px,
+                min_gap_px=self.min_gap_px,
+                y_min=eff_y_min,
+                y_max=eff_y_max,
+            )
+            # Final slew clamp after uncrossing as well (Fix 9): nothing after
+            # this point may move a continuing label more than max_slew_px.
+            for idx, a in enumerate(ord_anchors):
+                if a.name in prev:
+                    py = prev[a.name][1]
+                    solved_y[idx] = py + max(
+                        -self.max_slew_px, min(self.max_slew_px, solved_y[idx] - py)
+                    )
 
             labels: list[SolvedLabel] = []
             for idx, a in enumerate(ord_anchors):
@@ -474,7 +658,107 @@ class HudLayoutSolver:
                     width=self.width,
                     height=self.height,
                 )
-                elbow, attach = _right_column_elbow(a.u, a.v, box)
+                # Neighbour fit (Fix 11): an avoidance move must fit
+                # between the previous placed label and the next slot's
+                # spaced box, or it pushes this label into a neighbour
+                # and fails Gate B2. The isotonic spacing already left
+                # min_gap between slots; a move that cannot fit is
+                # skipped, so the label covers the obstacle instead of
+                # overlapping its neighbour (covering a small hero disc
+                # is not a gate failure; overlapping a label is).
+                def _neighbour_fits(y0: float) -> bool:
+                    lo = labels[-1].box.y1 + self.min_gap_px if labels else eff_y_min
+                    if idx + 1 < len(ord_anchors):
+                        hi = (
+                            solved_y[idx + 1]
+                            - ord_sizes[idx + 1][1] * 0.5
+                            - self.min_gap_px
+                            - bh
+                        )
+                    else:
+                        hi = eff_y_max - bh
+                    return lo <= y0 <= hi
+
+                def _avoid_y(y0_down: float, y0_up: float, cur_y0: float) -> float | None:
+                    """Pick the nearer clear side of an obstacle that fits between neighbours.
+
+                    Each candidate is slew-limited against the previous
+                    frame and clamped to the label band first. Returns
+                    None when neither side fits.
+                    """
+                    for y0 in sorted((y0_down, y0_up), key=lambda y: abs(y - cur_y0)):
+                        if a.name in prev:
+                            prev_cy = prev[a.name][1]
+                            cand_cy = y0 + bh * 0.5
+                            y0 = (
+                                prev_cy
+                                + max(-self.max_slew_px, min(self.max_slew_px, cand_cy - prev_cy))
+                                - bh * 0.5
+                            )
+                        y0 = max(eff_y_min, min(eff_y_max - bh, y0))
+                        if _neighbour_fits(y0):
+                            return y0
+                    return None
+
+                # Shift box horizontally if a card overlaps this specific row:
+                # try shifting right into the upper safe band first (for
+                # left-docked cards like precession_card), then left of cb.x0.
+                for cb in card_boxes:
+                    if box.intersects(cb, margin=self.min_gap_px):
+                        nx0 = cb.x1 + self.min_gap_px
+                        max_right = max_right_x_for_band(
+                            box.y0, box.y1, self.width, self.height
+                        )
+                        if nx0 + bw <= max_right:
+                            box = BBox(nx0, box.y0, nx0 + bw, box.y1, kind="label", label_id=a.name)
+                        elif cb.x0 - self.min_gap_px - bw >= LEFT_X * sx:
+                            nx1 = cb.x0 - self.min_gap_px
+                            box = BBox(nx1 - bw, box.y0, nx1, box.y1, kind="label", label_id=a.name)
+                # Per-box vertical fallback (Fix 9): if the box still intersects
+                # a card (no horizontal room), move it to the nearer clear side
+                # of that card that fits within [eff_y_min, eff_y_max - bh],
+                # slew-limited against the previous frame so the avoidance
+                # itself can never teleport the label. Fix 11: the move must
+                # also fit between the neighbouring labels; if neither side
+                # fits, the label keeps its spaced position.
+                for cb in card_boxes:
+                    if box.intersects(cb, margin=self.min_gap_px):
+                        y0_down = cb.y1 + self.min_gap_px
+                        y0_up = cb.y0 - self.min_gap_px - bh
+                        new_y0 = _avoid_y(y0_down, y0_up, box.y0)
+                        if new_y0 is None:
+                            continue
+                        nx1 = min(
+                            box.x1,
+                            max_right_x_for_band(
+                                new_y0, new_y0 + bh, self.width, self.height
+                            ),
+                        )
+                        box = BBox(nx1 - bw, new_y0, nx1, new_y0 + bh, kind="label", label_id=a.name)
+                # Hero-disc repulsion (Fix 10): disc_obstacles were built from
+                # anchor r_px but never applied in docked mode. Push the label
+                # to the nearer clear side of the disc that fits within
+                # [eff_y_min, eff_y_max - bh], slew-limited like the card
+                # fallback so the repulsion cannot teleport it either.
+                # Fix 11: the push must also fit between the neighbouring
+                # labels; if neither side fits, the label keeps its spaced
+                # position and covers the disc instead of overlapping a
+                # neighbouring label.
+                for ob in disc_obstacles:
+                    if box.intersects(ob, margin=self.min_gap_px):
+                        y0_down = ob.y1 + self.min_gap_px
+                        y0_up = ob.y0 - self.min_gap_px - bh
+                        new_y0 = _avoid_y(y0_down, y0_up, box.y0)
+                        if new_y0 is None:
+                            continue
+                        nx1 = min(
+                            box.x1,
+                            max_right_x_for_band(
+                                new_y0, new_y0 + bh, self.width, self.height
+                            ),
+                        )
+                        box = BBox(nx1 - bw, new_y0, nx1, new_y0 + bh, kind="label", label_id=a.name)
+                elbow, attach = _right_column_elbow(a.u, a.v, box, r_px=a.r_px)
                 labels.append(
                     SolvedLabel(
                         name=a.name,
@@ -494,9 +778,10 @@ class HudLayoutSolver:
                 hook_box=hook_box,
                 clock_box=clock_box,
                 labels=labels,
+                cards=list(active_cards),
             )
 
-        # Radial callout mode.
+        # Radial callout mode (push beyond 3D hero disc radius + avoid cards and hero discs).
         cx_scr, cy_scr = self.width * 0.5, self.height * 0.5
         raw_boxes: list[BBox] = []
         for idx, a in enumerate(selected):
@@ -504,7 +789,11 @@ class HudLayoutSolver:
             dx = a.u - cx_scr
             dy = a.v - cy_scr
             norm = max((dx * dx + dy * dy) ** 0.5, 1.0)
-            offset_dist = 70.0 * sx
+            offset_dist = (
+                max(70.0 * sx, a.r_px + max(bw, bh) * 0.5 + 16.0)
+                if a.r_px > 0.0
+                else 70.0 * sx
+            )
             target_cx = a.u + (dx / norm) * offset_dist
             target_cy = a.v + (dy / norm) * offset_dist
 
@@ -526,7 +815,7 @@ class HudLayoutSolver:
 
         resolved = _resolve_2d_collisions(
             raw_boxes,
-            reserved=[hook_box, clock_box],
+            reserved=[hook_box, clock_box] + card_boxes + disc_obstacles,
             min_gap=self.min_gap_px,
             width=self.width,
             height=self.height,
@@ -555,6 +844,7 @@ class HudLayoutSolver:
             hook_box=hook_box,
             clock_box=clock_box,
             labels=labels_rad,
+            cards=list(active_cards),
         )
 
     def solve_sequence(
@@ -565,8 +855,9 @@ class HudLayoutSolver:
         distance_unit: str = "ly",
         distance_decimals: int = 1,
         priority_map: Mapping[str, float] | None = None,
+        cards_per_frame: Sequence[Sequence[ResolvedCard]] | None = None,
     ) -> list[FrameLayout]:
-        """Solve temporally smoothed layouts across all frames of a film."""
+        """Solve temporally smoothed layouts across all frames with smooth cosine alpha fades."""
         layouts: list[FrameLayout] = []
         prev_centers: dict[str, tuple[float, float]] = {}
         prio = priority_map or {}
@@ -598,9 +889,11 @@ class HudLayoutSolver:
                         in_frame=bool(info["in_frame"]),
                         value_text=val_txt,
                         priority=float(info.get("priority", prio.get(name, 0.0))),
+                        r_px=float(info.get("r_px", 0.0)),
                     )
                 )
 
+            frame_cards = cards_per_frame[idx] if cards_per_frame is not None and idx < len(cards_per_frame) else None
             solved = self.solve_frame(
                 frame=frame_num,
                 t_sec=t_sec,
@@ -609,7 +902,69 @@ class HudLayoutSolver:
                 hook_lines=hook_lines,
                 rate_label=r_label,
                 prev_centers=prev_centers,
+                cards=frame_cards,
             )
             layouts.append(solved)
             prev_centers = {lbl.name: lbl.box.center for lbl in solved.labels}
+
+        # Apply smooth cosine fade-in / fade-out ramps on entering/exiting labels.
+        n_tot = len(layouts)
+        if n_tot > 1 and self.fade_frames > 1:
+            presence: dict[str, list[int]] = {}
+            for f_i, lay in enumerate(layouts):
+                for lbl in lay.labels:
+                    presence.setdefault(lbl.name, []).append(f_i)
+
+            spans_by_name: dict[str, list[tuple[int, int]]] = {}
+            for name, frames_list in presence.items():
+                spans: list[tuple[int, int]] = []
+                s = frames_list[0]
+                e = frames_list[0]
+                for f_i in frames_list[1:]:
+                    if f_i == e + 1:
+                        e = f_i
+                    else:
+                        spans.append((s, e))
+                        s = e = f_i
+                spans.append((s, e))
+                spans_by_name[name] = spans
+
+            k = float(self.fade_frames)
+            for f_i, lay in enumerate(layouts):
+                new_labels: list[SolvedLabel] = []
+                for lbl in lay.labels:
+                    alpha = 1.0
+                    for s, e in spans_by_name.get(lbl.name, ()):
+                        if s <= f_i <= e:
+                            if s > 0:
+                                age_in = float(f_i - s + 1)
+                                if age_in < k:
+                                    alpha = min(alpha, 0.5 * (1.0 - math.cos(math.pi * age_in / k)))
+                            if e < n_tot - 1:
+                                rem_out = float(e - f_i + 1)
+                                if rem_out < k:
+                                    alpha = min(alpha, 0.5 * (1.0 - math.cos(math.pi * rem_out / k)))
+                            break
+                    new_labels.append(
+                        SolvedLabel(
+                            name=lbl.name,
+                            anchor_u=lbl.anchor_u,
+                            anchor_v=lbl.anchor_v,
+                            text=lbl.text,
+                            value_text=lbl.value_text,
+                            box=lbl.box,
+                            elbow_xy=lbl.elbow_xy,
+                            attach_xy=lbl.attach_xy,
+                            alpha=round(max(0.0, min(1.0, alpha)), 4),
+                        )
+                    )
+                layouts[f_i] = FrameLayout(
+                    frame=lay.frame,
+                    t_sec=lay.t_sec,
+                    t_yr=lay.t_yr,
+                    hook_box=lay.hook_box,
+                    clock_box=lay.clock_box,
+                    labels=new_labels,
+                    cards=lay.cards,
+                )
         return layouts

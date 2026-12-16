@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Any, Literal, Union
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -82,14 +82,1594 @@ class CompactObjectSpec(BaseModel):
 class SheetSpec(BaseModel):
     """Gravity sheet display configuration (gravity_grid films only)."""
 
-    palette: Literal["matte_grey", "observatory_dark"] = "matte_grey"
+    palette: Literal["matte_grey", "observatory_dark", "neon"] = "matte_grey"
     grid_lines: bool = False
-    contour_lines: bool = False
+    contour_lines: bool = True
+    marker_rungs: list[str] = Field(default_factory=list)
+
+    @field_validator("marker_rungs", mode="before")
+    @classmethod
+    def split_marker_rungs(cls, v: Any) -> Any:
+        # Shipped specs write marker_rungs as one comma-separated string
+        # ("Moon, Earth, Jupiter"); accept that form as well as a YAML list.
+        if isinstance(v, str):
+            return [part.strip() for part in v.split(",") if part.strip()]
+        return v
     grid_res: int = Field(default=384, ge=128, le=640)
     half_extent_units: float = Field(default=95.0, gt=20.0)
     mass_exponent: float = Field(default=0.30, gt=0.05, le=1.0)
     sun_well_weight: float = Field(default=5.0, gt=0.1)
     bh_throat_depth: float = Field(default=14.0, gt=2.0)
+
+
+class LadderRungSpec(BaseModel):
+    """One fixed rung of a gravity well ladder (the-well-ladder film).
+
+    The rung never moves: x_units is its place along the row on the
+    sheet. Two declaration styles are supported:
+
+    - Played scale (the-well-ladder from Dec 3, 2026): radius_km is
+      the body's true radius (for a black hole, its Schwarzschild
+      radius) and kind marks black holes. The bake derives the
+      display radius and the well depth from the declared mass and
+      radius under one compressed mapping (a power map on radius, a
+      log map on escape velocity squared; black holes land on the
+      sheet's depth cap and grow by throat width), so the true values
+      stay on the rung while the drawn sizes and depths are scaled
+      for visibility. weight and radius stay unset; eps and r_cut
+      are declared only for non-black-hole rungs (for a black hole
+      the bake derives both from the display horizon radius).
+    - Declared display values (the original ladder): weight, eps and
+      r_cut are the declared display well values (centre depth is
+      weight / eps); radius is the display body radius.
+
+    mass_msun is the body's true mass, or None for a rung with no
+    single mass. body_hex is the matte material colour for rungs with
+    no texture in the kit. card_name / card_mass are the exact name
+    card lines for the comp pass (card_name defaults to the rung
+    name in capitals).
+    """
+
+    name: str = Field(min_length=1)
+    mass_msun: float | None = Field(default=None, gt=0.0)
+    x_units: float
+    weight: float | None = Field(default=None, gt=0.0)
+    eps: float | None = Field(default=None, gt=0.0)
+    r_cut: float = Field(gt=0.0)
+    radius: float | None = Field(default=None, gt=0.0)
+    radius_km: float | None = Field(default=None, gt=0.0)
+    kind: str = "body"
+    body_hex: str | None = None
+    card_name: str | None = None
+    card_mass: str | None = None
+
+    @field_validator("kind")
+    @classmethod
+    def check_kind(cls, v: str) -> str:
+        if v not in ("body", "black_hole"):
+            raise ValueError(f"Unknown ladder rung kind '{v}'")
+        return v
+
+    @field_validator("body_hex")
+    @classmethod
+    def check_body_hex(cls, v: str | None) -> str | None:
+        if v is not None and not _HEX_COLOR_RE.match(v):
+            raise ValueError(f"Invalid hex color '{v}'")
+        return v
+
+
+class KeplerOrbitSpec(BaseModel):
+    """One body on a published Kepler orbit around a central mass.
+
+    The elements are a published fit set (for S2: Gillessen et al.
+    2017 and the GRAVITY collaboration; for Halley's Comet: the NASA
+    JPL Small-Body Database). The bake propagates the body by solving
+    Kepler's equation with the published period and semi-major axis,
+    and takes speeds from the published central mass through the
+    vis-viva equation.
+
+    The optional fields declare the calendar-anchored variant used
+    by the Halley film. orbits is the minimum span the bake must
+    cover, in full orbits (two for S2, one for Halley).
+    start_epoch_yr is the calendar year, as a decimal, of the
+    apocenter the film opens on; when it is set, the bake writes
+    calendar clock text and passage dates. reference_ring_au draws
+    one faint reference circle at that distance from the focus.
+    sun_at_focus draws the Sun at the focus in place of the empty
+    focus marker. elements_source replaces the default S2 credit
+    line in the bake summary.
+    """
+
+    name: str = Field(min_length=1)
+    central_mass_msun: float = Field(gt=0.0)
+    period_yr: float = Field(gt=0.0)
+    semi_major_au: float = Field(gt=0.0)
+    eccentricity: float = Field(ge=0.0, lt=1.0)
+    orbits: float = Field(default=2.0, gt=0.0)
+    start_epoch_yr: float | None = None
+    reference_ring_au: float | None = Field(default=None, gt=0.0)
+    sun_at_focus: bool = False
+    elements_source: str | None = None
+
+
+class HyperbolicVisitorSpec(BaseModel):
+    """One interstellar visitor on a published hyperbolic orbit.
+
+    The elements are a published JPL Small-Body Database heliocentric
+    fit set. The bake propagates the visitor by solving the hyperbolic
+    Kepler equation with the published eccentricity and perihelion
+    distance around one solar mass, rotates the perifocal state into
+    the ecliptic frame with the published node, inclination and
+    argument of perihelion, and takes speeds from the vis-viva
+    equation. window_au is the heliocentric distance at which the
+    film's leg for this visitor starts and ends.
+    """
+
+    name: str = Field(min_length=1)
+    year: int = Field(ge=1900, le=2100)
+    eccentricity: float = Field(gt=1.0)
+    perihelion_au: float = Field(gt=0.0)
+    inclination_deg: float
+    node_deg: float
+    arg_peri_deg: float
+    window_au: float = Field(default=7.0, gt=0.0)
+
+
+class PoleStarSpec(BaseModel):
+    """One named star fixed at published J2000 equatorial coordinates.
+
+    The precession bake holds the star fixed and moves the north
+    celestial pole past it. ra_deg and dec_deg are the published
+    J2000 position, cited in the film SCRIPT.md.
+    """
+
+    name: str = Field(min_length=1)
+    ra_deg: float = Field(ge=0.0, lt=360.0)
+    dec_deg: float = Field(ge=-90.0, le=90.0)
+
+
+class HvsStarSpec(BaseModel):
+    """One hypervelocity star at its published present-day state.
+
+    The fields are the star's measured present-day observables from
+    its discovery paper (for S5-HVS1: Koposov et al. 2020, Table 1):
+    Gaia position and proper motions, the survey heliocentric radial
+    velocity, and the paper's published heliocentric distance. The
+    hypervelocity bake converts them to a galactocentric state with
+    astropy at the spec's r0_kpc and integrates that state in the
+    repo Milky Way potential. distance_note names which of the
+    paper's distance figures distance_kpc is, in plain words, and is
+    recorded in the bake summary next to the values.
+    """
+
+    name: str = Field(min_length=1)
+    ra_deg: float = Field(ge=0.0, lt=360.0)
+    dec_deg: float = Field(ge=-90.0, le=90.0)
+    pm_ra_cosdec_mas_yr: float
+    pm_dec_mas_yr: float
+    radial_velocity_kms: float
+    distance_kpc: float = Field(gt=0.0)
+    distance_note: str = Field(min_length=1)
+
+
+class TransitSystemSpec(BaseModel):
+    """One planet on a published circular orbit around a white dwarf.
+
+    The values are the discovery paper's published set (for
+    WD 1856+534: Vanderburg et al. 2020): the star's mass and
+    radius, the planet's radius, and the orbit's period and
+    semi-major axis. The bake propagates the orbit by solving
+    Kepler's equation with the published period and semi-major
+    axis, takes speeds from the published central mass through the
+    vis-viva equation, and measures the transit geometry (disc
+    coverage and crossing durations) from the propagated samples
+    and the two cited radii. planet_radius_units is the planet's
+    declared display radius in scene units; the bake derives the
+    star's display radius from it through the true radius ratio,
+    so the two discs keep their true size ratio on screen.
+    elements_source replaces the credit line in the bake summary.
+    """
+
+    star_name: str = Field(min_length=1)
+    planet_name: str = Field(min_length=1)
+    central_mass_msun: float = Field(gt=0.0)
+    period_days: float = Field(gt=0.0)
+    semi_major_au: float = Field(gt=0.0)
+    eccentricity: float = Field(default=0.0, ge=0.0, lt=1.0)
+    star_radius_rsun: float = Field(gt=0.0)
+    planet_radius_rearth: float = Field(gt=0.0)
+    orbits: float = Field(default=6.0, gt=0.0)
+    planet_radius_units: float = Field(default=0.60, gt=0.0)
+    elements_source: str | None = None
+
+
+class BlackHoleSwapSpec(BaseModel):
+    """The midpoint central-body swap (black_hole_swap films only).
+
+    swap_fraction is where in the simulated span the Sun is replaced
+    by a black hole of exactly the same mass. The swap is a label and
+    drawing change only: the bake integrates straight through it with
+    the same mass array. stats_planets names the planets whose before
+    and after orbit numbers the film reports in detail; the bake
+    measures all eight regardless. jump_window_days is the window
+    either side of the swap for the swap-jump test.
+    """
+
+    swap_fraction: float = Field(default=0.5, gt=0.0, lt=1.0)
+    stats_planets: list[str] = Field(
+        default_factory=lambda: ["Earth", "Mars", "Jupiter"]
+    )
+    jump_window_days: int = Field(default=90, ge=10, le=365)
+
+
+class SizeWeightBodySpec(BaseModel):
+    """One body in a size-and-weight comparison (size_weight films).
+
+    radius_km and mass_kg are the body's published values (NASA
+    planetary and satellite fact sheets and JPL values, named in
+    values_source on the parent block). x_units is the body's fixed
+    place along the row in scene units. texture names a kit planet
+    texture used as the body's surface (Mercury uses its own);
+    body_hex is the matte colour for a body with no texture in the
+    kit. reference marks the one body the width and mass ratios are
+    taken against.
+    """
+
+    name: str = Field(min_length=1)
+    radius_km: float = Field(gt=0.0)
+    mass_kg: float = Field(gt=0.0)
+    x_units: float
+    texture: str | None = None
+    body_hex: str | None = None
+    reference: bool = False
+
+    @field_validator("body_hex")
+    @classmethod
+    def check_body_hex(cls, v: str | None) -> str | None:
+        if v is not None and not _HEX_COLOR_RE.match(v):
+            raise ValueError(f"Invalid hex color '{v}'")
+        return v
+
+
+class SizeWeightSpec(BaseModel):
+    """Worlds compared by size, mass and gravity well depth.
+
+    The bake computes the mean density, surface gravity and escape
+    speed of each body from its declared radius and mass. Well depth
+    follows surface gravity under one stated mapping: the depth in
+    scene units is depth_units_per_ms2 times the surface gravity in
+    m/s^2. display_units_per_km sets every body's drawn radius from
+    its true radius under one shared factor, so the bodies keep
+    their true relative sizes. Each well is a funnel whose width
+    follows its body (funnel_eps_factor times the drawn radius) and
+    whose rim sits funnel_rim_units from the body's axis. The wells
+    grow from flat between ramp_start_sec and ramp_end_sec while
+    the bodies settle into them, each body resting with its lower
+    pole at its funnel's lowest point.
+    """
+
+    bodies: list[SizeWeightBodySpec] = Field(min_length=2, max_length=4)
+    well_measure: str = "surface_gravity"
+    depth_units_per_ms2: float = Field(default=1.0, gt=0.0)
+    display_units_per_km: float = Field(gt=0.0)
+    funnel_eps_factor: float = Field(default=1.5, gt=0.0)
+    funnel_rim_units: float = Field(default=4.0, gt=0.0)
+    ramp_start_sec: float = Field(default=7.0, ge=0.0)
+    ramp_end_sec: float = Field(default=13.0, gt=0.0)
+    values_source: str | None = None
+
+    @model_validator(mode="after")
+    def check_size_weight(self) -> SizeWeightSpec:
+        refs = [b for b in self.bodies if b.reference]
+        if len(refs) != 1:
+            raise ValueError("size_weight needs exactly one reference body")
+        if self.ramp_end_sec <= self.ramp_start_sec:
+            raise ValueError("size_weight ramp_end_sec must exceed ramp_start_sec")
+        if self.well_measure != "surface_gravity":
+            raise ValueError(
+                f"Unsupported size_weight well_measure '{self.well_measure}'"
+            )
+        return self
+
+
+class WellComparisonBodySpec(BaseModel):
+    """One body in a well comparison (well_comparison films).
+
+    radius_km and mass_kg are the body's published values (NASA
+    planetary fact sheet, named in values_source on the parent
+    block). x_units is the body's fixed place along the row in
+    scene units. texture names a kit planet texture used as the
+    body's surface; body_hex is the matte colour for a body with
+    no texture in the kit. reference marks the one body the width
+    and mass ratios are taken against. drawn_radius_units
+    overrides the drawn radius for a body whose true relative
+    size cannot fit the row (Sirius A is 187 Earth widths wide:
+    it is drawn at 3.60 units, 1/47 of its true relative size,
+    with the reduction stated in drawn_radius_note on the parent
+    block and in the film's SCRIPT.md). emissive_strength is the
+    emissive strength of a body_hex sphere in the Blender scene.
+    """
+
+    name: str = Field(min_length=1)
+    radius_km: float = Field(gt=0.0)
+    mass_kg: float = Field(gt=0.0)
+    x_units: float
+    texture: str | None = None
+    body_hex: str | None = None
+    reference: bool = False
+    drawn_radius_units: float | None = Field(default=None, gt=0.0)
+    emissive_strength: float = Field(default=2.0, gt=0.0)
+
+    @field_validator("body_hex")
+    @classmethod
+    def check_body_hex(cls, v: str | None) -> str | None:
+        if v is not None and not _HEX_COLOR_RE.match(v):
+            raise ValueError(f"Invalid hex color '{v}'")
+        return v
+
+
+class WellComparisonStageSpec(BaseModel):
+    """One evolutionary stage of a single body in a stages film.
+
+    A stages film (WellComparisonSpec.stages) steps one body
+    through its life on one sheet: the funnel shallows and
+    plunges, the disc grows and shrinks, and an orbit ring
+    widens, while the bake interpolates every drawn quantity
+    between the stage holds with a smoothstep across the gaps.
+    radius_km and mass_kg are the stage's published values.
+    drawn_radius_units is the stage's drawn disc radius: the
+    true relative sizes across stages cannot fit one sheet (the
+    red giant is 256 Sun radii wide), so each stage declares
+    its drawn size outright and the film's SCRIPT.md discloses
+    it, the Sirius A precedent. ring_radius_units is the orbit
+    ring's radius at this stage in scene units. clock_text is
+    the stage name the HUD clock shows while the stage holds;
+    card_title and card_notes head the table card the HUD shows
+    during the stage's hold.
+    """
+
+    name: str = Field(min_length=1)
+    radius_km: float = Field(gt=0.0)
+    mass_kg: float = Field(gt=0.0)
+    body_hex: str = Field(min_length=1)
+    emissive_strength: float = Field(default=2.0, gt=0.0)
+    drawn_radius_units: float = Field(gt=0.0)
+    hold_start_sec: float = Field(ge=0.0)
+    hold_end_sec: float = Field(gt=0.0)
+    ring_radius_units: float = Field(gt=0.0)
+    clock_text: str = Field(min_length=1)
+    card_title: str = Field(min_length=1)
+    card_notes: list[str] = Field(default_factory=list)
+
+    @field_validator("body_hex")
+    @classmethod
+    def check_body_hex(cls, v: str) -> str:
+        if not _HEX_COLOR_RE.match(v):
+            raise ValueError(f"Invalid hex color '{v}'")
+        return v
+
+
+class WellComparisonSpec(BaseModel):
+    """Two or three worlds compared by gravity well depth and surface pull.
+
+    The bake computes the mean density, surface gravity and escape
+    speed of each body from its declared radius and mass. Well depth
+    follows escape speed under the well ladder scale: the log map
+    on surface potential in sim_core/rogue_well_math.py
+    (ladder_depth), normalised on the Moon's escape speed (from
+    moon_radius_km and moon_mass_kg), so the Moon lands at about
+    0.5 units and a black hole at the 17-unit cap. display_units_per_km
+    sets every body's drawn radius from its true radius under one
+    shared factor, so the bodies keep their true relative sizes,
+    unless a body declares drawn_radius_units (Sirius A). Each well
+    is a funnel whose width follows its body
+    (funnel_eps_factor times the drawn radius) and whose rim sits
+    funnel_rim_units from the body's axis. The body rests with its
+    lower pole at its funnel's lowest point. The tangent slope
+    lines at each body's 1-bar surface draw in between
+    slope_line_start_sec and slope_line_end_sec, each a straight
+    segment of slope_half_len_units either side of the surface
+    point, tangent to its funnel profile there. card_mid_rows and
+    card_end_rows name the rows the HUD cards show, from
+    mass_ratio, radius, escape_speed, surface_pull, slope,
+    well_depth, width_ratio and density; the defaults are the
+    Uranus film's rows. card_title, card_notes, end_title and
+    end_notes override the card headings and footnotes; the
+    defaults are the Uranus film's text.
+    """
+
+    bodies: list[WellComparisonBodySpec] = Field(min_length=1, max_length=3)
+    # A stages film declares exactly one body (the morphing star)
+    # and three stages: the bake interpolates the funnel, the disc
+    # and the orbit ring between the stage holds, so one sheet
+    # steps through the star's life. Without stages the film is
+    # the familiar fixed comparison of two or three bodies.
+    stages: list[WellComparisonStageSpec] | None = None
+    orbit_ring_name: str | None = None
+    orbit_ring_color: str | None = None
+    well_measure: str = "ladder_depth"
+    display_units_per_km: float = Field(gt=0.0)
+    funnel_eps_factor: float = Field(default=1.5, gt=0.0)
+    funnel_rim_units: float = Field(default=6.0, gt=0.0)
+    slope_line_start_sec: float = Field(default=12.0, ge=0.0)
+    slope_line_end_sec: float = Field(default=18.0, gt=0.0)
+    slope_half_len_units: float = Field(default=2.5, gt=0.0)
+    moon_radius_km: float = Field(default=1737.4, gt=0.0)
+    moon_mass_kg: float = Field(default=7.342e22, gt=0.0)
+    values_source: str | None = None
+    card_title: str | None = None
+    card_mid_rows: list[str] | None = None
+    card_notes: list[str] | None = None
+    end_title: str | None = None
+    end_rows: list[str] | None = None
+    end_notes: list[str] | None = None
+    drawn_radius_note: str | None = None
+    # Docked labels show the body's name plus its escape speed
+    # and well depth by default. A film whose camera closes in
+    # on a big disc sets this false: the disc pushes a wide
+    # value label up into the table card (the Sirius B film's
+    # plunge past Sirius A), while a name-only label sits clear
+    # of the card in the right column. The numbers then live in
+    # the table cards alone.
+    label_values: bool = True
+
+    @model_validator(mode="after")
+    def check_well_comparison(self) -> WellComparisonSpec:
+        refs = [b for b in self.bodies if b.reference]
+        if len(refs) != 1:
+            raise ValueError("well_comparison needs exactly one reference body")
+        if self.stages is not None:
+            if len(self.bodies) != 1:
+                raise ValueError(
+                    "well_comparison with stages needs exactly one body"
+                )
+            if len(self.stages) != 3:
+                raise ValueError(
+                    "well_comparison stages must list exactly three stages"
+                )
+            if self.orbit_ring_color is not None and not _HEX_COLOR_RE.match(
+                self.orbit_ring_color
+            ):
+                raise ValueError(
+                    f"Invalid hex color '{self.orbit_ring_color}'"
+                )
+            prev_end = 0.0
+            for i, stage in enumerate(self.stages):
+                if stage.hold_end_sec <= stage.hold_start_sec:
+                    raise ValueError(
+                        f"well_comparison stage '{stage.name}' hold_end_sec "
+                        "must exceed hold_start_sec"
+                    )
+                if i == 0 and stage.hold_start_sec != 0.0:
+                    raise ValueError(
+                        "well_comparison first stage must hold from 0.0 s"
+                    )
+                if i > 0 and stage.hold_start_sec <= prev_end:
+                    raise ValueError(
+                        "well_comparison stage holds must not overlap and "
+                        "must run in order"
+                    )
+                prev_end = stage.hold_end_sec
+        elif len(self.bodies) < 2:
+            raise ValueError(
+                "well_comparison without stages needs at least two bodies"
+            )
+        if self.slope_line_end_sec <= self.slope_line_start_sec:
+            raise ValueError(
+                "well_comparison slope_line_end_sec must exceed slope_line_start_sec"
+            )
+        if self.well_measure != "ladder_depth":
+            raise ValueError(
+                f"Unsupported well_comparison well_measure '{self.well_measure}'"
+            )
+        allowed_rows = {
+            "mass_ratio",
+            "radius",
+            "escape_speed",
+            "surface_pull",
+            "slope",
+            "well_depth",
+            "width_ratio",
+            "density",
+        }
+        for rows in (self.card_mid_rows, self.end_rows):
+            if rows is not None:
+                for kind in rows:
+                    if kind not in allowed_rows:
+                        raise ValueError(
+                            f"Unsupported well_comparison card row '{kind}'"
+                        )
+        return self
+
+
+class BeltMemberSpec(BaseModel):
+    """One named member of the belt in a belt_rollup film.
+
+    radius_km and mass_kg are the member's published values, named
+    in values_source on the parent block. x_units and y_units are
+    the member's fixed place in the opening field. body_hex is the
+    matte colour the member is drawn in (the texture kit holds no
+    surface for these bodies). density_reference marks the one
+    member whose computed mean density the rolled ball is built
+    at (Ceres).
+    """
+
+    name: str = Field(min_length=1)
+    radius_km: float = Field(gt=0.0)
+    mass_kg: float = Field(gt=0.0)
+    x_units: float
+    y_units: float = 0.0
+    z_units: float = 0.0
+    body_hex: str | None = None
+    density_reference: bool = False
+
+    @field_validator("body_hex")
+    @classmethod
+    def check_body_hex(cls, v: str | None) -> str | None:
+        if v is not None and not _HEX_COLOR_RE.match(v):
+            raise ValueError(f"Invalid hex color '{v}'")
+        return v
+
+
+class BeltRollupSpec(BaseModel):
+    """The whole asteroid belt rolled into one ball.
+
+    The bake is a constants computation: from the declared belt
+    total, the members' published radii and masses and the Moon's
+    published radius and mass, it computes the belt's share of the
+    Moon's mass, each member's share of the belt, the density
+    reference member's mean density, and the radius of the whole
+    belt rolled into one ball at that density. No time passes and
+    nothing is integrated: the gather is staged over the declared
+    windows (members and the seeded crowd of small rocks travel to
+    the centre and shrink away; the ball grows as the cube root of
+    the gathered share; the Moon slides in at the end). All bodies
+    are drawn at true relative sizes under display_units_per_km.
+    """
+
+    belt_mass_kg: float = Field(gt=0.0)
+    moon_radius_km: float = Field(gt=0.0)
+    moon_mass_kg: float = Field(gt=0.0)
+    members: list[BeltMemberSpec] = Field(min_length=3, max_length=6)
+    display_units_per_km: float = Field(gt=0.0)
+    ball_centre_x: float = -2.3
+    moon_final_x: float = 3.6
+    moon_start_x: float = 17.0
+    gather_start_sec: float = Field(default=8.0, ge=0.0)
+    gather_end_sec: float = Field(default=17.5, gt=0.0)
+    growth_start_sec: float = Field(default=9.0, ge=0.0)
+    growth_end_sec: float = Field(default=17.5, gt=0.0)
+    moon_start_sec: float = Field(default=18.5, ge=0.0)
+    moon_end_sec: float = Field(default=24.5, gt=0.0)
+    rock_count: int = Field(default=150, ge=0, le=600)
+    rock_seed: int = 14045
+    values_source: str | None = None
+
+    @model_validator(mode="after")
+    def check_belt_rollup(self) -> BeltRollupSpec:
+        refs = [m for m in self.members if m.density_reference]
+        if len(refs) != 1:
+            raise ValueError("belt_rollup needs exactly one density_reference member")
+        for name, start, end in (
+            ("gather", self.gather_start_sec, self.gather_end_sec),
+            ("growth", self.growth_start_sec, self.growth_end_sec),
+            ("moon", self.moon_start_sec, self.moon_end_sec),
+        ):
+            if end <= start:
+                raise ValueError(f"belt_rollup {name}_end_sec must exceed {name}_start_sec")
+        return self
+
+
+class PhobosDecaySpec(BaseModel):
+    """Phobos spiralling into Mars (phobos_decay films only).
+
+    The declared values are the published ones named in
+    values_source: Mars's radius, mass, mean density and rotation
+    period; Phobos's mean radius, mass and mean density; Phobos's
+    present orbit radius; and its measured inward drift. The bake
+    carries the orbit with the standard tidal decay model,
+    da/dt = -v0 (a/a0)^(-11/2), calibrated on the measured drift,
+    and computes the rigid and fluid Roche limits from the two
+    densities. display_units_per_km sets the drawn orbit scale
+    (Mars and the orbit keep their true relative sizes under it);
+    Phobos itself is drawn enlarged at phobos_radius_units, since
+    at the orbit scale it would be a speck, and the enlargement is
+    disclosed in SCRIPT.md. The drawn circling is slowed by
+    drawn_period_start_sec (the drawn period at today's orbit)
+    with the speed-up keeping the true period ratio. The breakup
+    is staged over [breakup_start_sec, breakup_end_sec] with a
+    seeded field of fragment_count pieces.
+    """
+
+    mars_radius_km: float = Field(gt=0.0)
+    mars_mass_kg: float = Field(gt=0.0)
+    mars_density_kg_m3: float = Field(gt=0.0)
+    mars_rotation_period_hr: float = Field(gt=0.0)
+    phobos_radius_km: float = Field(gt=0.0)
+    phobos_mass_kg: float = Field(gt=0.0)
+    phobos_density_kg_m3: float = Field(gt=0.0)
+    orbit_radius_km: float = Field(gt=0.0)
+    drift_m_per_century: float = Field(gt=0.0)
+    display_units_per_km: float = Field(gt=0.0)
+    phobos_radius_units: float = Field(default=0.16, gt=0.0)
+    drawn_period_start_sec: float = Field(default=2.4, gt=0.0)
+    breakup_start_sec: float = Field(default=24.0, ge=0.0)
+    breakup_end_sec: float = Field(default=28.5, gt=0.0)
+    fragment_count: int = Field(default=110, ge=0, le=600)
+    fragment_seed: int = 15015
+    values_source: str | None = None
+
+    @model_validator(mode="after")
+    def check_phobos_decay(self) -> PhobosDecaySpec:
+        if self.breakup_end_sec <= self.breakup_start_sec:
+            raise ValueError("phobos_decay breakup_end_sec must exceed breakup_start_sec")
+        if self.orbit_radius_km <= self.mars_radius_km:
+            raise ValueError("phobos_decay orbit_radius_km must exceed mars_radius_km")
+        return self
+
+
+class PlutoCharonSpec(BaseModel):
+    """Pluto and Charon, a double world (pluto_charon films only).
+
+    The declared values are the published ones named in
+    values_source: Pluto's radius and mass, Charon's radius and
+    mass, and the centre-to-centre separation. The bake splits
+    the separation between the two bodies in the inverse mass
+    ratio to place the barycenter, and takes the shared period
+    from Kepler's third law on the total mass. One shared
+    display_units_per_km factor draws both bodies, both circles
+    and the separation at their true relative sizes; nothing is
+    enlarged.
+    """
+
+    pluto_radius_km: float = Field(gt=0.0)
+    pluto_mass_kg: float = Field(gt=0.0)
+    charon_radius_km: float = Field(gt=0.0)
+    charon_mass_kg: float = Field(gt=0.0)
+    separation_km: float = Field(gt=0.0)
+    display_units_per_km: float = Field(gt=0.0)
+    values_source: str | None = None
+
+    @model_validator(mode="after")
+    def check_pluto_charon(self) -> PlutoCharonSpec:
+        if self.separation_km <= self.pluto_radius_km + self.charon_radius_km:
+            raise ValueError("pluto_charon separation_km must exceed the two radii summed")
+        return self
+
+class HillPlanetSpec(BaseModel):
+    """One planet in a Hill sphere comparison (hill_spheres films).
+
+    mass_kg and semi_major_au are the published values named in
+    values_source on the parent block (NASA planetary fact sheets).
+    The bake computes the planet's Hill radius from them and the
+    declared Sun mass.
+    """
+
+    name: str = Field(min_length=1)
+    mass_kg: float = Field(gt=0.0)
+    semi_major_au: float = Field(gt=0.0)
+
+
+class HillMoonSpec(BaseModel):
+    """One small moon of the Pluto system (hill_spheres films).
+
+    distance_km is the moon's published semi-major axis from the
+    system barycenter (Showalter and Hamilton 2015). phase_deg is
+    the fixed angle the frozen comparison draws it at.
+    display_radius_units and body_hex are display values: the true
+    moons are a few tens of kilometres wide and would not read at
+    the system scale, so they are drawn enlarged, as SCRIPT.md
+    discloses.
+    """
+
+    name: str = Field(min_length=1)
+    distance_km: float = Field(gt=0.0)
+    phase_deg: float
+    display_radius_units: float = Field(gt=0.0)
+    body_hex: str | None = None
+
+    @field_validator("body_hex")
+    @classmethod
+    def check_body_hex(cls, v: str | None) -> str | None:
+        if v is not None and not _HEX_COLOR_RE.match(v):
+            raise ValueError(f"Invalid hex color '{v}'")
+        return v
+
+
+class HillSpheresSpec(BaseModel):
+    """Hill spheres compared: Venus empty, Pluto full.
+
+    The bake is a constants computation. From the declared Sun
+    mass and each planet's published mass and mean distance it
+    computes the four Hill radii, the stable-zone radius of each
+    sphere (stable_fraction of the Hill radius, the drawn form of
+    the prograde stability limit of about 0.49 Hill radii in
+    Domingos, Winter and Yokoyama 2006), Earth's Moon's distance
+    as a share of Earth's sphere, and each Pluto moon's distance
+    as a share of Pluto's sphere. Pluto's sphere is computed from
+    the mass of the whole Pluto system (pluto_mass_kg plus
+    charon_mass_kg), because the moons circle the pair.
+
+    Display: both spheres are drawn under one shared
+    display_units_per_km, so their drawn radii keep the true
+    ratio. Venus is drawn at venus_display_radius_units, enlarged
+    against the sphere scale so it stays readable. The Pluto
+    system's orbit rings are drawn under system_units_per_km and
+    its bodies at declared display radii that keep the Pluto and
+    Charon size ratio true. SCRIPT.md states the enlargements.
+    """
+
+    sun_mass_kg: float = Field(gt=0.0)
+    au_km: float = Field(default=149597870.7, gt=0.0)
+    stable_fraction: float = Field(default=0.5, gt=0.0, lt=1.0)
+    planets: list[HillPlanetSpec] = Field(min_length=2, max_length=6)
+    moon_distance_km: float = Field(gt=0.0)
+    pluto_mass_kg: float = Field(gt=0.0)
+    charon_mass_kg: float = Field(gt=0.0)
+    pluto_semi_major_au: float = Field(gt=0.0)
+    pluto_charon_separation_km: float = Field(gt=0.0)
+    pluto_radius_km: float = Field(gt=0.0)
+    charon_radius_km: float = Field(gt=0.0)
+    moons: list[HillMoonSpec] = Field(min_length=1, max_length=6)
+    venus_radius_km: float = Field(gt=0.0)
+    venus_x_units: float
+    venus_display_radius_units: float = Field(gt=0.0)
+    pluto_display_radius_units: float = Field(gt=0.0)
+    charon_display_radius_units: float = Field(gt=0.0)
+    charon_phase_deg: float = 35.0
+    display_units_per_km: float = Field(gt=0.0)
+    system_units_per_km: float = Field(gt=0.0)
+    values_source: str | None = None
+
+    @model_validator(mode="after")
+    def check_hill_spheres(self) -> HillSpheresSpec:
+        names = [p.name for p in self.planets]
+        if len(set(names)) != len(names):
+            raise ValueError("hill_spheres planet names must be unique")
+        moon_names = [m.name for m in self.moons]
+        if len(set(moon_names)) != len(moon_names):
+            raise ValueError("hill_spheres moon names must be unique")
+        if "Pluto" in names:
+            raise ValueError(
+                "hill_spheres planets must not list Pluto; its sphere "
+                "comes from the Pluto system masses"
+            )
+        return self
+
+
+class EightyJupitersSpec(BaseModel):
+    """One planet and the smallest star (eighty_jupiters).
+
+    The bake is a constants computation. Jupiter is declared in
+    kilometres and kilograms (NASA Planetary Fact Sheet); the star
+    EBLM J0555-57Ab is declared in Jupiter masses and Jupiter
+    radii, as its discovery paper (von Boetticher et al. 2017)
+    states them, and the bake converts through the declared
+    Jupiter and Sun values. The hydrogen-burning limit is declared
+    in solar masses (Chabrier et al. 2023) and converted to Jupiter
+    masses by the bake. Both bodies are drawn at their true
+    relative sizes under one shared factor set by Jupiter's drawn
+    radius, so the drawn radius ratio is the true share.
+    """
+
+    jupiter_radius_km: float = Field(gt=0.0)
+    jupiter_mass_kg: float = Field(gt=0.0)
+    sun_mass_kg: float = Field(gt=0.0)
+    star_name: str = Field(min_length=1)
+    star_mass_mjup: float = Field(gt=0.0)
+    star_radius_rjup: float = Field(gt=0.0)
+    burning_limit_msun: float = Field(gt=0.0)
+    jupiter_texture: str | None = "Jupiter"
+    star_hex: str | None = "#E8562A"
+    jupiter_x_units: float = -3.55
+    star_x_units: float = 3.45
+    jupiter_display_radius_units: float = Field(default=3.0, gt=0.0)
+    values_source: str | None = None
+
+    @field_validator("star_hex")
+    @classmethod
+    def check_star_hex(cls, v: str | None) -> str | None:
+        if v is not None and not _HEX_COLOR_RE.match(v):
+            raise ValueError(f"Invalid hex color '{v}'")
+        return v
+
+    @model_validator(mode="after")
+    def check_eighty_jupiters(self) -> EightyJupitersSpec:
+        if self.star_radius_rjup >= 1.0:
+            raise ValueError(
+                "eighty_jupiters star must be smaller than Jupiter "
+                "(star_radius_rjup below 1)"
+            )
+        limit_mjup = (
+            self.burning_limit_msun * self.sun_mass_kg / self.jupiter_mass_kg
+        )
+        if self.star_mass_mjup <= limit_mjup:
+            raise ValueError(
+                "eighty_jupiters star must sit above the declared "
+                "hydrogen-burning limit"
+            )
+        if self.jupiter_x_units == self.star_x_units:
+            raise ValueError("eighty_jupiters body places must differ")
+        return self
+
+
+class RogueWellSpec(BaseModel):
+    """One rogue planet, its well, and the star it does not orbit (rogue_well).
+
+    The bake is a constants computation. The rogue planet is
+    declared in Jupiter masses and Jupiter radii, as its
+    discovery paper states them (PSO J318.5-22: Liu et al. 2013),
+    and Jupiter and the Sun are declared in kilometres and
+    kilograms (NASA Planetary and Sun Fact Sheets); the bake
+    converts through the declared Jupiter values. Well depths
+    follow the well ladder scale, the gravity sheet line's
+    declared depth measure: a log map on surface potential
+    (escape speed squared), normalised on the Moon rung of
+    the-well-ladder (declared here as ladder_moon_mass_msun and
+    ladder_moon_radius_km, the ladder film's own rung values),
+    with a black hole on the 17-unit cap. The contrast places the
+    same planet at orbit_distance_au from the Sun: the bake
+    computes the sheet sink there (the ladder depth of the local
+    escape speed) and the slope there (the Sun's gravitational
+    acceleration at that distance). Funnel widths (the eps and
+    r_cut fields) are declared display choices, as on the ladder
+    rungs: they set each funnel's width and mouth, never its
+    depth. Body sizes follow the ladder's power map on true
+    radius, so the drawn Sun and planet keep the ladder's sizes.
+    """
+
+    planet_name: str = Field(min_length=1)
+    planet_mass_mjup: float = Field(gt=0.0)
+    planet_radius_rjup: float = Field(gt=0.0)
+    jupiter_radius_km: float = Field(gt=0.0)
+    jupiter_mass_kg: float = Field(gt=0.0)
+    sun_radius_km: float = Field(gt=0.0)
+    sun_mass_kg: float = Field(gt=0.0)
+    ladder_moon_mass_msun: float = Field(gt=0.0)
+    ladder_moon_radius_km: float = Field(gt=0.0)
+    orbit_distance_au: float = Field(default=1.0, gt=0.0)
+    au_km: float = Field(default=149597870.7, gt=0.0)
+    planet_hex: str | None = "#8A3B26"
+    sun_hex: str | None = "#FFD9A0"
+    sun_x_units: float = -13.0
+    planet_x_units: float = 5.0
+    rogue_centre_x_units: float = 66.0
+    sun_funnel_eps: float = Field(default=3.0, gt=0.0)
+    sun_funnel_r_cut: float = Field(default=30.0, gt=0.0)
+    planet_funnel_eps: float = Field(default=1.15, gt=0.0)
+    planet_funnel_r_cut: float = Field(default=5.6, gt=0.0)
+    bound_sheet_cx: float = -14.0
+    bound_sheet_sx: float = Field(default=64.0, gt=0.0)
+    bound_sheet_sy: float = Field(default=30.0, gt=0.0)
+    rogue_sheet_sx: float = Field(default=52.0, gt=0.0)
+    rogue_sheet_sy: float = Field(default=30.0, gt=0.0)
+    values_source: str | None = None
+
+    @field_validator("planet_hex", "sun_hex")
+    @classmethod
+    def check_hex(cls, v: str | None) -> str | None:
+        if v is not None and not _HEX_COLOR_RE.match(v):
+            raise ValueError(f"Invalid hex color '{v}'")
+        return v
+
+    @model_validator(mode="after")
+    def check_rogue_well(self) -> RogueWellSpec:
+        # The example body must be a planet, not a star: its mass
+        # stays under the hydrogen-burning limit of 0.075 solar
+        # masses, converted through the declared Sun and Jupiter
+        # masses (the eighty_jupiters check, same limit).
+        limit_mjup = 0.075 * self.sun_mass_kg / self.jupiter_mass_kg
+        if self.planet_mass_mjup >= limit_mjup:
+            raise ValueError(
+                "rogue_well planet must sit below the hydrogen-burning "
+                "limit (0.075 solar masses in Jupiter masses)"
+            )
+        if self.sun_x_units == self.planet_x_units:
+            raise ValueError("rogue_well bound view places must differ")
+        bound_right = self.bound_sheet_cx + self.bound_sheet_sx / 2.0
+        rogue_left = self.rogue_centre_x_units - self.rogue_sheet_sx / 2.0
+        if rogue_left <= bound_right:
+            raise ValueError(
+                "rogue_well sheets overlap: the rogue sheet must sit "
+                "clear of the bound sheet"
+            )
+        return self
+
+
+class HorizonCrossingSpec(BaseModel):
+
+    """Two black holes, one star: shred or swallow (horizon_crossing).
+
+    The bake is a constants computation. From the two published
+    black hole masses and the one stated Sun-like star it computes
+    each hole's Schwarzschild radius (2 G M / c^2) and the star's
+    tidal disruption radius at each hole (R_star (M / m)^(1/3)),
+    and the ratio of the two radii, which decides the outcome:
+    outside 1 the star breaks in the open, inside 1 it crosses
+    whole. The encounters are staged drawings of those computed
+    outcomes, not integrations: each star falls on a declared
+    staged path, stretches by the tide's 1 / r^3 scaling, and at
+    Sagittarius A* gives way to a seeded field of stream pieces.
+    Each encounter is drawn at its own declared scale (one drawn
+    horizon radius per hole), because the true horizons differ by
+    a factor of about 1,566 and no shared scale keeps both
+    readable; SCRIPT.md states both scales and the star's
+    enlargement at each.
+    """
+
+    sagra_mass_msun: float = Field(gt=0.0)
+    m87_mass_msun: float = Field(gt=0.0)
+    star_mass_msun: float = Field(default=1.0, gt=0.0)
+    star_radius_km: float = Field(gt=0.0)
+    sun_mass_kg: float = Field(gt=0.0)
+    sgra_centre_x_units: float = -16.0
+    m87_centre_x_units: float = 16.0
+    sgra_rs_units: float = Field(default=0.55, gt=0.0)
+    m87_rs_units: float = Field(default=3.2, gt=0.0)
+    star_display_radius_units: float = Field(default=0.30, gt=0.0)
+    enc1_disruption_sec: float = Field(default=8.0, gt=0.0)
+    enc1_freeze_sec: float = Field(default=14.0, gt=0.0)
+    enc2_start_sec: float = Field(default=15.5, gt=0.0)
+    enc2_crossing_sec: float = Field(default=24.0, gt=0.0)
+    fragment_count: int = Field(default=90, ge=0, le=600)
+    fragment_seed: int = 18018
+    values_source: str | None = None
+
+    @model_validator(mode="after")
+    def check_horizon_crossing(self) -> HorizonCrossingSpec:
+        if not (
+            self.enc1_disruption_sec
+            < self.enc1_freeze_sec
+            < self.enc2_start_sec
+            < self.enc2_crossing_sec
+        ):
+            raise ValueError(
+                "horizon_crossing times must run disruption < freeze "
+                "< encounter 2 start < encounter 2 crossing"
+            )
+        if self.sgra_centre_x_units == self.m87_centre_x_units:
+            raise ValueError("horizon_crossing centres must differ")
+        return self
+
+
+class SeasonsSpec(BaseModel):
+    """One body's true ephemeris year, split at the equinoxes and solstices (seasons).
+
+    The bake samples the body's heliocentric state directly from the
+    NASA JPL DE421 ephemeris, finds the five season boundaries of the
+    declared year (the opening March equinox, the two solstices and
+    the September equinox between them, and the closing March
+    equinox) as crossings of the Sun's apparent ecliptic longitude,
+    and measures each season's length from those crossings. start_jd
+    is the Julian date of the opening March equinox, precomputed from
+    DE421; the bake re-derives it and refuses a spec whose clock does
+    not land on it. The drawn orbit keeps the true direction of every
+    sample and draws the radius on an ellipse of the same semi-major
+    axis with the eccentricity multiplied by
+    eccentricity_exaggeration, so the year reads at phone size; every
+    printed number is the true DE421 value. The two display radii are
+    set for visibility and disclosed in SCRIPT.md.
+    """
+
+    body: str = Field(default="Earth", min_length=1)
+    start_jd: float = Field(gt=0.0)
+    eccentricity_exaggeration: float = Field(default=5.0, gt=1.0)
+    sun_radius_units: float = Field(default=2.4, gt=0.0)
+    body_radius_units: float = Field(default=0.85, gt=0.0)
+
+
+class VenusDaysSpec(BaseModel):
+    """One full retrograde spin of Venus on its true ephemeris orbit (venus_days).
+
+    The bake samples Venus's heliocentric state directly from the
+    NASA JPL DE421 ephemeris and its orientation from the IAU 2018
+    rotation elements, over one star-to-star spin from a solar noon.
+    start_jd is the Julian date of that opening solar noon,
+    precomputed from DE421 plus the IAU prime-meridian rate; the bake
+    re-derives it and refuses a spec whose clock does not land on it.
+    The bake measures the three day lengths of the run: the solar
+    day (noon to noon), the orbital period, and the sidereal spin.
+    The drawn orbit keeps the true direction of every sample and
+    draws the radius on an ellipse of the same semi-major axis with
+    the eccentricity multiplied by eccentricity_exaggeration, so the
+    orbit reads at phone size; every printed number is the true
+    DE421/IAU value. The two display radii and the arrow length are
+    set for visibility and disclosed in SCRIPT.md.
+    """
+
+    body: str = Field(default="Venus", min_length=1)
+    start_jd: float = Field(gt=0.0)
+    eccentricity_exaggeration: float = Field(default=5.0, gt=1.0)
+    sun_radius_units: float = Field(default=2.4, gt=0.0)
+    body_radius_units: float = Field(default=1.0, gt=0.0)
+    arrow_length_units: float = Field(default=4.0, gt=0.0)
+
+
+class UranusDaylightSpec(BaseModel):
+    """One full orbit of Uranus from equinox to equinox, on its true
+    ephemeris path (uranus_daylight).
+
+    The bake samples Uranus's heliocentric state directly from the
+    NASA JPL DE421 ephemeris and its orientation from the IAU 2018
+    rotation elements, over one equinox-to-equinox orbit from a
+    subsolar-latitude crossing of zero. start_jd is the Julian date
+    of that opening equinox, precomputed from DE421 plus the IAU
+    pole; the bake re-derives it and refuses a spec whose clock does
+    not land on it. The bake measures the orbital period, the two
+    solstices and the middle equinox, the maximum subsolar latitude
+    and each pole's daylight span. The drawn orbit keeps the true
+    direction of every sample and draws the radius on an ellipse of
+    the same semi-major axis with the eccentricity multiplied by
+    eccentricity_exaggeration, so the orbit reads at phone size; every
+    printed number is the true DE421/IAU value. The two display radii
+    and the axis-arrow length are set for visibility and disclosed in
+    SCRIPT.md.
+    """
+
+    body: str = Field(default="Uranus", min_length=1)
+    start_jd: float = Field(gt=0.0)
+    eccentricity_exaggeration: float = Field(default=5.0, gt=1.0)
+    sun_radius_units: float = Field(default=3.5, gt=0.0)
+    body_radius_units: float = Field(default=1.5, gt=0.0)
+    axis_length_units: float = Field(default=8.0, gt=0.0)
+
+
+class KamoOalewaSpec(BaseModel):
+    """Kamo'oalewa quasi-satellite film: Sun-Earth-asteroid N-body
+    motion from JPL SBDB elements, with a smooth blend from the
+    Sun-centred frame to Earth's co-rotating frame."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    template: Literal["kamo_oalewa"] = "kamo_oalewa"
+    asteroid: str = "Kamo'oalewa"
+    # Per-asteroid overrides for other quasi-satellites (2025 PN7);
+    # None keeps the Kamo'oalewa SBDB values baked into the module.
+    asteroid_full: str | None = None
+    elements: dict[str, float] | None = None
+    published_period_days: float | None = None
+    published_eccentricity: float | None = None
+    min_hill_clearance: float = 5.0
+    period_tolerance_rel: float = 0.002
+    max_rel_dist_au: float = 0.35
+    orbit_credit: str | None = None
+    card_intro_notes: list[str] | None = None
+    card_frame_notes: list[str] | None = None
+    card_end_notes: list[str] | None = None
+    start_jd: float = 2460400.5
+    eccentricity_exaggeration: float = 1.0
+    hill_exaggeration: float = 5.0
+    earth_radius_units: float = 1.0
+    sun_radius_units: float = 2.4
+    asteroid_radius_units: float = 0.5
+    hill_ring_width_units: float = 0.28
+    hill_ring_opacity: float = 0.8
+    trail_taper_units: float = 0.28
+    # Capture variant (2024 PT5): a temporarily captured flyby whose
+    # geocentric energy goes negative for a published number of days
+    # without one revolution. "quasi" keeps the quasi-satellite loop
+    # checks; "capture" swaps them for the energy-episode checks.
+    variant: str = "quasi"
+    epoch_jd: float | None = None
+    state_pos_au: list[float] | None = None
+    state_vel_au_day: list[float] | None = None
+    published_capture_days: float | None = None
+    capture_tolerance_days: float = 2.0
+    earth_trail_radius_units: float | None = None
+    asteroid_trail_radius_units: float | None = None
+    ellipse_ring_radius_units: float | None = None
+    card_bound_notes: list[str] | None = None
+    card_released_notes: list[str] | None = None
+
+
+class RefCircleSpec(BaseModel):
+    """One dashed reference circle around the host star (hd20782b).
+
+    The circle marks the orbit distance of a Solar System planet,
+    drawn centred on the star at radius_au so the diving planet's
+    distance reads against distances the viewer already knows.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1)
+    radius_au: float = Field(gt=0.0)
+
+
+class Hd20782bSpec(BaseModel):
+    """HD 20782 b film: two full orbits of the most eccentric planet
+    known, propagated exactly on its published Kepler orbit.
+
+    The bake propagates the planet with the repo Kepler solver on
+    the Kane et al. (2016) elements (semi-major axis 1.3804 AU,
+    eccentricity 0.956, the Phase 3 A2 acceptance orbit) with the
+    NASA Exoplanet Archive composite period (597.0643 days); the
+    host mass follows from Kepler's third law applied to those two
+    numbers. The bake measures the period from pericenter passages,
+    the apsides, the apsidal speed ratio and the inverse-square
+    flux ratio, and checks them against the published orbit. The
+    drawn orbit is the true ellipse at the spec's linear scale
+    (eccentricity exaggeration 1.0: the stretch is the fact). The
+    two display radii are set for visibility and disclosed in
+    SCRIPT.md.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    template: Literal["hd20782b"] = "hd20782b"
+    planet: str = "HD 20782 b"
+    star: str = "HD 20782"
+    semi_major_au: float = 1.3804
+    eccentricity: float = 0.956
+    period_days: float = 597.0643
+    sun_radius_units: float = Field(default=0.7, gt=0.0)
+    planet_radius_units: float = Field(default=0.45, gt=0.0)
+    ref_circles: list[RefCircleSpec] = Field(
+        default_factory=lambda: [
+            RefCircleSpec(name="Mercury", radius_au=0.39),
+            RefCircleSpec(name="Earth", radius_au=1.00),
+            RefCircleSpec(name="Mars", radius_au=1.52),
+        ]
+    )
+
+
+
+class MarsFlybySpec(BaseModel):
+    """3I/ATLAS over Mars film: the third known interstellar object's
+    2025 passage through the inner Solar System.
+
+    The bake integrates the Sun, Mars, Earth and the comet as a
+    four-body system with the IAS15 integrator across 122 days
+    centred on perihelion. Mars and Earth start from their DE421
+    states at the window start; the comet starts from its JPL
+    Small-Body Database orbit 55 elements (eccentricity 6.12347,
+    perihelion 1.35200 AU, perihelion time JD 2460977.9418), held
+    in this spec as the film's declared inputs. The bake measures
+    the closest approaches to Mars and to Earth, the perihelion and
+    the peak speed from the integrated states, and checks them
+    against the published encounter values. The display radii are
+    set for visibility and disclosed in SCRIPT.md.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    template: Literal["mars_flyby"] = "mars_flyby"
+    comet: str = "3I/ATLAS"
+    eccentricity: float = 6.123467394525528
+    perihelion_au: float = 1.351998619400212
+    semi_major_au: float = -0.2638835217034532
+    inclination_deg: float = 175.2403121571192
+    node_deg: float = 323.0251782090054
+    arg_peri_deg: float = 128.7969426041922
+    perihelion_jd: float = 2460977.941795880909
+    window_half_days: float = 61.0
+    sun_radius_units: float = Field(default=1.5, gt=0.0)
+    mars_radius_units: float = Field(default=0.85, gt=0.0)
+    earth_radius_units: float = Field(default=0.8, gt=0.0)
+    comet_radius_units: float = Field(default=0.55, gt=0.0)
+
+
+class ClipperDetourSpec(BaseModel):
+    """Europa Clipper detour film: the 2.9-billion-km Mars-Earth
+    gravity assist route to Jupiter, drawn as three Lambert legs
+    through the published waypoints.
+
+    The bake solves one heliocentric Lambert transfer ellipse per
+    leg from the DE421 planet positions at the waypoint dates:
+    launch 14 Oct 2024, Mars assist 1 Mar 2025, Earth assist
+    3 Dec 2026, Jupiter arrival 1 Apr 2030 (standing in for the
+    published April 2030). The assist altitudes are published
+    facts carried in the cards, not derived from the heliocentric
+    legs. The display radii are set for visibility and disclosed
+    in SCRIPT.md.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    template: Literal["clipper_detour"] = "clipper_detour"
+    launch_utc: str = "2024-10-14 16:06:00"
+    mars_assist_utc: str = "2025-03-01 12:00:00"
+    earth_assist_utc: str = "2026-12-03 20:14:00"
+    arrival_utc: str = "2030-04-01 00:00:00"
+    mars_assist_altitude_km: float = 884.0
+    earth_assist_altitude_km: float = 3228.0
+    europa_flybys: int = 49
+    europa_closest_km: float = 25.0
+    sun_radius_units: float = Field(default=1.5, gt=0.0)
+    earth_radius_units: float = Field(default=0.55, gt=0.0)
+    mars_radius_units: float = Field(default=0.5, gt=0.0)
+    jupiter_radius_units: float = Field(default=1.0, gt=0.0)
+    clipper_radius_units: float = Field(default=0.35, gt=0.0)
+
+class ApophisFlybySpec(BaseModel):
+    """Apophis 2029 film: the 340-metre asteroid's 13 April 2029
+    pass inside the geostationary ring.
+
+    The bake integrates the Sun, Venus, Earth, the Moon, Mars,
+    Jupiter, Saturn and 99942 Apophis as an eight-body system with
+    the IAS15 integrator from the JPL Small-Body Database solution
+    220 epoch (JD 2461200.5, 9 June 2026) to the end of a 12-hour
+    window centred on the closest approach (13 April 2029 21:45
+    UT). The planets and the Moon start from their DE421 states
+    at the epoch; Apophis starts from the solution 220 elements
+    at full precision (eccentricity 0.19114923, semi-major axis
+    0.92235922 AU, perihelion time JD 2461042.9192), held in this
+    spec as the film's declared inputs. The Moon's pull is not
+    optional: without it the integrated pass misses Earth by
+    about 690,000 km; with it the bake measures the closest
+    approach at about 38,300 km from Earth's centre, 21:45 UT,
+    against the published 38,015 km. The display radii are set
+    for visibility and disclosed in SCRIPT.md.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    template: Literal["apophis_flyby"] = "apophis_flyby"
+    asteroid: str = "99942 Apophis"
+    epoch_jd: float = 2461200.5
+    eccentricity: float = 0.19114923
+    semi_major_au: float = 0.92235922
+    inclination_deg: float = 3.34099688
+    node_deg: float = 203.89365142408
+    arg_peri_deg: float = 126.67957068958
+    perihelion_jd: float = 2461042.9192
+    period_days: float = 323.5553
+    closest_jd: float = 2462240.4062962963
+    window_half_days: float = 0.25
+    earth_radius_units: float = Field(default=8.0, gt=0.0)
+    asteroid_radius_units: float = Field(default=1.2, gt=0.0)
+
+
+class Yr4MoonFlybySpec(BaseModel):
+    """2024 YR4 film: the 60-metre asteroid's 22 December 2032
+    pass 21,200 km above the Moon's surface.
+
+    The bake integrates the Sun, Venus, Earth, the Moon, Mars,
+    Jupiter, Saturn and 2024 YR4 as an eight-body system with
+    the IAS15 integrator from the JPL Horizons solution 80
+    osculating elements at JD 2463392.5 (9 June 2032), six
+    months before the encounter, to the end of a 6-hour window
+    centred on the closest approach to the Moon (22 December
+    2032 14:57 TDB). The integration starts six months out
+    rather than at the solution epoch because the osculating
+    elements drift over a 6.5-year propagation without the
+    full perturber set and the Yarkovsky model: starting from
+    the 2026 elements lands the measured pass 892 km outside
+    the published value, while the June 2032 elements land it
+    272 km out, inside the 600 km gate. The planets and the
+    Moon start from their DE421 states at the epoch; 2024 YR4
+    starts from the solution 80 osculating elements at full
+    precision (eccentricity 0.6557585859799513, semi-major axis
+    2.524792975979859 AU, perihelion time JD
+    2463557.617498240434), held in this spec as the film's
+    declared inputs. The bake measures the closest approach at
+    about 23,209 km from the Moon's centre, 21,472 km above the
+    surface, against the published 22,938 km (JPL SBDB close
+    approach data, orbit 80). The display radii are set for
+    visibility and disclosed in SCRIPT.md.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    template: Literal["yr4_moon_flyby"] = "yr4_moon_flyby"
+    asteroid: str = "2024 YR4"
+    epoch_jd: float = 2463392.5
+    eccentricity: float = 0.6557585859799513
+    semi_major_au: float = 2.524792975979859
+    inclination_deg: float = 3.428730507316317
+    node_deg: float = 270.7869941168742
+    arg_peri_deg: float = 134.9726530642196
+    perihelion_jd: float = 2463557.617498240434
+    period_days: float = 1465.3355528318436
+    closest_jd: float = 2463589.123218060
+    window_half_days: float = 0.125
+    moon_radius_units: float = Field(default=5.0, gt=0.0)
+    asteroid_radius_units: float = Field(default=1.2, gt=0.0)
+
+
+class IoEruptionsSpec(BaseModel):
+    """Io's Synchronised Eruptions film: Juno/JIRAM power timeline, 26-27 Dec 2024.
+
+    The bake draws the power timeline of the five hot spots that
+    erupted together (Mura et al., JGR Planets 2026, DOI
+    10.1029/2025JE009047): the main feature rose from the old
+    Pfd454 level of 34 GW to 140-260 TW (table value 200 TW), and
+    P139, PV18, feature B and Illyrikon A rose with it. The film
+    clock runs from the onset, about one day before the pass, through
+    the 73-minute JIRAM window. The rise between the two measured
+    states is a normalised smooth ramp, disclosed in SCRIPT.md. The
+    display is a log-power chart; marker sizes are set for
+    visibility and disclosed in SCRIPT.md.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    template: Literal["io_eruptions"] = "io_eruptions"
+    onset_jd: float = 2460670.529861111
+    window_start_jd: float = 2460671.529861111
+    window_end_jd: float = 2460671.5805555554
+    main_base_tw: float = 0.034
+    main_tw: float = 200.0
+    main_tw_lo: float = 140.0
+    main_tw_hi: float = 260.0
+    surt_tw: float = 80.0
+    p139_pre_tw: float = 0.08
+    p139_tw: float = 1.40
+    pv18_pre_tw: float = 0.09
+    pv18_tw: float = 1.0
+    feature_b_pre_tw: float = 0.001
+    feature_b_tw: float = 1.7
+    illyrikon_pre_tw: float = 0.0015
+    illyrikon_tw: float = 0.05
+    rise_centre: float = 0.5
+    rise_width: float = 0.12
+    marker_radius_units: float = Field(default=0.35, gt=0.0)
+    curve_radius_units: float = Field(default=0.09, gt=0.0)
+
+
+class EnceladusPhosphateSpec(BaseModel):
+    """Enceladus's Ocean phosphate film: Cassini CDA grain-count survey.
+
+    The bake counts through the 345 salt-rich (Type 3) ice grains
+    Postberg et al. re-analysed (Nature 618, 489-493, 2023, DOI
+    10.1038/s41586-023-05987-9): nine carried sodium phosphates,
+    pinning ocean phosphate at hundreds of micromoles per kilogram,
+    at least 100 times Earth's ocean average. The film clock is a
+    survey count, not a date. The nine phosphate grains are spread
+    through the count for visibility; the paper does not order them.
+    The display is a log-count chart; marker sizes are set for
+    visibility and disclosed in SCRIPT.md.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    template: Literal["enceladus_phosphate"] = "enceladus_phosphate"
+    total_grains: int = 345
+    phosphate_grains: int = 9
+    phosphate_positions: list[int] = [23, 61, 104, 147, 189, 226, 264, 301, 338]
+    earth_multiple_min: int = 100
+    marker_radius_units: float = Field(default=0.35, gt=0.0)
+
+
+class LigeiaMareSpec(BaseModel):
+    """Titan's Ligeia Mare bathymetry film: Cassini RADAR altimetry, T91.
+
+    The bake flies the 23 May 2013 (T91) nadir altimetry track,
+    nearly 300 km across Ligeia Mare, at 10 km per second over the
+    film's 30 seconds (Mastrogiuseppe et al., Geophysical Research
+    Letters 41, 1432-1437, 2014, DOI 10.1002/2013GL058707). The
+    greatest depth is about 170 m, the sea spans about 126,000 km2,
+    the liquid volume is about 9,000 km3, and the liquid is about
+    71% methane, 12% ethane, 17% nitrogen. The film clock is a track
+    distance, not a date. The seafloor profile's exact shape is the
+    film's schematic: a smooth rise to the greatest depth at
+    deepest_km and a gentler fall to the far shore, as the paper
+    reports for the northern shore. The display is a bathymetry
+    cross-section chart; marker sizes are set for visibility and
+    disclosed in SCRIPT.md.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    template: Literal["ligeia_mare"] = "ligeia_mare"
+    track_km: float = 300.0
+    max_depth_m: float = 170.0
+    deepest_km: float = 110.0
+    area_km2: float = 126000.0
+    volume_km3: float = 9000.0
+    methane_pct: float = 71.0
+    ethane_pct: float = 12.0
+    nitrogen_pct: float = 17.0
+    marker_radius_units: float = Field(default=0.35, gt=0.0)
+
+
+class JupiterMoonsSpec(BaseModel):
+    """Jupiter's Two-Way Moon Cloud film: all 115 known moons of
+    Jupiter from the Phase 2 B1 pinned satellite catalogue, drawn
+    on one continuous fifteen-fold pull-back.
+
+    The bake propagates every moon on its own Kepler orbit from the
+    catalogue mean elements (NASA/JPL Solar System Dynamics) at one
+    linear scale of 1 scene unit per 1,000,000 km, Jupiter at the
+    origin. The eight regular moons lie within 1.1 degrees of one
+    plane in the catalogue frame, so the film draws that plane as
+    Jupiter's equatorial plane; the irregulars' inclinations are
+    measured from the same plane. The bake measures the counts and
+    the prograde/retrograde split from the catalogue, derives
+    Jupiter's gravitational parameter from the moons' periods and
+    axes, and checks every moon's angular-momentum sign against
+    its catalogue retrograde flag. The display radii are set for
+    visibility and disclosed in SCRIPT.md.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    template: Literal["jupiter_moon_cloud"] = "jupiter_moon_cloud"
+    parent: str = "Jupiter"
+    start_jd: float = 2461041.5
+    clock_days_per_sec: float = 0.25
+    jupiter_radius_units: float = Field(default=0.10, gt=0.0)
+    galilean_radius_units: float = Field(default=0.08, gt=0.0)
+    moonlet_radius_units: float = Field(default=0.025, gt=0.0)
+    irregular_radius_units: float = Field(default=0.05, gt=0.0)
+
+
+class SaturnMoonsSpec(BaseModel):
+    """Saturn Gains 128 Moons in One Day film: Saturn's 274 confirmed
+    moons as of 11 March 2025 from the Phase 2 B1 pinned satellite
+    catalogue, split by announcement date into the 146 confirmed
+    before that day, the 128 recognised that day, and the 19
+    announced later in 2026 (excluded from the film).
+
+    The bake propagates every film moon on its own Kepler orbit from
+    the catalogue mean elements (NASA/JPL Solar System Dynamics) at
+    one linear scale of 1 scene unit per 1,000,000 km, Saturn at the
+    origin. The regular moons lie within 1.6 degrees of one plane in
+    the catalogue frame, so the film draws that plane as Saturn's
+    equatorial plane; the irregulars' inclinations are measured from
+    the same plane. The 128 new moons light up one by one,
+    innermost first, between 6 and 24 seconds, and the
+    confirmed-moons counter ticks 146 to 274 in step with them.
+    S/2009 S 1, a 300 m B-ring moonlet the JPL elements page does
+    not carry, is added from its published semi-major axis and
+    period. The bake measures the three-way split from the
+    catalogue, derives Saturn's gravitational parameter from the
+    moons' periods and axes, and checks every moon's
+    angular-momentum sign against its catalogue retrograde flag.
+    The display radii are set for visibility and disclosed in
+    SCRIPT.md.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    template: Literal["saturn_moons"] = "saturn_moons"
+    parent: str = "Saturn"
+    start_jd: float = 2460745.5
+    clock_days_per_sec: float = 0.0333333333
+    saturn_radius_units: float = Field(default=0.10, gt=0.0)
+    titan_radius_units: float = Field(default=0.08, gt=0.0)
+    moonlet_radius_units: float = Field(default=0.025, gt=0.0)
+    irregular_radius_units: float = Field(default=0.05, gt=0.0)
+
+
+class UranusMoonsSpec(BaseModel):
+    """Uranus's 29th Moon film: Webb finds S/2025 U1 on 2 February
+    2025, taking the known count from 28 to 29.
+
+    The bake propagates Uranus's 19 regular moons on their own
+    Kepler orbits from the pinned JPL catalogue mean elements at
+    one linear scale of 1 scene unit per 1,000,000 km, Uranus at
+    the origin. The regular moons lie within 4.4 degrees of one
+    plane in the catalogue frame, so the film draws that plane as
+    Uranus's equatorial plane. S/2025 U1, the 14th inner small
+    moon, about 10 km across and about 56,000 km out between
+    Ophelia and Bianca, lights up at 10 seconds, and the
+    confirmed-moons counter ticks 28 to 29 in step with it. The
+    10 irregular moons are counted, not drawn: their orbits reach
+    20.4 million km, far outside the closing field. The bake
+    measures the split from the catalogue, derives Uranus's
+    gravitational parameter from the moons' periods and axes, and
+    checks every moon's angular-momentum sign against its
+    catalogue retrograde flag. The display radii are set for
+    visibility and disclosed in SCRIPT.md.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    template: Literal["uranus_moons"] = "uranus_moons"
+    parent: str = "Uranus"
+    start_jd: float = 2460708.5
+    clock_days_per_sec: float = 0.0333333333
+    uranus_radius_units: float = Field(default=0.03, gt=0.0)
+    large_radius_units: float = Field(default=0.01, gt=0.0)
+    moonlet_radius_units: float = Field(default=0.005, gt=0.0)
+
+
+class StellarKinematicsSpec(BaseModel):
+    """The Star That Replaces Proxima Centauri film: five nearby
+    stars on straight-line space-velocity trajectories from their
+    present HYG / Gaia DR3 positions, over 60,000 years.
+
+    The bake resolves each star through the pinned HYG catalogue
+    (Gaia DR3 rows) and advances it on a straight line at its
+    measured heliocentric velocity, at one linear scale of 1 scene
+    unit per 1 light-year with the Sun at the origin. The bake
+    measures every star's closest approach and the year of it, and
+    the year each star first becomes the nearest star to the Sun,
+    and checks all of them against windows from the Bailer-Jones
+    encounter values. The Alpha Centauri pair is drawn as one
+    marker at the HYG Rigil Kentaurus position and velocity. Star
+    marker sizes are set for visibility and disclosed in SCRIPT.md.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    template: Literal["stellar_kinematics"] = "stellar_kinematics"
+    stars: list[str] = Field(
+        default_factory=lambda: [
+            "Proxima Centauri",
+            "Rigil Kentaurus",
+            "Barnard's Star",
+            "Ross 248",
+            "Gliese 445",
+        ]
+    )
+    display_names: list[str] = Field(
+        default_factory=lambda: [
+            "Proxima Centauri",
+            "Alpha Centauri AB",
+            "Barnard's Star",
+            "Ross 248",
+            "Gliese 445",
+        ]
+    )
+    clock_years_per_sec: float = Field(default=2000.0, gt=0.0)
+    sun_radius_units: float = Field(default=0.35, gt=0.0)
+    alpha_radius_units: float = Field(default=0.22, gt=0.0)
+    star_radius_units: float = Field(default=0.18, gt=0.0)
+    # Display names the camera is allowed to let drift out of frame
+    # (v2 push-in: Barnard's Star races to 23.76 ly while the camera
+    # closes in, so it slips out of the frame near the end). The
+    # bake's field-radius guard covers only the remaining stars; an
+    # exit star's HUD label fades once its disc leaves the frame.
+    exit_stars: list[str] = Field(default_factory=list)
+
+
+
+class BetelgeuseCompanionSpec(BaseModel):
+    """Betelgeuse's companion Siwarha: one probable orbit inside
+    the atmosphere of a red supergiant.
+
+    The values are the published set: period 2,110 days (MacLeod
+    et al. 2025), orbit at 2.3 stellar radii from the centre
+    (Dupree et al.; MacLeod et al.), Betelgeuse radius about 700
+    Suns (NSF NOIRLab), companion mass about 1.5 solar masses
+    (Howell et al. 2025), distance about 650 light-years (NASA).
+    The Gemini North detection is probable, so the film wording
+    says "probably" wherever it names the companion. The bake
+    propagates one circular orbit at one scene unit per stellar
+    radius, starting behind Betelgeuse, crossing in front at half
+    the period, with the Hubble wake drawn from that crossing.
+    The companion marker radius is set for visibility and
+    disclosed in SCRIPT.md.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    template: Literal["betelgeuse_companion"] = "betelgeuse_companion"
+    star_name: str = "Betelgeuse"
+    companion_name: str = "Siwarha"
+    period_days: float = Field(default=2110.0, gt=0.0)
+    orbit_radii: float = Field(default=2.3, gt=0.0)
+    star_radius_rsun: float = Field(default=700.0, gt=0.0)
+    companion_mass_msun: float = Field(default=1.5, gt=0.0)
+    distance_ly: float = Field(default=650.0, gt=0.0)
+    companion_radius_units: float = Field(default=0.16, gt=0.0)
+    atmosphere_outer_radii: float = Field(default=2.75, gt=0.0)
+
+
+
+class GreatRedSpotSpec(BaseModel):
+    """The Great Red Spot, Measured Shrinking for 145 Years.
+
+    Published widths: about 41,000 km in the late 1800s and just
+    under 16,500 km in Hubble's 2014 observations (NASA/ESA);
+    a 90-day oscillation, red-ellipse major axis 12,881 to
+    14,233 km, December 2023 to March 2024 (Simon et al. 2024);
+    depth 300 to 500 km from Juno gravity (Parisi et al. 2021).
+    The bake draws a measurement chart at 1 unit per 5,000 km.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    template: Literal["great_red_spot"] = "great_red_spot"
+    width_1879_km: float = Field(default=41000.0, gt=0.0)
+    width_2014_km: float = Field(default=16500.0, gt=0.0)
+    jiggle_min_km: float = Field(default=12881.0, gt=0.0)
+    jiggle_max_km: float = Field(default=14233.0, gt=0.0)
+    earth_diameter_km: float = Field(default=12742.0, gt=0.0)
+    depth_min_km: float = Field(default=300.0, gt=0.0)
+    depth_max_km: float = Field(default=500.0, gt=0.0)
 
 
 class SubjectsSpec(BaseModel):
@@ -102,11 +1682,83 @@ class SubjectsSpec(BaseModel):
     epoch_jd: float = 2451545.0
     moons: dict[str, list[str]] = Field(default_factory=dict)
     compact_objects: list[CompactObjectSpec] = Field(default_factory=list)
+    ladder: list[LadderRungSpec] = Field(default_factory=list)
+    kepler_orbits: list[KeplerOrbitSpec] = Field(default_factory=list)
+    visitors: list[HyperbolicVisitorSpec] = Field(default_factory=list)
+    pole_stars: list[PoleStarSpec] = Field(default_factory=list)
+    hvs_star: HvsStarSpec | None = None
+    bh_swap: BlackHoleSwapSpec | None = None
+    transit_system: TransitSystemSpec | None = None
+    size_weight: SizeWeightSpec | None = None
+    belt_rollup: BeltRollupSpec | None = None
+    phobos_decay: PhobosDecaySpec | None = None
+    pluto_charon: PlutoCharonSpec | None = None
+    hill_spheres: HillSpheresSpec | None = None
+    horizon_crossing: HorizonCrossingSpec | None = None
+    eighty_jupiters: EightyJupitersSpec | None = None
+    rogue_well: RogueWellSpec | None = None
+    seasons: SeasonsSpec | None = None
+    venus_days: VenusDaysSpec | None = None
+    uranus_daylight: UranusDaylightSpec | None = None
+    kamo_oalewa: KamoOalewaSpec | None = None
+    hd20782b: Hd20782bSpec | None = None
+    mars_flyby: MarsFlybySpec | None = None
+    apophis_flyby: ApophisFlybySpec | None = None
+    clipper_detour: ClipperDetourSpec | None = None
+    yr4_moon_flyby: Yr4MoonFlybySpec | None = None
+    jupiter_moon_cloud: JupiterMoonsSpec | None = None
+    saturn_moons: SaturnMoonsSpec | None = None
+    uranus_moons: UranusMoonsSpec | None = None
+    io_eruptions: IoEruptionsSpec | None = None
+    enceladus_phosphate: EnceladusPhosphateSpec | None = None
+    ligeia_mare: LigeiaMareSpec | None = None
+    stellar_kinematics: StellarKinematicsSpec | None = None
+    well_comparison: WellComparisonSpec | None = None
+    betelgeuse_companion: BetelgeuseCompanionSpec | None = None
+    great_red_spot: GreatRedSpotSpec | None = None
 
     @model_validator(mode="after")
     def check_has_subjects(self) -> SubjectsSpec:
-        if not self.tracked_stars and not self.planets:
-            raise ValueError("subjects must declare tracked_stars or planets")
+        if (
+            not self.tracked_stars
+            and not self.planets
+            and not self.ladder
+            and not self.kepler_orbits
+            and not self.visitors
+            and not self.pole_stars
+            and self.hvs_star is None
+            and self.transit_system is None
+            and self.size_weight is None
+            and self.belt_rollup is None
+            and self.phobos_decay is None
+            and self.pluto_charon is None
+            and self.hill_spheres is None
+            and self.horizon_crossing is None
+            and self.eighty_jupiters is None
+            and self.rogue_well is None
+            and self.seasons is None
+            and self.venus_days is None
+            and self.uranus_daylight is None
+            and self.kamo_oalewa is None
+            and self.hd20782b is None
+            and self.mars_flyby is None
+            and self.apophis_flyby is None
+            and self.clipper_detour is None
+            and self.yr4_moon_flyby is None
+            and self.jupiter_moon_cloud is None
+            and self.saturn_moons is None
+            and self.uranus_moons is None
+            and self.io_eruptions is None
+            and self.enceladus_phosphate is None
+            and self.ligeia_mare is None
+            and self.stellar_kinematics is None
+            and self.well_comparison is None
+            and self.betelgeuse_companion is None
+            and self.great_red_spot is None
+        ):
+            raise ValueError(
+                "subjects must declare tracked_stars, planets, a ladder, kepler_orbits, visitors, pole_stars, an hvs_star, a transit_system, a size_weight set, a belt_rollup set, a phobos_decay set, or a pluto_charon set, or a hill_spheres set, or a horizon_crossing set, or an eighty_jupiters set, or a rogue_well set, or a seasons set, or a venus_days set, or a uranus_daylight set, or a kamo_oalewa set, or an hd20782b set, or a jupiter_moon_cloud set, or a stellar_kinematics set, or a well_comparison set, or a mars_flyby set, or an apophis_flyby set, or a yr4_moon_flyby set, or a clipper_detour set, or a saturn_moons set, or an io_eruptions set, or an enceladus_phosphate set, or a ligeia_mare set, or a uranus_moons set, or a betelgeuse_companion set, or a great_red_spot set"
+            )
         return self
 
 
@@ -143,13 +1795,41 @@ class CameraKeyframe(BaseModel):
     elev_deg: float
     azim_deg: float
     target: str = Field(min_length=1)
+    screen_uv: tuple[float, float] = (0.5, 0.5)
+
+    @field_validator("screen_uv")
+    @classmethod
+    def check_screen_uv(cls, v: tuple[float, float]) -> tuple[float, float]:
+        u, v_coord = float(v[0]), float(v[1])
+        if not (0.05 <= u <= 0.95 and 0.05 <= v_coord <= 0.95):
+            raise ValueError(f"camera.keyframes.screen_uv must stay inside [0.05, 0.95], got {v}")
+        return (u, v_coord)
 
 
 class CameraSpec(BaseModel):
-    """Camera rig and continuous shot keyframes."""
+    """Camera rig and continuous shot keyframes.
+
+    Portrait rule (Fix 5): the v1 specs were authored against Blender's AUTO
+    fit at lens_mm = 30.0 on 1080x1920 frames (fov_x = 37.30 deg). With
+    sensor_fit locked to HORIZONTAL, an untouched lens_mm = 30.0 would widen
+    fov_x to 61.93 deg and shrink every subject 1.78x. Rig construction
+    (blender_kit.camera_rigs.resolve_effective_lens_mm) therefore resolves the
+    effective lens to 53.333 mm for portrait specs that do not set fov_x_deg
+    or lens_mm explicitly; the resolved value is what the manifest records.
+    """
 
     rig: str = Field(min_length=1)
     keyframes: list[CameraKeyframe] = Field(min_length=2)
+    dist_interp: Literal["linear", "log"] = "linear"
+    sensor_fit: Literal["HORIZONTAL", "VERTICAL", "AUTO"] = "HORIZONTAL"
+    fov_x_deg: float | None = Field(default=None, gt=5.0, lt=140.0)
+    lens_mm: float = Field(default=30.0, gt=5.0, le=500.0)
+    # Opt-in EEVEE motion blur (Fix 13): off by default so Brief 45 films
+    # re-render identically. When on, templates enable blur per frame only
+    # while the camera's angular speed stays under max_ang_vel_deg_s.
+    motion_blur: bool = False
+    motion_blur_shutter: float = Field(default=0.35, gt=0.0, le=1.0)
+    max_ang_vel_deg_s: float = Field(default=25.0, gt=0.0)
 
     @model_validator(mode="after")
     def check_keyframes_sorted(self) -> CameraSpec:
@@ -157,6 +1837,54 @@ class CameraSpec(BaseModel):
             if self.keyframes[idx + 1].t_sec < self.keyframes[idx].t_sec:
                 raise ValueError("camera.keyframes t_sec must be sorted ascending")
         return self
+
+
+class HudCardRowSpec(BaseModel):
+    """One row inside a declarative 2x data card (Play Regular + tabular numerals)."""
+
+    label: str = Field(min_length=1)
+    value: str | None = None
+    truth_key: str | None = None
+    index: int | None = None
+    fmt: str = "{:.2f}"
+    unit: str = ""
+    color: str = "#FFD27D"
+
+    @field_validator("color")
+    @classmethod
+    def check_color(cls, v: str) -> str:
+        if not _HEX_COLOR_RE.match(v):
+            raise ValueError(f"Invalid hex color '{v}'")
+        return v
+
+
+class HudCardStageSpec(BaseModel):
+    """Optional time-windowed override for a multi-phase declarative data card."""
+
+    t_start_sec: float = Field(default=0.0, ge=0.0)
+    t_end_sec: float | None = None
+    header: str = ""
+    rows: list[HudCardRowSpec] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)
+    width_px: float | None = Field(default=None, gt=100.0)
+
+
+class HudCardSpec(BaseModel):
+    """Declarative 2x-supersampled HUD card rendered inside the parallel worker pool."""
+
+    id: str = Field(min_length=1)
+    preset: Literal["table", "comparison_pill", "stopwatch", "name_card"] = "table"
+    anchor: Literal["top_left", "top_center", "top_right", "bottom_left", "bottom_center", "custom"] = "top_left"
+    x0: float | None = None
+    y0: float | None = None
+    width_px: float = Field(default=520.0, gt=80.0, le=960.0)
+    header: str = ""
+    rows: list[HudCardRowSpec] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)
+    stages: list[HudCardStageSpec] = Field(default_factory=list)
+    t_start_sec: float = Field(default=0.0, ge=0.0)
+    t_end_sec: float | None = None
+    fade_sec: float = Field(default=0.35, ge=0.0, le=5.0)
 
 
 class HudSpec(BaseModel):
@@ -167,34 +1895,300 @@ class HudSpec(BaseModel):
     max_visible_labels: int = Field(default=14, ge=1, le=20)
     distance_unit: str = "ly"
     distance_decimals: int = Field(default=1, ge=0, le=3)
+    name_cards: bool = False
+    cards: list[HudCardSpec] = Field(default_factory=list)
 
 
 class ScoreSpec(BaseModel):
     """Original instrumental score configuration."""
 
-    style: str = "minimalist_piano_organ"
-    key: str = "D_minor"
+    style: Literal[
+        "minimalist_piano_organ",
+        "sparse_felt_fifths",
+        "orbital_triple_6_8",
+        "harmonic_celesta_glass",
+        "pedal_drone_swell",
+        "pericenter_ostinato",
+    ] = "minimalist_piano_organ"
+    key: Literal[
+        "D_minor",
+        "A_minor",
+        "C_minor",
+        "E_minor",
+        "F_minor",
+        "G_minor",
+        "B_minor",
+        "D_dorian",
+    ] = "D_minor"
     bpm: int = Field(default=72, ge=30, le=200)
     pulse_tick: bool = True
+    seed: int | None = None
+    intensity_build: bool = False
+    # Phase 3 D1 options; all default to the pre-D1 behaviour.
+    sync_events: bool = False
+    event_times_sec: list[float] = Field(default_factory=list)
+    reverb: bool = False
+    warmth: bool = False
+    loop_turnaround: bool = False
+
+
+class LookSpec(BaseModel):
+    """House look profile and shader style configuration (Option 3B default)."""
+
+    surface_style: Literal["observatory_physical", "schematic_matte"] = "observatory_physical"
+    bloom_threshold: float = Field(default=0.85, gt=0.0)
+    bloom_strength: float = Field(default=0.65, ge=0.0)
+    bg_hex: str = "#05070B"
+
+    @field_validator("bg_hex")
+    @classmethod
+    def check_bg_hex(cls, v: str) -> str:
+        if not _HEX_COLOR_RE.match(v):
+            raise ValueError(f"Invalid hex color '{v}'")
+        return v
+
+
+class FrameSpec(BaseModel):
+    """Reference frame and spin-display policy (Option 2B co-rotating badge & spin damping)."""
+
+    kind: Literal["inertial", "corotating"] = "inertial"
+    coord_frame: Literal["icrf", "ecliptic"] = "icrf"
+    primary: str = "Sun"
+    secondary: str = "Earth"
+    origin_mode: Literal["primary", "secondary", "barycenter"] = "primary"
+    blend_start_sec: float | None = Field(default=None, ge=0.0)
+    blend_end_sec: float | None = Field(default=None, ge=0.0)
+    badge_text: str | None = None
+    spin_mode: Literal["true", "damped_visual"] = "true"
+    damped_spin_rev_per_sec: float = Field(default=0.15, gt=0.0, le=2.0)
+
+    @model_validator(mode="after")
+    def validate_frame_spec(self) -> FrameSpec:
+        if self.blend_start_sec is not None and self.blend_end_sec is not None:
+            if self.blend_end_sec < self.blend_start_sec:
+                raise ValueError("frame.blend_end_sec must be >= frame.blend_start_sec")
+        if self.kind == "corotating" and self.badge_text is None:
+            self.badge_text = f"FRAME: {self.secondary.strip().upper()} CO-ROTATING"
+        return self
+
+
+class TimelineSpec(BaseModel):
+    """Explicit timeline kind replacing fake rate_yr_per_sec workarounds on v2 specs."""
+
+    kind: Literal[
+        "integrated_clock",
+        "calendar_utc",
+        "parameter_sweep",
+        "static_comparison",
+    ] = "integrated_clock"
+    start_yr: float = 0.0
+    clock_schedule: list[ClockKnot] = Field(default_factory=list)
+    start_utc: str | None = None
+    end_utc: str | None = None
+    param_name: str | None = None
+    param_start: float | None = None
+    param_end: float | None = None
+    label: str = ""
+
+    @model_validator(mode="after")
+    def validate_timeline(self) -> TimelineSpec:
+        if self.kind == "integrated_clock" and self.clock_schedule:
+            if self.clock_schedule[0].t_sec > 0.0:
+                raise ValueError("timeline.clock_schedule must start at t_sec = 0.0")
+            for idx in range(len(self.clock_schedule) - 1):
+                if self.clock_schedule[idx + 1].t_sec < self.clock_schedule[idx].t_sec:
+                    raise ValueError("timeline.clock_schedule t_sec must be sorted ascending")
+        return self
+
+
+class EphemerisBodiesActorSpec(BaseModel):
+    """JPL DE421/DE440s ephemeris-driven bodies."""
+
+    kind: Literal["ephemeris_bodies"]
+    id: str = Field(min_length=1)
+    bodies: list[str] = Field(min_length=1)
+    kernel: Literal["de421", "de440s"] = "de440s"
+    epoch_jd: float = 2451545.0
+    orientation: Literal["static", "iau_2018"] = "static"
+    spin_mode: Literal["true", "damped_visual"] | None = None
+    trails: bool = True
+    trail_px: float = Field(default=3.2, gt=0.0, le=20.0)
+    radii_units: dict[str, float] = Field(default_factory=dict)
+    colors: dict[str, str] = Field(default_factory=dict)
+
+
+class KeplerBodiesActorSpec(BaseModel):
+    """Keplerian bodies defined by explicit elements or catalogue lookup."""
+
+    kind: Literal["kepler_bodies"]
+    id: str = Field(min_length=1)
+    bodies: list[dict[str, Any]] = Field(min_length=1)
+    epoch_jd: float = 2451545.0
+    trails: bool = True
+    trail_px: float = Field(default=3.0, gt=0.0, le=20.0)
+
+
+class NBodyGroupActorSpec(BaseModel):
+    """Self-consistent N-body integrated solar/planetary/small-body group."""
+
+    kind: Literal["nbody_group"]
+    id: str = Field(min_length=1)
+    bodies: list[str] = Field(default_factory=list)
+    kernel: Literal["de421", "de440s"] = "de440s"
+    epoch_jd: float = 2451545.0
+    method: Literal["verlet", "yoshida4", "ias15", "dop853"] = "yoshida4"
+    max_dt_yr: float = Field(default=1.0 / 365.25, gt=0.0)
+    rtol: float = Field(default=1e-12, gt=0.0)
+    atol: float = Field(default=1e-14, gt=0.0)
+    primary_physics: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    trails: bool = True
+    extra_bodies: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class ParticleSwarmActorSpec(BaseModel):
+    """Seeded particle ensemble around a parent body (Option 1B)."""
+
+    kind: Literal["particle_swarm"]
+    id: str = Field(min_length=1)
+    count: int = Field(default=500, ge=1, le=200000)
+    seed: int = 42
+    parent_body: str = "Sun"
+    secondary_body: str | None = None
+    massive_bodies: list[str] = Field(default_factory=list)
+    distribution: Literal[
+        "roche_ellipsoid",
+        "tidal_envelope",
+        "resonant_belt",
+        "lagrange",
+        "shell",
+        "ring",
+    ] = "ring"
+    inner_radius_units: float = Field(default=1.0, gt=0.0)
+    outer_radius_units: float = Field(default=2.0, gt=0.0)
+    color_hex: str = "#FFD27D"
+    point_radius: float = Field(default=0.035, gt=0.0)
+    emission_strength: float = Field(default=2.0, ge=0.0)
+    radius_au: float = Field(default=0.05, gt=0.0)
+    stretch: float = Field(default=4.0, gt=0.0)
+    dispersion: float = Field(default=0.02, ge=0.0)
+    a_center_au: float | None = Field(default=None, gt=0.0)
+    a_rel_width: float = Field(default=0.05, ge=0.0)
+    e_min: float | None = Field(default=None, ge=0.0, lt=1.0)
+    e_max: float | None = Field(default=None, ge=0.0, lt=1.0)
+    incl_max_deg: float = Field(default=8.0, ge=0.0, le=180.0)
+    q_min_au: float | None = Field(default=None, gt=0.0)
+    q_max_au: float | None = Field(default=None, gt=0.0)
+    lagrange_side: Literal[1, -1] = 1
+    spread_frac: float = Field(default=0.03, gt=0.0)
+    softening_au: float = Field(default=0.0, ge=0.0)
+    substeps_per_interval: int = Field(default=8, ge=1, le=256)
+    method: Literal["ias15", "dop853"] = "dop853"
+    pos_dtype: Literal["float16", "float32"] = "float32"
+
+
+class StarField6DActorSpec(BaseModel):
+    """HYG v4.4 / Gaia DR3 6D stellar neighborhood and binary star actor."""
+
+    kind: Literal["star_field_6d"]
+    id: str = Field(min_length=1)
+    tracked_stars: list[str] = Field(default_factory=list)
+    r0_kpc: float = Field(default=8.178, gt=0.0)
+    mag_limit: float = 6.5
+    max_bg_stars: int = Field(default=900, ge=0, le=50000)
+    source: Literal["hyg", "gaia_dr3"] = "hyg"
+    binaries: list[str] = Field(default_factory=list)
+
+
+class PotentialSheetActorSpec(BaseModel):
+    """Composable gravity potential sheet layer."""
+
+    kind: Literal["potential_sheet"]
+    id: str = Field(min_length=1)
+    palette: Literal["matte_grey", "observatory_dark", "neon"] = "matte_grey"
+    grid_lines: bool = True
+    contour_lines: bool = True
+    grid_res: int = Field(default=384, ge=64, le=640)
+    half_extent_units: float = Field(default=95.0, gt=5.0)
+    wells: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class ReferenceGeometryActorSpec(BaseModel):
+    """Schematic Geometry-Nodes reference rings, Hill spheres, sectors, and struts."""
+
+    kind: Literal["reference_geometry"]
+    id: str = Field(min_length=1)
+    geom_type: Literal[
+        "circle",
+        "dashed_circle",
+        "ring_plane",
+        "hill_sphere",
+        "swept_sector",
+        "connector_strut",
+        "slope_tangent",
+    ]
+    center_body: str | None = None
+    target_body: str | None = None
+    radius_units: float = Field(default=1.0, gt=0.0)
+    color_hex: str = "#4CC9F0"
+    alpha: float = Field(default=0.35, ge=0.0, le=1.0)
+    dash_length: float = Field(default=0.5, gt=0.0)
+    gap_length: float = Field(default=0.35, gt=0.0)
+    angle_start_deg: float = 0.0
+    angle_end_deg: float = 90.0
+    label: str = ""
+
+
+class BodyVectorsActorSpec(BaseModel):
+    """3D body vector arrows (spin poles, meridians, subsolar vectors, sight lines)."""
+
+    kind: Literal["body_vectors"]
+    id: str = Field(min_length=1)
+    body: str = Field(min_length=1)
+    vector_kind: Literal["spin_pole", "meridian", "subsolar", "sight_line", "velocity", "custom"] = "spin_pole"
+    length_units: float = Field(default=1.5, gt=0.0)
+    color_hex: str = "#4CC9F0"
+    target_body: str | None = None
+    custom_vec: tuple[float, float, float] | None = None
+    label: str = ""
+
+
+ActorSpec = Annotated[
+    Union[
+        EphemerisBodiesActorSpec,
+        KeplerBodiesActorSpec,
+        NBodyGroupActorSpec,
+        ParticleSwarmActorSpec,
+        StarField6DActorSpec,
+        PotentialSheetActorSpec,
+        ReferenceGeometryActorSpec,
+        BodyVectorsActorSpec,
+    ],
+    Field(discriminator="kind"),
+]
 
 
 class FilmSpec(BaseModel):
-    """Top-level declarative specification for a simulation short."""
+    """Top-level declarative specification for a simulation short (v1 and composable v2)."""
 
+    schema_version: Literal[1, 2] = 1
     slug: str = Field(pattern=r"^[a-z0-9-]+$")
-    template: str = Field(min_length=1)
+    template: str = Field(default="composable", min_length=1)
     mode: Literal["silent_sim", "narrated_sim"] = "silent_sim"
     duration_sec: float = Field(gt=0.0, le=120.0)
     fps: int = Field(default=30, ge=24, le=60)
     resolution: tuple[int, int] = (1080, 1920)
     hook: HookSpec | None = None
-    epoch: EpochSpec
-    subjects: SubjectsSpec
+    timeline: TimelineSpec | None = None
+    epoch: EpochSpec | None = None
+    subjects: SubjectsSpec | None = None
+    actors: list[ActorSpec] = Field(default_factory=list)
     scale_map: ScaleMapSpec
     camera: CameraSpec
     hud: HudSpec = Field(default_factory=HudSpec)
     score: ScoreSpec = Field(default_factory=ScoreSpec)
     sheet: SheetSpec = Field(default_factory=SheetSpec)
+    look: LookSpec = Field(default_factory=LookSpec)
+    frame: FrameSpec = Field(default_factory=FrameSpec)
 
     @field_validator("resolution")
     @classmethod
@@ -205,6 +2199,33 @@ class FilmSpec(BaseModel):
 
     @model_validator(mode="after")
     def check_timeline_coverage(self) -> FilmSpec:
+        if self.schema_version == 1:
+            if self.epoch is None:
+                raise ValueError("v1 spec requires epoch")
+            if self.subjects is None:
+                raise ValueError("v1 spec requires subjects")
+        else:
+            if not self.actors and self.subjects is None:
+                raise ValueError("v2 spec requires at least one actor in actors (or subjects)")
+            if self.epoch is None:
+                if self.timeline is None:
+                    raise ValueError("v2 spec requires timeline or epoch")
+                if self.timeline.kind == "integrated_clock" and self.timeline.clock_schedule:
+                    sched = self.timeline.clock_schedule
+                else:
+                    lbl = self.timeline.label or (
+                        "STATIC COMPARISON"
+                        if self.timeline.kind == "static_comparison"
+                        else self.timeline.kind.upper().replace("_", " ")
+                    )
+                    rate = 1.0 if self.timeline.kind == "calendar_utc" else 0.0
+                    sched = [
+                        ClockKnot(t_sec=0.0, rate_yr_per_sec=rate, label=lbl),
+                        ClockKnot(t_sec=float(self.duration_sec), rate_yr_per_sec=rate, label=lbl),
+                    ]
+                self.epoch = EpochSpec(start_yr=float(self.timeline.start_yr), clock_schedule=sched)
+
+        assert self.epoch is not None
         if self.epoch.clock_schedule[-1].t_sec + 1e-6 < self.duration_sec:
             raise ValueError("epoch.clock_schedule must cover duration_sec")
         if self.camera.keyframes[-1].t_sec + 1e-6 < self.duration_sec:

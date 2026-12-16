@@ -1,0 +1,97 @@
+# Polaris Was Not Always the North Star - the north celestial pole
+# circles the north ecliptic pole once in about 25,772 years, so the
+# star the pole sits beside changes with the age. Thuban held the
+# place in the third millennium BCE, Polaris holds it now, and Vega
+# takes it around 13,700 CE.
+#
+# Truth is a stated uniform precession model (sim_core/precession.py):
+# the pole holds ecliptic latitude 90 degrees minus the J2000
+# obliquity (23.4392911 degrees) and moves along it at the general
+# precession rate of 50.288 arcseconds per year. The three stars are
+# fixed at their published J2000 equatorial coordinates, declared
+# under subjects.pole_stars. The bake evaluates the pole on a
+# quarter-year grid from 3000 BCE to 14,000 CE and measures each
+# star's closest approach from that grid.
+#
+# Display mapping (declared): every direction sits on one sphere of
+# 60 scene units in the equatorial J2000 frame. Disc sizes are set
+# for visibility in the template and disclosed in SCRIPT.md.
+slug: polaris-not-always
+template: precession
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "Polaris was not always"
+    - "the North Star"
+  color: "#A8E6CF"
+
+# The clock runs forward only (Gate B1 holds the film clock
+# non-decreasing). It lingers at each era and runs fast between
+# them: 90 years per second past Thuban, 110 past Polaris, 150 on
+# the last approach to Vega, with two fast crossings between. The
+# rates are solved so Thuban's closest year lands near 2 seconds,
+# Polaris's near 15 seconds, Vega's near 29 seconds, and the last
+# frame lands on 14,000 CE.
+epoch:
+  start_yr: -2999.0
+  clock_schedule:
+    - { t_sec: 0.0,  rate_yr_per_sec: 90.0,   label: "POLE CLOCK" }
+    - { t_sec: 5.0,  rate_yr_per_sec: 90.0,   label: "POLE CLOCK" }
+    - { t_sec: 7.0,  rate_yr_per_sec: 750.0,  label: "POLE CLOCK" }
+    - { t_sec: 11.0, rate_yr_per_sec: 750.0,  label: "POLE CLOCK" }
+    - { t_sec: 13.0, rate_yr_per_sec: 110.0,  label: "POLE CLOCK" }
+    - { t_sec: 20.0, rate_yr_per_sec: 110.0,  label: "POLE CLOCK" }
+    - { t_sec: 22.0, rate_yr_per_sec: 2650.0, label: "POLE CLOCK" }
+    - { t_sec: 24.5, rate_yr_per_sec: 2650.0, label: "POLE CLOCK" }
+    - { t_sec: 27.0, rate_yr_per_sec: 150.0,  label: "POLE CLOCK" }
+    - { t_sec: 30.0, rate_yr_per_sec: 150.0,  label: "POLE CLOCK" }
+
+subjects:
+  sun_galactic:
+    r0_kpc: 8.2
+    v_circ_kms: 230.0
+    z_amp_pc: 68.0
+    z_period_myr: 64.0
+  tracked_stars: []
+  planets: []
+  pole_stars:
+    - { name: Thuban,  ra_deg: 211.09722, dec_deg: 64.37583 }
+    - { name: Polaris, ra_deg: 37.95454,  dec_deg: 89.26411 }
+    - { name: Vega,    ra_deg: 279.23473, dec_deg: 38.78369 }
+  background_stars_mag_limit: 6.5
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 1.0
+  sphere_radius_units: 60.0
+  trail_thickness_units: 0.05
+
+# One continuous shot. The camera opens close on the moving pole,
+# beside Thuban at the start, then pulls back to the circle's centre
+# and holds the whole circle in frame while the years run, drifting
+# slowly around it.
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0,  dist: 13.0, elev_deg: 32.0, azim_deg: -95.0, target: pole }
+    - { t_sec: 4.0,  dist: 17.0, elev_deg: 34.0, azim_deg: -80.0, target: pole }
+    - { t_sec: 8.0,  dist: 46.0, elev_deg: 40.0, azim_deg: -70.0, target: circle }
+    - { t_sec: 14.0, dist: 66.0, elev_deg: 42.0, azim_deg: -58.0, target: circle }
+    - { t_sec: 22.0, dist: 72.0, elev_deg: 43.0, azim_deg: -40.0, target: circle }
+    - { t_sec: 30.0, dist: 76.0, elev_deg: 43.0, azim_deg: -26.0, target: circle }
+
+hud:
+  star_label_mode: right_column_docked
+  max_visible_labels: 4
+  distance_unit: DEG
+  distance_decimals: 2
+
+score:
+  style: minimalist_piano_organ
+  key: A_minor
+  bpm: 72
+  pulse_tick: true

@@ -1,0 +1,80 @@
+# Pluto and Charon's Shared Saddle - a true double world,
+# carried by a two-body Kepler propagation in the bake
+# (sim_core/pluto_charon.py) from the published values declared
+# below. Charon carries about an eighth of Pluto's mass, so the
+# pair's balance point stands 2,126 km from Pluto's centre,
+# 938 km above its surface, in open space. Both bodies circle
+# that empty point on the same 6.387-day beat.
+#
+# Display mapping (declared): one shared factor of
+# display_units_per_km maps kilometres to scene units, so the
+# two bodies, their two circles and their separation all keep
+# their true relative sizes and nothing is enlarged. All of
+# this is disclosed in SCRIPT.md.
+slug: pluto-and-charons-shared-saddle
+template: pluto_charon
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "Pluto does not sit still while Charon circles it."
+    - "Both of them circle a point in empty space."
+  color: "#F0D9B5"
+
+# One constant clock: half a day per second of film, 15.0 days
+# over the 30 seconds, which is 2.35 shared turns. Stated on
+# screen as 1 SEC = 12.0 HOURS.
+epoch:
+  start_yr: 0.0
+  clock_schedule:
+    - { t_sec: 0.0,  rate_yr_per_sec: 0.0013689253935660506, label: "PLUTO-CHARON CLOCK" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.0013689253935660506, label: "PLUTO-CHARON CLOCK" }
+
+subjects:
+  sun_galactic:
+    r0_kpc: 8.2
+    v_circ_kms: 230.0
+    z_amp_pc: 68.0
+    z_period_myr: 64.0
+  tracked_stars: []
+  planets: []
+  background_stars_mag_limit: 6.5
+  pluto_charon:
+    pluto_radius_km: 1188.3
+    pluto_mass_kg: 1.303e22
+    charon_radius_km: 606.0
+    charon_mass_kg: 1.586e21
+    separation_km: 19596.0
+    display_units_per_km: 0.0004592774035517453
+    values_source: "NASA Pluto Fact Sheet (Pluto radius and mass) and NASA Charon Fact Sheet (Charon radius and mass); separation 19,596 km and period 6.387 days from Brozovic et al. 2015, the New Horizons orbit solution, as carried by NASA and JPL"
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 1.0
+  trail_thickness_units: 0.03
+
+# One continuous shot from above the orbit plane: the camera
+# looks down on the pair and their two circles around the empty
+# point, drifting slowly in and around as they turn.
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0,  dist: 28.5, elev_deg: 60.0, azim_deg: -82.0, target: barycenter }
+    - { t_sec: 12.0, dist: 27.8, elev_deg: 59.0, azim_deg: -78.0, target: barycenter }
+    - { t_sec: 24.0, dist: 27.2, elev_deg: 58.0, azim_deg: -74.0, target: barycenter }
+    - { t_sec: 30.0, dist: 27.0, elev_deg: 57.5, azim_deg: -72.0, target: barycenter }
+
+hud:
+  star_label_mode: right_column_docked
+  max_visible_labels: 3
+  distance_unit: AU
+  distance_decimals: 2
+
+score:
+  style: minimalist_piano_organ
+  key: A_minor
+  bpm: 56
+  pulse_tick: true

@@ -1,0 +1,142 @@
+# Bernardinelli-Bernstein: A 137-km Comet on a 3-Million-Year Orbit
+# F3-8, Planet Flyover week slate. Format 3 stage A: plain sim.
+#
+# C/2014 UN271 (Bernardinelli-Bernstein) has the largest comet
+# nucleus ever measured: 137 plus or minus 17 km across (ALMA
+# thermal measurement, Lellouch et al. 2022), about ten times the
+# width of Halley's nucleus, with a Hubble mass estimate of about
+# 500 trillion tonnes (Hui et al. 2022). It was already active at
+# almost 24 AU from the Sun. Its inbound barycentric orbit has a
+# semi-major axis of about 21,000 AU and a period of about
+# 3 million years; perihelion is 10.95 AU in January 2031, just
+# outside Saturn's orbit, so it never comes inside it.
+#
+# DESIGN NOTE: the full 42,000 AU ellipse cannot be drawn at any
+# readable scale, so the film draws the last 24.9 years of the
+# fall: the comet is started from its exact state at 24 AU inbound
+# (computed from the inbound barycentric elements a = 21,000 AU,
+# q = 10.95 AU, e = 0.99948, i = 95.466 deg, node = 190.003 deg,
+# arg peri = 326.280 deg) and integrated as a two-body N-body
+# passage with ias15, through perihelion at 15.0 s and back out
+# to 24 AU. Saturn's and Uranus's closed orbits are drawn by
+# kepler_bodies from their published elements as the scale rings:
+# the comet's closest point stays outside Saturn's ring.
+#
+# Display mapping (declared): the Sun at the origin, positions in
+# the ecliptic frame at one linear factor (1 scene unit = 2 AU),
+# so the 24 AU window edge draws at 12 units, Saturn's orbit at
+# 4.8 units and perihelion at 5.5 units. Body disc sizes are set
+# for visibility and disclosed in SCRIPT.md. Every printed number
+# is the true value from the bake or the cited published source.
+schema_version: 2
+slug: bernardinelli-bernstein
+template: composable
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "How big is the biggest comet"
+    - "ever found?"
+  color: "#A8E6CF"
+
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+    - { t_sec: 0.0, rate_yr_per_sec: 0.829624, label: "COMET CLOCK" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.829624, label: "COMET CLOCK" }
+
+actors:
+  - id: scale_rings
+    kind: kepler_bodies
+    bodies:
+      - name: Saturn
+        semi_major_au: 9.58
+        eccentricity: 0.056
+        period_yr: 29.45
+        m0_deg: 40.0
+        radius_units: 0.3
+        color_hex: "#FFC94D"
+      - name: Uranus
+        semi_major_au: 19.2
+        eccentricity: 0.047
+        period_yr: 84.0
+        m0_deg: 200.0
+        radius_units: 0.26
+        color_hex: "#7FD4C1"
+    trails: true
+    trail_px: 3.2
+  - id: comet
+    kind: nbody_group
+    bodies: ["Sun"]
+    kernel: de440s
+    epoch_jd: 2460000.5
+    method: ias15
+    rtol: 1.0e-12
+    atol: 1.0e-14
+    trails: true
+    extra_bodies:
+      - name: C/2014 UN271
+        pos_au: [15.105438, 0.854035, -18.630522]
+        vel_au_yr: [-1.769516, -0.285441, 0.274452]
+        frame: heliocentric
+        mass_msun: 1.0e-18
+        radius_units: 0.34
+        color_hex: "#4CC9F0"
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 0.5
+
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0, dist: 40.0, elev_deg: 55.0, azim_deg: -70.0, target: sun }
+    - { t_sec: 15.0, dist: 42.0, elev_deg: 55.0, azim_deg: -65.0, target: sun }
+    - { t_sec: 30.0, dist: 44.0, elev_deg: 55.0, azim_deg: -60.0, target: sun }
+
+hud:
+  mode: "none"
+  cards:
+    - id: biggest
+      preset: table
+      anchor: top_center
+      header: "THE BIGGEST COMET KNOWN"
+      rows:
+        - { label: "Nucleus across", value: "137 km" }
+        - { label: "Wider than Halley's nucleus", value: "about 10x" }
+      notes: ["Already active 24 AU from the Sun.", "Mass about 500 trillion tonnes."]
+      t_start_sec: 0.0
+      t_end_sec: 10.0
+    - id: fall
+      preset: table
+      anchor: top_center
+      header: "A THREE-MILLION-YEAR FALL"
+      rows:
+        - { label: "Inbound period", value: "about 3 million years" }
+        - { label: "Farthest point", value: "about 42,000 AU" }
+      notes: ["It fell in from the Oort cloud.", "Its orbit is tilted 95 degrees."]
+      t_start_sec: 10.0
+      t_end_sec: 20.0
+    - id: closest
+      preset: table
+      anchor: top_center
+      header: "IT NEVER COMES CLOSE"
+      rows:
+        - { label: "Perihelion, January 2031", value: "10.95 AU" }
+        - { label: "Saturn's orbit", value: "9.6 AU" }
+      notes: ["Closest point stays outside Saturn.", "Gold ring: Saturn. Green ring: Uranus."]
+      t_start_sec: 20.0
+      t_end_sec: 30.0
+
+look:
+  surface_style: schematic_matte
+
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 72
+  pulse_tick: true

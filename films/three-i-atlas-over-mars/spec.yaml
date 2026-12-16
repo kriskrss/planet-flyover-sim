@@ -1,0 +1,89 @@
+# 3I/ATLAS Over Mars: A Visitor From Another Star -
+# C/2025 N1 (ATLAS), the third known interstellar object, on its
+# 2025 passage through the inner Solar System. The Sun, Mars,
+# Earth and the comet are integrated as a four-body system with
+# the IAS15 integrator across 122 days centred on perihelion
+# (29 August to 29 December 2025). Mars and Earth start from
+# their DE421 states; the comet starts from its JPL Small-Body
+# Database orbit 55 elements. The bake measures the closest
+# approach to Mars at 0.19 AU on 3 October 2025, perihelion at
+# 1.35 AU on 29 October 2025, and the closest approach to Earth
+# at 1.80 AU on 19 December 2025.
+#
+# Display mapping (declared): heliocentric ecliptic positions
+# at one linear factor (12.0 scene units per AU), the Sun at the
+# origin. Mars and Earth are drawn on their true integrated
+# paths, with their osculating orbit ellipses drawn faint
+# underneath. Body disc sizes are set for visibility and
+# disclosed in SCRIPT.md. Every printed number is the true
+# value from the bake.
+slug: three-i-atlas-over-mars
+template: mars_flyby
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "How close did a comet from"
+    - "another star come to Mars?"
+  color: "#BFE8FF"
+
+epoch:
+  start_yr: 2025.6583
+  clock_schedule:
+    - { t_sec: 0.0,  rate_yr_per_sec: 0.01113395, label: "3I/ATLAS ENCOUNTER CLOCK" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.01113395, label: "3I/ATLAS ENCOUNTER CLOCK" }
+
+subjects:
+  sun_galactic:
+    r0_kpc: 8.2
+    v_circ_kms: 230.0
+    z_amp_pc: 68.0
+    z_period_myr: 64.0
+  tracked_stars: []
+  planets: []
+  mars_flyby:
+    comet: "3I/ATLAS"
+    eccentricity: 6.123467394525528
+    perihelion_au: 1.351998619400212
+    semi_major_au: -0.2638835217034532
+    inclination_deg: 175.2403121571192
+    node_deg: 323.0251782090054
+    arg_peri_deg: 128.7969426041922
+    perihelion_jd: 2460977.941795880909
+    window_half_days: 61.0
+    sun_radius_units: 1.5
+    mars_radius_units: 0.85
+    earth_radius_units: 0.8
+    comet_radius_units: 0.55
+  background_stars_mag_limit: 6.5
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 12.0
+  trail_thickness_units: 0.05
+
+# One continuous shot. The camera holds on the Sun from above
+# the ecliptic while the comet runs its passage: in from 2.59 AU,
+# past Mars, around the Sun, and back out. A slow pull-back keeps
+# the whole arc and both planet orbits inside the frame.
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0,  dist: 70.0, elev_deg: 64.0, azim_deg: -70.0, target: focus }
+    - { t_sec: 15.0, dist: 72.0, elev_deg: 64.0, azim_deg: -70.0, target: focus }
+    - { t_sec: 30.0, dist: 74.0, elev_deg: 64.0, azim_deg: -70.0, target: focus }
+
+hud:
+  star_label_mode: right_column_docked
+  max_visible_labels: 4
+  distance_unit: AU
+  distance_decimals: 1
+
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 72
+  pulse_tick: true

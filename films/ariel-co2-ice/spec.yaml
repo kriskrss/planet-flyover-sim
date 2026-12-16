@@ -1,0 +1,111 @@
+# Ariel's CO2 Ice and a Possible Ocean (JWST, 2024)
+# F3-18, Planet Flyover week slate. Format 3, stage A plain sim.
+#
+# Angle: the spectral map, leading side against trailing side.
+# Uranus sits at the centre at true scale. Ariel rides its real
+# orbit: semi-major axis 191,020 km, eccentricity 0.0012, period
+# 2.52 days. JWST spectroscopy in 2024 found carbon dioxide ice
+# much stronger on the trailing hemisphere, in deposits thicker
+# than about 10 mm, with carbon monoxide and a possible
+# carbonate band. Some carbon oxides may come from the interior,
+# possibly a subsurface ocean. That ocean is possible, not
+# proven. Timing is schematic; every printed number is a
+# published value.
+# Display: 5,600 scene units per AU, so Uranus disc radius
+# 0.95 units is its true 25,362 km at this scale and Ariel's
+# orbit radius 7.15 units is its true 191,020 km.
+schema_version: 2
+slug: ariel-co2-ice
+template: composable
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "Why is the back side of this moon"
+    - "coated in carbon dioxide ice?"
+  color: "#A8E6CF"
+
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+    - { t_sec: 0.0, rate_yr_per_sec: 0.1, label: "ARIEL CLOCK" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.1, label: "ARIEL CLOCK" }
+
+actors:
+  - id: orbit
+    kind: kepler_bodies
+    bodies:
+      - name: Uranus
+        semi_major_au: 1.0e-12
+        eccentricity: 0.0
+        period_yr: 1.0
+        m0_deg: 0.0
+        radius_units: 0.95
+        color_hex: "#9ADBE8"
+      - name: Ariel
+        semi_major_au: 0.00127689
+        eccentricity: 0.0012
+        period_yr: 0.5
+        m0_deg: -90.0
+        radius_units: 0.4
+        color_hex: "#E8E8E8"
+    trails: true
+    trail_px: 3.2
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 5600.0
+
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0, dist: 17.0, elev_deg: 62.0, azim_deg: -70.0, target: origin }
+    - { t_sec: 15.0, dist: 18.0, elev_deg: 62.0, azim_deg: -64.0, target: origin }
+    - { t_sec: 30.0, dist: 19.0, elev_deg: 62.0, azim_deg: -58.0, target: origin }
+
+hud:
+  mode: "none"
+  cards:
+    - id: trailing
+      preset: table
+      anchor: top_center
+      header: "WEBB, 2024: THE BACK SIDE"
+      rows:
+        - { label: "Trailing side CO2", value: "much stronger" }
+        - { label: "Deposit thickness", value: "over 10 mm" }
+      notes: ["Carbon monoxide ice sits there too.", "The leading side is far weaker."]
+      t_start_sec: 0.0
+      t_end_sec: 10.0
+    - id: interior
+      preset: table
+      anchor: top_center
+      header: "WHERE DOES IT COME FROM?"
+      rows:
+        - { label: "Charged particles", value: "may make some" }
+        - { label: "Carbonate hint", value: "water plus rock" }
+      notes: ["Thick deposits point to the interior.", "A hidden ocean is possible, not proven."]
+      t_start_sec: 10.0
+      t_end_sec: 21.0
+    - id: young_surface
+      preset: table
+      anchor: top_center
+      header: "THE BRIGHTEST LARGE MOON"
+      rows:
+        - { label: "Ariel across", value: "1,158 km" }
+        - { label: "Canyon depth", value: "3 to 5 km" }
+      notes: ["Voyager 2 passed 127,000 km away in 1986.", "It imaged about 35 percent of Ariel."]
+      t_start_sec: 21.0
+      t_end_sec: 30.0
+
+look:
+  surface_style: schematic_matte
+
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 72
+  pulse_tick: true

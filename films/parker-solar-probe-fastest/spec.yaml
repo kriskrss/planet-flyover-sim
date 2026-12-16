@@ -1,0 +1,121 @@
+# Parker Solar Probe: 692,000 km/h at 6.1 Million km
+# F2-6, Planet Flyover week slate. Format 2 schematic sim.
+#
+# The question is the speed: on 24 December 2024 Parker Solar Probe
+# passed 6.1 million km above the Sun's surface at 692,000 km/h
+# (192 km/s), the fastest any human-made object has ever moved and
+# the closest any has come to the Sun. The sim draws one full 88-day
+# lap of Parker's final orbit from the published elements, starting
+# at aphelion, so the dot crawls far from the Sun, races through
+# perihelion at the middle of the film, and climbs back out.
+# Mercury's true orbit is drawn beside it as a reference: Mercury
+# also takes 88 days per lap, but it never leaves 0.39 AU.
+#
+# Display mapping (declared): the Sun at the origin, positions in
+# the orbital plane at one linear factor (1 scene unit = 0.1 AU), so
+# perihelion draws at 0.46 units and aphelion at 7.29 units. Body
+# disc sizes are set for visibility and disclosed in SCRIPT.md.
+# Every printed number is the true value from the bake or the cited
+# published source.
+schema_version: 2
+slug: parker-solar-probe-fastest
+template: composable
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "What is the fastest anything"
+    - "human-made has ever moved?"
+  color: "#FFE9A8"
+
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+    - { t_sec: 0.0, rate_yr_per_sec: 0.00803103, label: "PARKER ORBIT CLOCK" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.00803103, label: "PARKER ORBIT CLOCK" }
+
+actors:
+  - id: parker
+    kind: kepler_bodies
+    bodies:
+      - name: Sun
+        semi_major_au: 1.0e-12
+        eccentricity: 0.0
+        period_yr: 1.0
+        m0_deg: 0.0
+        radius_units: 0.35
+        color_hex: "#FFC94D"
+      - name: Parker Solar Probe
+        semi_major_au: 0.387194
+        eccentricity: 0.88197
+        period_yr: 0.2409309
+        m0_deg: 180.0
+        radius_units: 0.3
+        color_hex: "#4CC9F0"
+      - name: Mercury reference
+        semi_major_au: 0.387098
+        eccentricity: 0.2056
+        period_yr: 0.2408460
+        m0_deg: 90.0
+        radius_units: 0.3
+        color_hex: "#C9B8A3"
+    trails: true
+    trail_px: 3.2
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 10.0
+
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0, dist: 30.0, elev_deg: 64.0, azim_deg: -70.0, target: sun }
+    - { t_sec: 15.0, dist: 32.0, elev_deg: 64.0, azim_deg: -70.0, target: sun }
+    - { t_sec: 30.0, dist: 34.0, elev_deg: 64.0, azim_deg: -70.0, target: sun }
+
+hud:
+  mode: "none"
+  cards:
+    - id: record
+      preset: table
+      anchor: top_center
+      header: "THE FASTEST THING HUMANS EVER MADE"
+      rows:
+        - { label: "Top speed", value: "692,000 km/h" }
+        - { label: "Closest to the Sun", value: "6.1 million km" }
+      notes: ["24 December 2024, Parker's 22nd close pass.", "It starts far out, moving slowly."]
+      t_start_sec: 0.0
+      t_end_sec: 10.0
+    - id: dive
+      preset: table
+      anchor: top_center
+      header: "FALLING TOWARD THE SUN"
+      rows:
+        - { label: "Speed far from the Sun", value: "about 43,000 km/h" }
+        - { label: "Speed at closest", value: "692,000 km/h" }
+      notes: ["The Sun's gravity does the accelerating.", "Sixteen times faster at the bottom of the dive."]
+      t_start_sec: 10.0
+      t_end_sec: 20.0
+    - id: repeat
+      preset: table
+      anchor: top_center
+      header: "EVERY 88 DAYS"
+      rows:
+        - { label: "One lap", value: "88 days" }
+        - { label: "Mercury's year", value: "88 days too" }
+      notes: ["Parker repeats the dive every 88 days.", "Mercury stays near 0.39 AU. Parker dives to 0.046 AU."]
+      t_start_sec: 20.0
+      t_end_sec: 30.0
+
+look:
+  surface_style: schematic_matte
+
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 72
+  pulse_tick: true

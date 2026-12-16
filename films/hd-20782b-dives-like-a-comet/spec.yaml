@@ -1,0 +1,87 @@
+# The Planet That Dives Like a Comet -
+# HD 20782 b, the most eccentric planet known, propagated exactly
+# on its published Kepler orbit (Kane et al. 2016: semi-major axis
+# 1.3804 AU, eccentricity 0.956; NASA Exoplanet Archive period
+# 597.0643 days). Two full orbits at one constant clock rate of
+# 39.80 days per second, opening at apocenter: the planet coasts
+# out to 2.70 AU, falls inward, and whips around the star at
+# 0.0607 AU, moving 44.5 times faster at closest approach while
+# the starlight swings by a factor of 1,976.
+#
+# Display mapping (declared): focus-centred positions at one
+# linear factor (20.0 scene units per AU). The drawn ellipse is
+# the true orbit (eccentricity 0.956, exaggeration 1.0) with the
+# star at the focus. Dashed cyan circles centred on the star mark
+# the orbit distances of Mercury (0.39 AU), Earth (1.00 AU) and
+# Mars (1.52 AU). The star disc and the planet disc are enlarged
+# so they stay readable; every printed number is the true value
+# from the bake.
+slug: hd-20782b-dives-like-a-comet
+template: hd20782b
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "How close to its sun does"
+    - "the most stretched orbit plunge?"
+  color: "#FFB27D"
+
+epoch:
+  start_yr: 2026.0
+  clock_schedule:
+    - { t_sec: 0.0,  rate_yr_per_sec: 0.108978253, label: "KEPLER ORBIT CLOCK" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.108978253, label: "KEPLER ORBIT CLOCK" }
+
+subjects:
+  sun_galactic:
+    r0_kpc: 8.2
+    v_circ_kms: 230.0
+    z_amp_pc: 68.0
+    z_period_myr: 64.0
+  tracked_stars: []
+  planets: []
+  hd20782b:
+    planet: "HD 20782 b"
+    star: "HD 20782"
+    semi_major_au: 1.3804
+    eccentricity: 0.956
+    period_days: 597.0643
+    sun_radius_units: 0.7
+    planet_radius_units: 0.45
+    ref_circles:
+      - { name: "Mercury", radius_au: 0.39 }
+      - { name: "Earth", radius_au: 1.00 }
+      - { name: "Mars", radius_au: 1.52 }
+  background_stars_mag_limit: 6.5
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 20.0
+  trail_thickness_units: 0.05
+
+# One continuous shot. The camera holds on the star at the focus
+# of the drawn ellipse from near the top for both orbits, drifting
+# slowly outward. Targeting the star keeps the whole stretched
+# orbit and all three reference circles inside the frame, and
+# keeps the star's screen disc clear of the docked label column.
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0,  dist: 168.0, elev_deg: 86.0, azim_deg: -90.0, target: focus }
+    - { t_sec: 15.0, dist: 172.0, elev_deg: 86.0, azim_deg: -90.0, target: focus }
+    - { t_sec: 30.0, dist: 176.0, elev_deg: 86.0, azim_deg: -90.0, target: focus }
+
+hud:
+  star_label_mode: right_column_docked
+  max_visible_labels: 6
+  distance_unit: AU
+  distance_decimals: 1
+
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 72
+  pulse_tick: true

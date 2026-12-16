@@ -1,0 +1,124 @@
+# One Light-Day Away - Voyager 1 measured against the distance light
+# covers in a day. Truth is a constants table held in the bake (see
+# sim_core/light_day.py), not an ephemeris run: the speed of light and
+# the AU are exact defined values, Voyager 1's epoch distance and
+# speed are NASA JPL Voyager mission status figures, and Proxima
+# Centauri's distance is the Gaia-era parallax value. The planets in
+# the scene are true DE421 positions from the bake's shared planets
+# branch; they carry no readouts.
+#
+# Display mapping (declared): heliocentric AU distances are
+# compressed with solar_system_log_v1 (3.0 scene units times log1p of
+# the AU distance). Under it the one-light-day ring (173.1446 AU)
+# sits at 15.48 scene units, Neptune's orbit at 10.31, and Proxima
+# Centauri (268,553 AU) at 37.50, so one unbroken pull-back fits the
+# Sun and Proxima in a single frame. Voyager's ray (azimuth 100
+# degrees) and Proxima's ray (azimuth 205 degrees) in the scene plane
+# are display choices. Every printed distance is the true value.
+slug: one-light-day-away
+template: light_day
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "Our farthest spacecraft has"
+    - "almost reached one light-day."
+  color: "#A8E6CF"
+
+# The film ends at the epoch, 1 January 2026: the clock runs from
+# 315 days before it up to the epoch itself, so the settled readout
+# is the epoch state. The first clock leg runs at 0.2 days per second
+# so the light pulse crosses the one-light-day ring in the first five
+# seconds; the middle leg crosses the remaining months at 27.4 days
+# per second while Voyager closes on the ring; the last leg settles.
+epoch:
+  start_yr: -0.8631
+  clock_schedule:
+    - t_sec: 0.0
+      rate_yr_per_sec: 0.00054757
+      label: "VOYAGER CLOCK"
+    - t_sec: 5.0
+      rate_yr_per_sec: 0.00054757
+      label: "VOYAGER CLOCK"
+    - t_sec: 7.0
+      rate_yr_per_sec: 0.075
+      label: "VOYAGER CLOCK"
+    - t_sec: 17.0
+      rate_yr_per_sec: 0.075
+      label: "VOYAGER CLOCK"
+    - t_sec: 19.0
+      rate_yr_per_sec: 0.002
+      label: "VOYAGER CLOCK"
+    - t_sec: 30.0
+      rate_yr_per_sec: 0.002
+      label: "VOYAGER CLOCK"
+
+subjects:
+  epoch_jd: 2460726.3
+  planets:
+    - Mercury
+    - Venus
+    - Earth
+    - Mars
+    - Jupiter
+    - Saturn
+    - Uranus
+    - Neptune
+
+scale_map:
+  scheme: solar_system_log_v1
+  inner_scale: 3.0
+  log_base: 1.0
+
+# One continuous shot. The camera holds on the Sun while the pulse
+# crosses and Voyager closes on the ring, then pulls back to the
+# midpoint between the Sun and Proxima until both fit the frame.
+camera:
+  rig: continuous_orbit
+  keyframes:
+    - t_sec: 0.0
+      dist: 72.0
+      elev_deg: 58.0
+      azim_deg: -118.0
+      target: sun
+    - t_sec: 8.0
+      dist: 71.0
+      elev_deg: 56.0
+      azim_deg: -100.0
+      target: sun
+    - t_sec: 16.0
+      dist: 73.0
+      elev_deg: 54.0
+      azim_deg: -84.0
+      target: sun
+    - t_sec: 20.0
+      dist: 84.0
+      elev_deg: 52.0
+      azim_deg: -72.0
+      target: midpoint
+    - t_sec: 25.0
+      dist: 95.0
+      elev_deg: 51.0
+      azim_deg: -60.0
+      target: midpoint
+    - t_sec: 30.0
+      dist: 100.0
+      elev_deg: 50.0
+      azim_deg: -52.0
+      target: midpoint
+
+hud:
+  mode: full
+  star_label_mode: right_column_docked
+  max_visible_labels: 4
+  distance_unit: AU
+  distance_decimals: 1
+
+score:
+  style: minimalist_piano_organ
+  key: E_minor
+  bpm: 74
+  pulse_tick: true

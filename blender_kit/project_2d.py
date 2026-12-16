@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -21,14 +22,16 @@ def project_world_points(
     cam_obj: Any,
     named_points_xyz: Mapping[str, Any],
     extra_meta: Mapping[str, Mapping[str, Any]] | None = None,
+    radii_world: Mapping[str, float] | None = None,
 ) -> dict[str, dict[str, Any]]:
-    """Project 3D world coordinates to top-left pixel coordinates (u, v, z_cam, in_frame)."""
+    """Project 3D world coordinates to top-left pixel coordinates (u, v, z_cam, in_frame[, r_px])."""
     if bpy is None or world_to_camera_view is None or Vector is None:
         raise RuntimeError("project_world_points must run inside Blender (bpy is unavailable).")
 
     bpy.context.view_layer.update()
     width = float(scene.render.resolution_x)
     height = float(scene.render.resolution_y)
+    tan_half_fov_x = math.tan(float(cam_obj.data.angle_x) * 0.5)
 
     anchors: dict[str, dict[str, Any]] = {}
     for name, xyz in named_points_xyz.items():
@@ -45,6 +48,9 @@ def project_world_points(
             "z_cam": round(z_cam, 6),
             "in_frame": bool(in_frame),
         }
+        if radii_world and name in radii_world and z_cam > 0.0 and tan_half_fov_x > 1e-9:
+            r_px = (float(radii_world[name]) / (z_cam * tan_half_fov_x)) * (width * 0.5)
+            entry["r_px"] = round(r_px, 2)
         if extra_meta and name in extra_meta:
             entry.update(extra_meta[name])
         anchors[name] = entry

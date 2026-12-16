@@ -1,0 +1,87 @@
+# Eighty Jupiters - Jupiter and the smallest known star, EBLM
+# J0555-57Ab, compared by mass and size, computed in the bake
+# (sim_core/eighty_jupiters.py) from the published values declared
+# below. Jupiter: radius 69,911 km and mass 1.8982e27 kg (NASA
+# Planetary Fact Sheet). The star: 85.2 Jupiter masses and 0.84
+# Jupiter radii (von Boetticher et al. 2017), so the bake gives it
+# a radius of 58,725 km, a mass of 0.0813 Suns, and a mean density
+# about 144 times Jupiter's. The hydrogen-burning limit is 0.075
+# solar masses (Chabrier et al. 2023), which the declared Sun and
+# Jupiter masses convert to 78.6 Jupiter masses; the star sits
+# just above it. Both bodies are drawn at true relative sizes
+# under one shared factor (display scale set by Jupiter's drawn
+# radius of 3.0 units), so the star's drawn radius is the true
+# 0.84 of Jupiter's.
+slug: eighty-jupiters
+template: eighty_jupiters
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "Eighty-five Jupiters of gas."
+    - "And the star it makes is smaller than Jupiter."
+  color: "#FFD9A0"
+
+# No simulated time passes: the film is one fixed comparison with a
+# moving camera. The readout states that plainly on every frame.
+epoch:
+  start_yr: 0.0
+  clock_schedule:
+    - { t_sec: 0.0,  rate_yr_per_sec: 0.0001, label: "ONE FIXED COMPARISON" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.0001, label: "ONE FIXED COMPARISON" }
+
+subjects:
+  sun_galactic:
+    r0_kpc: 8.2
+    v_circ_kms: 230.0
+    z_amp_pc: 68.0
+    z_period_myr: 64.0
+  tracked_stars: []
+  planets: []
+  background_stars_mag_limit: 6.5
+  eighty_jupiters:
+    jupiter_radius_km: 69911.0
+    jupiter_mass_kg: 1.8982e27
+    sun_mass_kg: 1.9885e30
+    star_name: "EBLM J0555-57Ab"
+    star_mass_mjup: 85.2
+    star_radius_rjup: 0.84
+    burning_limit_msun: 0.075
+    jupiter_texture: "Jupiter"
+    star_hex: "#D84315"
+    jupiter_x_units: -3.3
+    star_x_units: 3.7
+    jupiter_display_radius_units: 3.0
+    values_source: "Jupiter radius and mass and the solar mass from the NASA Planetary and Sun Fact Sheets; EBLM J0555-57Ab mass 85.2 (+4.0, -3.0) Jupiter masses and radius 0.84 (+0.14, -0.04) Jupiter radii from von Boetticher et al. 2017, A&A 604, L6; hydrogen-burning limit 0.075 solar masses from Chabrier et al. 2023"
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 1.0
+  trail_thickness_units: 0.03
+
+# One continuous shot: the camera starts wide on the pair and
+# pushes in slowly while rising a little, ending closer over the
+# two bodies at their true relative sizes.
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0,  dist: 23.5, elev_deg: 8.0,  azim_deg: -90.0, target: pair }
+    - { t_sec: 8.0,  dist: 22.0, elev_deg: 12.0, azim_deg: -88.0, target: pair }
+    - { t_sec: 16.0, dist: 21.0, elev_deg: 16.0, azim_deg: -84.0, target: pair }
+    - { t_sec: 24.0, dist: 20.5, elev_deg: 19.0, azim_deg: -80.0, target: pair }
+    - { t_sec: 30.0, dist: 20.5, elev_deg: 20.0, azim_deg: -78.0, target: pair }
+
+hud:
+  star_label_mode: right_column_docked
+  max_visible_labels: 2
+  distance_unit: km
+  distance_decimals: 0
+
+score:
+  style: minimalist_piano_organ
+  key: C_minor
+  bpm: 58
+  pulse_tick: true

@@ -1,0 +1,486 @@
+# Chiron's Rings Changed Between Occultations
+# F2-19, Planet Flyover week slate. Format 2 schematic sim.
+#
+# Stellar occultations keep giving different answers around the
+# centaur Chiron. Reanalysis of the 2011 event proposed possible
+# ring material at a mean radius of 324 plus or minus 10 km
+# (Ortiz et al., Astronomy and Astrophysics 2015). The 2018 event
+# found weaker features at 316 to 364 km in the ring plane
+# (Sickafoose et al., Planetary Science Journal 2023). The
+# 15 December 2022 event found concentrations at 325 and 423 km
+# inside a broad disk reaching about 580 km, after a 2021
+# brightness outburst of at least 0.6 magnitudes (Ortiz et al.,
+# Astronomy and Astrophysics 2023). The 10 September 2023 event
+# found three confined rings at 273, 325 and 438 km inside a disk
+# from about 200 to 800 km (Pereira et al., Astrophysical Journal
+# Letters 2025).
+#
+# The sim overlays those epochs at true scale. Chiron, volume
+# equivalent radius about 98 km, sits at the centre. Gold clumps
+# mark the 2011 mean radius, 324 km. Blue clumps mark the 2022
+# outer concentration, 423 km, and the pale dashed circle marks
+# the 2022 disk edge near 580 km. Pink clumps mark the 2023 inner
+# and outer rings, 273 and 438 km; the 2023 middle ring at 325 km
+# falls on the gold circle. Orbital periods come from the measured
+# mass estimate, and the clock runs about 1.50 days in 30 seconds,
+# so the 324 km material makes two laps. That is sped up, not
+# real time.
+#
+# Display mapping (declared): 1 phys unit = 100 kilometres, drawn
+# at 2.0 scene units per phys unit. Chiron's radius, every ring
+# radius and the disk circle are true at that one linear scale.
+# The clump dots are enlarged chart markers; real ring particles
+# are far too small to see. Colours are a chart choice. Every
+# printed number is the true value from the cited published
+# sources.
+schema_version: 2
+slug: chiron-rings-changed
+template: composable
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "What changed around Chiron"
+    - "between 2011 and 2023?"
+  color: "#FFD166"
+
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+    - { t_sec: 0.0, rate_yr_per_sec: 0.000136765, label: "324 KM ORBIT CLOCK" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.000136765, label: "324 KM ORBIT CLOCK" }
+
+actors:
+  - id: chiron-2011
+    kind: kepler_bodies
+    bodies:
+      - name: Chiron
+        semi_major_au: 1.0e-12
+        eccentricity: 0.0
+        period_yr: 1.0
+        m0_deg: 0.0
+        radius_units: 1.96
+        color_hex: "#C9B8A3"
+      - name: 2011 material 1
+        semi_major_au: 3.24
+        eccentricity: 0.0
+        period_yr: 0.0020514925
+        m0_deg: 0
+        radius_units: 0.09
+        color_hex: "#FFD166"
+      - name: 2011 material 2
+        semi_major_au: 3.24
+        eccentricity: 0.0
+        period_yr: 0.0020514925
+        m0_deg: 18
+        radius_units: 0.09
+        color_hex: "#FFD166"
+      - name: 2011 material 3
+        semi_major_au: 3.24
+        eccentricity: 0.0
+        period_yr: 0.0020514925
+        m0_deg: 41
+        radius_units: 0.09
+        color_hex: "#FFD166"
+      - name: 2011 material 4
+        semi_major_au: 3.24
+        eccentricity: 0.0
+        period_yr: 0.0020514925
+        m0_deg: 63
+        radius_units: 0.09
+        color_hex: "#FFD166"
+      - name: 2011 material 5
+        semi_major_au: 3.24
+        eccentricity: 0.0
+        period_yr: 0.0020514925
+        m0_deg: 79
+        radius_units: 0.09
+        color_hex: "#FFD166"
+      - name: 2011 material 6
+        semi_major_au: 3.24
+        eccentricity: 0.0
+        period_yr: 0.0020514925
+        m0_deg: 104
+        radius_units: 0.09
+        color_hex: "#FFD166"
+      - name: 2011 material 7
+        semi_major_au: 3.24
+        eccentricity: 0.0
+        period_yr: 0.0020514925
+        m0_deg: 131
+        radius_units: 0.09
+        color_hex: "#FFD166"
+      - name: 2011 material 8
+        semi_major_au: 3.24
+        eccentricity: 0.0
+        period_yr: 0.0020514925
+        m0_deg: 149
+        radius_units: 0.09
+        color_hex: "#FFD166"
+      - name: 2011 material 9
+        semi_major_au: 3.24
+        eccentricity: 0.0
+        period_yr: 0.0020514925
+        m0_deg: 176
+        radius_units: 0.09
+        color_hex: "#FFD166"
+      - name: 2011 material 10
+        semi_major_au: 3.24
+        eccentricity: 0.0
+        period_yr: 0.0020514925
+        m0_deg: 203
+        radius_units: 0.09
+        color_hex: "#FFD166"
+      - name: 2011 material 11
+        semi_major_au: 3.24
+        eccentricity: 0.0
+        period_yr: 0.0020514925
+        m0_deg: 221
+        radius_units: 0.09
+        color_hex: "#FFD166"
+      - name: 2011 material 12
+        semi_major_au: 3.24
+        eccentricity: 0.0
+        period_yr: 0.0020514925
+        m0_deg: 248
+        radius_units: 0.09
+        color_hex: "#FFD166"
+      - name: 2011 material 13
+        semi_major_au: 3.24
+        eccentricity: 0.0
+        period_yr: 0.0020514925
+        m0_deg: 276
+        radius_units: 0.09
+        color_hex: "#FFD166"
+      - name: 2011 material 14
+        semi_major_au: 3.24
+        eccentricity: 0.0
+        period_yr: 0.0020514925
+        m0_deg: 309
+        radius_units: 0.09
+        color_hex: "#FFD166"
+      - name: 2011 material 15
+        semi_major_au: 3.24
+        eccentricity: 0.0
+        period_yr: 0.0020514925
+        m0_deg: 334
+        radius_units: 0.09
+        color_hex: "#FFD166"
+    trails: true
+    trail_px: 2.6
+  - id: chiron-2022
+    kind: kepler_bodies
+    bodies:
+      - name: 2022 concentration 1
+        semi_major_au: 4.23
+        eccentricity: 0.0
+        period_yr: 0.0030602927
+        m0_deg: 0.0
+        radius_units: 0.08
+        color_hex: "#4CC9F0"
+      - name: 2022 concentration 2
+        semi_major_au: 4.23
+        eccentricity: 0.0
+        period_yr: 0.0030602927
+        m0_deg: 30.0
+        radius_units: 0.08
+        color_hex: "#4CC9F0"
+      - name: 2022 concentration 3
+        semi_major_au: 4.23
+        eccentricity: 0.0
+        period_yr: 0.0030602927
+        m0_deg: 60.0
+        radius_units: 0.08
+        color_hex: "#4CC9F0"
+      - name: 2022 concentration 4
+        semi_major_au: 4.23
+        eccentricity: 0.0
+        period_yr: 0.0030602927
+        m0_deg: 90.0
+        radius_units: 0.08
+        color_hex: "#4CC9F0"
+      - name: 2022 concentration 5
+        semi_major_au: 4.23
+        eccentricity: 0.0
+        period_yr: 0.0030602927
+        m0_deg: 120.0
+        radius_units: 0.08
+        color_hex: "#4CC9F0"
+      - name: 2022 concentration 6
+        semi_major_au: 4.23
+        eccentricity: 0.0
+        period_yr: 0.0030602927
+        m0_deg: 150.0
+        radius_units: 0.08
+        color_hex: "#4CC9F0"
+      - name: 2022 concentration 7
+        semi_major_au: 4.23
+        eccentricity: 0.0
+        period_yr: 0.0030602927
+        m0_deg: 180.0
+        radius_units: 0.08
+        color_hex: "#4CC9F0"
+      - name: 2022 concentration 8
+        semi_major_au: 4.23
+        eccentricity: 0.0
+        period_yr: 0.0030602927
+        m0_deg: 210.0
+        radius_units: 0.08
+        color_hex: "#4CC9F0"
+      - name: 2022 concentration 9
+        semi_major_au: 4.23
+        eccentricity: 0.0
+        period_yr: 0.0030602927
+        m0_deg: 240.0
+        radius_units: 0.08
+        color_hex: "#4CC9F0"
+      - name: 2022 concentration 10
+        semi_major_au: 4.23
+        eccentricity: 0.0
+        period_yr: 0.0030602927
+        m0_deg: 270.0
+        radius_units: 0.08
+        color_hex: "#4CC9F0"
+      - name: 2022 concentration 11
+        semi_major_au: 4.23
+        eccentricity: 0.0
+        period_yr: 0.0030602927
+        m0_deg: 300.0
+        radius_units: 0.08
+        color_hex: "#4CC9F0"
+      - name: 2022 concentration 12
+        semi_major_au: 4.23
+        eccentricity: 0.0
+        period_yr: 0.0030602927
+        m0_deg: 330.0
+        radius_units: 0.08
+        color_hex: "#4CC9F0"
+    trails: true
+    trail_px: 2.2
+  - id: chiron-2023
+    kind: kepler_bodies
+    bodies:
+      - name: 2023 inner ring 1
+        semi_major_au: 2.73
+        eccentricity: 0.0
+        period_yr: 0.0015867057
+        m0_deg: 0.0
+        radius_units: 0.07
+        color_hex: "#FF7BAC"
+      - name: 2023 inner ring 2
+        semi_major_au: 2.73
+        eccentricity: 0.0
+        period_yr: 0.0015867057
+        m0_deg: 36.0
+        radius_units: 0.07
+        color_hex: "#FF7BAC"
+      - name: 2023 inner ring 3
+        semi_major_au: 2.73
+        eccentricity: 0.0
+        period_yr: 0.0015867057
+        m0_deg: 72.0
+        radius_units: 0.07
+        color_hex: "#FF7BAC"
+      - name: 2023 inner ring 4
+        semi_major_au: 2.73
+        eccentricity: 0.0
+        period_yr: 0.0015867057
+        m0_deg: 108.0
+        radius_units: 0.07
+        color_hex: "#FF7BAC"
+      - name: 2023 inner ring 5
+        semi_major_au: 2.73
+        eccentricity: 0.0
+        period_yr: 0.0015867057
+        m0_deg: 144.0
+        radius_units: 0.07
+        color_hex: "#FF7BAC"
+      - name: 2023 inner ring 6
+        semi_major_au: 2.73
+        eccentricity: 0.0
+        period_yr: 0.0015867057
+        m0_deg: 180.0
+        radius_units: 0.07
+        color_hex: "#FF7BAC"
+      - name: 2023 inner ring 7
+        semi_major_au: 2.73
+        eccentricity: 0.0
+        period_yr: 0.0015867057
+        m0_deg: 216.0
+        radius_units: 0.07
+        color_hex: "#FF7BAC"
+      - name: 2023 inner ring 8
+        semi_major_au: 2.73
+        eccentricity: 0.0
+        period_yr: 0.0015867057
+        m0_deg: 252.0
+        radius_units: 0.07
+        color_hex: "#FF7BAC"
+      - name: 2023 inner ring 9
+        semi_major_au: 2.73
+        eccentricity: 0.0
+        period_yr: 0.0015867057
+        m0_deg: 288.0
+        radius_units: 0.07
+        color_hex: "#FF7BAC"
+      - name: 2023 inner ring 10
+        semi_major_au: 2.73
+        eccentricity: 0.0
+        period_yr: 0.0015867057
+        m0_deg: 324.0
+        radius_units: 0.07
+        color_hex: "#FF7BAC"
+      - name: 2023 outer ring 1
+        semi_major_au: 4.38
+        eccentricity: 0.0
+        period_yr: 0.0032245089
+        m0_deg: 15
+        radius_units: 0.07
+        color_hex: "#FF7BAC"
+      - name: 2023 outer ring 2
+        semi_major_au: 4.38
+        eccentricity: 0.0
+        period_yr: 0.0032245089
+        m0_deg: 45
+        radius_units: 0.07
+        color_hex: "#FF7BAC"
+      - name: 2023 outer ring 3
+        semi_major_au: 4.38
+        eccentricity: 0.0
+        period_yr: 0.0032245089
+        m0_deg: 75
+        radius_units: 0.07
+        color_hex: "#FF7BAC"
+      - name: 2023 outer ring 4
+        semi_major_au: 4.38
+        eccentricity: 0.0
+        period_yr: 0.0032245089
+        m0_deg: 105
+        radius_units: 0.07
+        color_hex: "#FF7BAC"
+      - name: 2023 outer ring 5
+        semi_major_au: 4.38
+        eccentricity: 0.0
+        period_yr: 0.0032245089
+        m0_deg: 135
+        radius_units: 0.07
+        color_hex: "#FF7BAC"
+      - name: 2023 outer ring 6
+        semi_major_au: 4.38
+        eccentricity: 0.0
+        period_yr: 0.0032245089
+        m0_deg: 165
+        radius_units: 0.07
+        color_hex: "#FF7BAC"
+      - name: 2023 outer ring 7
+        semi_major_au: 4.38
+        eccentricity: 0.0
+        period_yr: 0.0032245089
+        m0_deg: 195
+        radius_units: 0.07
+        color_hex: "#FF7BAC"
+      - name: 2023 outer ring 8
+        semi_major_au: 4.38
+        eccentricity: 0.0
+        period_yr: 0.0032245089
+        m0_deg: 225
+        radius_units: 0.07
+        color_hex: "#FF7BAC"
+      - name: 2023 outer ring 9
+        semi_major_au: 4.38
+        eccentricity: 0.0
+        period_yr: 0.0032245089
+        m0_deg: 255
+        radius_units: 0.07
+        color_hex: "#FF7BAC"
+      - name: 2023 outer ring 10
+        semi_major_au: 4.38
+        eccentricity: 0.0
+        period_yr: 0.0032245089
+        m0_deg: 285
+        radius_units: 0.07
+        color_hex: "#FF7BAC"
+      - name: 2023 outer ring 11
+        semi_major_au: 4.38
+        eccentricity: 0.0
+        period_yr: 0.0032245089
+        m0_deg: 315
+        radius_units: 0.07
+        color_hex: "#FF7BAC"
+      - name: 2023 outer ring 12
+        semi_major_au: 4.38
+        eccentricity: 0.0
+        period_yr: 0.0032245089
+        m0_deg: 345
+        radius_units: 0.07
+        color_hex: "#FF7BAC"
+    trails: true
+    trail_px: 2.0
+  - id: disk-2022
+    kind: reference_geometry
+    geom_type: dashed_circle
+    center_body: Chiron
+    radius_units: 11.6
+    color_hex: "#B8C4CE"
+    alpha: 0.75
+    dash_length: 0.5
+    gap_length: 0.35
+    label: "2022 DISK TO 580 KM"
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 2.0
+
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0, dist: 40.0, elev_deg: 68.0, azim_deg: -80.0, target: origin, screen_uv: [0.5, 0.47] }
+    - { t_sec: 15.0, dist: 37.5, elev_deg: 68.0, azim_deg: -90.0, target: origin, screen_uv: [0.5, 0.47] }
+    - { t_sec: 30.0, dist: 35.0, elev_deg: 68.0, azim_deg: -100.0, target: origin, screen_uv: [0.5, 0.47] }
+
+hud:
+  mode: "none"
+  cards:
+    - id: epoch-2011
+      preset: table
+      anchor: top_center
+      header: "2011: MATERIAL AT 324 KM"
+      rows:
+        - { label: "Mean radius, gold", value: "324 km" }
+        - { label: "Chiron radius", value: "about 98 km" }
+      notes: ["Star shadows, reanalysed 2015:", "possible rings, not settled."]
+      t_start_sec: 0.0
+      t_end_sec: 10.0
+    - id: epoch-2022
+      preset: table
+      anchor: top_center
+      header: "2022: A BROADER DISK"
+      rows:
+        - { label: "Concentrations", value: "325 + 423 km" }
+        - { label: "Disk reaches", value: "about 580 km" }
+      notes: ["2018 looked weaker. 2021 outburst:", "at least 0.6 magnitudes."]
+      t_start_sec: 10.0
+      t_end_sec: 20.0
+    - id: epoch-2023
+      preset: table
+      anchor: top_center
+      header: "2023: THREE RINGS"
+      rows:
+        - { label: "Rings, pink + gold", value: "273, 325, 438 km" }
+        - { label: "Disk spans", value: "200 to 800 km" }
+      notes: ["The system keeps evolving;", "each shadow tells a new story."]
+      t_start_sec: 20.0
+      t_end_sec: 30.0
+
+look:
+  surface_style: schematic_matte
+
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 70
+  pulse_tick: true

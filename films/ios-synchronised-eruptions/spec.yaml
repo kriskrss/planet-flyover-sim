@@ -1,0 +1,120 @@
+# Io's Synchronised Eruptions, Timed by Juno -
+# Juno's JIRAM camera watched Io's southern hemisphere on 27 Dec
+# 2024, 00:43 to 01:56 UTC, and caught five hot spots erupting at
+# the same time. The main feature rose from the old Pfd454 level
+# of 34 GW to 140-260 TW (table value 200 TW), the most intense
+# eruption ever recorded on Io, above Surt 2001 at about 80 TW.
+# P139, PV18, feature B and Illyrikon A rose with it, all within
+# 200 to 400 km of the main feature. The brightenings began
+# simultaneously about one day before the pass, which points to
+# connected magma reservoirs under the surface.
+#
+# Display mapping (declared): the scene is a chart, not a view of
+# Io's surface. The horizontal axis is log10 power in terawatts,
+# x = (log10(P_TW) + 3) * 2.2 scene units, so 0.001 TW sits at
+# x = 0 and 316 TW at x = 12.1. The vertical axis is film time,
+# scene_x = -t_sec * 0.60, so the film's 30 seconds span 18.0
+# scene units with time running from the bottom of the frame to
+# the top. The gold line is Surt 2001 at 80 TW. Marker sizes are
+# set for visibility and disclosed in SCRIPT.md. Every printed
+# number is the true value from the bake.
+slug: ios-synchronised-eruptions
+template: io_eruptions
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "Five hot spots on Io"
+    - "erupt at the same time."
+  color: "#BFE8FF"
+
+epoch:
+  start_yr: 2024.983688145112
+  clock_schedule:
+    - { t_sec: 0.0, rate_yr_per_sec: 0.00022815423226100844, label: "26 DEC 2024" }
+    - { t_sec: 11.999999, rate_yr_per_sec: 0.00022815423226100844, label: "JIRAM PASS 27 DEC 2024" }
+    - { t_sec: 12.0, rate_yr_per_sec: 0.000007710768034747045, label: "JIRAM PASS 27 DEC 2024" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.000007710768034747045, label: "JIRAM PASS 27 DEC 2024" }
+
+subjects:
+  sun_galactic:
+    r0_kpc: 8.2
+    v_circ_kms: 230.0
+    z_amp_pc: 68.0
+    z_period_myr: 64.0
+  tracked_stars: []
+  planets: []
+  io_eruptions:
+    onset_jd: 2460670.529861111
+    window_start_jd: 2460671.529861111
+    window_end_jd: 2460671.5805555554
+    main_base_tw: 0.034
+    main_tw: 200.0
+    main_tw_lo: 140.0
+    main_tw_hi: 260.0
+    surt_tw: 80.0
+    p139_pre_tw: 0.08
+    p139_tw: 1.40
+    pv18_pre_tw: 0.09
+    pv18_tw: 1.0
+    feature_b_pre_tw: 0.001
+    feature_b_tw: 1.7
+    illyrikon_pre_tw: 0.0015
+    illyrikon_tw: 0.05
+  background_stars_mag_limit: 6.5
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 1.0
+  trail_thickness_units: 0.05
+
+# One continuous shot. The camera holds on the chart centre and
+# pushes in slowly while the azimuth drifts, so the power curves
+# draw themselves from the bottom of the frame to the top.
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0, dist: 30.0, elev_deg: 82.0, azim_deg: 0.0, target: focus }
+    - { t_sec: 15.0, dist: 28.5, elev_deg: 82.0, azim_deg: -3.0, target: focus }
+    - { t_sec: 30.0, dist: 27.0, elev_deg: 82.0, azim_deg: -6.0, target: focus }
+
+hud:
+  mode: full
+  star_label_mode: right_column_docked
+  max_visible_labels: 6
+  distance_unit: TW
+  distance_decimals: 2
+  cards:
+    - id: io_power
+      preset: table
+      anchor: top_left
+      width_px: 620.0
+      header: "IO ERUPTS: FIVE HOT SPOTS AT ONCE"
+      rows:
+        - { label: "Main feature", truth_key: "power_main_tw_frame", fmt: "{:.2f}", unit: "TW" }
+        - { label: "Surt 2001", value: "80", unit: "TW" }
+        - { label: "P139", truth_key: "power_p139_tw_frame", fmt: "{:.2f}", unit: "TW" }
+        - { label: "PV18", truth_key: "power_pv18_tw_frame", fmt: "{:.2f}", unit: "TW" }
+        - { label: "Feature B", truth_key: "power_b_tw_frame", fmt: "{:.2f}", unit: "TW" }
+        - { label: "Illyrikon A", truth_key: "power_illyrikon_tw_frame", fmt: "{:.3f}", unit: "TW" }
+      notes: []
+      t_start_sec: 0.0
+      t_end_sec: 30.0
+      fade_sec: 0.35
+      stages:
+        - t_start_sec: 0.0
+          t_end_sec: 12.0
+          header: "IO ERUPTS: FIVE HOT SPOTS AT ONCE"
+          notes: ["Juno's JIRAM camera watched Io's south pole.", "The brightening began about one day before the pass."]
+        - t_start_sec: 12.0
+          header: "JIRAM PASS 27 DEC 2024 00:43 TO 01:56 UT"
+          notes: ["Main feature measured at 140 to 260 TW.", "Surt 2001 reached about 80 TW."]
+
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 72
+  pulse_tick: true

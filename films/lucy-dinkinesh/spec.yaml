@@ -1,0 +1,125 @@
+# Lucy's Dinkinesh Surprise: A Moon That Is Two Moons
+# F2-17, Planet Flyover week slate. Format 2 schematic sim.
+#
+# On 1 November 2023 NASA's Lucy spacecraft passed 430.6 km from the
+# asteroid (152830) Dinkinesh at a relative speed of 4.5 km/s
+# (Levison et al., Nature 2024). Dinkinesh is 719 metres across, not
+# the 790 metres estimated before the encounter. Lucy found a moon,
+# Selam, orbiting 3.11 km from Dinkinesh with a period of 52.67 hours,
+# tidally locked. Selam is the first confirmed contact-binary
+# satellite of an asteroid: two lobes, 212 metres and 234 metres
+# across, resting against each other.
+#
+# The sim draws the system at true scale. Dinkinesh sits at the
+# centre. Selam's two lobes touch, their centres 223 metres apart on
+# the line pointing at Dinkinesh, and the pair circles Dinkinesh
+# together, one and a half laps in 30 seconds. The camera pushes in
+# slowly so the one moon resolves into two lobes.
+#
+# Display mapping (declared): 1 phys unit = 1 kilometre, drawn at
+# 2.0 scene units per phys unit. Orbit radius, lobe separation and
+# all three body radii are true at that one linear scale. Lobe
+# colours are a chart choice so the two lobes can be counted. Every
+# printed number is the true value from the cited published source.
+schema_version: 2
+slug: lucy-dinkinesh
+template: composable
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "What did Lucy find orbiting"
+    - "a 720-metre asteroid?"
+  color: "#FFD166"
+
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+    - { t_sec: 0.0, rate_yr_per_sec: 0.0003004221, label: "SELAM ORBIT CLOCK" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.0003004221, label: "SELAM ORBIT CLOCK" }
+
+actors:
+  - id: dinkinesh-system
+    kind: kepler_bodies
+    bodies:
+      - name: Dinkinesh
+        semi_major_au: 1.0e-12
+        eccentricity: 0.0
+        period_yr: 1.0
+        m0_deg: 0.0
+        radius_units: 0.719
+        color_hex: "#B8A88A"
+      - name: Selam inner lobe
+        semi_major_au: 2.9985
+        eccentricity: 0.0
+        period_yr: 0.0060084417
+        m0_deg: 115.0
+        radius_units: 0.212
+        color_hex: "#FFD166"
+      - name: Selam outer lobe
+        semi_major_au: 3.2215
+        eccentricity: 0.0
+        period_yr: 0.0060084417
+        m0_deg: 115.0
+        radius_units: 0.234
+        color_hex: "#4CC9F0"
+    trails: true
+    trail_px: 2.6
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 2.0
+
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0, dist: 26.0, elev_deg: 68.0, azim_deg: -80.0, target: origin, screen_uv: [0.5, 0.47] }
+    - { t_sec: 15.0, dist: 24.0, elev_deg: 68.0, azim_deg: -90.0, target: origin, screen_uv: [0.5, 0.47] }
+    - { t_sec: 30.0, dist: 22.0, elev_deg: 68.0, azim_deg: -100.0, target: origin, screen_uv: [0.5, 0.47] }
+
+hud:
+  mode: "none"
+  cards:
+    - id: flyby
+      preset: table
+      anchor: top_center
+      header: "LUCY FLEW PAST, 1 NOV 2023"
+      rows:
+        - { label: "Closest approach", value: "431 km" }
+        - { label: "Dinkinesh width", value: "719 metres" }
+      notes: ["Lucy passed at 4.5 km per second.", "Dinkinesh sits at the centre."]
+      t_start_sec: 0.0
+      t_end_sec: 10.0
+    - id: one-moon
+      preset: table
+      anchor: top_center
+      header: "IT HAS A MOON: SELAM"
+      rows:
+        - { label: "Selam orbits", value: "3.1 km out" }
+        - { label: "One lap", value: "52.7 hours" }
+      notes: ["Selam is tidally locked.", "The same face always points in."]
+      t_start_sec: 10.0
+      t_end_sec: 20.0
+    - id: two-lobes
+      preset: table
+      anchor: top_center
+      header: "BUT SELAM IS TWO LOBES"
+      rows:
+        - { label: "Inner lobe", value: "212 metres" }
+        - { label: "Outer lobe", value: "234 metres" }
+      notes: ["Two rocks resting against each other.", "First contact-binary moon ever found."]
+      t_start_sec: 20.0
+      t_end_sec: 30.0
+
+look:
+  surface_style: schematic_matte
+
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 70
+  pulse_tick: true

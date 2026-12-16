@@ -1,0 +1,558 @@
+# The Great Red Spot Is Now Barely Wider Than Earth
+# F2-20, Planet Flyover week slate. Format 2 schematic sim.
+#
+# Jupiter's Great Red Spot measured 39,000 km on its long axis in
+# 1879 (Sanchez-Lavega et al., Geophysical Research Letters 2024;
+# NASA's older late-1800s figure is about 41,000 km). Voyager
+# measured 23,300 km in 1979 and Hubble 16,500 km in 2014 (NASA).
+# In Hubble's December 2023 to March 2024 campaign the red oval
+# ran 12,881 to 14,233 km, about 13,600 km on average, breathing
+# with a 90-day oscillation (Simon et al., Planetary Science
+# Journal 2024). Earth is 12,742 km wide. So the storm went from
+# about 3.1 Earth-widths to about 1.1: it has lost about two
+# Earth-widths. The current spot was first observed in 1831 and
+# is at least 190 years old; it is probably not Cassini's 1665
+# Permanent Spot (Sanchez-Lavega et al. 2024).
+#
+# The sim overlays four circles at one true scale around an
+# Earth disc of true diameter. Each circle's diameter is the
+# measured long axis for its year, so the Earth-width reading
+# is exact. The storm itself is an oval, narrower north to
+# south (about 12,900 km in 2014, about 9,900 km for the
+# 2023-24 red oval); that oval shape is not drawn. Marker
+# dots trace each circle on a roughly 6-day rotation clock,
+# sped up.
+#
+# Display mapping (declared): 1 phys unit = 10,000 kilometres,
+# drawn at 2.0 scene units per phys unit. Every long axis and
+# the Earth disc are true at that one linear scale. Colours are
+# a chart choice, one per epoch. Every printed number is the
+# true value from the cited published sources.
+schema_version: 2
+slug: great-red-spot-earth-width
+template: composable
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "How many Earth-widths has"
+    - "the Great Red Spot lost?"
+  color: "#FF8C5A"
+
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+    - { t_sec: 0.0, rate_yr_per_sec: 0.0010948, label: "6-DAY ROTATION CLOCK" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.0010948, label: "6-DAY ROTATION CLOCK" }
+
+actors:
+  - id: earth-scale
+    kind: kepler_bodies
+    bodies:
+      - name: Earth
+        semi_major_au: 1.0e-12
+        eccentricity: 0.0
+        period_yr: 1.0
+        m0_deg: 0.0
+        radius_units: 1.2742
+        color_hex: "#3A7BD5"
+    trails: false
+    trail_px: 2.0
+  - id: grs-1879
+    kind: kepler_bodies
+    bodies:
+      - name: 1879 outline 1
+        semi_major_au: 1.950000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 0.0
+        radius_units: 0.07
+        color_hex: "#FFD166"
+      - name: 1879 outline 2
+        semi_major_au: 1.950000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 20.0
+        radius_units: 0.07
+        color_hex: "#FFD166"
+      - name: 1879 outline 3
+        semi_major_au: 1.950000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 40.0
+        radius_units: 0.07
+        color_hex: "#FFD166"
+      - name: 1879 outline 4
+        semi_major_au: 1.950000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 60.0
+        radius_units: 0.07
+        color_hex: "#FFD166"
+      - name: 1879 outline 5
+        semi_major_au: 1.950000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 80.0
+        radius_units: 0.07
+        color_hex: "#FFD166"
+      - name: 1879 outline 6
+        semi_major_au: 1.950000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 100.0
+        radius_units: 0.07
+        color_hex: "#FFD166"
+      - name: 1879 outline 7
+        semi_major_au: 1.950000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 120.0
+        radius_units: 0.07
+        color_hex: "#FFD166"
+      - name: 1879 outline 8
+        semi_major_au: 1.950000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 140.0
+        radius_units: 0.07
+        color_hex: "#FFD166"
+      - name: 1879 outline 9
+        semi_major_au: 1.950000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 160.0
+        radius_units: 0.07
+        color_hex: "#FFD166"
+      - name: 1879 outline 10
+        semi_major_au: 1.950000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 180.0
+        radius_units: 0.07
+        color_hex: "#FFD166"
+      - name: 1879 outline 11
+        semi_major_au: 1.950000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 200.0
+        radius_units: 0.07
+        color_hex: "#FFD166"
+      - name: 1879 outline 12
+        semi_major_au: 1.950000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 220.0
+        radius_units: 0.07
+        color_hex: "#FFD166"
+      - name: 1879 outline 13
+        semi_major_au: 1.950000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 240.0
+        radius_units: 0.07
+        color_hex: "#FFD166"
+      - name: 1879 outline 14
+        semi_major_au: 1.950000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 260.0
+        radius_units: 0.07
+        color_hex: "#FFD166"
+      - name: 1879 outline 15
+        semi_major_au: 1.950000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 280.0
+        radius_units: 0.07
+        color_hex: "#FFD166"
+      - name: 1879 outline 16
+        semi_major_au: 1.950000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 300.0
+        radius_units: 0.07
+        color_hex: "#FFD166"
+      - name: 1879 outline 17
+        semi_major_au: 1.950000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 320.0
+        radius_units: 0.07
+        color_hex: "#FFD166"
+      - name: 1879 outline 18
+        semi_major_au: 1.950000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 340.0
+        radius_units: 0.07
+        color_hex: "#FFD166"
+    trails: true
+    trail_px: 2.6
+  - id: grs-1979
+    kind: kepler_bodies
+    bodies:
+      - name: 1979 outline 1
+        semi_major_au: 1.165000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 0.0
+        radius_units: 0.07
+        color_hex: "#4CC9F0"
+      - name: 1979 outline 2
+        semi_major_au: 1.165000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 22.5
+        radius_units: 0.07
+        color_hex: "#4CC9F0"
+      - name: 1979 outline 3
+        semi_major_au: 1.165000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 45.0
+        radius_units: 0.07
+        color_hex: "#4CC9F0"
+      - name: 1979 outline 4
+        semi_major_au: 1.165000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 67.5
+        radius_units: 0.07
+        color_hex: "#4CC9F0"
+      - name: 1979 outline 5
+        semi_major_au: 1.165000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 90.0
+        radius_units: 0.07
+        color_hex: "#4CC9F0"
+      - name: 1979 outline 6
+        semi_major_au: 1.165000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 112.5
+        radius_units: 0.07
+        color_hex: "#4CC9F0"
+      - name: 1979 outline 7
+        semi_major_au: 1.165000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 135.0
+        radius_units: 0.07
+        color_hex: "#4CC9F0"
+      - name: 1979 outline 8
+        semi_major_au: 1.165000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 157.5
+        radius_units: 0.07
+        color_hex: "#4CC9F0"
+      - name: 1979 outline 9
+        semi_major_au: 1.165000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 180.0
+        radius_units: 0.07
+        color_hex: "#4CC9F0"
+      - name: 1979 outline 10
+        semi_major_au: 1.165000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 202.5
+        radius_units: 0.07
+        color_hex: "#4CC9F0"
+      - name: 1979 outline 11
+        semi_major_au: 1.165000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 225.0
+        radius_units: 0.07
+        color_hex: "#4CC9F0"
+      - name: 1979 outline 12
+        semi_major_au: 1.165000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 247.5
+        radius_units: 0.07
+        color_hex: "#4CC9F0"
+      - name: 1979 outline 13
+        semi_major_au: 1.165000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 270.0
+        radius_units: 0.07
+        color_hex: "#4CC9F0"
+      - name: 1979 outline 14
+        semi_major_au: 1.165000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 292.5
+        radius_units: 0.07
+        color_hex: "#4CC9F0"
+      - name: 1979 outline 15
+        semi_major_au: 1.165000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 315.0
+        radius_units: 0.07
+        color_hex: "#4CC9F0"
+      - name: 1979 outline 16
+        semi_major_au: 1.165000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 337.5
+        radius_units: 0.07
+        color_hex: "#4CC9F0"
+    trails: true
+    trail_px: 2.6
+  - id: grs-2014
+    kind: kepler_bodies
+    bodies:
+      - name: 2014 outline 1
+        semi_major_au: 0.825000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 0.0
+        radius_units: 0.07
+        color_hex: "#FF7BAC"
+      - name: 2014 outline 2
+        semi_major_au: 0.825000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 25.7
+        radius_units: 0.07
+        color_hex: "#FF7BAC"
+      - name: 2014 outline 3
+        semi_major_au: 0.825000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 51.4
+        radius_units: 0.07
+        color_hex: "#FF7BAC"
+      - name: 2014 outline 4
+        semi_major_au: 0.825000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 77.1
+        radius_units: 0.07
+        color_hex: "#FF7BAC"
+      - name: 2014 outline 5
+        semi_major_au: 0.825000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 102.9
+        radius_units: 0.07
+        color_hex: "#FF7BAC"
+      - name: 2014 outline 6
+        semi_major_au: 0.825000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 128.6
+        radius_units: 0.07
+        color_hex: "#FF7BAC"
+      - name: 2014 outline 7
+        semi_major_au: 0.825000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 154.3
+        radius_units: 0.07
+        color_hex: "#FF7BAC"
+      - name: 2014 outline 8
+        semi_major_au: 0.825000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 180.0
+        radius_units: 0.07
+        color_hex: "#FF7BAC"
+      - name: 2014 outline 9
+        semi_major_au: 0.825000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 205.7
+        radius_units: 0.07
+        color_hex: "#FF7BAC"
+      - name: 2014 outline 10
+        semi_major_au: 0.825000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 231.4
+        radius_units: 0.07
+        color_hex: "#FF7BAC"
+      - name: 2014 outline 11
+        semi_major_au: 0.825000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 257.1
+        radius_units: 0.07
+        color_hex: "#FF7BAC"
+      - name: 2014 outline 12
+        semi_major_au: 0.825000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 282.9
+        radius_units: 0.07
+        color_hex: "#FF7BAC"
+      - name: 2014 outline 13
+        semi_major_au: 0.825000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 308.6
+        radius_units: 0.07
+        color_hex: "#FF7BAC"
+      - name: 2014 outline 14
+        semi_major_au: 0.825000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 334.3
+        radius_units: 0.07
+        color_hex: "#FF7BAC"
+    trails: true
+    trail_px: 2.6
+  - id: grs-2024
+    kind: kepler_bodies
+    bodies:
+      - name: 2024 outline 1
+        semi_major_au: 0.680000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 0.0
+        radius_units: 0.07
+        color_hex: "#FF5A3C"
+      - name: 2024 outline 2
+        semi_major_au: 0.680000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 30.0
+        radius_units: 0.07
+        color_hex: "#FF5A3C"
+      - name: 2024 outline 3
+        semi_major_au: 0.680000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 60.0
+        radius_units: 0.07
+        color_hex: "#FF5A3C"
+      - name: 2024 outline 4
+        semi_major_au: 0.680000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 90.0
+        radius_units: 0.07
+        color_hex: "#FF5A3C"
+      - name: 2024 outline 5
+        semi_major_au: 0.680000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 120.0
+        radius_units: 0.07
+        color_hex: "#FF5A3C"
+      - name: 2024 outline 6
+        semi_major_au: 0.680000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 150.0
+        radius_units: 0.07
+        color_hex: "#FF5A3C"
+      - name: 2024 outline 7
+        semi_major_au: 0.680000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 180.0
+        radius_units: 0.07
+        color_hex: "#FF5A3C"
+      - name: 2024 outline 8
+        semi_major_au: 0.680000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 210.0
+        radius_units: 0.07
+        color_hex: "#FF5A3C"
+      - name: 2024 outline 9
+        semi_major_au: 0.680000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 240.0
+        radius_units: 0.07
+        color_hex: "#FF5A3C"
+      - name: 2024 outline 10
+        semi_major_au: 0.680000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 270.0
+        radius_units: 0.07
+        color_hex: "#FF5A3C"
+      - name: 2024 outline 11
+        semi_major_au: 0.680000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 300.0
+        radius_units: 0.07
+        color_hex: "#FF5A3C"
+      - name: 2024 outline 12
+        semi_major_au: 0.680000
+        eccentricity: 0.000000
+        period_yr: 0.016427
+        m0_deg: 330.0
+        radius_units: 0.07
+        color_hex: "#FF5A3C"
+    trails: true
+    trail_px: 2.6
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 2.0
+
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0, dist: 15.0, elev_deg: 72.0, azim_deg: -84.0, target: origin, screen_uv: [0.5, 0.47] }
+    - { t_sec: 15.0, dist: 14.0, elev_deg: 72.0, azim_deg: -90.0, target: origin, screen_uv: [0.5, 0.47] }
+    - { t_sec: 30.0, dist: 13.0, elev_deg: 72.0, azim_deg: -96.0, target: origin, screen_uv: [0.5, 0.47] }
+
+hud:
+  mode: "none"
+  cards:
+    - id: epoch-1879
+      preset: table
+      anchor: top_center
+      header: "1879: THREE EARTHS WIDE"
+      rows:
+        - { label: "Long axis, gold", value: "39,000 km" }
+        - { label: "Earth-widths", value: "about 3.1" }
+      notes: ["Earth disc at centre:", "12,742 km, same scale."]
+      t_start_sec: 0.0
+      t_end_sec: 10.0
+    - id: epoch-1979-2014
+      preset: table
+      anchor: top_center
+      header: "1979 TO 2014: SHRINKING"
+      rows:
+        - { label: "Voyager 1979, blue", value: "23,300 km, 1.8" }
+        - { label: "Hubble 2014, pink", value: "16,500 km, 1.3" }
+      notes: ["Oval turning rounder", "as it shrinks."]
+      t_start_sec: 10.0
+      t_end_sec: 20.0
+    - id: epoch-2024
+      preset: table
+      anchor: top_center
+      header: "2024: BARELY ONE EARTH"
+      rows:
+        - { label: "Red oval, red", value: "12,900-14,200 km" }
+        - { label: "Earth-widths", value: "about 1.1" }
+      notes: ["It breathes on a 90-day cycle.", "Age at least 190 years, from 1831."]
+      t_start_sec: 20.0
+      t_end_sec: 30.0
+
+look:
+  surface_style: schematic_matte
+
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 70
+  pulse_tick: true
+

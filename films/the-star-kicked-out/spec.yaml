@@ -1,0 +1,94 @@
+# The Star Kicked Out of Our Galaxy - S5-HVS1, the hypervelocity
+# star the central black hole threw out of the Milky Way about
+# 4.8 million years ago (Koposov et al. 2020).
+#
+# Truth is an integration (sim_core/hypervelocity.py): the star's
+# published present-day observables, declared under subjects.hvs_star,
+# are converted to a galactocentric state with astropy and run in
+# the repo's three-component Milky Way potential, backward to the
+# close pass by the centre and forward 8 million years. Every
+# number on screen is measured from that integration.
+#
+# Display mapping (declared): galactocentric kiloparsecs map to
+# scene units by one linear scale, 2.0 units per kpc. The disc is
+# drawn 15 kpc in radius. Marker sizes are set for visibility in
+# the template and disclosed in SCRIPT.md.
+slug: the-star-kicked-out
+template: hypervelocity
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "One star is leaving"
+    - "our galaxy for good"
+  color: "#A8E6CF"
+
+# The clock runs forward only (Gate B1 holds the film clock
+# non-decreasing). It opens at the kick, 4,808,000 years ago, runs
+# slowly while the star crosses the inner galaxy (55,000 years per
+# second), faster out to today (460,000 years per second, today
+# lands near 16.5 seconds), and faster still into the future
+# (615,000 years per second), ending about 8 million years from
+# now. The bottom readout states the live rate at every frame.
+epoch:
+  start_yr: -4808000.0
+  clock_schedule:
+    - { t_sec: 0.0,  rate_yr_per_sec: 55000.0,  label: "STAR CLOCK" }
+    - { t_sec: 5.0,  rate_yr_per_sec: 55000.0,  label: "STAR CLOCK" }
+    - { t_sec: 8.0,  rate_yr_per_sec: 460000.0, label: "STAR CLOCK" }
+    - { t_sec: 17.0, rate_yr_per_sec: 460000.0, label: "STAR CLOCK" }
+    - { t_sec: 20.0, rate_yr_per_sec: 615000.0, label: "STAR CLOCK" }
+    - { t_sec: 30.0, rate_yr_per_sec: 615000.0, label: "STAR CLOCK" }
+
+subjects:
+  sun_galactic:
+    r0_kpc: 8.178
+    v_circ_kms: 232.0
+    z_amp_pc: 68.0
+    z_period_myr: 64.0
+  tracked_stars: []
+  planets: []
+  hvs_star:
+    name: S5-HVS1
+    ra_deg: 343.715345
+    dec_deg: -51.195607
+    pm_ra_cosdec_mas_yr: 35.328
+    pm_dec_mas_yr: 0.587
+    radial_velocity_kms: 1017.0
+    distance_kpc: 8.884
+    distance_note: "D_hel,GC, the heliocentric distance under the Galactic Centre origin assumption, Koposov et al. 2020 Table 1"
+  background_stars_mag_limit: 6.5
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 2.0
+  trail_thickness_units: 0.09
+
+# One continuous shot. The camera opens close on the galactic
+# centre at the kick, pulls back as the star runs out through the
+# disc, then follows the star as it dives below the plane and
+# leaves the disc behind.
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0,  dist: 17.0,  elev_deg: 54.0, azim_deg: -160.0, target: galactic_center }
+    - { t_sec: 5.0,  dist: 26.0,  elev_deg: 54.0, azim_deg: -148.0, target: galactic_center }
+    - { t_sec: 10.0, dist: 40.0,  elev_deg: 55.0, azim_deg: -136.0, target: galactic_center }
+    - { t_sec: 16.5, dist: 56.0,  elev_deg: 55.0, azim_deg: -124.0, target: star }
+    - { t_sec: 22.0, dist: 80.0,  elev_deg: 56.0, azim_deg: -112.0, target: star }
+    - { t_sec: 30.0, dist: 105.0, elev_deg: 57.0, azim_deg: -100.0, target: star }
+
+hud:
+  star_label_mode: right_column_docked
+  max_visible_labels: 4
+  distance_unit: KPC
+  distance_decimals: 1
+
+score:
+  style: minimalist_piano_organ
+  key: C_minor
+  bpm: 68
+  pulse_tick: true

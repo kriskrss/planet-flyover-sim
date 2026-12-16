@@ -1,0 +1,127 @@
+# Saturn Gains 128 Moons in One Day -
+# On 11 March 2025 the IAU Minor Planet Center recognised 128
+# new moons of Saturn at once (MPEC 2025-E153, 2025-E154,
+# 2025-E155), taking the confirmed count from 146 to 274, more
+# than all the other planets combined (142 on that date). The new
+# moons are a few kilometres across, found by stacking
+# Canada-France-Hawaii Telescope images from 2019 to 2023. One
+# continuous fifteen-fold pull-back over Saturn's moon system at
+# one constant clock rate of 1 day per 30 seconds, so the day
+# itself is the clock: the 128 new moons light up one by one from
+# the innermost out between 6 and 24 seconds, and the
+# confirmed-moons counter ticks 146 to 274 in step with them.
+#
+# Display mapping (declared): one linear factor, 1 scene unit per
+# 1,000,000 km, Saturn at the origin. The drawn orbit ellipses are
+# the true catalogue orbits at that scale (eccentricity
+# exaggeration 1.0). The catalogue frame is used as drawn: the
+# regular moons lie within 1.6 degrees of one plane in it, so the
+# film draws that plane as Saturn's equatorial plane, and the
+# irregulars' inclinations are measured from the same plane.
+# Saturn's disc, its display ring and the moon markers are
+# enlarged so they stay readable; every printed number is the true
+# value from the bake. The widest orbit tips reach past the
+# closing frame edge; the script says so.
+slug: saturn-gains-128-moons
+template: saturn_moons
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "How does a planet gain 128 moons"
+    - "without anything arriving?"
+  color: "#FFD9A0"
+
+epoch:
+  start_yr: 2025.1889
+  clock_schedule:
+    - { t_sec: 0.0,  rate_yr_per_sec: 0.0000912617, label: "11 MAR 2025" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.0000912617, label: "11 MAR 2025" }
+
+subjects:
+  sun_galactic:
+    r0_kpc: 8.2
+    v_circ_kms: 230.0
+    z_amp_pc: 68.0
+    z_period_myr: 64.0
+  tracked_stars: []
+  planets: []
+  saturn_moons:
+    parent: "Saturn"
+    start_jd: 2460745.5
+    clock_days_per_sec: 0.0333333333
+    saturn_radius_units: 0.10
+    titan_radius_units: 0.08
+    moonlet_radius_units: 0.025
+    irregular_radius_units: 0.05
+  background_stars_mag_limit: 6.5
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 0.000001
+  trail_thickness_units: 0.05
+
+# One continuous pull-back. The camera looks down on Saturn's
+# equatorial plane from near the top while the distance grows
+# fifteen-fold on a log curve, so the rings and Titan's orbit stay
+# readable early and the whole swarm fits late. Targeting the moon
+# cloud (Saturn plus the regular moons) keeps the heroes centred
+# while the 128 new moons light up in coral around them.
+camera:
+  rig: continuous_orbit_pullback
+  dist_interp: log
+  keyframes:
+    - { t_sec: 0.0,  dist: 5.93,  elev_deg: 86.0, azim_deg: -90.0, target: moon_cloud }
+    - { t_sec: 15.0, dist: 22.95, elev_deg: 86.0, azim_deg: -90.0, target: moon_cloud }
+    - { t_sec: 30.0, dist: 88.89, elev_deg: 86.0, azim_deg: -90.0, target: moon_cloud }
+
+hud:
+  mode: full
+  star_label_mode: right_column_docked
+  max_visible_labels: 13
+  distance_unit: MKM
+  distance_decimals: 1
+  cards:
+    - id: moon_count
+      preset: table
+      anchor: top_left
+      width_px: 620.0
+      header: "SATURN'S MOONS"
+      rows:
+        - { label: "Confirmed moons", truth_key: "count_frame", fmt: "{:.0f}" }
+        - { label: "New moons in this announcement", truth_key: "count_new_frame", fmt: "{:.0f}" }
+      notes: []
+      t_start_sec: 0.0
+      t_end_sec: 30.0
+      fade_sec: 0.35
+      stages:
+        - t_start_sec: 0.0
+          t_end_sec: 6.0
+          header: "SATURN'S MOONS BEFORE 11 MARCH 2025"
+          rows:
+            - { label: "Confirmed moons", truth_key: "count_frame", fmt: "{:.0f}" }
+            - { label: "New moons in this announcement", truth_key: "count_new_frame", fmt: "{:.0f}" }
+          notes: ["The count stood at 146 for almost two years."]
+        - t_start_sec: 6.0
+          t_end_sec: 24.0
+          header: "128 NEW MOONS, ONE ANNOUNCEMENT"
+          rows:
+            - { label: "Confirmed moons", truth_key: "count_frame", fmt: "{:.0f}" }
+            - { label: "New moons in this announcement", truth_key: "count_new_frame", fmt: "{:.0f}" }
+          notes: ["Found by stacking CFHT images, 2019 to 2023.", "Each new moon is only a few kilometres across."]
+        - t_start_sec: 24.0
+          header: "SATURN'S MOONS, 11 MARCH 2025"
+          rows:
+            - { label: "Confirmed moons", truth_key: "count_frame", fmt: "{:.0f}" }
+            - { label: "New moons in this announcement", truth_key: "count_new_frame", fmt: "{:.0f}" }
+            - { label: "All other planets combined", value: "142" }
+          notes: ["More than all other planets combined.", "Each new moon is only a few kilometres across."]
+
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 72
+  pulse_tick: true

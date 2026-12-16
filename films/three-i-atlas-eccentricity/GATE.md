@@ -1,0 +1,71 @@
+# GATE.md — 3I/ATLAS: Eccentricity 6.1, It Cannot Stay
+
+F2-7, Planet Flyover week slate. Format 2 schematic sim, silent master for Sai's verdict. Not posted.
+
+## Deliverables (VM film folder)
+
+- Master: `master.mp4`, 1,536,835 bytes, SHA-256 `e45121685e93d65be1a83deab232f013a96771f2e476062cf65b39820986c94a`
+- IG cut: `ig.mp4`, 1,173,292 bytes, SHA-256 `7aa5fd3363f2463468e5c6aa57cb05d700da4b25eeaffb2d0a1295d3ac2529e6`
+- Both pulled from the Mac by base64 over macssh, SHA-256 verified on arrival (make sync does not work).
+- Mac film dir: `/Users/test/workspace/planet-flyover-sim/films/three-i-atlas-eccentricity/` (spec.yaml, SCRIPT.md, GATE.md, out/, plus 6 tests in `tests/test_three_i_atlas.py`).
+
+## Resume note
+
+The previous build agent for this film was cancelled before it landed anything on the VM, but on the Mac it had already completed the full pipeline through `make build` (spec.yaml, SCRIPT.md, all 900 frames, master.mp4 and ig.mp4, timestamps 01:12-01:27 PT, Dec 10). This run resumed that work rather than rebuilding: it re-ran every gate from scratch (verify-spec, verify_truth, verify_visibility, verify_hud_bounds, verify_film, the film tests and the full pytest suite), read the preview and gate frames by eye, re-checked every number against live sources, wrote this GATE.md, and pulled the deliverables. No render was repeated and no spec or script line was changed.
+
+## Gate A: spec and wording
+
+PASS. verify_spec passed with 0 errors. Numbers re-checked against live sources at build time (Dec 10, 2026): JPL Small-Body Database solution via Wikipedia/NASA pages — eccentricity 6.123, perihelion 1.356 AU on 29 Oct 2025 11:45 UT, hyperbolic excess speed 58 km/s, perihelion speed about 68 km/s (about 246,000 km/h), closest to Earth 1.8 AU on 19 Dec 2025, nucleus 0.44 to 5.6 km (Hubble, Aug 2025), third interstellar object after 1I/'Oumuamua (e 1.20) and 2I/Borisov (e 3.36). The discovery paper (Seligman et al. 2025) gives e 6.133 plus or minus 0.016, v infinity 57.94 km/s. Perihelion and the Earth approach are past events and are narrated as past throughout SCRIPT.md and the cards.
+
+## Gate B1: physics truth bake
+
+PASS. verify_truth passed with 0 errors. The comet is integrated as a two-body N-body flyby (ias15, rtol 1e-12) from its exact hyperbolic state at the 6 AU window edge, so its path is the JPL hyperbola, not a drawn curve. Energy drift max 2.87e-15, angular momentum drift max 9.10e-14 over 900 frames.
+
+| Quantity | Value |
+|---|---|
+| Eccentricity | 6.123 |
+| Perihelion distance | 1.356 AU |
+| Perihelion date | 29 Oct 2025, 11:45 UT |
+| Hyperbolic excess speed | 57.89 km/s |
+| Speed at perihelion, from the sim's elements | 68.26 km/s (245,800 km/h) |
+| Speed at perihelion, published | about 68 km/s (about 246,000 km/h, NASA) |
+| Escape speed at perihelion | 36.17 km/s |
+| Speed at the 6 AU window edge | 60.39 km/s |
+| Path bend past the Sun | 18.8 degrees |
+| Simulated span in the film | 329.9 d at 11.0 d per second |
+| Perihelion time in the film | 15.0 s, frame 450 of 900 |
+| Encke | semi-major axis 2.214 AU, eccentricity 0.848, period 3.2943 yr |
+
+The sim's own perihelion speed (68.26 km/s) matches the published 68 km/s, and its excess speed (57.89 km/s) matches the published 58 km/s, because both come from the same JPL elements.
+
+## Gate B0: visibility
+
+PASS. verify_visibility passed with 0 errors, 0 warnings. 900 frames checked, 0 occluded, 0 clipped, min hero diameter 36.67 px, fov_x 37.3 deg.
+
+## Gate B2: HUD bounds
+
+PASS. All 900 frames checked: 0 label overlaps, 0 safe-zone violations, 0 behind-camera labels, max label slew 1.083 px. The film uses hud.mode "none" with three staged cards only, because the stock captions are year-scale and would be wrong for this 330-day film. The cards carry every on-screen number.
+
+## Preview gate: the three look frames, read by eye
+
+PASS. Frame 0 (t=0): first card up ("ONE NUMBER DECIDES / 3I/ATLAS eccentricity e = 6.12 / Bound comets stay below e = 1.0"), Encke's gold ellipse with the Sun at one focus, the cyan 3I/ATLAS dot at the 6 AU window edge below. Frame 450 (t=15 s, perihelion): second card up ("TOO FAST TO BE CAUGHT / Speed past the Sun 68 km/s / Speed it keeps forever 58 km/s"), the cyan dot grazing the Sun with its long incoming trail sweeping down, Encke's gold dot on its loop. Frame 899 (t=30 s): the cyan dot has left upward on its outbound leg, its trail crossing Encke's ellipse, Encke still looping in gold; the third card is nearly faded out (see Honest defects).
+
+## Gate C and D: finished film
+
+PASS. verify_film passed with 0 errors and 0 warnings. H.264 High, yuv420p, 1080x1920, 30 fps, 900 frames, 30.0 s video and 30.0 s AAC audio, moov before mdat. Loudness -16.0 LUFS, true peak -1.3 dBTP. Motion scan: 0 frozen frame pairs, 0 black frames, minimum frame difference 0.00422, minimum mean luma 0.606. Score: original, minimalist piano and organ, D minor, 72 bpm, generated by the repo audio_kit. Two finished-film gate frames were read by eye: gate_07 (mid-film) shows the comet at perihelion with the "TOO FAST TO BE CAUGHT" card; gate_14 (near the end) shows the comet outbound with the "BOUND COMETS COME BACK" card and Encke on its closed loop.
+
+## Tests
+
+The film's 6 tests pass. The full suite is 366 passed, 2 warnings (the pre-existing ErfaWarning about a dubious year in the apophis and yr4 bake smoke tests). No failures. The Ligeia Mare failure noted in the Parker GATE.md is gone.
+
+## Shared-file check
+
+This run made no edits to shared files. The film uses the composable v2 path (schema_version 2, template composable): one nbody_group actor for the visitor plus a kepler actor for Encke, linear_v1 scale map, hud.mode none with staged cards. No new template, bake module or registry entry was needed. New files only: `films/three-i-atlas-eccentricity/` (spec.yaml, SCRIPT.md, GATE.md, out/) and `tests/test_three_i_atlas.py`, all from the previous (cancelled) attempt except this GATE.md. The F1 and F3 lanes building in the same repo at the same time were not touched.
+
+## Honest defects
+
+- The closing card ("BOUND COMETS COME BACK") fades out over the last frames and is nearly invisible on frame 899. That is the standard cosine fade, the same as the Parker and DART films.
+- There is no live speedometer: the composable bake emits no per-frame speed array, so the speeds appear in staged cards rather than ticking live. The sixteen-fold speed change is shown by the dot's motion instead: it crawls far out, races through perihelion, and climbs back out.
+- On the outbound leg the cyan trail crosses Encke's gold ellipse in projection. That is the true hyperbola crossing the ellipse's plane in this view, not a drawing error, but a viewer could briefly read the two paths as joined.
+- The Sun is drawn at 0.55 units against a true radius of 0.00465 AU, and both comet dots at 0.3 units, since the true discs would not cover one pixel. Disclosed in SCRIPT.md.
+- The newest JPL solution (Feb 2026) gives e 6.12347; the film carries 6.123 from the solution the spec was built on. The difference is in the fourth decimal and changes nothing on screen.

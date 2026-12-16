@@ -1,0 +1,94 @@
+# The Moon That Is Falling In - Phobos spiralling into Mars,
+# carried by the standard tidal decay model in the bake
+# (sim_core/phobos_decay.py) from the published values declared
+# below. Phobos orbits at 9,376 km from Mars's centre in 7.66
+# hours, faster than Mars turns, so the tide drags it inward at a
+# measured 1.8 metres per century today. The model steepens as
+# the orbit shrinks and crosses the rigid Roche limit (5,466 km,
+# computed from the two published densities) 77.7 million years
+# from now, where the film stages the breakup into a ring.
+#
+# Display mapping (declared): orbit radii map to scene units at
+# display_units_per_km, so Mars (drawn radius 1.663 units) and
+# the orbit (4.600 units) keep their true relative sizes. Phobos
+# is drawn enlarged about 29 times at 0.16 units, since at the
+# orbit scale it would be a speck. The drawn circling is slowed
+# (2.4 seconds of film per turn today) with the speed-up keeping
+# the true period ratio. All of this is disclosed in SCRIPT.md.
+slug: the-moon-that-is-falling-in
+template: phobos_decay
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "Mars has a moon that is falling in."
+    - "One day it will be a ring."
+  color: "#A8E6CF"
+
+# One constant clock: 97.17 million years over 30 seconds, so the
+# model's Roche crossing (77.73 million years) falls at 24.0
+# seconds. Stated on screen as 1 SEC = 3.24 MILLION YEARS.
+epoch:
+  start_yr: 0.0
+  clock_schedule:
+    - { t_sec: 0.0,  rate_yr_per_sec: 3238948.33, label: "PHOBOS CLOCK" }
+    - { t_sec: 30.0, rate_yr_per_sec: 3238948.33, label: "PHOBOS CLOCK" }
+
+subjects:
+  sun_galactic:
+    r0_kpc: 8.2
+    v_circ_kms: 230.0
+    z_amp_pc: 68.0
+    z_period_myr: 64.0
+  tracked_stars: []
+  planets: []
+  background_stars_mag_limit: 6.5
+  phobos_decay:
+    mars_radius_km: 3389.5
+    mars_mass_kg: 6.4171e23
+    mars_density_kg_m3: 3933.0
+    mars_rotation_period_hr: 24.6229
+    phobos_radius_km: 11.27
+    phobos_mass_kg: 1.0659e16
+    phobos_density_kg_m3: 1876.0
+    orbit_radius_km: 9376.0
+    drift_m_per_century: 1.8
+    display_units_per_km: 0.0004906143
+    phobos_radius_units: 0.16
+    drawn_period_start_sec: 2.4
+    breakup_start_sec: 24.0
+    breakup_end_sec: 28.5
+    fragment_count: 110
+    fragment_seed: 15015
+    values_source: "NASA Mars Fact Sheet and JPL (Mars and Phobos values); inward drift of 1.8 metres per century as reported by NASA and JPL; breakup estimates of 30 to 50 million years from NASA (2015) and Black and Mittal 2015"
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 1.0
+  trail_thickness_units: 0.03
+
+# One continuous shot: Mars large in frame with Phobos circling
+# close in its equatorial plane, the camera drifting slowly in
+# and up as the spiral tightens and the ring forms.
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0,  dist: 15.5, elev_deg: 19.0, azim_deg: -82.0, target: mars }
+    - { t_sec: 12.0, dist: 14.8, elev_deg: 21.0, azim_deg: -78.0, target: mars }
+    - { t_sec: 24.0, dist: 14.2, elev_deg: 23.0, azim_deg: -74.0, target: mars }
+    - { t_sec: 30.0, dist: 14.0, elev_deg: 24.0, azim_deg: -70.0, target: mars }
+
+hud:
+  star_label_mode: right_column_docked
+  max_visible_labels: 3
+  distance_unit: AU
+  distance_decimals: 2
+
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 62
+  pulse_tick: true

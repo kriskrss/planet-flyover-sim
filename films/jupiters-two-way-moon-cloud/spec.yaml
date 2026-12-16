@@ -1,0 +1,86 @@
+# Jupiter's Two-Way Moon Cloud -
+# Jupiter has 115 known moons. The inner eight circle in one flat
+# disc, in the direction Jupiter spins. The outer 107 spread through
+# a tilted cloud, and 92 of them orbit backward. One continuous
+# fifteen-fold pull-back, from a field radius of 1.9 million km
+# (Callisto's orbit fills the frame) to 28 million km (the whole
+# swarm is in view), at one constant clock rate of 0.25 days per
+# second, so the direction contrast reads from the motion and the
+# HUD counters, not from a variable clock.
+#
+# Display mapping (declared): one linear factor, 1 scene unit per
+# 1,000,000 km, Jupiter at the origin. The drawn orbit ellipses are
+# the true catalogue orbits at that scale (eccentricity
+# exaggeration 1.0). The catalogue frame is used as drawn: the
+# eight regular moons lie within 1.1 degrees of one plane in it,
+# so the film draws that plane as Jupiter's equatorial plane, and
+# the irregulars' inclinations are measured from the same plane.
+# Jupiter's disc and the moon markers are enlarged so they stay
+# readable; every printed number is the true value from the bake.
+slug: jupiters-two-way-moon-cloud
+template: jupiter_moon_cloud
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "Why do most of Jupiter's"
+    - "outer moons orbit backward?"
+  color: "#FF7A6B"
+
+epoch:
+  start_yr: 2026.0
+  clock_schedule:
+    - { t_sec: 0.0,  rate_yr_per_sec: 0.0006844635, label: "1 SEC = 6 HOURS" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.0006844635, label: "1 SEC = 6 HOURS" }
+
+subjects:
+  sun_galactic:
+    r0_kpc: 8.2
+    v_circ_kms: 230.0
+    z_amp_pc: 68.0
+    z_period_myr: 64.0
+  tracked_stars: []
+  planets: []
+  jupiter_moon_cloud:
+    parent: "Jupiter"
+    start_jd: 2461041.5
+    clock_days_per_sec: 0.25
+    jupiter_radius_units: 0.10
+    galilean_radius_units: 0.08
+    moonlet_radius_units: 0.025
+    irregular_radius_units: 0.05
+  background_stars_mag_limit: 6.5
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 0.000001
+  trail_thickness_units: 0.05
+
+# One continuous pull-back. The camera looks down on Jupiter's
+# equatorial plane from near the top while the distance grows
+# fifteen-fold on a log curve, so the inner disc stays readable
+# early and the whole swarm fits late. Targeting the moon cloud
+# (Jupiter plus the eight regular moons) keeps the heroes centred
+# while the outer trails fade in with distance.
+camera:
+  rig: continuous_orbit_pullback
+  dist_interp: log
+  keyframes:
+    - { t_sec: 0.0,  dist: 5.54,  elev_deg: 86.0, azim_deg: -90.0, target: moon_cloud }
+    - { t_sec: 15.0, dist: 21.46, elev_deg: 86.0, azim_deg: -90.0, target: moon_cloud }
+    - { t_sec: 30.0, dist: 83.10, elev_deg: 86.0, azim_deg: -90.0, target: moon_cloud }
+
+hud:
+  star_label_mode: right_column_docked
+  max_visible_labels: 13
+  distance_unit: MKM
+  distance_decimals: 1
+
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 72
+  pulse_tick: true

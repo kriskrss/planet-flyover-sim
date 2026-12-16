@@ -1,0 +1,119 @@
+# DART Moved a Moon by 33 Minutes
+# F2-5, Planet Flyover week slate. Format 2 schematic sim.
+#
+# The question is the measured period change: NASA's DART spacecraft
+# (about 570 kg) hit Dimorphos on 26 September 2022 and shortened its
+# orbit around Didymos from 11 h 55 min to 11 h 22 min 03 s, a change
+# of 33 min 15 s. Momentum alone would have given about 7 min; debris
+# thrown off the moon added the rest. The sim draws the two orbits
+# from the published periods: both moons leave the same starting
+# point, and the faster post-impact orbit pulls ahead lap by lap until
+# it is about 3 h 20 min ahead after six laps.
+#
+# Display mapping (declared): Didymos at the origin, positions in the
+# orbital plane at one linear factor (1 scene unit = 149.6 m), so the
+# 1,189 m and 1,152 m orbit radii draw at 7.95 and 7.70 units. Body
+# disc sizes are set for visibility and disclosed in SCRIPT.md. Every
+# printed number is the true value from the published sources.
+schema_version: 2
+slug: dart-moved-a-moon
+template: composable
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "A 570-kg spacecraft hit a moon."
+    - "By how many minutes did its year change?"
+  color: "#FFE9A8"
+
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+    - { t_sec: 0.0, rate_yr_per_sec: 0.0002737851, label: "DIMORPHOS ORBIT CLOCK" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.0002737851, label: "DIMORPHOS ORBIT CLOCK" }
+
+actors:
+  - id: dimorphos
+    kind: kepler_bodies
+    bodies:
+      - name: Didymos
+        semi_major_au: 1.0e-12
+        eccentricity: 0.0
+        period_yr: 1.0
+        m0_deg: 0.0
+        radius_units: 1.3
+        color_hex: "#B8A88A"
+      - name: Dimorphos-before
+        semi_major_au: 7.947974e-09
+        eccentricity: 0.0
+        period_yr: 0.00135997
+        m0_deg: 0.0
+        radius_units: 0.55
+        color_hex: "#FFD27D"
+      - name: Dimorphos-after
+        semi_major_au: 7.700644e-09
+        eccentricity: 0.0
+        period_yr: 0.00129677
+        m0_deg: 0.0
+        radius_units: 0.55
+        color_hex: "#4CC9F0"
+    trails: true
+    trail_px: 3.2
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 1000000000.0
+
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0, dist: 30.0, elev_deg: 64.0, azim_deg: -70.0, target: didymos }
+    - { t_sec: 15.0, dist: 32.0, elev_deg: 64.0, azim_deg: -70.0, target: didymos }
+    - { t_sec: 30.0, dist: 34.0, elev_deg: 64.0, azim_deg: -70.0, target: didymos }
+
+hud:
+  mode: "none"
+  cards:
+    - id: orbit-compare
+      preset: table
+      anchor: top_center
+      header: "A 570-KG SPACECRAFT HIT A MOON"
+      rows:
+        - { label: "Before impact", value: "11 h 55 min per lap" }
+        - { label: "After impact", value: "11 h 22 min per lap" }
+      notes: ["Dimorphos circles Didymos. Both dots start together."]
+      t_start_sec: 0.0
+      t_end_sec: 9.5
+    - id: gain
+      preset: table
+      anchor: top_center
+      header: "THE NEW ORBIT IS FASTER"
+      rows:
+        - { label: "Gain each lap", value: "33 min" }
+        - { label: "Momentum alone", value: "about 7 min" }
+      notes: ["Debris thrown off the moon added the extra push."]
+      t_start_sec: 9.5
+      t_end_sec: 23.7
+    - id: verdict
+      preset: table
+      anchor: top_center
+      header: "SIX LAPS LATER"
+      rows:
+        - { label: "New orbit ahead", value: "3 h 20 min" }
+        - { label: "Shape", value: "squashed ball to melon" }
+      notes: ["Thomas et al., Nature 2023. Naidu et al., 2024."]
+      t_start_sec: 23.7
+      t_end_sec: 30.0
+
+look:
+  surface_style: schematic_matte
+
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 72
+  pulse_tick: true

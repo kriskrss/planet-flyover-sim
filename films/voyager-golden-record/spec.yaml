@@ -1,0 +1,140 @@
+# Voyager 1 at One Light-Day, and the Golden Record's Playlist
+# F3-15, Planet Flyover week slate. Format 3, stage A plain sim.
+#
+# Angle: the Golden Record, the signal and the fading power,
+# not the light-day ladder (F2-1 already raced a signal past
+# the Moon, the Sun's distance and Neptune). Sun at origin;
+# Jupiter and Saturn on circular orbits at true relative radii
+# (5.203, 9.537 AU) and true relative periods (11.862,
+# 29.447 yr). The heliopause body rides a circular ring at
+# 121.6 AU, Voyager 1's 2012 crossing distance; the real
+# heliopause is not a sphere and the ring is a distance
+# marker, not its shape. The gold Voyager 1 marker rides one
+# schematic ellipse (a 87.07 AU, e 0.9885: perihelion 1.0 AU,
+# aphelion 173.1 AU, one light-day), period 98 yr, so it
+# travels from Earth's distance to one light-day across the
+# film. It is not the flown trajectory, which is hyperbolic
+# and bent by the Jupiter and Saturn flybys, and its ring
+# crossings do not fall on the real dates; the cards carry
+# the real counts and dates. Clock: 49 years in 30 s, so
+# Jupiter laps about 4.1 times and Saturn about 1.7 times at
+# true relative rates. Display: 1 AU = 0.04 scene units, so
+# Saturn's ring is 0.38 units, the heliopause ring 4.86 and
+# one light-day 6.93. Disc sizes set for visibility, disclosed.
+schema_version: 2
+slug: voyager-golden-record
+template: composable
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "What record is now"
+    - "a light-day from home?"
+  color: "#FFE9A8"
+
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+    - { t_sec: 0.0, rate_yr_per_sec: 1.6333333, label: "VOYAGER CLOCK" }
+    - { t_sec: 30.0, rate_yr_per_sec: 1.6333333, label: "VOYAGER CLOCK" }
+
+actors:
+  - id: voyage
+    kind: kepler_bodies
+    bodies:
+      - name: Sun
+        semi_major_au: 1.0e-12
+        eccentricity: 0.0
+        period_yr: 1.0
+        m0_deg: 0.0
+        radius_units: 0.10
+        color_hex: "#FFC94D"
+      - name: Jupiter
+        semi_major_au: 5.203
+        eccentricity: 0.0
+        period_yr: 11.862
+        m0_deg: 40.0
+        radius_units: 0.07
+        color_hex: "#E0B48C"
+      - name: Saturn
+        semi_major_au: 9.537
+        eccentricity: 0.0
+        period_yr: 29.447
+        m0_deg: 200.0
+        radius_units: 0.06
+        color_hex: "#E8C47C"
+      - name: Heliopause
+        semi_major_au: 121.6
+        eccentricity: 0.0
+        period_yr: 1341.0
+        m0_deg: 90.0
+        radius_units: 0.05
+        color_hex: "#7FD4FF"
+      - name: Voyager1
+        semi_major_au: 87.07
+        eccentricity: 0.9885
+        period_yr: 98.0
+        m0_deg: 0.0
+        radius_units: 0.09
+        color_hex: "#FFD700"
+    trails: true
+    trail_px: 3.2
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 0.04
+
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0, dist: 4.5, elev_deg: 62.0, azim_deg: -70.0, target: origin }
+    - { t_sec: 10.0, dist: 16.0, elev_deg: 62.0, azim_deg: -64.0, target: origin }
+    - { t_sec: 21.0, dist: 21.0, elev_deg: 62.0, azim_deg: -58.0, target: origin }
+    - { t_sec: 30.0, dist: 23.0, elev_deg: 62.0, azim_deg: -52.0, target: origin }
+
+hud:
+  mode: "none"
+  cards:
+    - id: record
+      preset: table
+      anchor: top_center
+      header: "THE GOLDEN RECORD"
+      rows:
+        - { label: "Music", value: "27 pieces" }
+        - { label: "Greetings", value: "55 languages" }
+      notes: ["115 images and the sounds of Earth.", "Launched 5 September 1977."]
+      t_start_sec: 0.0
+      t_end_sec: 10.0
+    - id: lightday
+      preset: table
+      anchor: top_center
+      header: "ONE LIGHT-DAY AWAY"
+      rows:
+        - { label: "Crossed", value: "18 November 2026" }
+        - { label: "Signal at Earth", value: "about 10^-16 watts" }
+      notes: ["70-metre dishes catch the whisper.", "Heliopause crossed in 2012, at 121.6 AU."]
+      t_start_sec: 10.0
+      t_end_sec: 21.0
+    - id: power
+      preset: table
+      anchor: top_center
+      header: "POWER, FADING"
+      rows:
+        - { label: "Generators at launch", value: "470 watts" }
+        - { label: "Losing", value: "about 4 watts a year" }
+      notes: ["Cosmic-ray instrument off in Feb 2025.", "Since 14 Nov: carrier only, no data."]
+      t_start_sec: 21.0
+      t_end_sec: 30.0
+
+look:
+  surface_style: schematic_matte
+
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 72
+  pulse_tick: true

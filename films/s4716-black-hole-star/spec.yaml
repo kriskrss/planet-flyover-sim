@@ -1,0 +1,138 @@
+# S4716: Four Years Around a Black Hole at 8,000 km/s
+# F2-14, Planet Flyover week slate. Format 2 schematic sim.
+#
+# The question is how fast the fastest star around our galaxy's
+# black hole moves. S4716 orbits Sagittarius A* in 4.0 years,
+# passes about 100 AU from it, and reaches about 8,000 km/s there,
+# 2.7 percent of the speed of light. At publication in 2022 it had
+# the shortest orbital period known around a supermassive black
+# hole (Peissker et al., ApJ 933, 49).
+#
+# The sim runs 16 years in 30 seconds, so the count is the story:
+# S4716 completes four full orbits while S2, the bright S-cluster
+# star on a 16-year orbit, completes one. Both stars start at
+# periapsis, their closest approach, so each return of the cyan
+# dot to the centre marks another four years. S2's ellipse uses
+# a = 970 AU and e = 0.885, the same elements as the earlier S2
+# film. S4716's semi-major axis, 405 AU, follows from Kepler's
+# third law for a 4.0-year period around a 4.15-million-solar-mass
+# black hole, and e = 0.753 then puts periapsis at 100 AU and
+# apoapsis at 710 AU. The vis-viva speed at periapsis on these
+# elements is 8,034 km/s, which is the published 8,000 km/s.
+#
+# Display mapping (declared): true orbital elements in three
+# dimensions at one linear factor, 1 scene unit = 100 AU
+# (units_per_phys 0.01), so S2's ellipse draws 19.4 units long and
+# S4716's draws 8.1 units. The two orbital planes are tilted a few
+# degrees apart so the ellipses read as separate loops; the exact
+# sky orientation is not claimed. Body disc sizes are set for
+# visibility and disclosed in SCRIPT.md. Every printed number is
+# the true value from the bake or the cited published source.
+schema_version: 2
+slug: s4716-black-hole-star
+template: composable
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "How fast is the fastest star"
+    - "around our black hole?"
+  color: "#6EE7FF"
+
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+    - { t_sec: 0.0, rate_yr_per_sec: 0.53333333, label: "S4716 ORBIT CLOCK" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.53333333, label: "S4716 ORBIT CLOCK" }
+
+actors:
+  - id: orbit
+    kind: kepler_bodies
+    bodies:
+      - name: Sagittarius A star
+        semi_major_au: 1.0e-12
+        eccentricity: 0.0
+        period_yr: 1.0
+        m0_deg: 0.0
+        radius_units: 0.26
+        color_hex: "#B388FF"
+      - name: S4716
+        semi_major_au: 404.94
+        eccentricity: 0.753
+        period_yr: 4.0
+        inclination_deg: 6.0
+        node_deg: 0.0
+        arg_peri_deg: 70.0
+        m0_deg: 0.0
+        radius_units: 0.34
+        color_hex: "#6EE7FF"
+      - name: S2
+        semi_major_au: 970.0
+        eccentricity: 0.885
+        period_yr: 16.0
+        inclination_deg: 14.0
+        node_deg: 90.0
+        arg_peri_deg: 245.0
+        m0_deg: 0.0
+        radius_units: 0.28
+        color_hex: "#FFD28A"
+    trails: true
+    trail_px: 3.2
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 0.01
+
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0, dist: 40.0, elev_deg: 58.0, azim_deg: -70.0, target: origin, screen_uv: [0.55, 0.55] }
+    - { t_sec: 15.0, dist: 41.5, elev_deg: 58.0, azim_deg: -65.0, target: origin, screen_uv: [0.55, 0.55] }
+    - { t_sec: 30.0, dist: 43.0, elev_deg: 58.0, azim_deg: -60.0, target: origin, screen_uv: [0.55, 0.55] }
+
+hud:
+  mode: "none"
+  cards:
+    - id: fastest
+      preset: table
+      anchor: top_center
+      header: "FOUR YEARS AROUND A BLACK HOLE"
+      rows:
+        - { label: "S4716, one orbit", value: "4.0 years" }
+        - { label: "Peak speed", value: "8,000 km/s" }
+      notes: ["Cyan: S4716. Violet centre: Sagittarius A*.", "Gold ellipse: S2, on a 16-year orbit."]
+      t_start_sec: 0.0
+      t_end_sec: 10.0
+    - id: closest
+      preset: table
+      anchor: top_center
+      header: "100 AU AT CLOSEST"
+      rows:
+        - { label: "Closest approach", value: "100 AU" }
+        - { label: "Speed there", value: "2.7% of light speed" }
+      notes: ["100 times the Earth to Sun distance.", "The black hole weighs 4 million Suns."]
+      t_start_sec: 10.0
+      t_end_sec: 20.0
+    - id: laps
+      preset: table
+      anchor: top_center
+      header: "FOUR LAPS TO S2'S ONE"
+      rows:
+        - { label: "In 16 years, S4716", value: "4 orbits" }
+        - { label: "In 16 years, S2", value: "1 orbit" }
+      notes: ["Shortest period known when found, 2022.", "16 years run in these 30 seconds."]
+      t_start_sec: 20.0
+      t_end_sec: 30.0
+
+look:
+  surface_style: schematic_matte
+
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 72
+  pulse_tick: true

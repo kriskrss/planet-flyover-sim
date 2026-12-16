@@ -1,0 +1,95 @@
+# Bigger Than a Planet, Lighter Than One - Mercury, Ganymede and
+# Titan compared by size, mass and gravity well depth, computed in
+# the bake (sim_core/size_weight.py) from the published radii and
+# masses declared below. Well depth follows surface gravity under
+# one stated mapping: 1 scene unit of depth per 1 m/s^2, so Mercury
+# (3.70 m/s^2) sits in a 3.70 unit well while the wider moons
+# Ganymede (1.43) and Titan (1.35) sit in wells less than half as
+# deep. The bodies are drawn at true relative sizes under one
+# shared factor (display_units_per_km), Mercury's drawn radius
+# 1.05 units, Ganymede's 1.134, Titan's 1.108.
+slug: bigger-than-a-planet
+template: size_weight_wells
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "Two moons are wider than Mercury."
+    - "Mercury outweighs them both."
+  color: "#A8E6CF"
+
+# No simulated time passes: the film is one fixed comparison with a
+# moving camera. The readout states that plainly on every frame.
+epoch:
+  start_yr: 0.0
+  clock_schedule:
+    - { t_sec: 0.0,  rate_yr_per_sec: 0.0001, label: "ONE FIXED COMPARISON" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.0001, label: "ONE FIXED COMPARISON" }
+
+subjects:
+  sun_galactic:
+    r0_kpc: 8.2
+    v_circ_kms: 230.0
+    z_amp_pc: 68.0
+    z_period_myr: 64.0
+  tracked_stars: []
+  planets: []
+  background_stars_mag_limit: 6.5
+  size_weight:
+    bodies:
+      - name: "Ganymede"
+        radius_km: 2634.1
+        mass_kg: 1.4819e23
+        x_units: -7.8
+        body_hex: "#B4A88F"
+      - name: "Mercury"
+        radius_km: 2439.7
+        mass_kg: 3.301e23
+        x_units: 0.0
+        texture: "Mercury"
+        reference: true
+      - name: "Titan"
+        radius_km: 2574.7
+        mass_kg: 1.3452e23
+        x_units: 7.8
+        body_hex: "#C97F35"
+    well_measure: "surface_gravity"
+    depth_units_per_ms2: 1.0
+    display_units_per_km: 0.0004304
+    funnel_eps_factor: 1.5
+    funnel_rim_units: 4.0
+    ramp_start_sec: 7.0
+    ramp_end_sec: 13.0
+    values_source: "NASA Planetary Fact Sheet (Mercury); NASA/JPL satellite fact sheets (Ganymede, Titan)"
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 1.0
+  trail_thickness_units: 0.03
+
+# One continuous shot: low and level with the three bodies in a
+# line while the sheet is flat, then rising and pulling back over
+# the row as the wells grow, ending high over the three wells.
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0,  dist: 27.0, elev_deg: 6.0,  azim_deg: -90.0, target: row }
+    - { t_sec: 7.0,  dist: 27.0, elev_deg: 12.0, azim_deg: -90.0, target: row }
+    - { t_sec: 13.0, dist: 30.0, elev_deg: 40.0, azim_deg: -86.0, target: row_low }
+    - { t_sec: 21.0, dist: 32.0, elev_deg: 49.0, azim_deg: -80.0, target: row_low }
+    - { t_sec: 30.0, dist: 33.0, elev_deg: 52.0, azim_deg: -73.0, target: row_low }
+
+hud:
+  star_label_mode: right_column_docked
+  max_visible_labels: 3
+  distance_unit: AU
+  distance_decimals: 2
+
+score:
+  style: minimalist_piano_organ
+  key: E_minor
+  bpm: 64
+  pulse_tick: true

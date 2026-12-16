@@ -1,0 +1,519 @@
+# New Horizons at Arrokoth: Closest Flyby of the Farthest Object
+# F2-28, Planet Flyover week slate. Format 2 schematic sim.
+#
+# Schematic, not a SPICE replay: no SPICE kernels were used.
+# Encounter drawn from published geometry: flyby 1 Jan 2019,
+# closest approach 3,538 km at 05:33 UTC, 43.4 AU from the
+# Sun (about 6.5 billion km), speed about 14.4 km/s
+# (NASA Arrokoth in-depth page; Stern et al. 2019).
+# Arrokoth is about 36 km long, lobes about 21 and 15 km
+# across, spin 15.92 hours, orbit about 293 years
+# (NASA; Spencer et al. 2020). Models put the lobe merger
+# at under about 3 m/s (McKinnon et al. 2020).
+#
+# Display mapping (declared): two static reddish discs are
+# the lobes, enlarged. A dotted gold ring marks the
+# closest-approach range, heavily compressed: the real
+# 3,538 km is about 98 times the 36 km length. New Horizons
+# is the bright marker on a schematic ellipse that touches
+# the ring at mid-film. Sizes and ranges not to scale.
+schema_version: 2
+slug: arrokoth-flyby
+template: composable
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "How close did New Horizons pass"
+    - "to a snowman 6.5 billion km away?"
+  color: "#FFD166"
+
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+    - { t_sec: 0.0, rate_yr_per_sec: 0.0333333, label: "ARROKOTH FLYBY, 1 JAN 2019" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.0333333, label: "ARROKOTH FLYBY, 1 JAN 2019" }
+
+actors:
+  - id: range-ring
+    kind: kepler_bodies
+    bodies:
+      - name: range dot 0
+        semi_major_au: 0.742500
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 0.0000
+        radius_units: 0.022
+        color_hex: "#FFD166"
+      - name: range dot 1
+        semi_major_au: 0.742500
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 7.5000
+        radius_units: 0.022
+        color_hex: "#FFD166"
+      - name: range dot 2
+        semi_major_au: 0.742500
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 15.0000
+        radius_units: 0.022
+        color_hex: "#FFD166"
+      - name: range dot 3
+        semi_major_au: 0.742500
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 22.5000
+        radius_units: 0.022
+        color_hex: "#FFD166"
+      - name: range dot 4
+        semi_major_au: 0.742500
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 30.0000
+        radius_units: 0.022
+        color_hex: "#FFD166"
+      - name: range dot 5
+        semi_major_au: 0.742500
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 37.5000
+        radius_units: 0.022
+        color_hex: "#FFD166"
+      - name: range dot 6
+        semi_major_au: 0.742500
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 45.0000
+        radius_units: 0.022
+        color_hex: "#FFD166"
+      - name: range dot 7
+        semi_major_au: 0.742500
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 52.5000
+        radius_units: 0.022
+        color_hex: "#FFD166"
+      - name: range dot 8
+        semi_major_au: 0.742500
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 60.0000
+        radius_units: 0.022
+        color_hex: "#FFD166"
+      - name: range dot 9
+        semi_major_au: 0.742500
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 67.5000
+        radius_units: 0.022
+        color_hex: "#FFD166"
+      - name: range dot 10
+        semi_major_au: 0.742500
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 75.0000
+        radius_units: 0.022
+        color_hex: "#FFD166"
+      - name: range dot 11
+        semi_major_au: 0.742500
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 82.5000
+        radius_units: 0.022
+        color_hex: "#FFD166"
+      - name: range dot 12
+        semi_major_au: 0.742500
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 90.0000
+        radius_units: 0.022
+        color_hex: "#FFD166"
+      - name: range dot 13
+        semi_major_au: 0.742500
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 97.5000
+        radius_units: 0.022
+        color_hex: "#FFD166"
+      - name: range dot 14
+        semi_major_au: 0.742500
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 105.0000
+        radius_units: 0.022
+        color_hex: "#FFD166"
+      - name: range dot 15
+        semi_major_au: 0.742500
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 112.5000
+        radius_units: 0.022
+        color_hex: "#FFD166"
+      - name: range dot 16
+        semi_major_au: 0.742500
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 120.0000
+        radius_units: 0.022
+        color_hex: "#FFD166"
+      - name: range dot 17
+        semi_major_au: 0.742500
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 127.5000
+        radius_units: 0.022
+        color_hex: "#FFD166"
+      - name: range dot 18
+        semi_major_au: 0.742500
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 135.0000
+        radius_units: 0.022
+        color_hex: "#FFD166"
+      - name: range dot 19
+        semi_major_au: 0.742500
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 142.5000
+        radius_units: 0.022
+        color_hex: "#FFD166"
+      - name: range dot 20
+        semi_major_au: 0.742500
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 150.0000
+        radius_units: 0.022
+        color_hex: "#FFD166"
+      - name: range dot 21
+        semi_major_au: 0.742500
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 157.5000
+        radius_units: 0.022
+        color_hex: "#FFD166"
+      - name: range dot 22
+        semi_major_au: 0.742500
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 165.0000
+        radius_units: 0.022
+        color_hex: "#FFD166"
+      - name: range dot 23
+        semi_major_au: 0.742500
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 172.5000
+        radius_units: 0.022
+        color_hex: "#FFD166"
+      - name: range dot 24
+        semi_major_au: 0.742500
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 180.0000
+        radius_units: 0.022
+        color_hex: "#FFD166"
+      - name: range dot 25
+        semi_major_au: 0.742500
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 187.5000
+        radius_units: 0.022
+        color_hex: "#FFD166"
+      - name: range dot 26
+        semi_major_au: 0.742500
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 195.0000
+        radius_units: 0.022
+        color_hex: "#FFD166"
+      - name: range dot 27
+        semi_major_au: 0.742500
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 202.5000
+        radius_units: 0.022
+        color_hex: "#FFD166"
+      - name: range dot 28
+        semi_major_au: 0.742500
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 210.0000
+        radius_units: 0.022
+        color_hex: "#FFD166"
+      - name: range dot 29
+        semi_major_au: 0.742500
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 217.5000
+        radius_units: 0.022
+        color_hex: "#FFD166"
+      - name: range dot 30
+        semi_major_au: 0.742500
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 225.0000
+        radius_units: 0.022
+        color_hex: "#FFD166"
+      - name: range dot 31
+        semi_major_au: 0.742500
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 232.5000
+        radius_units: 0.022
+        color_hex: "#FFD166"
+      - name: range dot 32
+        semi_major_au: 0.742500
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 240.0000
+        radius_units: 0.022
+        color_hex: "#FFD166"
+      - name: range dot 33
+        semi_major_au: 0.742500
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 247.5000
+        radius_units: 0.022
+        color_hex: "#FFD166"
+      - name: range dot 34
+        semi_major_au: 0.742500
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 255.0000
+        radius_units: 0.022
+        color_hex: "#FFD166"
+      - name: range dot 35
+        semi_major_au: 0.742500
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 262.5000
+        radius_units: 0.022
+        color_hex: "#FFD166"
+      - name: range dot 36
+        semi_major_au: 0.742500
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 270.0000
+        radius_units: 0.022
+        color_hex: "#FFD166"
+      - name: range dot 37
+        semi_major_au: 0.742500
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 277.5000
+        radius_units: 0.022
+        color_hex: "#FFD166"
+      - name: range dot 38
+        semi_major_au: 0.742500
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 285.0000
+        radius_units: 0.022
+        color_hex: "#FFD166"
+      - name: range dot 39
+        semi_major_au: 0.742500
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 292.5000
+        radius_units: 0.022
+        color_hex: "#FFD166"
+      - name: range dot 40
+        semi_major_au: 0.742500
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 300.0000
+        radius_units: 0.022
+        color_hex: "#FFD166"
+      - name: range dot 41
+        semi_major_au: 0.742500
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 307.5000
+        radius_units: 0.022
+        color_hex: "#FFD166"
+      - name: range dot 42
+        semi_major_au: 0.742500
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 315.0000
+        radius_units: 0.022
+        color_hex: "#FFD166"
+      - name: range dot 43
+        semi_major_au: 0.742500
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 322.5000
+        radius_units: 0.022
+        color_hex: "#FFD166"
+      - name: range dot 44
+        semi_major_au: 0.742500
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 330.0000
+        radius_units: 0.022
+        color_hex: "#FFD166"
+      - name: range dot 45
+        semi_major_au: 0.742500
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 337.5000
+        radius_units: 0.022
+        color_hex: "#FFD166"
+      - name: range dot 46
+        semi_major_au: 0.742500
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 345.0000
+        radius_units: 0.022
+        color_hex: "#FFD166"
+      - name: range dot 47
+        semi_major_au: 0.742500
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 352.5000
+        radius_units: 0.022
+        color_hex: "#FFD166"
+    trails: false
+    trail_px: 2.0
+  - id: arrokoth
+    kind: kepler_bodies
+    bodies:
+      - name: Wenu large lobe
+        semi_major_au: 0.240000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 180.0000
+        radius_units: 0.58
+        color_hex: "#A85B3F"
+      - name: Weeyo small lobe
+        semi_major_au: 0.260000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 0.0000
+        radius_units: 0.43
+        color_hex: "#BC7350"
+    trails: false
+    trail_px: 2.0
+  - id: new-horizons
+    kind: kepler_bodies
+    bodies:
+      - name: New Horizons
+        semi_major_au: 1.350000
+        eccentricity: 0.45
+        period_yr: 2.0
+        orbit_ring: false
+        m0_deg: 270.0000
+        radius_units: 0.11
+        color_hex: "#7FC8F8"
+    trails: true
+    trail_px: 3.2
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 2.0
+
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0, dist: 15.5, elev_deg: 72.0, azim_deg: -90.0, target: origin, screen_uv: [0.5, 0.52] }
+    - { t_sec: 15.0, dist: 14.5, elev_deg: 72.0, azim_deg: -90.0, target: origin, screen_uv: [0.5, 0.52] }
+    - { t_sec: 30.0, dist: 15.5, elev_deg: 72.0, azim_deg: -90.0, target: origin, screen_uv: [0.5, 0.52] }
+
+hud:
+  mode: "none"
+  cards:
+    - id: farthest
+      preset: table
+      anchor: top_center
+      header: "THE FARTHEST WORLD EVER VISITED"
+      rows:
+        - { label: "Flyby", value: "1 January 2019" }
+        - { label: "Distance from the Sun", value: "43.4 AU" }
+      notes: ["About 6.5 billion km from the Sun.", "The most distant object ever visited."]
+      t_start_sec: 0.0
+      t_end_sec: 10.0
+    - id: closest
+      preset: table
+      anchor: top_center
+      header: "CLOSEST APPROACH: 3,538 KM"
+      rows:
+        - { label: "Closest approach", value: "3,538 km" }
+        - { label: "Flyby speed", value: "about 14.4 km/s" }
+      notes: ["05:33 UTC, 1 January 2019.", "The gold ring marks closest range."]
+      t_start_sec: 10.0
+      t_end_sec: 20.0
+    - id: lobes
+      preset: table
+      anchor: top_center
+      header: "TWO LOBES, ONE GENTLE MERGER"
+      rows:
+        - { label: "Length", value: "about 36 km" }
+        - { label: "Lobes", value: "about 21 and 15 km" }
+      notes: ["Models: they merged under about 3 m/s.", "Orbit about 293 years; spin 15.92 hours."]
+      t_start_sec: 20.0
+      t_end_sec: 30.0
+
+look:
+  surface_style: schematic_matte
+
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 72
+  pulse_tick: true
+

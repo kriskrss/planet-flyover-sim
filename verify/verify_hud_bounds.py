@@ -33,6 +33,7 @@ def verify_hud_bounds(
     spec_or_path: Any | Path | str | None = None,
     min_margin_px: float = 6.0,
     max_slew_px: float = 15.0,
+    cards_per_frame: Sequence[Sequence[Any]] | None = None,
 ) -> GateB2Result:
     """Verify zero box overlaps, 100% safe-zone compliance, smooth slew, and truth match."""
     errors: list[str] = []
@@ -54,8 +55,16 @@ def verify_hud_bounds(
         else spec_or_path
     )
 
-    if spec is not None and getattr(spec.hud, "mode", "full") == "none":
-        # Wordless film: no hook, no labels, no clock. Nothing to bound.
+    has_hud_cards = bool(
+        spec is not None
+        and (
+            getattr(spec.hud, "cards", None)
+            or getattr(spec.hud, "name_cards", False)
+            or getattr(getattr(spec, "frame", None), "kind", "inertial") == "corotating"
+        )
+    )
+    if spec is not None and getattr(spec.hud, "mode", "full") == "none" and not has_hud_cards:
+        # Wordless film with no cards: no hook, no labels, no clock. Nothing to bound.
         return GateB2Result(
             passed=True,
             errors=[],
@@ -76,11 +85,22 @@ def verify_hud_bounds(
                 passed=False,
                 errors=["Must supply either solved_layouts or anchors_or_path"],
             )
-        hook_lines = list(spec.hook.lines) if spec is not None else ["Simulation", "Test"]
+        hook_lines = list(spec.hook.lines) if (spec is not None and spec.hook is not None) else ["Simulation", "Test"]
         mode = spec.hud.star_label_mode if spec is not None else "right_column_docked"
         max_labels = spec.hud.max_visible_labels if spec is not None else 14
         unit = spec.hud.distance_unit if spec is not None else "ly"
         decimals = spec.hud.distance_decimals if spec is not None else 1
+
+        if cards_per_frame is None and spec is not None:
+            from hud_overlay.cards import resolve_cards_for_sequence
+
+            cards_per_frame = resolve_cards_for_sequence(
+                spec=spec,
+                truth_npz_path=truth_npz_path,
+                n_frames=len(anchors_payload["frames"]),
+                width=width,
+                height=height,
+            )
 
         solver = HudLayoutSolver(
             mode=mode,
@@ -93,6 +113,7 @@ def verify_hud_bounds(
             hook_lines=hook_lines,
             distance_unit=unit,
             distance_decimals=decimals,
+            cards_per_frame=cards_per_frame,
         )
 
     overlap_count = 0
@@ -128,7 +149,13 @@ def verify_hud_bounds(
                 else {}
             )
 
-            all_boxes = [layout.hook_box, layout.clock_box] + [lbl.box for lbl in layout.labels]
+            active_card_boxes = [
+                c.box for c in (getattr(layout, "cards", ()) or ()) if float(c.alpha) > 0.01
+            ]
+            if spec is not None and getattr(spec.hud, "mode", "full") == "none":
+                all_boxes = active_card_boxes
+            else:
+                all_boxes = [layout.hook_box, layout.clock_box] + [lbl.box for lbl in layout.labels] + active_card_boxes
             for box in all_boxes:
                 ok, v_msgs = is_box_in_safe_zone(box, width=width, height=height)
                 if not ok:

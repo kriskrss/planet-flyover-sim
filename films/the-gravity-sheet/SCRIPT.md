@@ -31,7 +31,7 @@ Gravity is a pull. We cannot see it. But we can draw it. Picture the pull of the
 
 Jupiter's well is deeper. Its four large moons circle inside it, each in step with the next. Io laps Jupiter twice for every lap of Europa, and four times for every lap of Ganymede.
 
-The pale lines are the paths. Every planet follows its line around the Sun, the inner ones fast, the outer ones slow.
+The pale lines are the paths. Every planet follows its line around the Sun, the inner ones fast, the outer ones slow. Each line is an ellipse, and the Sun sits at its focus, off to one side of the centre.
 
 Mass bends the sheet. The sheet bends the path.
 

@@ -10,7 +10,11 @@ from typing import Any
 
 import numpy as np
 
-from blender_kit.camera_rigs import apply_camera_pose, create_camera
+from blender_kit.camera_rigs import (
+    apply_camera_pose,
+    camera_settings_from_manifest,
+    create_camera,
+)
 from blender_kit.compat_53 import (
     PALETTE_HEX,
     configure_eevee_render,
@@ -18,6 +22,7 @@ from blender_kit.compat_53 import (
     setup_fog_glow_compositor,
     setup_observatory_world,
     update_scene_frame,
+    update_motion_blur_for_frame,
 )
 from blender_kit.galaxy_builder import (
     build_point_cloud_starfield,
@@ -29,7 +34,9 @@ from blender_kit.materials import (
     make_hero_planet,
     update_trail_ribbon,
 )
+from blender_kit.preview_plan import select_preview_frames
 from blender_kit.project_2d import project_world_points, write_screen_anchors
+from blender_kit.shard_cli import add_shard_args, resolve_frame_range
 
 PLANET_RADII: dict[str, float] = {
     "Mercury": 0.13,
@@ -110,6 +117,10 @@ def render_helical_system_scene(
     force: bool = False,
     samples: int = 16,
     lens_mm: float = 30.0,
+    frame_start: int | None = None,
+    frame_end: int | None = None,
+    anchors_out: Path | None = None,
+    spec_path: Path | None = None,
 ) -> Path:
     """Build the helical system scene from baked truth and render PNG frames."""
     import bpy
@@ -246,19 +257,15 @@ def render_helical_system_scene(
     )
     sun_marker.name = "SunMarker"
 
-    cam = create_camera(scene, lens_mm=float(lens_mm), clip_start=0.05, clip_end=2500.0)
+    cam = create_camera(scene, clip_start=0.05, clip_end=2500.0, **camera_settings_from_manifest(manifest, lens_mm))
 
     if preview:
-        last_idx = max(0, n_frames - 1)
-        render_set = {
-            0,
-            int(round(0.25 * last_idx)),
-            int(round(0.60 * last_idx)),
-            int(round(0.90 * last_idx)),
-        }
+        render_set = set(select_preview_frames(manifest, spec_path=spec_path))
+        loop_start, loop_end = 0, n_frames
         png_dir = out_dir / "preview_3d"
     else:
-        render_set = set(range(n_frames))
+        loop_start, loop_end = resolve_frame_range(n_frames, frame_start, frame_end)
+        render_set = set(range(loop_start, loop_end))
         png_dir = out_dir / "frames_3d"
     png_dir.mkdir(parents=True, exist_ok=True)
 
@@ -270,13 +277,14 @@ def render_helical_system_scene(
             act1_last_idx = _i
     sun_ref = sun_scene_xyz[act1_last_idx]
 
-    for f_idx in range(n_frames):
+    for f_idx in range(loop_start, loop_end):
         m_frame = frames_meta[f_idx]
         sun_obj.location = tuple(sun_scene_xyz[f_idx])
         for idx, name in enumerate(planet_names):
             planet_objs[name].location = tuple(planet_world[f_idx, idx])
 
-        apply_camera_pose(cam, m_frame["cam_pos"], m_frame["cam_target"])
+        apply_camera_pose(cam, m_frame["cam_pos"], m_frame["cam_target"], up_vec=m_frame.get("cam_up"))
+        update_motion_blur_for_frame(scene, manifest.get("camera"), frames_meta, f_idx, int(manifest["fps"]))
         update_scene_frame(scene, f_idx)
 
         sun_marker.location = tuple(sun_scene_xyz[f_idx])
@@ -297,7 +305,7 @@ def render_helical_system_scene(
         else:
             pts_map = {}
             meta_map = {}
-        proj = project_world_points(scene, cam, pts_map, extra_meta=meta_map)
+        proj = project_world_points(scene, cam, pts_map, extra_meta=meta_map, radii_world={name: float(PLANET_RADII[name]) for name in planet_names})
         anchors_frames.append(
             {
                 "frame": f_idx,
@@ -341,7 +349,8 @@ def render_helical_system_scene(
             scene.render.filepath = str(out_png)
             bpy.ops.render.render(write_still=True)
 
-    return write_screen_anchors(out_dir / "screen_anchors.json", width, height, fps, anchors_frames)
+    out_anchors = Path(anchors_out) if anchors_out is not None else (out_dir / "screen_anchors.json")
+    return write_screen_anchors(out_anchors, width, height, fps, anchors_frames)
 
 
 def make_hero_sun(location: np.ndarray) -> Any:
@@ -361,6 +370,7 @@ def main() -> int:
     parser.add_argument("--force", action="store_true", help="Re-render existing frames")
     parser.add_argument("--samples", type=int, default=16, help="EEVEE TAA render samples")
     parser.add_argument("--lens", type=float, default=30.0, help="Camera focal length in mm")
+    add_shard_args(parser)
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else sys.argv[1:]
     args = parser.parse_args(argv)
 
@@ -372,6 +382,10 @@ def main() -> int:
         force=bool(args.force),
         samples=int(args.samples),
         lens_mm=float(args.lens),
+        frame_start=args.frame_start,
+        frame_end=args.frame_end,
+        anchors_out=Path(args.anchors_out) if args.anchors_out else None,
+        spec_path=args.spec,
     )
     print(f"Wrote screen anchors: {anchors_path}")
     return 0

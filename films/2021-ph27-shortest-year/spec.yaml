@@ -1,0 +1,151 @@
+# 2021 PH27: A 113-Day Year Inside Mercury's Neighbourhood
+# F2-12, Planet Flyover week slate. Format 2 schematic sim.
+#
+# The question is the shortest year. The asteroid 2021 PH27 laps
+# the Sun in 114.6 days, the shortest year of any known asteroid.
+# Only Mercury, a planet at 88 days, is faster. The slate title
+# keeps the discovery figure of 113 days; the refined period from
+# the published elements is 114.6 days, and the film prints that.
+# The sim runs three Earth years at one constant rate, with
+# Mercury, Venus and Earth drawn true beside it, so the lap count
+# is the story: 9.6 laps for 2021 PH27 while Earth makes 3.
+# Its orbit is tilted 32 degrees and crosses the orbits of both
+# Mercury and Venus, diving to 0.133 AU, closer to the Sun than
+# Mercury ever gets.
+#
+# Display mapping (declared): the Sun at the origin, true orbital
+# elements in three dimensions at one linear factor (1 scene unit
+# = 0.125 AU), so Earth draws at 8 units and perihelion at 1.07
+# units. Body disc sizes are set for visibility and disclosed in
+# SCRIPT.md. Every printed number is the true value from the bake
+# or the cited published source.
+schema_version: 2
+slug: 2021-ph27-shortest-year
+template: composable
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "Which asteroid has the"
+    - "shortest year of all?"
+  color: "#FFB59E"
+
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+    - { t_sec: 0.0, rate_yr_per_sec: 0.1, label: "2021 PH27 LAP CLOCK" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.1, label: "2021 PH27 LAP CLOCK" }
+
+actors:
+  - id: laps
+    kind: kepler_bodies
+    bodies:
+      - name: Sun
+        semi_major_au: 1.0e-12
+        eccentricity: 0.0
+        period_yr: 1.0
+        m0_deg: 0.0
+        radius_units: 0.35
+        color_hex: "#FFC94D"
+      - name: 2021 PH27
+        semi_major_au: 0.4617
+        eccentricity: 0.7116
+        period_yr: 0.3137183
+        inclination_deg: 31.941
+        node_deg: 39.417
+        arg_peri_deg: 8.579
+        m0_deg: 180.0
+        radius_units: 0.3
+        color_hex: "#FF7A59"
+      - name: Mercury reference
+        semi_major_au: 0.387098
+        eccentricity: 0.2056
+        period_yr: 0.2408460
+        inclination_deg: 7.005
+        node_deg: 48.331
+        arg_peri_deg: 29.124
+        m0_deg: 90.0
+        radius_units: 0.26
+        color_hex: "#A79B85"
+      - name: Venus reference
+        semi_major_au: 0.723332
+        eccentricity: 0.0068
+        period_yr: 0.6151973
+        inclination_deg: 3.395
+        node_deg: 76.680
+        arg_peri_deg: 54.884
+        m0_deg: 210.0
+        radius_units: 0.28
+        color_hex: "#FFBE5C"
+      - name: Earth reference
+        semi_major_au: 1.000001
+        eccentricity: 0.0167
+        period_yr: 1.0
+        inclination_deg: 0.0
+        node_deg: 0.0
+        arg_peri_deg: 102.937
+        m0_deg: 0.0
+        radius_units: 0.3
+        color_hex: "#4CC9F0"
+    trails: true
+    trail_px: 3.2
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 8.0
+
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0, dist: 34.0, elev_deg: 62.0, azim_deg: -70.0, target: sun }
+    - { t_sec: 15.0, dist: 36.0, elev_deg: 62.0, azim_deg: -70.0, target: sun }
+    - { t_sec: 30.0, dist: 38.0, elev_deg: 62.0, azim_deg: -70.0, target: sun }
+
+hud:
+  mode: "none"
+  cards:
+    - id: record
+      preset: table
+      anchor: top_center
+      header: "THE SHORTEST ASTEROID YEAR"
+      rows:
+        - { label: "2021 PH27, one lap", value: "114.6 days" }
+        - { label: "Mercury, one lap", value: "88 days" }
+      notes: ["Coral dot: 2021 PH27. Only Mercury is faster.", "Discovery reports rounded it to 113 days."]
+      t_start_sec: 0.0
+      t_end_sec: 10.0
+    - id: dive
+      preset: table
+      anchor: top_center
+      header: "CLOSER THAN MERCURY EVER GETS"
+      rows:
+        - { label: "Closest to the Sun", value: "0.133 AU" }
+        - { label: "Surface there", value: "about 500 degrees C" }
+      notes: ["20 million km out. Hot enough to melt lead.", "Grey Mercury, cream Venus, blue Earth."]
+      t_start_sec: 10.0
+      t_end_sec: 20.0
+    - id: count
+      preset: table
+      anchor: top_center
+      header: "THREE EARTH YEARS, COUNTED"
+      rows:
+        - { label: "2021 PH27", value: "9.6 laps" }
+        - { label: "Mercury", value: "12.5 laps" }
+        - { label: "Venus", value: "4.9 laps" }
+        - { label: "Earth", value: "3 laps" }
+      notes: ["About 1 km across, orbit tilted 32 degrees.", "Its orbit twists most of any known object."]
+      t_start_sec: 20.0
+      t_end_sec: 30.0
+
+look:
+  surface_style: schematic_matte
+
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 72
+  pulse_tick: true

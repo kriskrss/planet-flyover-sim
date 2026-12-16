@@ -1,0 +1,109 @@
+# A Well With No Sun - the rogue planet PSO J318.5-22 and its
+# gravity well, drawn twice: once riding the slope of the Sun's
+# well at 1 AU, once alone on a flat sheet. The bake
+# (sim_core/rogue_well.py) is a constants computation from the
+# published values declared below. The planet: 6.5 Jupiter
+# masses and 1.53 Jupiter radii (Liu et al. 2013, ApJ 777, L20,
+# at the Beta Pictoris age of 12 Myr the paper adopts), giving
+# a mass of 1.23383 x 10^28 kg, a radius of 106,963.8 km, a
+# surface gravity of 71.98 m/s2 (log g 3.86, the paper's own
+# model value) and an escape speed of 124.09 km/s. Well depth
+# follows the well ladder scale, the gravity sheet line's
+# declared depth measure: a log map on surface potential
+# normalised on the Moon rung of the-well-ladder, cap 17 units
+# at light speed. On that scale the planet's well runs 5.73
+# units deep and the Sun's 8.05. Set at 1 AU from the Sun, the
+# sheet under the planet sits sunk 4.16 units on the same scale
+# and slopes under the Sun's pull of 5.93 mm/s2 there. Body
+# sizes follow the ladder's power map on true radius: the Sun
+# draws at 0.675 units of radius, the planet at 0.447.
+slug: a-well-with-no-sun
+template: rogue_well
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "A planet with no sun."
+    - "Its well is the only dent in the dark."
+  color: "#FFD9A0"
+
+# No simulated time passes: the film is one fixed comparison
+# with a moving camera. The readout states that plainly on
+# every frame.
+epoch:
+  start_yr: 0.0
+  clock_schedule:
+    - { t_sec: 0.0,  rate_yr_per_sec: 0.0001, label: "ONE FIXED COMPARISON" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.0001, label: "ONE FIXED COMPARISON" }
+
+subjects:
+  sun_galactic:
+    r0_kpc: 8.2
+    v_circ_kms: 230.0
+    z_amp_pc: 68.0
+    z_period_myr: 64.0
+  tracked_stars: []
+  planets: []
+  background_stars_mag_limit: 6.5
+  rogue_well:
+    planet_name: "PSO J318.5-22"
+    planet_mass_mjup: 6.5
+    planet_radius_rjup: 1.53
+    jupiter_radius_km: 69911.0
+    jupiter_mass_kg: 1.8982e27
+    sun_radius_km: 695700.0
+    sun_mass_kg: 1.9885e30
+    ladder_moon_mass_msun: 3.694e-8
+    ladder_moon_radius_km: 1737.0
+    orbit_distance_au: 1.0
+    au_km: 149597870.7
+    planet_hex: "#8A3B26"
+    sun_hex: "#FFD9A0"
+    sun_x_units: -13.0
+    planet_x_units: 5.0
+    rogue_centre_x_units: 66.0
+    sun_funnel_eps: 4.2
+    sun_funnel_r_cut: 30.0
+    planet_funnel_eps: 3.5
+    planet_funnel_r_cut: 8.5
+    bound_sheet_cx: -14.0
+    bound_sheet_sx: 64.0
+    bound_sheet_sy: 30.0
+    rogue_sheet_sx: 52.0
+    rogue_sheet_sy: 30.0
+    values_source: "Jupiter radius and mass and the Sun radius and mass from the NASA Planetary and Sun Fact Sheets; PSO J318.5-22 mass 6.5 (-1.0, +1.3) Jupiter masses and radius 1.53 (-0.03, +0.02) Jupiter radii from Liu et al. 2013, ApJ 777, L20, at the Beta Pictoris moving group age of 12 Myr; the depth scale's reference rung (Moon, 3.694e-8 solar masses, 1,737.0 km) as declared in the-well-ladder"
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 1.0
+  trail_thickness_units: 0.03
+
+# One continuous shot in two views: the camera holds on the
+# bound sheet, pushes in on the planet's well riding the Sun's
+# slope, swings across the dark to the rogue sheet, and settles
+# over the one well on the flat.
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0,  dist: 40.0, elev_deg: 33.0, azim_deg: -58.0, target: bound }
+    - { t_sec: 6.0,  dist: 34.0, elev_deg: 31.0, azim_deg: -53.0, target: bound }
+    - { t_sec: 12.5, dist: 21.0, elev_deg: 38.0, azim_deg: -50.0, target: planet_bound }
+    - { t_sec: 15.5, dist: 34.0, elev_deg: 31.0, azim_deg: -68.0, target: mid }
+    - { t_sec: 18.5, dist: 28.0, elev_deg: 32.0, azim_deg: -56.0, target: rogue }
+    - { t_sec: 24.0, dist: 24.0, elev_deg: 34.0, azim_deg: -50.0, target: planet_rogue }
+    - { t_sec: 30.0, dist: 22.0, elev_deg: 35.0, azim_deg: -46.0, target: planet_rogue }
+
+hud:
+  star_label_mode: right_column_docked
+  max_visible_labels: 2
+  distance_unit: km
+  distance_decimals: 0
+
+score:
+  style: minimalist_piano_organ
+  key: C_minor
+  bpm: 56
+  pulse_tick: false

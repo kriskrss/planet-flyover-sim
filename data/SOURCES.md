@@ -21,12 +21,37 @@ All read-only catalogues, ephemerides, fonts, textures, and sound banks under `d
 - **`JetBrainsMono-Medium.ttf`** (187,208 bytes): JetBrains Mono variable font saved under this filename, by JetBrains, SIL Open Font License 1.1.
 
 ## 4. Textures (`data/textures/`)
-14 texture files copied from `data/legacy/blender-prototype/textures/`:
+14 original texture files copied from `data/legacy/blender-prototype/textures/`:
 - Planetary and Sun 2K maps (`2k_mercury.jpg`, `2k_venus_surface.jpg`, `2k_earth_daymap.jpg`, `2k_mars.jpg`, `2k_jupiter.jpg`, `2k_saturn.jpg`, `2k_saturn_ring_alpha.png`, `2k_uranus.jpg`, `2k_neptune.jpg`, `2k_sun.jpg`, `2k_sun_bright.jpg`, `2k_stars.jpg`): NASA public media and Solar System Scope (CC BY 4.0 / public domain).
 - Procedural galaxy maps (`galaxy_disk.png`, `galaxy_glow.png`): Planet Flyover prototype assets from `make_galaxy_texture.py`.
+
+### Phase 1 B2 Hero Moon, Cloud-Deck, Normal-Relief, and Ring Texture Pack (Dec 2026)
+Generated and verified by `tools/fetch_b2_textures.py` (all 2K maps normalized to `2048x1024`, ring strips `2048x64` RGBA):
+- `2k_moon.jpg`: Solar System Scope / NASA LRO global lunar color map (CC BY 4.0 / public domain).
+- `2k_moon_normal.png`: Tangent-space normal map derived from NASA Goddard SVS LRO LOLA global elevation DEM (`ldem_4.tif`, public domain).
+- `2k_venus_atmosphere.jpg`: Solar System Scope / NASA Pioneer/Mariner Venus cloud-deck map (CC BY 4.0 / public domain).
+- `2k_earth_clouds.jpg`, `2k_earth_nightmap.jpg`, `2k_earth_specular_map.png`, `2k_earth_normal_map.png`: Solar System Scope / NASA Blue Marble & Black Marble maps (CC BY 4.0 / public domain).
+- `2k_io.jpg`, `2k_europa.jpg`, `2k_callisto.jpg`: NASA JPL / USGS Galileo & Voyager global mosaics (`Io_from_Galileo_and_Voyager_missions.jpg`, `Europa_Voyager_GalileoSSI_global_mosaic.jpg`, `Callisto_USGS_global_small.jpg`, public domain via Wikimedia Commons).
+- `2k_ganymede.jpg`: Global cylindrical mosaic of Ganymede derived from Galileo/Voyager imagery (`Map_of_Ganymede_by_Bjorn_Jonsson.jpg`, public domain via Wikimedia Commons).
+- `2k_titan.jpg`: Cassini ISS/VIMS global surface map (`PIA22770-SaturnMoon-Titan-Surface-20181206.jpg`, NASA/JPL-Caltech, public domain) tinted with Cassini natural-color orange atmospheric haze.
+- `2k_enceladus.jpg`: Cassini ISS global mosaic (`PIA08417` / `Enceladus_June_2008_PIA08417_moon_only.jpg`, NASA/JPL/SSI, public domain).
+- `2k_phobos.jpg`: USGS Astrogeology Phobos global mosaic (`USGS-Phobos-MarsMoon-Map.png`, NASA/Viking/Mars Express/USGS, public domain).
+- `2k_pluto.jpg`, `2k_charon.jpg`: New Horizons LORRI/MVIC global mosaics (`Pluto_color_mapmosaic.jpg`, `Charon_map_iau1803c.jpg`, NASA/JHUAPL/SwRI, public domain).
+- `2k_ceres.jpg`: Dawn Framing Camera global mosaic (`PIA19606-Ceres-Dawn-GlobalMap-Unannotated-20150728.jpg`, NASA/JPL-Caltech/UCLA/MPS/DLR/IDA, public domain).
+- `2k_mars_normal.png`, `2k_mercury_normal.png`: **Disclosure (Brief 49, Fix #1):** these are NOT altimetry-derived normal maps. Both are luminance-gradient bump maps computed by `tools/fetch_b2_textures.py` (`_build_normal_from_albedo`) from the 2K RGB albedo JPEGs (`2k_mars.jpg`, `2k_mercury.jpg`): Sobel-style gradients of albedo brightness, so dark albedo plains (e.g. Syrtis Major) read as depressions. They are not built from NASA MOLA (Mars) or MESSENGER (Mercury) DEM rasters, unlike `2k_moon_normal.png`, which is genuinely DEM-derived. Treat Mars/Mercury relief from these maps as artistic shading only, never as measured topography.
+- `2k_saturn_ring_radial.png`, `2k_uranus_ring_radial.png`: High-resolution radial optical-depth and color strips (`2048x64` RGBA) synthesized from published Cassini/Voyager radial ring boundaries (`C/B/Cassini/A/Encke/Keeler/F` for Saturn across `1.20-2.35 R_S`; `6/5/4/alpha/beta/eta/gamma/delta/lambda/epsilon` for Uranus across `1.60-2.15 R_U`).
 
 ## 5. SoundFont (`data/soundfonts/`)
 - **Local file:** `data/soundfonts/UprightPianoKW-20220221.sf2` (57,377,848 bytes)
 - **Version:** 2022-02-21
 - **Source:** FreePats project (`https://freepats.zenvoid.org/Piano/acoustic-grand-piano.html#UprightKW`)
 - **License:** Creative Commons CC0 1.0 Universal (Public Domain dedication, `data/soundfonts/UprightPianoKW-cc0.txt`)
+
+## 6. Phase 2 B1 Extended Ephemerides, Catalogues, and Binary Cache (Dec 2026)
+Retrieved and pinned on `2026-12-06` via `tools/pin_catalogue_record.py`:
+- **JPL DE440s (`data/de440s.bsp`):** Short-span Solar System ephemeris kernel covering `1849 to 2150` from `https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de440s.bsp` (public domain, NASA/JPL).
+- **JPL Planetary Satellite Mean Elements (`data/jpl_satellites_v1.npz`):** Mean orbital elements & physical parameters for Earth, Mars, Jupiter, Saturn, Uranus, Neptune, and Pluto satellites from `https://ssd.jpl.nasa.gov/sats/elem/sep.html` and `https://ssd.jpl.nasa.gov/sats/phys_par/` (NASA/JPL Solar System Dynamics).
+- **JPL Small-Body Database (`data/jpl_sbdb_pinned.json`):** Osculating orbital elements for `469219 Kamo'oalewa`, `99942 Apophis`, `16 Psyche`, `1 Ceres`, `4 Vesta`, and `1P/Halley` from `https://ssd-api.jpl.nasa.gov/sbdb.api` (NASA/JPL).
+- **NASA Exoplanet Archive (`data/exoplanets_pinned.npz`):** Confirmed composite parameters (`pscomppars`) for `HD 20782 b`, `WD 1856+534 b`, `PSR B1257+12 b/c/d`, `Proxima Cen b`, `TRAPPIST-1 e`, `51 Peg b`, and `HD 80606 b` from `https://exoplanetarchive.ipac.caltech.edu/TAP/sync` (NASA Exoplanet Archive / Caltech IPAC).
+- **Visual Binary Star Orbits (`data/binaries_pinned.json`):** Peer-reviewed orbital and mass elements for `Alpha Centauri AB` (Kervella et al. 2016; Akeson et al. 2021), `Sirius AB` (Bond et al. 2017), `Procyon AB` (Bond et al. 2015), and `61 Cygni AB` (Kervella et al. 2008; Izmailov 2019).
+- **AT-HYG v3.2 + Gaia DR3 6D Star Cache (`data/stars_6d_cache.npz` & `data/hyg-repo/data/athyg_v3/hyglike_from_athyg_v32.csv.gz`):** Pre-compiled binary cache of all 119,614 `HYG v4.4` records plus `< 50 pc` `AT-HYG v3.2` / `Gaia DR3` astrometry & radial-velocity cross-match (SHA-256 verified against Codeberg LFS OID `7f8b81fcbd1208756bb2b5ae4cb91e62b102f73b3887d15e05614e94099ba883`).

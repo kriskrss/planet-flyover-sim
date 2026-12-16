@@ -1,0 +1,112 @@
+# Mimas's Young Ocean, Proven by a Wobble
+# F3-17, Planet Flyover week slate. Format 3, stage A plain sim.
+#
+# Angle: the wobble measurement, not the ocean flyover
+# (F1-10 Mimas's Secret Ocean already flew it). Saturn sits
+# at the centre at true scale. Mimas rides its real orbit:
+# semi-major axis 185,539 km, eccentricity 0.0196. Cassini
+# measured Mimas rocking about twice as much as a solid moon
+# should (surface shift about 6 km against about 3 km
+# predicted), and the slow drift of its orbit's closest
+# point to Saturn. Only a global ocean under a 20-30 km ice
+# shell fits both, and it began melting 5-15 million years
+# ago (Lainey et al., Nature 2024). Timing is schematic;
+# every printed number is a published value.
+# Display: 5,600 scene units per AU, so Saturn's disc radius
+# 2.18 units is its true 58,232 km at this scale and Mimas's
+# orbit radius 6.95 units is its true 185,539 km.
+schema_version: 2
+slug: mimas-wobble-ocean
+template: composable
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "How big is the wobble inside"
+    - "the Death Star moon?"
+  color: "#A8E6CF"
+
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+    - { t_sec: 0.0, rate_yr_per_sec: 0.1, label: "MIMAS CLOCK" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.1, label: "MIMAS CLOCK" }
+
+actors:
+  - id: wobble
+    kind: kepler_bodies
+    bodies:
+      - name: Saturn
+        semi_major_au: 1.0e-12
+        eccentricity: 0.0
+        period_yr: 1.0
+        m0_deg: 0.0
+        radius_units: 2.18
+        color_hex: "#E3C98F"
+      - name: Mimas
+        semi_major_au: 0.00124025
+        eccentricity: 0.0196
+        period_yr: 0.5
+        m0_deg: -90.0
+        radius_units: 0.4
+        color_hex: "#E8E8E8"
+    trails: true
+    trail_px: 3.2
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 5600.0
+
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0, dist: 17.0, elev_deg: 62.0, azim_deg: -70.0, target: origin }
+    - { t_sec: 15.0, dist: 18.0, elev_deg: 62.0, azim_deg: -64.0, target: origin }
+    - { t_sec: 30.0, dist: 19.0, elev_deg: 62.0, azim_deg: -58.0, target: origin }
+
+hud:
+  mode: "none"
+  cards:
+    - id: wobble
+      preset: table
+      anchor: top_center
+      header: "THE WOBBLE CASSINI MEASURED"
+      rows:
+        - { label: "Surface shift", value: "about 6 km" }
+        - { label: "Solid moon prediction", value: "about 3 km" }
+      notes: ["Mimas rocks twice as much as it should.", "A lopsided core could explain this alone."]
+      t_start_sec: 0.0
+      t_end_sec: 10.0
+    - id: second_clue
+      preset: table
+      anchor: top_center
+      header: "THE SECOND CLUE: ITS ORBIT"
+      rows:
+        - { label: "Orbit eccentricity", value: "0.0196" }
+        - { label: "Closest point", value: "slowly drifting" }
+      notes: ["The drift rules out the lopsided core.", "Only a global ocean fits both clues."]
+      t_start_sec: 10.0
+      t_end_sec: 21.0
+    - id: young_ocean
+      preset: table
+      anchor: top_center
+      header: "A YOUNG OCEAN"
+      rows:
+        - { label: "Ice shell", value: "20 to 30 km" }
+        - { label: "Began melting", value: "5 to 15 Myr ago" }
+      notes: ["Herschel crater is about 130 km wide.", "That is a third of Mimas itself, 396 km."]
+      t_start_sec: 21.0
+      t_end_sec: 30.0
+
+look:
+  surface_style: schematic_matte
+
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 72
+  pulse_tick: true

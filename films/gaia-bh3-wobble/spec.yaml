@@ -1,0 +1,138 @@
+# Gaia BH3: An 11.6-Year Wobble Weighs 33 Suns
+# F2-9, Planet Flyover week slate. Format 2 schematic sim.
+#
+# The question is a weighing: how do you weigh something completely
+# dark, 1,926 light-years away? Gaia watched a visible giant star
+# wobble. Its astrometric orbit has a period of 11.6 years
+# (4,253 days) and eccentricity 0.7291, and that wobble implies a
+# dark companion of 32.70 plus or minus 0.82 solar masses at 590 pc
+# (Panuzzo et al. 2024, A&A 686, L2, from Gaia DR4-preview
+# validation). The visible star is an old, very metal-poor giant of
+# about 0.76 solar masses. In 2024 this was the most massive
+# stellar-origin black hole known in the Milky Way and the second
+# closest black hole known. Gaia DR4 (2 December 2026) slimmed
+# Gaia BH3 to about 31 solar masses and found heavier and closer
+# ones, so the closing card carries that update and no record is
+# claimed as current.
+#
+# The sim replays the measurement itself, not a gravity well. Both
+# bodies orbit their common centre of mass on Kepler ellipses with
+# the published period and eccentricity. Kepler's third law with
+# the two published masses gives a relative semi-major axis of
+# 16.55 AU, split by mass into 16.178 AU for the star and 0.376 AU
+# for the black hole. That split is the whole story on screen: the
+# light star swings wide, from 4.5 to 28.6 AU separation, while the
+# heavy dark partner barely moves near the centre. One full orbit
+# runs over 30 seconds, starting at apastron, whipping through
+# periastron at 15 seconds, and closing at apastron. The star's
+# trail and faint ring trace the wobble ellipse Gaia fitted; the
+# semi-major axis of that ellipse is 27.4 milliarcseconds on the sky
+# at 590 pc.
+#
+# Display mapping (declared): positions in the orbital plane at one
+# linear factor, 1 scene unit = 2.857 AU (units_per_phys 0.35), so
+# the star's ellipse draws with semi-major axis 5.66 units and the
+# black hole's with 0.13 units. Body disc sizes are set for
+# visibility and disclosed in SCRIPT.md. The violet marker is a
+# label for the dark companion, which emits no light. Every printed
+# number is the true value from the bake or the cited published
+# source.
+schema_version: 2
+slug: gaia-bh3-wobble
+template: composable
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "How do you weigh something"
+    - "completely dark?"
+  color: "#C9B8FF"
+
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+    - { t_sec: 0.0, rate_yr_per_sec: 0.38813598, label: "GAIA BH3 WOBBLE CLOCK" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.38813598, label: "GAIA BH3 WOBBLE CLOCK" }
+
+actors:
+  - id: wobble
+    kind: kepler_bodies
+    bodies:
+      - name: Giant star
+        semi_major_au: 16.178338
+        eccentricity: 0.7291
+        period_yr: 11.644079
+        m0_deg: 180.0
+        arg_peri_deg: 0.0
+        mass_msun: 0.76
+        radius_units: 0.5
+        color_hex: "#FFC94D"
+      - name: Gaia BH3
+        semi_major_au: 0.376010
+        eccentricity: 0.7291
+        period_yr: 11.644079
+        m0_deg: 180.0
+        arg_peri_deg: 180.0
+        mass_msun: 32.70
+        radius_units: 0.45
+        color_hex: "#B388FF"
+    trails: true
+    trail_px: 3.2
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 0.35
+
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0, dist: 27.0, elev_deg: 68.0, azim_deg: -70.0, target: origin, screen_uv: [0.60, 0.54] }
+    - { t_sec: 15.0, dist: 25.5, elev_deg: 68.0, azim_deg: -65.0, target: origin, screen_uv: [0.60, 0.54] }
+    - { t_sec: 30.0, dist: 27.0, elev_deg: 68.0, azim_deg: -60.0, target: origin, screen_uv: [0.60, 0.54] }
+
+hud:
+  mode: "none"
+  cards:
+    - id: wobble
+      preset: table
+      anchor: top_center
+      header: "A STAR THAT WILL NOT SIT STILL"
+      rows:
+        - { label: "One wobble", value: "11.6 years" }
+        - { label: "Distance", value: "1,926 light-years" }
+      notes: ["Gaia tracked this giant star's position.", "It traces one stretched ellipse."]
+      t_start_sec: 0.0
+      t_end_sec: 10.0
+    - id: partner
+      preset: table
+      anchor: top_center
+      header: "THE DARK PARTNER BARELY MOVES"
+      rows:
+        - { label: "Visible giant star", value: "0.76 Suns" }
+        - { label: "Dark companion", value: "32.7 Suns" }
+      notes: ["Their separation swings 4.5 to 28.6 AU.", "The heavy partner stays near the centre."]
+      t_start_sec: 10.0
+      t_end_sec: 20.0
+    - id: weighed
+      preset: table
+      anchor: top_center
+      header: "WEIGHED WITHOUT SEEING IT"
+      rows:
+        - { label: "Mass found in 2024", value: "32.7 Suns" }
+        - { label: "Gaia DR4 update", value: "about 31 Suns" }
+      notes: ["In 2024, the Milky Way's heaviest known", "stellar black hole. DR4 found heavier."]
+      t_start_sec: 20.0
+      t_end_sec: 30.0
+
+look:
+  surface_style: schematic_matte
+
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 72
+  pulse_tick: true

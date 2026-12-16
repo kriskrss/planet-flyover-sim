@@ -1,0 +1,107 @@
+slug: voyager-one-light-day
+template: light_ladder
+mode: silent_sim
+resolution: [1080, 1920]
+fps: 30
+duration_sec: 30.0
+hook:
+  lines: ["When did a human-made object get", "a full day away, at light speed?"]
+  color: "#EAF6FF"
+scale_map:
+  scheme: solar_system_log_v1
+  inner_scale: 3.0
+subjects:
+  epoch_jd: 2461362.9278587964
+  planets: [Earth, Neptune]
+  tracked_stars: []
+  sun_galactic:
+    x_pc: 0.0
+    y_pc: 0.0
+    z_pc: 0.0
+    vx_kms: 0.0
+    vy_kms: 0.0
+    vz_kms: 0.0
+  galaxy:
+    kind: milky_way
+    particle_seed: 0
+    disk_stars: 0
+    bulge_stars: 0
+    halo_stars: 0
+epoch:
+  start_yr: 2026.87
+  clock_schedule:
+    - { t_sec: 0.0, rate_yr_per_sec: 0.0001, label: "SIGNAL RACE" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.0001, label: "SIGNAL RACE" }
+camera:
+  rig: continuous_orbit
+  keyframes:
+    - t_sec: 0.0
+      target: "earth"
+      dist: 62.0
+      elev_deg: 52.0
+      azim_deg: -120.0
+    - t_sec: 8.0
+      target: "earth"
+      dist: 63.0
+      elev_deg: 51.0
+      azim_deg: -106.0
+    - t_sec: 18.0
+      target: "earth"
+      dist: 64.0
+      elev_deg: 50.0
+      azim_deg: -90.0
+    - t_sec: 27.0
+      target: "earth"
+      dist: 66.0
+      elev_deg: 49.0
+      azim_deg: -76.0
+    - t_sec: 30.0
+      target: "earth"
+      dist: 66.5
+      elev_deg: 49.0
+      azim_deg: -72.0
+hud:
+  star_label_mode: right_column_docked
+  max_visible_labels: 6
+  distance_unit: AU
+  distance_decimals: 2
+  cards:
+    - id: signal
+      preset: table
+      anchor: top_left
+      header: "SIGNAL FROM EARTH"
+      rows:
+        - label: "ELAPSED"
+          truth_key: "signal_elapsed_hours_frame"
+          fmt: "{:.2f}"
+          unit: "HRS"
+        - label: "DISTANCE"
+          truth_key: "signal_distance_bkm_frame"
+          fmt: "{:.2f}"
+          unit: "B KM"
+      t_start_sec: 0.0
+      t_end_sec: 27.0
+      fade_sec: 0.6
+    - id: endcard
+      preset: table
+      anchor: top_center
+      header: "ONE LIGHT-DAY"
+      rows:
+        - label: "DISTANCE"
+          value: "25.90 B KM"
+        - label: "ONE WAY"
+          value: "24 HOURS"
+        - label: "ROUND TRIP"
+          value: "48 HOURS"
+      notes:
+        - "Crossed 18 Nov 2026, 05:16 EST."
+        - "Voyager 1 recedes at about 17 km/s,"
+        - "adding about 3.6 AU a year."
+      t_start_sec: 27.0
+      t_end_sec: 30.0
+      fade_sec: 0.6
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 72
+  pulse_tick: true

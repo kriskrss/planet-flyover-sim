@@ -1,0 +1,78 @@
+{
+  "slug": "northern-winter-is-shorter",
+  "template": "seasons",
+  "duration_sec": 30.0,
+  "fps": 30,
+  "num_frames": 900,
+  "start_yr": 2026.21623685,
+  "end_yr": 2027.2151285726773,
+  "scale_map_spec": {
+    "scheme": "linear_v1",
+    "galaxy_radius_units": 42.0,
+    "galaxy_radius_kpc": 15.0,
+    "local_bubble_exaggeration": 14.0,
+    "local_bubble_radius_kpc": 0.5,
+    "trail_thickness_units": 0.05,
+    "inner_scale": 4.0,
+    "log_base": 1.0,
+    "units_per_phys": 26.0
+  },
+  "credits": [
+    "Ephemerides: NASA JPL DE421.",
+    "Star data: HYG Database (Astronexus), CC BY-SA 4.0."
+  ],
+  "energy_drift_max": 3.643145271542952e-05,
+  "angmom_drift_max": 1.740630460027144e-05,
+  "seasons": {
+    "body": "Earth",
+    "start_jd": 2461120.480511,
+    "crossing_jds": [
+      2461120.480511,
+      2461213.235007,
+      2461306.882825,
+      2461396.736142,
+      2461485.731548
+    ],
+    "crossing_dates": [
+      "20 MAR 2026",
+      "21 JUN 2026",
+      "23 SEP 2026",
+      "22 DEC 2026",
+      "21 MAR 2027"
+    ],
+    "quadrant_lengths_days": {
+      "Spring": 92.7545,
+      "Summer": 93.6478,
+      "Autumn": 89.8533,
+      "Winter": 88.9954
+    },
+    "summer_minus_winter_days": 4.6524,
+    "span_days": 365.251,
+    "perihelion": {
+      "jd": 2461408.60909,
+      "date": "03 JAN 2027",
+      "au": 0.983333,
+      "million_km": 147.105,
+      "speed_kms": 30.293
+    },
+    "aphelion": {
+      "jd": 2461228.22967,
+      "date": "06 JUL 2026",
+      "au": 1.016644,
+      "million_km": 152.088,
+      "speed_kms": 29.291
+    },
+    "semi_major_au": 0.999989,
+    "eccentricity": 0.016655,
+    "eccentricity_display": 0.083277,
+    "dense_samples": 1469,
+    "dense_step_days": 0.25,
+    "emb_energy_drift_max": 3.643145271542952e-05,
+    "emb_angmom_drift_max": 1.740630460027144e-05,
+    "units_per_au": 26.0
+  },
+  "bg_stars_count": 900,
+  "frame_manifest_path": "films/northern-winter-is-shorter/out/frame_manifest.json",
+  "truth_frames_sha256": "fe8fd6a1da82ac2f4f0e24ac6e28aeb1abee5bf383de016afc4f7426bc0ee686",
+  "truth_frames_bytes": 137102
+}

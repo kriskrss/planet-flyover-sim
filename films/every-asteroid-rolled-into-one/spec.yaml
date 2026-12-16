@@ -1,0 +1,115 @@
+# Every Asteroid Rolled Into One - the whole main belt gathered
+# into a single ball, computed in the bake
+# (sim_core/belt_rollup.py) from the published values declared
+# below. The belt's total mass (3.0 x 10^21 kg, Krasinsky et al.
+# 2002) is 4.09 percent of the Moon's mass. Ceres alone holds
+# 31.3 percent of the belt. Rolled into one ball at Ceres's mean
+# density (2,161 kg/m^3, computed from its published radius and
+# mass), the belt makes a ball 692.0 km in radius, 1,384.1 km
+# wide, 0.398 times the Moon's width. All bodies are drawn at
+# true relative sizes under one shared factor
+# (display_units_per_km): the Moon's drawn radius is 3.20 units,
+# the ball's 1.275, Ceres's 0.865.
+slug: every-asteroid-rolled-into-one
+template: belt_rollup
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "Every asteroid in the belt, rolled into one ball."
+    - "It would not come close to the Moon."
+  color: "#A8E6CF"
+
+# No simulated time passes: the film is one staged comparison
+# with a moving camera. The readout states that plainly on every
+# frame.
+epoch:
+  start_yr: 0.0
+  clock_schedule:
+    - { t_sec: 0.0,  rate_yr_per_sec: 0.0001, label: "ONE FIXED COMPARISON" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.0001, label: "ONE FIXED COMPARISON" }
+
+subjects:
+  sun_galactic:
+    r0_kpc: 8.2
+    v_circ_kms: 230.0
+    z_amp_pc: 68.0
+    z_period_myr: 64.0
+  tracked_stars: []
+  planets: []
+  background_stars_mag_limit: 6.5
+  belt_rollup:
+    belt_mass_kg: 3.0e21
+    moon_radius_km: 1737.4
+    moon_mass_kg: 7.342e22
+    members:
+      - name: "Ceres"
+        radius_km: 469.7
+        mass_kg: 9.38e20
+        x_units: -6.3
+        z_units: 0.9
+        body_hex: "#9A8F83"
+        density_reference: true
+      - name: "Vesta"
+        radius_km: 262.7
+        mass_kg: 2.5908e20
+        x_units: -3.4
+        z_units: -1.1
+        body_hex: "#B0A696"
+      - name: "Pallas"
+        radius_km: 256.0
+        mass_kg: 2.04e20
+        x_units: 0.2
+        z_units: 1.3
+        body_hex: "#8E8E93"
+      - name: "Hygiea"
+        radius_km: 217.0
+        mass_kg: 8.32e19
+        x_units: -0.8
+        z_units: -2.4
+        body_hex: "#7A7268"
+    display_units_per_km: 0.0018418326
+    ball_centre_x: -2.3
+    moon_final_x: 3.6
+    moon_start_x: 17.0
+    gather_start_sec: 8.0
+    gather_end_sec: 17.5
+    growth_start_sec: 9.0
+    growth_end_sec: 17.5
+    moon_start_sec: 18.5
+    moon_end_sec: 24.5
+    rock_count: 150
+    rock_seed: 14045
+    values_source: "Krasinsky et al. 2002 (belt total); NASA Planetary Fact Sheet (Moon); Dawn mission values (Ceres, Vesta); Carry 2012 and Marsset et al. 2020 (Pallas); Vernazza et al. 2019 (Hygiea)"
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 1.0
+  trail_thickness_units: 0.03
+
+# One continuous shot: level with the field while the members
+# stand apart, drifting in as they gather to the centre, then
+# pulling back as the Moon slides in beside the finished ball.
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0,  dist: 26.0, elev_deg: 10.0, azim_deg: -90.0, target: field }
+    - { t_sec: 8.0,  dist: 25.0, elev_deg: 14.0, azim_deg: -84.0, target: field }
+    - { t_sec: 17.0, dist: 24.0, elev_deg: 22.0, azim_deg: -80.0, target: field }
+    - { t_sec: 24.0, dist: 28.0, elev_deg: 26.0, azim_deg: -76.0, target: pair }
+    - { t_sec: 30.0, dist: 30.0, elev_deg: 30.0, azim_deg: -72.0, target: pair }
+
+hud:
+  star_label_mode: right_column_docked
+  max_visible_labels: 4
+  distance_unit: AU
+  distance_decimals: 2
+
+score:
+  style: minimalist_piano_organ
+  key: A_minor
+  bpm: 60
+  pulse_tick: true

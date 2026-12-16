@@ -1,0 +1,235 @@
+# Haumea: A Dwarf Planet Spinning in 3.9 Hours, With a Ring
+# F3-19, Planet Flyover week slate. Format 3, stage A plain sim.
+#
+# Haumea spins once every 3.9155 hours, the fastest known spin of
+# any large body in the solar system. That spin stretches it into a
+# triaxial ellipsoid. Ortiz et al. (Nature 2017), from the stellar
+# occultation of 21 January 2017, measured semi-axes of about
+# 1,161 by 852 by 513 km (full widths about 2,322 by 1,704 by
+# 1,026 km) and found a narrow ring: radius 2,287 km, width about
+# 70 km, opacity about 0.5, close to the 3:1 spin-orbit resonance.
+# Two moons, Hi'iaka and Namaka, orbit far outside the ring.
+#
+# The sim draws the ring at true scale around a sphere whose radius
+# is Haumea's longest semi-axis, 1,161 km. The real body is a
+# stretched ellipsoid, not that sphere; the cards carry the three
+# measured axes. Ring clumps are enlarged chart markers; real ring
+# particles are far too small to see. The ring period follows the
+# 3:1 resonance, about 11.7 hours, and the clock runs two ring laps
+# in 30 seconds. Display mapping (declared): 1 phys unit = 1,000
+# kilometres, drawn at 2.0 scene units per phys unit. Every printed
+# number is a published value.
+schema_version: 2
+slug: haumea-spinning-ring
+template: composable
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "How fast can a world spin before"
+    - "it stretches into a rugby ball?"
+  color: "#FFD166"
+
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+    - { t_sec: 0.0, rate_yr_per_sec: 0.0000893333, label: "RING ORBIT CLOCK" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.0000893333, label: "RING ORBIT CLOCK" }
+
+actors:
+  - id: haumea-ring
+    kind: kepler_bodies
+    bodies:
+      - name: Haumea
+        semi_major_au: 1.0e-12
+        eccentricity: 0.0
+        period_yr: 1.0
+        m0_deg: 0.0
+        radius_units: 2.322
+        color_hex: "#A89880"
+      - name: Ring clump 1
+        semi_major_au: 2.287
+        eccentricity: 0.0
+        period_yr: 0.00134
+        m0_deg: 0.0
+        radius_units: 0.06
+        color_hex: "#FFD166"
+      - name: Ring clump 2
+        semi_major_au: 2.287
+        eccentricity: 0.0
+        period_yr: 0.00134
+        m0_deg: 20.0
+        radius_units: 0.06
+        color_hex: "#FFD166"
+      - name: Ring clump 3
+        semi_major_au: 2.287
+        eccentricity: 0.0
+        period_yr: 0.00134
+        m0_deg: 40.0
+        radius_units: 0.06
+        color_hex: "#FFD166"
+      - name: Ring clump 4
+        semi_major_au: 2.287
+        eccentricity: 0.0
+        period_yr: 0.00134
+        m0_deg: 60.0
+        radius_units: 0.06
+        color_hex: "#FFD166"
+      - name: Ring clump 5
+        semi_major_au: 2.287
+        eccentricity: 0.0
+        period_yr: 0.00134
+        m0_deg: 80.0
+        radius_units: 0.06
+        color_hex: "#FFD166"
+      - name: Ring clump 6
+        semi_major_au: 2.287
+        eccentricity: 0.0
+        period_yr: 0.00134
+        m0_deg: 100.0
+        radius_units: 0.06
+        color_hex: "#FFD166"
+      - name: Ring clump 7
+        semi_major_au: 2.287
+        eccentricity: 0.0
+        period_yr: 0.00134
+        m0_deg: 120.0
+        radius_units: 0.06
+        color_hex: "#FFD166"
+      - name: Ring clump 8
+        semi_major_au: 2.287
+        eccentricity: 0.0
+        period_yr: 0.00134
+        m0_deg: 140.0
+        radius_units: 0.06
+        color_hex: "#FFD166"
+      - name: Ring clump 9
+        semi_major_au: 2.287
+        eccentricity: 0.0
+        period_yr: 0.00134
+        m0_deg: 160.0
+        radius_units: 0.06
+        color_hex: "#FFD166"
+      - name: Ring clump 10
+        semi_major_au: 2.287
+        eccentricity: 0.0
+        period_yr: 0.00134
+        m0_deg: 180.0
+        radius_units: 0.06
+        color_hex: "#FFD166"
+      - name: Ring clump 11
+        semi_major_au: 2.287
+        eccentricity: 0.0
+        period_yr: 0.00134
+        m0_deg: 200.0
+        radius_units: 0.06
+        color_hex: "#FFD166"
+      - name: Ring clump 12
+        semi_major_au: 2.287
+        eccentricity: 0.0
+        period_yr: 0.00134
+        m0_deg: 220.0
+        radius_units: 0.06
+        color_hex: "#FFD166"
+      - name: Ring clump 13
+        semi_major_au: 2.287
+        eccentricity: 0.0
+        period_yr: 0.00134
+        m0_deg: 240.0
+        radius_units: 0.06
+        color_hex: "#FFD166"
+      - name: Ring clump 14
+        semi_major_au: 2.287
+        eccentricity: 0.0
+        period_yr: 0.00134
+        m0_deg: 260.0
+        radius_units: 0.06
+        color_hex: "#FFD166"
+      - name: Ring clump 15
+        semi_major_au: 2.287
+        eccentricity: 0.0
+        period_yr: 0.00134
+        m0_deg: 280.0
+        radius_units: 0.06
+        color_hex: "#FFD166"
+      - name: Ring clump 16
+        semi_major_au: 2.287
+        eccentricity: 0.0
+        period_yr: 0.00134
+        m0_deg: 300.0
+        radius_units: 0.06
+        color_hex: "#FFD166"
+      - name: Ring clump 17
+        semi_major_au: 2.287
+        eccentricity: 0.0
+        period_yr: 0.00134
+        m0_deg: 320.0
+        radius_units: 0.06
+        color_hex: "#FFD166"
+      - name: Ring clump 18
+        semi_major_au: 2.287
+        eccentricity: 0.0
+        period_yr: 0.00134
+        m0_deg: 340.0
+        radius_units: 0.06
+        color_hex: "#FFD166"
+    trails: true
+    trail_px: 2.6
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 2.0
+
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0, dist: 21.0, elev_deg: 68.0, azim_deg: -80.0, target: origin, screen_uv: [0.5, 0.47] }
+    - { t_sec: 15.0, dist: 20.0, elev_deg: 68.0, azim_deg: -90.0, target: origin, screen_uv: [0.5, 0.47] }
+    - { t_sec: 30.0, dist: 19.0, elev_deg: 68.0, azim_deg: -100.0, target: origin, screen_uv: [0.5, 0.47] }
+
+hud:
+  mode: "none"
+  cards:
+    - id: spin
+      preset: table
+      anchor: top_center
+      header: "ONE DAY LASTS 3.9 HOURS"
+      rows:
+        - { label: "Spin period", value: "3.9155 hours" }
+        - { label: "Longest width", value: "2,322 km" }
+      notes: ["Fastest spin of any large body.", "It stretches Haumea like a rugby ball."]
+      t_start_sec: 0.0
+      t_end_sec: 10.0
+    - id: ring
+      preset: table
+      anchor: top_center
+      header: "AND IT HAS A RING"
+      rows:
+        - { label: "Ring radius", value: "2,287 km" }
+        - { label: "Ring width", value: "about 70 km" }
+      notes: ["Found when Haumea crossed a star,", "21 January 2017."]
+      t_start_sec: 10.0
+      t_end_sec: 21.0
+    - id: moons
+      preset: table
+      anchor: top_center
+      header: "TWO MOONS, TOO"
+      rows:
+        - { label: "Moons", value: "Hi'iaka, Namaka" }
+        - { label: "Other widths", value: "1,704 x 1,026 km" }
+      notes: ["The ring sits near a 3:1 resonance:", "three spins per ring lap."]
+      t_start_sec: 21.0
+      t_end_sec: 30.0
+
+look:
+  surface_style: schematic_matte
+
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 72
+  pulse_tick: true

@@ -1,0 +1,127 @@
+# Uranus's 29th Moon Is 10 km Wide and 56,000 km Out -
+# On 2 February 2025 the James Webb Space Telescope found a new
+# moon of Uranus, S/2025 U1, in ten 40-minute NIRCam exposures,
+# taking the known count from 28 to 29 (NASA Webb blog, 19 August
+# 2025; El Moutamid et al., SwRI). The moon is about 10 km across,
+# the 14th inner small moon, orbiting about 56,000 km from
+# Uranus's centre between Ophelia and Bianca. One continuous
+# pull-back over Uranus's moon system at one constant clock rate
+# of 1 day per 30 seconds, so the day itself is the clock: the 28
+# known moons run from the start, S/2025 U1 lights up in coral at
+# 10 seconds, when the stacked exposures resolve it, and the
+# confirmed-moons counter ticks 28 to 29 in step with it.
+#
+# Display mapping (declared): one linear factor, 1 scene unit per
+# 1,000,000 km, Uranus at the origin. The drawn orbit ellipses are
+# the true catalogue orbits at that scale (eccentricity
+# exaggeration 1.0). The catalogue frame is used as drawn: the
+# regular moons lie within 4.4 degrees of one plane in it, so the
+# film draws that plane as Uranus's equatorial plane, and the
+# camera looks down on it, so the rings read as circles. Uranus's
+# disc, its display ring and the moon markers are enlarged so they
+# stay readable; every printed number is the true value from the
+# bake or NASA's announced figure. The 10 irregular moons are not
+# drawn: their orbits reach 20.4 million km, far outside the
+# closing field; the script says so.
+slug: uranus-29th-moon
+template: uranus_moons
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "How did Webb find a moon"
+    - "smaller than a city?"
+  color: "#FFD9A0"
+
+epoch:
+  start_yr: 2025.0877
+  clock_schedule:
+    - { t_sec: 0.0,  rate_yr_per_sec: 0.0000912617, label: "2 FEB 2025" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.0000912617, label: "2 FEB 2025" }
+
+subjects:
+  sun_galactic:
+    r0_kpc: 8.2
+    v_circ_kms: 230.0
+    z_amp_pc: 68.0
+    z_period_myr: 64.0
+  tracked_stars: []
+  planets: []
+  uranus_moons:
+    parent: "Uranus"
+    start_jd: 2460708.5
+    clock_days_per_sec: 0.0333333333
+    uranus_radius_units: 0.03
+    large_radius_units: 0.01
+    moonlet_radius_units: 0.005
+  background_stars_mag_limit: 6.5
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 0.000001
+  trail_thickness_units: 0.05
+
+# One continuous pull-back. The camera looks down on Uranus's
+# equatorial plane from near the top while the distance grows on
+# a log curve, so the rings and the inner swarm stay readable
+# early and all five large moons fit late. Targeting the moon
+# cloud (Uranus plus the regular moons) keeps the heroes centred
+# while S/2025 U1 lights up in coral at 10 seconds.
+camera:
+  rig: continuous_orbit_pullback
+  dist_interp: log
+  keyframes:
+    - { t_sec: 0.0,  dist: 0.8889,  elev_deg: 86.0, azim_deg: -90.0, target: moon_cloud }
+    - { t_sec: 15.0, dist: 1.3578, elev_deg: 86.0, azim_deg: -90.0, target: moon_cloud }
+    - { t_sec: 30.0, dist: 2.0741, elev_deg: 86.0, azim_deg: -90.0, target: moon_cloud }
+
+hud:
+  mode: full
+  star_label_mode: right_column_docked
+  max_visible_labels: 13
+  distance_unit: MKM
+  distance_decimals: 1
+  cards:
+    - id: moon_count
+      preset: table
+      anchor: top_left
+      width_px: 620.0
+      header: "URANUS'S MOONS"
+      rows:
+        - { label: "Confirmed moons", truth_key: "count_frame", fmt: "{:.0f}" }
+        - { label: "New moons in this announcement", truth_key: "count_new_frame", fmt: "{:.0f}" }
+      notes: []
+      t_start_sec: 0.0
+      t_end_sec: 30.0
+      fade_sec: 0.35
+      stages:
+        - t_start_sec: 0.0
+          t_end_sec: 10.0
+          header: "URANUS'S MOONS BEFORE 2 FEBRUARY 2025"
+          rows:
+            - { label: "Confirmed moons", truth_key: "count_frame", fmt: "{:.0f}" }
+            - { label: "New moons in this announcement", truth_key: "count_new_frame", fmt: "{:.0f}" }
+          notes: ["The count stood at 28 since 2023.", "Webb stared at Uranus for about six hours."]
+        - t_start_sec: 10.0
+          t_end_sec: 24.0
+          header: "ONE MORE MOON, FOUND BY WEBB"
+          rows:
+            - { label: "Confirmed moons", truth_key: "count_frame", fmt: "{:.0f}" }
+            - { label: "New moons in this announcement", truth_key: "count_new_frame", fmt: "{:.0f}" }
+          notes: ["Ten 40-minute NIRCam exposures.", "About 10 km across, between Ophelia and Bianca."]
+        - t_start_sec: 24.0
+          header: "URANUS'S MOONS, 2 FEBRUARY 2025"
+          rows:
+            - { label: "Confirmed moons", truth_key: "count_frame", fmt: "{:.0f}" }
+            - { label: "New moons in this announcement", truth_key: "count_new_frame", fmt: "{:.0f}" }
+            - { label: "Inner small moons", value: "14" }
+          notes: ["The 14th inner small moon.", "Voyager 2 missed it in 1986."]
+
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 72
+  pulse_tick: true

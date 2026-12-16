@@ -3,9 +3,15 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
+import os
 from pathlib import Path
+import struct
+import subprocess
+import sys
 from typing import TYPE_CHECKING, Any
 
+import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from hud_overlay.safe_zones import (
@@ -302,7 +308,16 @@ def render_hud_frame(
         tx = bx0 + LABEL_PAD_X * sx
         ty = by0 + LABEL_PAD_Y * sy
         name_w = float(f_name.getlength(lbl.text))
-        draw.text((tx + ss, ty + ss), lbl.text, font=f_name, fill=palette.shadow_rgba)
+        # Fix 11: the drop shadow fades with the label (a_mul), like every
+        # other element; an unscaled shadow painted at 82% opacity on the
+        # first frame of a fade-in.
+        shadow_col = (
+            palette.shadow_rgba[0],
+            palette.shadow_rgba[1],
+            palette.shadow_rgba[2],
+            int(round(palette.shadow_rgba[3] * a_mul)),
+        )
+        draw.text((tx + ss, ty + ss), lbl.text, font=f_name, fill=shadow_col)
         draw.text(
             (tx, ty),
             lbl.text,
@@ -311,7 +326,7 @@ def render_hud_frame(
         )
 
         vx = tx + name_w + LABEL_COL_GAP * sx
-        draw_tabular_text(draw, (vx + ss, ty + ss), lbl.value_text, f_val, palette.shadow_rgba)
+        draw_tabular_text(draw, (vx + ss, ty + ss), lbl.value_text, f_val, shadow_col)
         draw_tabular_text(
             draw,
             (vx, ty),
@@ -339,21 +354,238 @@ def render_hud_frame(
         draw_tabular_text(draw, (sub_x + ss, sub_y + ss), rate_label, f_clk_sub, palette.shadow_rgba)
         draw_tabular_text(draw, (sub_x, sub_y), rate_label, f_clk_sub, cyan_rgba)
 
+    # 4. Unified 2x declarative/template data cards (Option 5A Play fonts + tabular digits).
+    cards = getattr(layout, "cards", ()) or ()
+    if cards:
+        from hud_overlay.cards import draw_card_2x
+
+        for card in cards:
+            draw_card_2x(
+                canvas=canvas,
+                draw=draw,
+                card=card,
+                ss=ss,
+                width=width,
+                height=height,
+                theme=palette,
+                fonts_dir=fonts_dir,
+            )
+
     if ss > 1:
         return canvas.resize((int(width), int(height)), Image.Resampling.LANCZOS)
     return canvas
+
+
+_LIBPNG_CACHE: Any = ...
+
+
+def _load_libpng() -> Any:
+    """Load libpng16 in-process (Fix 13), or return None when unavailable."""
+    global _LIBPNG_CACHE
+    if _LIBPNG_CACHE is not ...:
+        return _LIBPNG_CACHE
+    import ctypes
+
+    lib = None
+    for candidate in (
+        "/opt/homebrew/lib/libpng16.dylib",
+        "/usr/local/lib/libpng16.dylib",
+        "libpng16.dylib",
+        "libpng16.so.16",
+        "libpng16.so",
+    ):
+        try:
+            lib = ctypes.CDLL(candidate)
+            break
+        except OSError:
+            continue
+    if lib is not None:
+        from ctypes import c_char_p, c_int, c_uint32, c_void_p
+
+        try:
+            lib.png_get_libpng_ver.argtypes = [c_void_p]
+            lib.png_get_libpng_ver.restype = c_char_p
+            lib.png_create_read_struct.argtypes = [c_char_p, c_void_p, c_void_p, c_void_p]
+            lib.png_create_read_struct.restype = c_void_p
+            lib.png_create_info_struct.argtypes = [c_void_p]
+            lib.png_create_info_struct.restype = c_void_p
+            lib.png_init_io.argtypes = [c_void_p, c_void_p]
+            lib.png_read_info.argtypes = [c_void_p, c_void_p]
+            lib.png_read_end.argtypes = [c_void_p, c_void_p]
+            lib.png_get_IHDR.argtypes = [
+                c_void_p, c_void_p,
+                ctypes.POINTER(c_uint32), ctypes.POINTER(c_uint32),
+                ctypes.POINTER(c_int), ctypes.POINTER(c_int),
+                c_void_p, c_void_p, c_void_p,
+            ]
+            lib.png_get_IHDR.restype = c_int
+            lib.png_read_row.argtypes = [c_void_p, c_void_p, c_void_p]
+            lib.png_destroy_read_struct.argtypes = [
+                ctypes.POINTER(c_void_p), ctypes.POINTER(c_void_p), ctypes.POINTER(c_void_p)
+            ]
+        except AttributeError:
+            lib = None
+    _LIBPNG_CACHE = lib
+    return lib
+
+
+def _read_png16_inprocess(p: Path) -> np.ndarray | None:
+    """Decode a 16-bit RGB/RGBA PNG in-process via libpng; None on any doubt.
+
+    The file is fully validated in Python first (signature, IHDR shape, and a
+    complete zlib decompress of IDAT with the exact expected length), so
+    libpng only ever sees a well-formed non-interlaced stream. Any mismatch
+    returns None and the caller falls back to the ffmpeg path.
+    """
+    import ctypes
+    import zlib
+
+    lib = _load_libpng()
+    if lib is None:
+        return None
+    try:
+        data = p.read_bytes()
+        if len(data) < 8 or data[:8] != b"\x89PNG\r\n\x1a\n":
+            return None
+        pos = 8
+        idat = bytearray()
+        ihdr: tuple[int, int, int, int, int] | None = None
+        while pos + 12 <= len(data):
+            ln = struct.unpack(">I", data[pos : pos + 4])[0]
+            typ = data[pos + 4 : pos + 8]
+            chunk = data[pos + 8 : pos + 8 + ln]
+            if len(chunk) < ln:
+                return None
+            if typ == b"IHDR":
+                w, h, bd, ct, _comp, _filt, inter = struct.unpack(">IIBBBBB", chunk)
+                ihdr = (w, h, bd, ct, inter)
+            elif typ == b"IDAT":
+                idat.extend(chunk)
+            elif typ == b"IEND":
+                break
+            pos += 12 + ln
+        if ihdr is None:
+            return None
+        width, height, bit_depth, color_type, interlace = ihdr
+        if bit_depth != 16 or color_type not in (2, 6) or interlace != 0:
+            return None
+        channels = 3 if color_type == 2 else 4
+        raw = zlib.decompress(bytes(idat))
+        if len(raw) != height * (1 + width * channels * 2):
+            return None
+
+        libc = ctypes.CDLL("/usr/lib/libSystem.B.dylib") if sys.platform == "darwin" else ctypes.CDLL("libc.so.6")
+        libc.fopen.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
+        libc.fopen.restype = ctypes.c_void_p
+        libc.fclose.argtypes = [ctypes.c_void_p]
+        ver = lib.png_get_libpng_ver(None)
+        if not ver:
+            return None
+        png = lib.png_create_read_struct(ver, None, None, None)
+        if not png:
+            return None
+        info = lib.png_create_info_struct(png)
+        fp = libc.fopen(os.fsencode(str(p)), b"rb")
+        if not info or not fp:
+            if fp:
+                libc.fclose(fp)
+            return None
+        try:
+            lib.png_init_io(png, fp)
+            lib.png_read_info(png, info)
+            w = ctypes.c_uint32()
+            h = ctypes.c_uint32()
+            bd = ctypes.c_int()
+            ct = ctypes.c_int()
+            lib.png_get_IHDR(png, info, ctypes.byref(w), ctypes.byref(h),
+                             ctypes.byref(bd), ctypes.byref(ct), None, None, None)
+            if (w.value, h.value, bd.value, ct.value) != (width, height, bit_depth, color_type):
+                return None
+            buf = np.zeros((height, width * channels * 2), dtype=np.uint8)
+            for i in range(height):
+                lib.png_read_row(png, buf.ctypes.data + i * buf.strides[0], None)
+            lib.png_read_end(png, info)
+        finally:
+            p2 = ctypes.c_void_p(png)
+            i2 = ctypes.c_void_p(info)
+            e2 = ctypes.c_void_p(0)
+            lib.png_destroy_read_struct(ctypes.byref(p2), ctypes.byref(i2), ctypes.byref(e2))
+            libc.fclose(fp)
+        arr = buf.view(">u2").reshape(height, width, channels)[:, :, :3]
+        return arr.astype(np.float32) / 65535.0
+    except Exception:
+        return None
+
+
+def read_png_float(path: Path | str) -> np.ndarray:
+    """Read an 8-bit or 16-bit PNG frame into float32 RGB in [0.0, 1.0]."""
+    p = Path(path)
+    with p.open("rb") as fh:
+        hdr = fh.read(26)
+    if len(hdr) >= 26 and hdr[:8] == b"\x89PNG\r\n\x1a\n" and hdr[12:16] == b"IHDR":
+        width, height, bit_depth, color_type = struct.unpack(">IIBB", hdr[16:26])
+        if bit_depth == 16 and color_type in (2, 6):
+            # Fix 13: in-process libpng decode first; the per-frame ffmpeg
+            # subprocess spawn is only a fallback now.
+            arr = _read_png16_inprocess(p)
+            if arr is not None:
+                return arr
+            proc = subprocess.run(
+                [
+                    "ffmpeg",
+                    "-hide_banner",
+                    "-loglevel",
+                    "error",
+                    "-i",
+                    str(p),
+                    "-f",
+                    "rawvideo",
+                    "-pix_fmt",
+                    "rgb48le",
+                    "-",
+                ],
+                capture_output=True,
+                check=False,
+            )
+            if proc.returncode == 0 and len(proc.stdout) == width * height * 6:
+                arr16 = np.frombuffer(proc.stdout, dtype="<u2").reshape(height, width, 3)
+                return arr16.astype(np.float32) / 65535.0
+    with Image.open(p) as im:
+        return np.asarray(im.convert("RGB"), dtype=np.float32) / 255.0
 
 
 def composite_hud_over_3d(
     frame_3d_path: Path | str,
     hud_image: Image.Image,
     out_path: Path | str,
+    dither: bool = True,
+    dither_seed: int | None = None,
 ) -> Path:
-    """Alpha-composite a rendered 2D HUD image onto a 3D frame PNG and save."""
-    base = Image.open(frame_3d_path).convert("RGBA")
-    if hud_image.size != base.size:
-        raise ValueError(f"HUD size {hud_image.size} does not match 3D frame size {base.size}")
-    composed = Image.alpha_composite(base, hud_image).convert("RGB")
+    """Alpha-composite a rendered 2D HUD image over a 16-bit/8-bit 3D frame with TPDF dithering."""
+    src_path = Path(frame_3d_path)
+    base_f = read_png_float(src_path)
+    h, w, _ = base_f.shape
+    if hud_image.size != (w, h):
+        raise ValueError(f"HUD size {hud_image.size} does not match 3D frame size {(w, h)}")
+
+    hud_f = np.asarray(hud_image.convert("RGBA"), dtype=np.float32) / 255.0
+    hud_rgb = hud_f[..., :3]
+    hud_a = hud_f[..., 3:4]
+    out_f = hud_rgb * hud_a + base_f * (1.0 - hud_a)
+
+    if dither:
+        if dither_seed is None:
+            digest = hashlib.blake2b(src_path.name.encode("utf-8"), digest_size=8).digest()
+            seed_val = int.from_bytes(digest, "little")
+        else:
+            seed_val = int(dither_seed)
+        rng = np.random.default_rng(seed_val)
+        # Triangular PDF dither (+-1 LSB in 8-bit) prevents dark-glow Mach banding.
+        noise = (rng.random(out_f.shape, dtype=np.float32) + rng.random(out_f.shape, dtype=np.float32) - 1.0) / 255.0
+        out_f = out_f + noise
+
+    out_u8 = np.clip(np.round(out_f * 255.0), 0.0, 255.0).astype(np.uint8)
+    composed = Image.fromarray(out_u8, mode="RGB")
     dest = Path(out_path)
     dest.parent.mkdir(parents=True, exist_ok=True)
     composed.save(dest, format="PNG")

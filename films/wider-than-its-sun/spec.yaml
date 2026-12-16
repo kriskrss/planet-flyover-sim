@@ -1,0 +1,84 @@
+# A Planet Seven Times Wider Than Its Sun - WD 1856+534 b crossing
+# its white dwarf, propagated from the discovery paper's published
+# set (sim_core/white_dwarf_transit.py): period 1.407939217 days,
+# semi-major axis 0.0204 AU, central mass 0.518 solar masses, star
+# radius 0.01310 solar radii, planet radius 10.4 Earth radii. The
+# bake measures the disc coverage and the crossing durations from
+# the propagated samples and the two cited radii.
+#
+# Display mapping (declared): focus-centred AU positions map to
+# scene units with the linear_v1 scale map at 120 units per AU, so
+# the orbit radius is drawn 2.45 units across. The two discs are
+# drawn enlarged by one shared factor (about 11.3), declared here
+# through the planet's display radius, so their size ratio on
+# screen is the true 7.27 to 1. Both are disclosed in SCRIPT.md.
+slug: wider-than-its-sun
+template: white_dwarf_transit
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "This planet is seven times"
+    - "wider than its sun"
+  color: "#A8E6CF"
+
+# One constant clock: six full orbits (8.448 days) over 30 seconds,
+# stated on screen as 1 SEC = 6.8 HOURS.
+epoch:
+  start_yr: 0.0
+  clock_schedule:
+    - { t_sec: 0.0,  rate_yr_per_sec: 0.000771, label: "WD 1856 CLOCK" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.000771, label: "WD 1856 CLOCK" }
+
+subjects:
+  sun_galactic:
+    r0_kpc: 8.2
+    v_circ_kms: 230.0
+    z_amp_pc: 68.0
+    z_period_myr: 64.0
+  tracked_stars: []
+  planets: []
+  background_stars_mag_limit: 6.5
+  transit_system:
+    star_name: "WD 1856+534"
+    planet_name: "WD 1856+534 b"
+    central_mass_msun: 0.518
+    period_days: 1.407939217
+    semi_major_au: 0.0204
+    eccentricity: 0.0
+    star_radius_rsun: 0.01310
+    planet_radius_rearth: 10.4
+    orbits: 6.0
+    planet_radius_units: 0.60
+    elements_source: "Vanderburg et al. 2020, Nature 585, 363 (WD 1856+534)"
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 120.0
+  trail_thickness_units: 0.03
+
+# One continuous shot, nearly edge-on to the orbit plane: the
+# camera sits just above the plane on the near side and pushes in
+# slowly while the planet runs its six crossings.
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0,  dist: 14.5, elev_deg: 5.0, azim_deg: -91.0, target: star }
+    - { t_sec: 10.0, dist: 13.2, elev_deg: 4.2, azim_deg: -90.0, target: star }
+    - { t_sec: 20.0, dist: 12.6, elev_deg: 3.8, azim_deg: -89.0, target: star }
+    - { t_sec: 30.0, dist: 12.2, elev_deg: 3.5, azim_deg: -88.0, target: star }
+
+hud:
+  star_label_mode: right_column_docked
+  max_visible_labels: 2
+  distance_unit: AU
+  distance_decimals: 2
+
+score:
+  style: minimalist_piano_organ
+  key: A_minor
+  bpm: 68
+  pulse_tick: true

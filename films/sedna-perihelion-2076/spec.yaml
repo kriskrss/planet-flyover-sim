@@ -1,0 +1,148 @@
+# Sedna's 11,400-Year Orbit: Perihelion 2076
+# F2-13, Planet Flyover week slate. Format 2 schematic sim.
+#
+# The question is when Sedna makes its closest approach, and who
+# will see it. Sedna takes about 11,400 years for one orbit. It is
+# inbound now, about 83 AU from the Sun in 2026, and reaches
+# perihelion, 76 AU, in 2076. That is the best observing window
+# for about 11,000 years. Even at its closest it stays two and a
+# half times farther out than Neptune.
+#
+# The sim runs one full orbit in 30 seconds, 380 years per second,
+# starting and ending at aphelion, 937 AU, with perihelion at the
+# midpoint. Neptune's and Pluto's orbits are drawn true beside it
+# as the scale rings: both are tiny loops near the Sun. Sedna
+# spends most of the film crawling around the far end, which is
+# the truth of the orbit.
+#
+# Elements are the barycentric set (a = 506.55 AU, e = 0.8496),
+# the right frame for an object this far out: perihelion 76.2 AU,
+# aphelion 936.9 AU, period 11,400 years. Heliocentric elements
+# from the JPL Small-Body Database give a longer period, about
+# 12,680 years, because the Sun itself moves around the solar
+# system's centre of mass; SCRIPT.md states both.
+#
+# Display mapping (declared): the Sun at the origin, true orbital
+# elements in three dimensions at one linear factor (1 scene unit
+# = 50 AU), so aphelion draws at 18.7 units, perihelion at 1.5
+# units, Neptune's orbit at 0.6 units. Body disc sizes are set for
+# visibility and disclosed in SCRIPT.md. Every printed number is
+# the true value from the bake or the cited published source.
+schema_version: 2
+slug: sedna-perihelion-2076
+template: composable
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "When is Sedna's closest"
+    - "approach to the Sun?"
+  color: "#FF9E8A"
+
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+    - { t_sec: 0.0, rate_yr_per_sec: 380.0, label: "SEDNA ORBIT CLOCK" }
+    - { t_sec: 30.0, rate_yr_per_sec: 380.0, label: "SEDNA ORBIT CLOCK" }
+
+actors:
+  - id: orbit
+    kind: kepler_bodies
+    bodies:
+      - name: Sun
+        semi_major_au: 1.0e-12
+        eccentricity: 0.0
+        period_yr: 1.0
+        m0_deg: 0.0
+        radius_units: 0.142
+        color_hex: "#FFC94D"
+      - name: Sedna
+        semi_major_au: 506.55
+        eccentricity: 0.8496
+        period_yr: 11400.0
+        inclination_deg: 11.93
+        node_deg: 144.25
+        arg_peri_deg: 311.28
+        m0_deg: 180.0
+        radius_units: 0.32
+        color_hex: "#FF5A4E"
+      - name: Neptune reference
+        semi_major_au: 30.07
+        eccentricity: 0.0086
+        period_yr: 164.8
+        inclination_deg: 1.77
+        node_deg: 131.78
+        arg_peri_deg: 273.19
+        m0_deg: 90.0
+        radius_units: 0.14
+        color_hex: "#5B8DEF"
+      - name: Pluto reference
+        semi_major_au: 39.48
+        eccentricity: 0.2488
+        period_yr: 247.9
+        inclination_deg: 17.16
+        node_deg: 110.30
+        arg_peri_deg: 113.76
+        m0_deg: 210.0
+        radius_units: 0.14
+        color_hex: "#D8C7A8"
+    trails: true
+    trail_px: 3.2
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 0.02
+
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0, dist: 40.0, elev_deg: 58.0, azim_deg: -70.0, target: sun }
+    - { t_sec: 15.0, dist: 42.0, elev_deg: 58.0, azim_deg: -65.0, target: sun }
+    - { t_sec: 30.0, dist: 44.0, elev_deg: 58.0, azim_deg: -60.0, target: sun }
+
+hud:
+  mode: "none"
+  cards:
+    - id: orbit
+      preset: table
+      anchor: top_center
+      header: "ONE ORBIT: 11,400 YEARS"
+      rows:
+        - { label: "Closest to the Sun", value: "76 AU" }
+        - { label: "Farthest from the Sun", value: "937 AU" }
+      notes: ["Red dot: Sedna, drawn to scale.", "Tiny rings: Neptune and Pluto."]
+      t_start_sec: 0.0
+      t_end_sec: 10.0
+    - id: perihelion
+      preset: table
+      anchor: top_center
+      header: "CLOSEST APPROACH: 2076"
+      rows:
+        - { label: "Perihelion", value: "76 AU, in 2076" }
+        - { label: "Right now", value: "83 AU and closing" }
+      notes: ["Best view for about 11,000 years.", "Still 2.5x farther out than Neptune."]
+      t_start_sec: 10.0
+      t_end_sec: 20.0
+    - id: world
+      preset: table
+      anchor: top_center
+      header: "A RED WORLD, 995 KM WIDE"
+      rows:
+        - { label: "Diameter", value: "995 km" }
+        - { label: "Speed, far end to near end", value: "0.4 to 4.6 km/s" }
+      notes: ["Found in 2003, beyond Neptune's reach.", "One lap ends where it began: far away."]
+      t_start_sec: 20.0
+      t_end_sec: 30.0
+
+look:
+  surface_style: schematic_matte
+
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 66
+  pulse_tick: true

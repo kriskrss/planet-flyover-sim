@@ -1,0 +1,80 @@
+# Why Northern Winter Is Nearly Five Days Shorter Than Summer -
+# Earth's true DE421 year from the March equinox of 2026 to the
+# March equinox of 2027, divided into the four seasons by the
+# equinox and solstice crossings of the Sun's apparent ecliptic
+# longitude. Truth is sampled directly from the NASA JPL DE421
+# ephemeris (see sim_core/seasons.py). The bake measures spring at
+# 92.75 days, summer at 93.65 days, autumn at 89.85 days and winter
+# at 89.00 days: northern winter runs 4.65 days shorter than
+# northern summer because Earth moves fastest near its early
+# January perihelion, in the middle of northern winter.
+#
+# Display mapping (declared): focus-centred positions at one
+# linear factor (26.0 scene units per AU). Every sample keeps the
+# true direction of the DE421 position; the drawn radius follows an
+# ellipse of the measured semi-major axis with the measured
+# eccentricity multiplied by 5, Earth placed at its true anomaly,
+# so the Sun stays at the focus of the drawn ellipse. Every printed
+# number is the true DE421 value from the bake.
+slug: northern-winter-is-shorter
+template: seasons
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "Are all four seasons"
+    - "the same length?"
+  color: "#A8E6CF"
+
+epoch:
+  start_yr: 2026.21623685
+  clock_schedule:
+    - { t_sec: 0.0,  rate_yr_per_sec: 0.0333334279, label: "SEASON CLOCK" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.0333334279, label: "SEASON CLOCK" }
+
+subjects:
+  sun_galactic:
+    r0_kpc: 8.2
+    v_circ_kms: 230.0
+    z_amp_pc: 68.0
+    z_period_myr: 64.0
+  tracked_stars: []
+  planets: []
+  seasons:
+    body: Earth
+    start_jd: 2461120.480511
+    eccentricity_exaggeration: 5.0
+    sun_radius_units: 2.4
+    body_radius_units: 0.85
+  background_stars_mag_limit: 6.5
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 26.0
+  trail_thickness_units: 0.05
+
+# One continuous shot. The camera holds the whole orbit in frame
+# from near the top for the full year, drifting slowly outward
+# while the wedge sweeps each season in turn.
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0,  dist: 104.0, elev_deg: 86.0, azim_deg: -90.0, target: focus }
+    - { t_sec: 10.0, dist: 106.0, elev_deg: 86.0, azim_deg: -90.0, target: focus }
+    - { t_sec: 20.0, dist: 108.0, elev_deg: 86.0, azim_deg: -90.0, target: focus }
+    - { t_sec: 30.0, dist: 110.0, elev_deg: 86.0, azim_deg: -90.0, target: focus }
+
+hud:
+  star_label_mode: right_column_docked
+  max_visible_labels: 4
+  distance_unit: AU
+  distance_decimals: 1
+
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 72
+  pulse_tick: true

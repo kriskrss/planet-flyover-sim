@@ -1,0 +1,84 @@
+# Venus's Two Different Days -
+# One full retrograde spin of Venus on its true DE421 orbit, from
+# the solar noon of 3 September 2026. Truth is sampled directly
+# from the NASA JPL DE421 ephemeris with the IAU 2018 rotation
+# elements (see sim_core/venus_days.py). The bake measures the
+# solar day at 116.73 days (noon to noon in this run), one full
+# orbit at 224.70 days, and one star-to-star spin at 243.02 days:
+# one spin takes longer than one year, yet noon returns in about
+# half a year, because the spin runs backward against the orbit.
+#
+# Display mapping (declared): focus-centred positions at one
+# linear factor (26.0 scene units per AU). Every sample keeps the
+# true direction of the DE421 position; the drawn radius follows an
+# ellipse of the measured semi-major axis with the measured
+# eccentricity multiplied by 5, Venus placed at its true anomaly,
+# so the Sun stays at the focus of the drawn ellipse. The two
+# riding vectors (cyan meridian arrow, amber noon line) follow the
+# true IAU spin and the true Sun direction. Every printed number
+# is the true value from the bake.
+slug: venus-two-different-days
+template: venus_days
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "How can one spin of Venus"
+    - "take longer than its year?"
+  color: "#A8E6CF"
+
+epoch:
+  start_yr: 2026.673745969863
+  clock_schedule:
+    - { t_sec: 0.0,  rate_yr_per_sec: 0.022178278256901666, label: "VENUS DAY CLOCK" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.022178278256901666, label: "VENUS DAY CLOCK" }
+
+subjects:
+  sun_galactic:
+    r0_kpc: 8.2
+    v_circ_kms: 230.0
+    z_amp_pc: 68.0
+    z_period_myr: 64.0
+  tracked_stars: []
+  planets: []
+  venus_days:
+    body: Venus
+    start_jd: 2461287.417279
+    eccentricity_exaggeration: 5.0
+    sun_radius_units: 2.4
+    body_radius_units: 1.0
+    arrow_length_units: 4.0
+  background_stars_mag_limit: 6.5
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 26.0
+  trail_thickness_units: 0.05
+
+# One continuous shot. The camera holds the whole orbit in frame
+# from near the top for the full spin, drifting slowly outward
+# while the two vectors ride on Venus. The Sun sits 40 px below
+# frame centre (screen_uv v 0.521) so Venus clears the HUD card
+# at the top of its orbit.
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0,  dist: 91.0, elev_deg: 86.0, azim_deg: -90.0, target: focus, screen_uv: [0.5, 0.521] }
+    - { t_sec: 10.0, dist: 92.0, elev_deg: 86.0, azim_deg: -90.0, target: focus, screen_uv: [0.5, 0.521] }
+    - { t_sec: 20.0, dist: 94.0, elev_deg: 86.0, azim_deg: -90.0, target: focus, screen_uv: [0.5, 0.521] }
+    - { t_sec: 30.0, dist: 95.0, elev_deg: 86.0, azim_deg: -90.0, target: focus, screen_uv: [0.5, 0.521] }
+
+hud:
+  star_label_mode: right_column_docked
+  max_visible_labels: 4
+  distance_unit: AU
+  distance_decimals: 1
+
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 72
+  pulse_tick: true

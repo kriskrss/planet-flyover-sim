@@ -1,0 +1,123 @@
+# The Great Red Spot, Measured Shrinking for 145 Years
+# F3-9, Planet Flyover week slate. Format 3, stage A plain sim.
+#
+# Historical observations in the late 1800s gauged the Great Red
+# Spot at about 41,000 km across, wide enough for three Earths
+# side by side (NASA/ESA, 15 May 2014). Hubble measured just
+# under 16,500 km across on 21 April 2014. Hubble then watched
+# it for about 90 days between December 2023 and March 2024 and
+# found the size oscillating with a 90-day period; the
+# red-ellipse major axis ran 12,881 to 14,233 km (Simon et al.,
+# Planetary Science Journal 5:223, 2024). Juno gravity
+# overflights constrain the depth to 300 plus or minus 100 km,
+# no deeper than 500 km (Parisi et al., Science, 2021), and Juno
+# microwave data show it extending over 350 km down (Bolton et
+# al., Science, 2021).
+#
+# Display mapping (declared): a measurement chart in Jupiter's
+# bands, 1 scene unit per 5,000 km. The oval shrinks inside a
+# ghost ring holding the 1879 outline. Three Earth outlines at
+# the same scale sit under the bands. Width between the 1879
+# and 2014 endpoints is a smooth film interpolation, not annual
+# data. The short axis is schematic. The depth slab thickness
+# is exaggerated sixfold. SCRIPT.md states all of this.
+slug: great-red-spot-shrinking
+template: great_red_spot
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "Watch a storm shrink from"
+    - "three Earths wide to one"
+  color: "#FFD9A0"
+
+# The film clock is set by the bake per phase (year, then Hubble
+# day, then the Juno depth). The epoch rate is zero.
+epoch:
+  start_yr: 1879.0
+  clock_schedule:
+    - { t_sec: 0.0, rate_yr_per_sec: 0.0, label: "GREAT RED SPOT" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.0, label: "GREAT RED SPOT" }
+
+subjects:
+  sun_galactic:
+    r0_kpc: 8.2
+    v_circ_kms: 230.0
+    z_amp_pc: 68.0
+    z_period_myr: 64.0
+  tracked_stars: []
+  planets: []
+  great_red_spot:
+    width_1879_km: 41000.0
+    width_2014_km: 16500.0
+    jiggle_min_km: 12881.0
+    jiggle_max_km: 14233.0
+    earth_diameter_km: 12742.0
+    depth_min_km: 300.0
+    depth_max_km: 500.0
+  background_stars_mag_limit: 6.5
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 1.0
+  trail_thickness_units: 0.03
+
+# One continuous shot on the chart, slow push-in. The chart
+# centre sits below frame centre so the hook and card stay clear
+# of the bands.
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0, dist: 19.0, elev_deg: 82.0, azim_deg: 0.0, target: focus, screen_uv: [0.5, 0.525] }
+    - { t_sec: 15.0, dist: 18.0, elev_deg: 82.0, azim_deg: -2.0, target: focus, screen_uv: [0.5, 0.525] }
+    - { t_sec: 30.0, dist: 17.0, elev_deg: 82.0, azim_deg: -4.0, target: focus, screen_uv: [0.5, 0.525] }
+
+hud:
+  mode: full
+  star_label_mode: right_column_docked
+  max_visible_labels: 2
+  distance_unit: KM
+  distance_decimals: 0
+  cards:
+    - id: grs_width
+      preset: table
+      anchor: top_left
+      width_px: 620.0
+      header: "THREE EARTHS WIDE, THEN SHRINKING"
+      rows:
+        - { label: "Width", truth_key: "width_km_frame", fmt: "{:,.0f}", unit: "km" }
+        - { label: "Earths across", truth_key: "earths_frame", fmt: "{:.2f}", unit: "" }
+      notes: []
+      t_start_sec: 0.0
+      t_end_sec: 30.0
+      fade_sec: 0.35
+      stages:
+        - t_start_sec: 0.0
+          t_end_sec: 18.0
+          header: "THREE EARTHS WIDE, THEN SHRINKING"
+          rows:
+            - { label: "Width", truth_key: "width_km_frame", fmt: "{:,.0f}", unit: "km" }
+            - { label: "Earths across", truth_key: "earths_frame", fmt: "{:.2f}", unit: "" }
+          notes: ["Measured 41,000 km wide in 1879.", "Hubble measured 16,500 km in 2014."]
+        - t_start_sec: 18.0
+          t_end_sec: 25.0
+          header: "HUBBLE WATCHED IT JIGGLE"
+          rows:
+            - { label: "Width", truth_key: "width_km_frame", fmt: "{:,.0f}", unit: "km" }
+            - { label: "One cycle", value: "90 days" }
+          notes: ["Dec 2023 to Mar 2024, the width oscillated.", "12,900 to 14,200 km, one full cycle."]
+        - t_start_sec: 25.0
+          header: "WIDE, BUT ONLY A PANCAKE DEEP"
+          rows:
+            - { label: "Depth", value: "300 to 500 km" }
+            - { label: "Width", truth_key: "width_km_frame", fmt: "{:,.0f}", unit: "km" }
+          notes: ["Juno gravity and microwave data, 2021.", "A pancake, not a well."]
+
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 72
+  pulse_tick: true

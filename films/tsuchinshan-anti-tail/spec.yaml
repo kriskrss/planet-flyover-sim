@@ -1,0 +1,131 @@
+# Comet Tsuchinshan-ATLAS's Anti-Tail Geometry
+# F3-28, Planet Flyover week slate. Format 3, stage A plain sim.
+#
+# Angle: viewing geometry, not a comet tour. C/2023 A3 reached
+# perihelion on 27 September 2024 at 0.39143 AU (printed 0.39 AU)
+# and closest approach to Earth on 12 October 2024 at about
+# 0.47 AU (about 71 million km). Earth crossed the comet's orbital
+# plane on 14 October 2024 (16:10 UTC in one ephemeris analysis);
+# an anti-tail was prominent on 14-15 October and still measured
+# at least 4 degrees long visually on 19 October. The anti-tail
+# is larger dust grains left in the orbital plane, seen edge-on;
+# it is not material moving sunward. The ion tail points almost
+# directly away from the Sun along the solar wind; the dust tail
+# curves away from the Sun along the orbit; the anti-tail spike
+# only appears to point sunward in projection.
+#
+# Display mapping (declared): the real inbound orbit is near
+# parabolic (eccentricity about 0.999992, semi-major axis tens of
+# thousands of AU) and cannot be drawn whole. The comet is drawn
+# on a truncated schematic ellipse that keeps the true perihelion
+# distance (0.39 AU), inclination (139.112 deg, retrograde),
+# node (21.559 deg) and argument of periapsis (308.491 deg), with
+# semi-major axis compressed to 1.1 AU so the inner passage fits
+# the frame. Earth is drawn at 1 AU. The drawn period and the far
+# leg are not to scale; the plane-crossing geometry and every
+# printed number are the point. Body discs are symbols.
+schema_version: 2
+slug: tsuchinshan-anti-tail
+template: composable
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "Why did 2024's great comet grow"
+    - "a tail pointing at the Sun?"
+  color: "#FFD166"
+
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+    - { t_sec: 0.0, rate_yr_per_sec: 0.015, label: "COMET CLOCK" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.015, label: "COMET CLOCK" }
+
+actors:
+  - id: orbit
+    kind: kepler_bodies
+    bodies:
+      - name: Sun
+        semi_major_au: 1.0e-12
+        eccentricity: 0.0
+        period_yr: 1.0
+        m0_deg: 0.0
+        radius_units: 0.9
+        color_hex: "#FFC94D"
+      - name: C/2023 A3
+        semi_major_au: 1.1
+        eccentricity: 0.645
+        period_yr: 1.154
+        inclination_deg: 139.112
+        node_deg: 21.559
+        arg_peri_deg: 308.491
+        m0_deg: -70.0
+        radius_units: 0.15
+        color_hex: "#7FD4FF"
+      - name: Earth
+        semi_major_au: 1.0
+        eccentricity: 0.0167
+        period_yr: 1.0
+        m0_deg: -120.0
+        radius_units: 0.35
+        color_hex: "#6FA8DC"
+    trails: true
+    trail_px: 3.2
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 8.0
+
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0, dist: 20.0, elev_deg: 58.0, azim_deg: -70.0, target: origin }
+    - { t_sec: 15.0, dist: 21.0, elev_deg: 58.0, azim_deg: -64.0, target: origin }
+    - { t_sec: 30.0, dist: 22.0, elev_deg: 58.0, azim_deg: -58.0, target: origin }
+
+hud:
+  mode: "none"
+  cards:
+    - id: sunward
+      preset: table
+      anchor: top_center
+      header: "A TAIL TOWARD THE SUN?"
+      rows:
+        - { label: "Perihelion, 27 Sep 2024", value: "0.39 AU" }
+        - { label: "Closest to Earth, 12 Oct", value: "0.47 AU" }
+      notes: ["Ion and dust tails point", "away from the Sun."]
+      t_start_sec: 0.0
+      t_end_sec: 10.0
+    - id: plane
+      preset: table
+      anchor: top_center
+      header: "EARTH CROSSES THE PLANE"
+      rows:
+        - { label: "Orbital plane crossing", value: "14 Oct 2024" }
+        - { label: "Anti-tail prominent", value: "14-15 Oct" }
+      notes: ["Large dust grains in the plane,", "seen edge-on as a spike."]
+      t_start_sec: 10.0
+      t_end_sec: 21.0
+    - id: geometry
+      preset: table
+      anchor: top_center
+      header: "NOTHING FLEW SUNWARD"
+      rows:
+        - { label: "Anti-tail, 19 Oct", value: "at least 4 deg" }
+        - { label: "Dust tail, 16 Oct photos", value: "over 20 deg" }
+      notes: ["A projection effect, predicted", "from the ephemeris."]
+      t_start_sec: 21.0
+      t_end_sec: 30.0
+
+look:
+  surface_style: schematic_matte
+
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 60
+  pulse_tick: true

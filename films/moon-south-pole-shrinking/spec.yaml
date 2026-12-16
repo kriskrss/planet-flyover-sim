@@ -1,0 +1,294 @@
+# The Moon's South Pole Is Shrinking: Moonquakes From Wrinkle Ridges
+# F3-22, Planet Flyover week slate. Format 3, stage A plain sim.
+#
+# Angle: tectonics at the Artemis south pole, distinct from the
+# earlier south-pole base-site film. As the Moon's interior cools
+# it contracts: about 50 metres smaller over the last several
+# hundred million years (Watters et al., Nature Geoscience 2019;
+# a newer estimate puts it near 45 metres over 400 to 800 million
+# years). The brittle crust breaks into thrust faults whose
+# cliff-like faces are lobate scarps, thousands of them imaged by
+# NASA's Lunar Reconnaissance Orbiter. Watters et al., Planetary
+# Science Journal, 25 January 2024, found a cluster of lobate
+# scarps inside de Gerlache Rim 2, an Artemis III candidate
+# landing region, with the largest scarp less than 60 km from the
+# pole. Their modelling suggests a shallow moonquake of moment
+# magnitude about 5.3 may have formed that scarp, and it may have
+# been the source of one of the strongest shallow moonquakes the
+# Apollo Passive Seismic Network recorded. That is a model, not
+# a quake observed at that site: the Apollo epicentre is only
+# loosely located. Modelled shaking from such an event is strong
+# to moderate at least about 40 km from the source, and moderate
+# to light beyond about 50 km. Shallow moonquakes can last for
+# hours. Some south polar slopes, including in permanently
+# shadowed regions, could shed regolith landslides under even
+# light shaking.
+#
+# Display: phys unit is 1 km, drawn at 0.1 scene units per km,
+# centred on the de Gerlache scarp. The orange ring markers sit
+# at the modelled 40 km strong-shaking radius and the blue ring
+# markers at 50 km, so those two radii are true. The white south
+# pole marker is placed inside the published bound of less than
+# 60 km from the scarp; its exact distance and direction on the
+# chart are schematic. Marker discs are enlarged chart symbols,
+# not terrain, and their slow circling is a placeholder: real
+# scarps and shaking rings do not orbit. Every printed number is
+# a published value.
+schema_version: 2
+slug: moon-south-pole-shrinking
+template: composable
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "Why is the Moon's south pole"
+    - "slowly crumpling?"
+  color: "#FFD166"
+
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+    - { t_sec: 0.0, rate_yr_per_sec: 0.1, label: "SHRINKING CLOCK" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.1, label: "SHRINKING CLOCK" }
+
+actors:
+  - id: south_pole
+    kind: kepler_bodies
+    bodies:
+      - name: de Gerlache scarp
+        semi_major_au: 1.0e-12
+        eccentricity: 0.0
+        period_yr: 1.0
+        m0_deg: 0.0
+        radius_units: 0.55
+        color_hex: "#FFD166"
+      - name: Strong shaking ring marker 1
+        semi_major_au: 40.0
+        eccentricity: 0.0
+        period_yr: 4000.0
+        inclination_deg: 43.0
+        node_deg: 0.0
+        arg_peri_deg: 0.0
+        m0_deg: 0.0
+        radius_units: 0.16
+        color_hex: "#FF8C66"
+      - name: Strong shaking ring marker 2
+        semi_major_au: 40.0
+        eccentricity: 0.0
+        period_yr: 4000.0
+        inclination_deg: 43.0
+        node_deg: 0.0
+        arg_peri_deg: 0.0
+        m0_deg: 45.0
+        radius_units: 0.16
+        color_hex: "#FF8C66"
+      - name: Strong shaking ring marker 3
+        semi_major_au: 40.0
+        eccentricity: 0.0
+        period_yr: 4000.0
+        inclination_deg: 43.0
+        node_deg: 0.0
+        arg_peri_deg: 0.0
+        m0_deg: 90.0
+        radius_units: 0.16
+        color_hex: "#FF8C66"
+      - name: Strong shaking ring marker 4
+        semi_major_au: 40.0
+        eccentricity: 0.0
+        period_yr: 4000.0
+        inclination_deg: 43.0
+        node_deg: 0.0
+        arg_peri_deg: 0.0
+        m0_deg: 135.0
+        radius_units: 0.16
+        color_hex: "#FF8C66"
+      - name: Strong shaking ring marker 5
+        semi_major_au: 40.0
+        eccentricity: 0.0
+        period_yr: 4000.0
+        inclination_deg: 43.0
+        node_deg: 0.0
+        arg_peri_deg: 0.0
+        m0_deg: 180.0
+        radius_units: 0.16
+        color_hex: "#FF8C66"
+      - name: Strong shaking ring marker 6
+        semi_major_au: 40.0
+        eccentricity: 0.0
+        period_yr: 4000.0
+        inclination_deg: 43.0
+        node_deg: 0.0
+        arg_peri_deg: 0.0
+        m0_deg: 225.0
+        radius_units: 0.16
+        color_hex: "#FF8C66"
+      - name: Strong shaking ring marker 7
+        semi_major_au: 40.0
+        eccentricity: 0.0
+        period_yr: 4000.0
+        inclination_deg: 43.0
+        node_deg: 0.0
+        arg_peri_deg: 0.0
+        m0_deg: 270.0
+        radius_units: 0.16
+        color_hex: "#FF8C66"
+      - name: Strong shaking ring marker 8
+        semi_major_au: 40.0
+        eccentricity: 0.0
+        period_yr: 4000.0
+        inclination_deg: 43.0
+        node_deg: 0.0
+        arg_peri_deg: 0.0
+        m0_deg: 315.0
+        radius_units: 0.16
+        color_hex: "#FF8C66"
+      - name: Light shaking ring marker 1
+        semi_major_au: 50.0
+        eccentricity: 0.0
+        period_yr: 4000.0
+        inclination_deg: 43.0
+        node_deg: 0.0
+        arg_peri_deg: 0.0
+        m0_deg: 22.5
+        radius_units: 0.16
+        color_hex: "#BFE3FF"
+      - name: Light shaking ring marker 2
+        semi_major_au: 50.0
+        eccentricity: 0.0
+        period_yr: 4000.0
+        inclination_deg: 43.0
+        node_deg: 0.0
+        arg_peri_deg: 0.0
+        m0_deg: 67.5
+        radius_units: 0.16
+        color_hex: "#BFE3FF"
+      - name: Light shaking ring marker 3
+        semi_major_au: 50.0
+        eccentricity: 0.0
+        period_yr: 4000.0
+        inclination_deg: 43.0
+        node_deg: 0.0
+        arg_peri_deg: 0.0
+        m0_deg: 112.5
+        radius_units: 0.16
+        color_hex: "#BFE3FF"
+      - name: Light shaking ring marker 4
+        semi_major_au: 50.0
+        eccentricity: 0.0
+        period_yr: 4000.0
+        inclination_deg: 43.0
+        node_deg: 0.0
+        arg_peri_deg: 0.0
+        m0_deg: 157.5
+        radius_units: 0.16
+        color_hex: "#BFE3FF"
+      - name: Light shaking ring marker 5
+        semi_major_au: 50.0
+        eccentricity: 0.0
+        period_yr: 4000.0
+        inclination_deg: 43.0
+        node_deg: 0.0
+        arg_peri_deg: 0.0
+        m0_deg: 202.5
+        radius_units: 0.16
+        color_hex: "#BFE3FF"
+      - name: Light shaking ring marker 6
+        semi_major_au: 50.0
+        eccentricity: 0.0
+        period_yr: 4000.0
+        inclination_deg: 43.0
+        node_deg: 0.0
+        arg_peri_deg: 0.0
+        m0_deg: 247.5
+        radius_units: 0.16
+        color_hex: "#BFE3FF"
+      - name: Light shaking ring marker 7
+        semi_major_au: 50.0
+        eccentricity: 0.0
+        period_yr: 4000.0
+        inclination_deg: 43.0
+        node_deg: 0.0
+        arg_peri_deg: 0.0
+        m0_deg: 292.5
+        radius_units: 0.16
+        color_hex: "#BFE3FF"
+      - name: Light shaking ring marker 8
+        semi_major_au: 50.0
+        eccentricity: 0.0
+        period_yr: 4000.0
+        inclination_deg: 43.0
+        node_deg: 0.0
+        arg_peri_deg: 0.0
+        m0_deg: 337.5
+        radius_units: 0.16
+        color_hex: "#BFE3FF"
+      - name: South pole marker
+        semi_major_au: 55.0
+        eccentricity: 0.0
+        period_yr: 4000.0
+        inclination_deg: 43.0
+        node_deg: 0.0
+        arg_peri_deg: 0.0
+        m0_deg: 90.0
+        radius_units: 0.22
+        color_hex: "#FFFFFF"
+    trails: true
+    trail_px: 3.2
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 0.1
+
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0, dist: 26.0, elev_deg: 55.0, azim_deg: -45.0, target: origin, screen_uv: [0.5, 0.47] }
+    - { t_sec: 15.0, dist: 27.0, elev_deg: 55.0, azim_deg: -38.0, target: origin, screen_uv: [0.5, 0.47] }
+    - { t_sec: 30.0, dist: 28.0, elev_deg: 55.0, azim_deg: -31.0, target: origin, screen_uv: [0.5, 0.47] }
+
+hud:
+  mode: "none"
+  cards:
+    - id: shrinking
+      preset: table
+      anchor: top_center
+      header: "A SHRINKING MOON"
+      rows:
+        - { label: "Radius lost", value: "about 50 m" }
+        - { label: "Over", value: "several 100 Myr" }
+      notes: ["Cooling interior, brittle crust.", "Thrust faults leave lobate scarps."]
+      t_start_sec: 0.0
+      t_end_sec: 10.0
+    - id: artemis
+      preset: table
+      anchor: top_center
+      header: "SCARPS AT THE LANDING SITE"
+      rows:
+        - { label: "de Gerlache Rim 2", value: "Artemis III site" }
+        - { label: "Largest scarp", value: "under 60 km" }
+      notes: ["Under 60 km from the pole.", "Modelled quake: magnitude 5.3."]
+      t_start_sec: 10.0
+      t_end_sec: 21.0
+    - id: shaking
+      preset: table
+      anchor: top_center
+      header: "SHAKING FOR HOURS"
+      rows:
+        - { label: "Strong shaking", value: "to about 40 km" }
+        - { label: "Light shaking", value: "beyond 50 km" }
+      notes: ["A model, not a quake seen there.", "Slopes could shed landslides."]
+      t_start_sec: 21.0
+      t_end_sec: 30.0
+
+look:
+  surface_style: schematic_matte
+
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 72
+  pulse_tick: true

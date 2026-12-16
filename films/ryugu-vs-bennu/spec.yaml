@@ -1,0 +1,310 @@
+# Ryugu vs Bennu: 5.4 g vs 121.6 g
+# F2-16, Planet Flyover week slate. Format 2 schematic sim.
+#
+# Two sample missions, masses 22.5 times apart. Hayabusa2 brought
+# 5.4 grams home from Ryugu, against a 0.1 gram minimum (JAXA).
+# OSIRIS-REx brought 121.6 grams home from Bennu, against a
+# 60 gram requirement (NASA, 15 February 2024). 121.6 / 5.4 is
+# about 22.5. Both beat their minimums: 54 times for Hayabusa2,
+# about 2.03 times for OSIRIS-REx.
+#
+# The scene is a static comparison drawn to scale. The two discs
+# are the asteroids at true mean size: Ryugu 896 metres across,
+# Bennu 490 metres, at 1.6 scene units per kilometre, placed
+# opposite each other on one chart ring. Each sample is an arc of
+# beads on an outer ring, on its own asteroid's side. One full
+# bead is 5 grams and bead spacing along the ring is even, so
+# arc length is in proportion to sample mass. Ryugu gets one full
+# bead and a small bead for the last 0.4 grams. Bennu gets 24
+# full beads and a small bead for the last 1.6 grams. Partial
+# beads are scaled by the square root of their mass share, so
+# their area matches their share of a full bead. The rings are
+# chart guides, not orbits. The camera drifts slowly; nothing in
+# the layout moves, because the layout is a chart, not an orbit.
+#
+# Display mapping (declared): 1 phys unit = 1 kilometre, drawn at
+# 1.6 scene units per phys unit. Disc sizes and bead spacing are
+# at that one linear scale. Bead size is set for visibility and
+# disclosed in SCRIPT.md. Every printed number is the true value
+# from the cited published source.
+schema_version: 2
+slug: ryugu-vs-bennu
+template: composable
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "Why did two sample missions"
+    - "bring home masses 22x apart?"
+  color: "#FFD166"
+
+timeline:
+  kind: static_comparison
+  label: "SAMPLE MASSES TO SCALE"
+
+actors:
+  - id: comparison
+    kind: kepler_bodies
+    bodies:
+      - name: Ryugu
+        semi_major_au: 0.8500000000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        m0_deg: 180.0000000000
+        radius_units: 0.7168000000
+        color_hex: "#3E4E5C"
+      - name: Bennu
+        semi_major_au: 0.8500000000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        m0_deg: 0.0000000000
+        radius_units: 0.3920000000
+        color_hex: "#5C4630"
+      - name: Ryugu sample bead 1
+        semi_major_au: 1.6000000000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        m0_deg: 178.8898942719
+        radius_units: 0.0600000000
+        color_hex: "#00E5FF"
+      - name: Ryugu sample partial
+        semi_major_au: 1.6000000000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        m0_deg: -178.8898942719
+        radius_units: 0.0169705627
+        color_hex: "#00E5FF"
+      - name: Bennu sample bead 1
+        semi_major_au: 1.6000000000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        m0_deg: -26.6425374736
+        radius_units: 0.0600000000
+        color_hex: "#FFD166"
+      - name: Bennu sample bead 2
+        semi_major_au: 1.6000000000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        m0_deg: -24.4223260175
+        radius_units: 0.0600000000
+        color_hex: "#FFD166"
+      - name: Bennu sample bead 3
+        semi_major_au: 1.6000000000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        m0_deg: -22.2021145613
+        radius_units: 0.0600000000
+        color_hex: "#FFD166"
+      - name: Bennu sample bead 4
+        semi_major_au: 1.6000000000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        m0_deg: -19.9819031052
+        radius_units: 0.0600000000
+        color_hex: "#FFD166"
+      - name: Bennu sample bead 5
+        semi_major_au: 1.6000000000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        m0_deg: -17.7616916491
+        radius_units: 0.0600000000
+        color_hex: "#FFD166"
+      - name: Bennu sample bead 6
+        semi_major_au: 1.6000000000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        m0_deg: -15.5414801929
+        radius_units: 0.0600000000
+        color_hex: "#FFD166"
+      - name: Bennu sample bead 7
+        semi_major_au: 1.6000000000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        m0_deg: -13.3212687368
+        radius_units: 0.0600000000
+        color_hex: "#FFD166"
+      - name: Bennu sample bead 8
+        semi_major_au: 1.6000000000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        m0_deg: -11.1010572807
+        radius_units: 0.0600000000
+        color_hex: "#FFD166"
+      - name: Bennu sample bead 9
+        semi_major_au: 1.6000000000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        m0_deg: -8.8808458245
+        radius_units: 0.0600000000
+        color_hex: "#FFD166"
+      - name: Bennu sample bead 10
+        semi_major_au: 1.6000000000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        m0_deg: -6.6606343684
+        radius_units: 0.0600000000
+        color_hex: "#FFD166"
+      - name: Bennu sample bead 11
+        semi_major_au: 1.6000000000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        m0_deg: -4.4404229123
+        radius_units: 0.0600000000
+        color_hex: "#FFD166"
+      - name: Bennu sample bead 12
+        semi_major_au: 1.6000000000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        m0_deg: -2.2202114561
+        radius_units: 0.0600000000
+        color_hex: "#FFD166"
+      - name: Bennu sample bead 13
+        semi_major_au: 1.6000000000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        m0_deg: 0.0000000000
+        radius_units: 0.0600000000
+        color_hex: "#FFD166"
+      - name: Bennu sample bead 14
+        semi_major_au: 1.6000000000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        m0_deg: 2.2202114561
+        radius_units: 0.0600000000
+        color_hex: "#FFD166"
+      - name: Bennu sample bead 15
+        semi_major_au: 1.6000000000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        m0_deg: 4.4404229123
+        radius_units: 0.0600000000
+        color_hex: "#FFD166"
+      - name: Bennu sample bead 16
+        semi_major_au: 1.6000000000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        m0_deg: 6.6606343684
+        radius_units: 0.0600000000
+        color_hex: "#FFD166"
+      - name: Bennu sample bead 17
+        semi_major_au: 1.6000000000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        m0_deg: 8.8808458245
+        radius_units: 0.0600000000
+        color_hex: "#FFD166"
+      - name: Bennu sample bead 18
+        semi_major_au: 1.6000000000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        m0_deg: 11.1010572807
+        radius_units: 0.0600000000
+        color_hex: "#FFD166"
+      - name: Bennu sample bead 19
+        semi_major_au: 1.6000000000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        m0_deg: 13.3212687368
+        radius_units: 0.0600000000
+        color_hex: "#FFD166"
+      - name: Bennu sample bead 20
+        semi_major_au: 1.6000000000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        m0_deg: 15.5414801929
+        radius_units: 0.0600000000
+        color_hex: "#FFD166"
+      - name: Bennu sample bead 21
+        semi_major_au: 1.6000000000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        m0_deg: 17.7616916491
+        radius_units: 0.0600000000
+        color_hex: "#FFD166"
+      - name: Bennu sample bead 22
+        semi_major_au: 1.6000000000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        m0_deg: 19.9819031052
+        radius_units: 0.0600000000
+        color_hex: "#FFD166"
+      - name: Bennu sample bead 23
+        semi_major_au: 1.6000000000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        m0_deg: 22.2021145613
+        radius_units: 0.0600000000
+        color_hex: "#FFD166"
+      - name: Bennu sample bead 24
+        semi_major_au: 1.6000000000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        m0_deg: 24.4223260175
+        radius_units: 0.0600000000
+        color_hex: "#FFD166"
+      - name: Bennu sample partial
+        semi_major_au: 1.6000000000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        m0_deg: 26.6425374736
+        radius_units: 0.0339411255
+        color_hex: "#FFD166"
+    trails: false
+    trail_px: 2.6
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 1.6
+
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0, dist: 10.9, elev_deg: 68.0, azim_deg: -84.0, target: origin, screen_uv: [0.5, 0.47] }
+    - { t_sec: 15.0, dist: 10.3, elev_deg: 68.0, azim_deg: -90.0, target: origin, screen_uv: [0.5, 0.47] }
+    - { t_sec: 30.0, dist: 9.7, elev_deg: 68.0, azim_deg: -96.0, target: origin, screen_uv: [0.5, 0.47] }
+
+hud:
+  mode: "none"
+  cards:
+    - id: two-missions
+      preset: table
+      anchor: top_center
+      header: "TWO SAMPLE MISSIONS"
+      rows:
+        - { label: "Ryugu, Hayabusa2", value: "5.4 grams" }
+        - { label: "Bennu, OSIRIS-REx", value: "121.6 grams" }
+      notes: ["Each full bead is 5 grams of sample.", "Cyan: Ryugu. Gold: Bennu."]
+      t_start_sec: 0.0
+      t_end_sec: 10.0
+    - id: minimums
+      preset: table
+      anchor: top_center
+      header: "BOTH BEAT THEIR MINIMUM"
+      rows:
+        - { label: "Hayabusa2 minimum", value: "0.1 grams, 54x beaten" }
+        - { label: "OSIRIS-REx minimum", value: "60 grams, 2x beaten" }
+      notes: ["Ryugu is about 900 metres across.", "Bennu is about 490 metres across."]
+      t_start_sec: 10.0
+      t_end_sec: 20.0
+    - id: ratio
+      preset: table
+      anchor: top_center
+      header: "22.5 TIMES AS MUCH"
+      rows:
+        - { label: "Bennu sample", value: "121.6 grams" }
+        - { label: "Ryugu sample", value: "5.4 grams" }
+      notes: ["121.6 divided by 5.4 is about 22.5.", "The smaller asteroid gave more."]
+      t_start_sec: 20.0
+      t_end_sec: 30.0
+
+look:
+  surface_style: schematic_matte
+
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 70
+  pulse_tick: true

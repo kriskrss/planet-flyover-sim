@@ -1,0 +1,102 @@
+# Three Visitors From Other Stars - three objects from other stars
+# crossed the Solar System on open hyperbolic paths, each too fast
+# for the Sun's gravity to capture. Truth is a hyperbolic Kepler
+# propagation per visitor from its published JPL Small-Body Database
+# heliocentric elements (see sim_core/hyperbolic.py), the way film 4
+# used published elliptical elements. The film stitches the three
+# passages into one shot: each visitor gets a 10 second leg, and
+# inside its leg film time runs linearly through that visitor's own
+# passage inside 6 AU, so the on-screen clock is that visitor's own
+# count of days from its perihelion.
+#
+# Display mapping (declared): ecliptic positions at one linear
+# factor (2.6 scene units per AU). The window edge at 6 AU sits at
+# 15.6 units; Jupiter's ring at 13.5 units. The planet rings are
+# reference circles at each planet's mean distance, drawn in the
+# ecliptic plane. Every printed number is the true value from the
+# visitor's own bake.
+slug: three-visitors
+template: hyperbolic_visitors
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "Three visitors from other stars."
+    - "None of them could stay."
+  color: "#A8E6CF"
+
+# The schedule only drives the repo's abstract frame clock; the
+# bake replaces the clock text and rate label on every frame with
+# the active visitor's own days from perihelion and that leg's true
+# rate in days per second.
+epoch:
+  start_yr: 0.0
+  clock_schedule:
+    - { t_sec: 0.0,  rate_yr_per_sec: 0.1, label: "VISITOR CLOCK" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.1, label: "VISITOR CLOCK" }
+
+subjects:
+  sun_galactic:
+    r0_kpc: 8.2
+    v_circ_kms: 230.0
+    z_amp_pc: 68.0
+    z_period_myr: 64.0
+  tracked_stars: []
+  planets: []
+  visitors:
+    - name: "1I/'Oumuamua"
+      year: 2017
+      eccentricity: 1.20113
+      perihelion_au: 0.255912
+      inclination_deg: 122.7417
+      node_deg: 24.5969
+      arg_peri_deg: 241.8105
+      window_au: 6.0
+    - name: "2I/Borisov"
+      year: 2019
+      eccentricity: 3.3571
+      perihelion_au: 2.00662
+      inclination_deg: 44.0535
+      node_deg: 308.1500
+      arg_peri_deg: 209.1244
+      window_au: 6.0
+    - name: "3I/ATLAS"
+      year: 2025
+      eccentricity: 6.144
+      perihelion_au: 1.3570
+      inclination_deg: 175.1135
+      node_deg: 322.164
+      arg_peri_deg: 128.007
+      window_au: 6.0
+  background_stars_mag_limit: 6.5
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 2.6
+  trail_thickness_units: 0.05
+
+# One continuous shot. The camera holds on the Sun and pulls back
+# slowly while the azimuth drifts, so all three paths fit one
+# framing for the closing readout.
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0,  dist: 54.0, elev_deg: 63.0, azim_deg: -118.0, target: sun }
+    - { t_sec: 10.0, dist: 57.0, elev_deg: 61.0, azim_deg: -100.0, target: sun }
+    - { t_sec: 20.0, dist: 59.0, elev_deg: 59.0, azim_deg: -82.0,  target: sun }
+    - { t_sec: 30.0, dist: 62.0, elev_deg: 57.0, azim_deg: -64.0,  target: sun }
+
+hud:
+  star_label_mode: right_column_docked
+  max_visible_labels: 4
+  distance_unit: AU
+  distance_decimals: 2
+
+score:
+  style: minimalist_piano_organ
+  key: A_minor
+  bpm: 76
+  pulse_tick: true

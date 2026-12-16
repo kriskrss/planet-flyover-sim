@@ -1,0 +1,166 @@
+# A Star Torn Apart on Schedule: Partial Tidal Disruption of AT2022dbl
+# F3-24, Planet Flyover week slate. Format 3, stage A plain sim.
+#
+# Angle: the two-flare light curve as an orbit. The black hole
+# sits at the centre; the star rides a bound 720-day orbit
+# (semi-major axis 200 AU, inside the published 154-267 AU
+# range for a 10^6 to 10^6.7 solar-mass black hole) and passes
+# pericentre at about 6 s and 18 s of film time, the two
+# observed flares of 2022 and 2024. A third pass falls at the
+# film's end: that flare was predicted for February 2026 and
+# did not appear. Eccentricity 0.92 is schematic (the real
+# pericentre is far closer than drawn); timing is schematic
+# at 60 days per second; every printed number is published.
+# Display: 0.03 scene units per AU, so the orbit semi-major
+# axis is 6.0 units. Body discs are enlarged symbols.
+schema_version: 2
+slug: at2022dbl-two-bites
+template: composable
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "Can a black hole take two bites"
+    - "of the same star, two years apart?"
+  color: "#FFD166"
+
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+    - { t_sec: 0.0, rate_yr_per_sec: 0.1643, label: "AT2022dbl CLOCK" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.1643, label: "AT2022dbl CLOCK" }
+
+actors:
+  - id: orbit
+    kind: kepler_bodies
+    bodies:
+      - name: Black hole
+        semi_major_au: 1.0e-12
+        eccentricity: 0.0
+        period_yr: 1.0
+        m0_deg: 0.0
+        radius_units: 0.55
+        color_hex: "#5B3A8E"
+      - name: Star
+        semi_major_au: 200.0
+        eccentricity: 0.92
+        period_yr: 1.971
+        m0_deg: -180.0
+        radius_units: 0.38
+        color_hex: "#FFE9A8"
+      - name: Debris stream marker 1
+        semi_major_au: 200.0
+        eccentricity: 0.92
+        period_yr: 1.971
+        m0_deg: -189.0
+        radius_units: 0.148
+        color_hex: "#FF9E57"
+      - name: Debris stream marker 2
+        semi_major_au: 200.0
+        eccentricity: 0.92
+        period_yr: 1.971
+        m0_deg: -198.0
+        radius_units: 0.136
+        color_hex: "#FF9E57"
+      - name: Debris stream marker 3
+        semi_major_au: 200.0
+        eccentricity: 0.92
+        period_yr: 1.971
+        m0_deg: -207.0
+        radius_units: 0.124
+        color_hex: "#FF9E57"
+      - name: Debris stream marker 4
+        semi_major_au: 200.0
+        eccentricity: 0.92
+        period_yr: 1.971
+        m0_deg: -216.0
+        radius_units: 0.112
+        color_hex: "#FF9E57"
+      - name: Debris stream marker 5
+        semi_major_au: 200.0
+        eccentricity: 0.92
+        period_yr: 1.971
+        m0_deg: -225.0
+        radius_units: 0.100
+        color_hex: "#FF9E57"
+      - name: Debris stream marker 6
+        semi_major_au: 200.0
+        eccentricity: 0.92
+        period_yr: 1.971
+        m0_deg: -234.0
+        radius_units: 0.088
+        color_hex: "#FF9E57"
+      - name: Debris stream marker 7
+        semi_major_au: 200.0
+        eccentricity: 0.92
+        period_yr: 1.971
+        m0_deg: -243.0
+        radius_units: 0.076
+        color_hex: "#FF9E57"
+      - name: Debris stream marker 8
+        semi_major_au: 200.0
+        eccentricity: 0.92
+        period_yr: 1.971
+        m0_deg: -252.0
+        radius_units: 0.064
+        color_hex: "#FF9E57"
+    trails: true
+    trail_px: 3.2
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 0.03
+
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0, dist: 34.0, elev_deg: 52.0, azim_deg: -70.0, target: origin }
+    - { t_sec: 15.0, dist: 35.0, elev_deg: 52.0, azim_deg: -64.0, target: origin }
+    - { t_sec: 30.0, dist: 36.0, elev_deg: 52.0, azim_deg: -58.0, target: origin }
+
+hud:
+  mode: "none"
+  cards:
+    - id: flares
+      preset: table
+      anchor: top_center
+      header: "TWO FLARES, ONE STAR"
+      rows:
+        - { label: "First flare", value: "2022" }
+        - { label: "Second flare", value: "2024, 720 days later" }
+      notes: ["Nearly identical spectra.", "Galaxy 125 megaparsecs away."]
+      t_start_sec: 0.0
+      t_end_sec: 10.0
+    - id: model
+      preset: table
+      anchor: top_center
+      header: "THE MODEL: PARTIAL DISRUPTION"
+      rows:
+        - { label: "Black hole", value: "1 to 5 million suns" }
+        - { label: "Star orbit", value: "about 720 days" }
+      notes: ["Stripped at each closest pass.", "Not destroyed all at once."]
+      t_start_sec: 10.0
+      t_end_sec: 21.0
+    - id: third
+      preset: table
+      anchor: top_center
+      header: "THE MISSING THIRD FLARE"
+      rows:
+        - { label: "Predicted", value: "February 2026" }
+        - { label: "Seen", value: "nothing, 30x fainter limit" }
+      notes: ["Models now favour just two flares.", "The star may be gone, or quiet."]
+      t_start_sec: 21.0
+      t_end_sec: 30.0
+
+look:
+  surface_style: schematic_matte
+
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 72
+  pulse_tick: true

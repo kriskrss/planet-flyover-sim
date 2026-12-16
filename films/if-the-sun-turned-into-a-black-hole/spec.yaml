@@ -1,0 +1,89 @@
+# If the Sun Turned Into a Black Hole - the Sun swapped at the
+# midpoint of an 8 year DE421 N-body run for a black hole of exactly
+# the same mass (sim_core/black_hole_swap.py). The swap changes
+# nothing in the integrator but the central body's label and drawn
+# size. Every number on screen is measured from that one integration:
+# each planet's orbit size and year before and after the swap, and a
+# swap-jump test that counts how many orbits the swap changed.
+#
+# Display mapping (declared): heliocentric AU positions map to scene
+# units with the solar_system_log_v1 scale map, the same mapping as
+# the-closest-planet. The black hole disc and photon ring are drawn
+# enlarged and disclosed in SCRIPT.md.
+slug: if-the-sun-turned-into-a-black-hole
+template: black_hole_swap
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "If the Sun became a black hole,"
+    - "Earth would not fall in"
+  color: "#A8E6CF"
+
+# One constant clock: 8 simulated years over 30 seconds, stated on
+# screen as 1 SEC = 3.2 MONTHS. The swap lands at the midpoint of
+# the span, 4.0 years in, at 15.0 seconds.
+epoch:
+  start_yr: 0.0
+  clock_schedule:
+    - { t_sec: 0.0,  rate_yr_per_sec: 0.2666667, label: "PLANET CLOCK" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.2666667, label: "PLANET CLOCK" }
+
+subjects:
+  sun_galactic:
+    r0_kpc: 8.2
+    v_circ_kms: 230.0
+    z_amp_pc: 68.0
+    z_period_myr: 64.0
+  tracked_stars: []
+  planets:
+    - Mercury
+    - Venus
+    - Earth
+    - Mars
+    - Jupiter
+    - Saturn
+    - Uranus
+    - Neptune
+  epoch_jd: 2461041.5
+  background_stars_mag_limit: 6.5
+  bh_swap:
+    swap_fraction: 0.5
+    stats_planets:
+      - Earth
+      - Mars
+      - Jupiter
+    jump_window_days: 90
+
+scale_map:
+  scheme: solar_system_log_v1
+  inner_scale: 4.0
+  log_base: 1.0
+  trail_thickness_units: 0.03
+
+# One continuous shot, the same pullback as the-closest-planet: the
+# camera starts close over the inner planets and pulls back to
+# Neptune's orbit by the end.
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0,  dist: 9.0,  elev_deg: 66.0, azim_deg: -120.0, target: sun }
+    - { t_sec: 8.0,  dist: 10.5, elev_deg: 60.0, azim_deg: -96.0,  target: sun }
+    - { t_sec: 15.0, dist: 19.0, elev_deg: 54.0, azim_deg: -72.0,  target: sun }
+    - { t_sec: 22.0, dist: 40.0, elev_deg: 48.0, azim_deg: -48.0,  target: sun }
+    - { t_sec: 30.0, dist: 52.0, elev_deg: 46.0, azim_deg: -28.0,  target: sun }
+
+hud:
+  star_label_mode: right_column_docked
+  max_visible_labels: 8
+  distance_unit: AU
+  distance_decimals: 2
+
+score:
+  style: minimalist_piano_organ
+  key: C_minor
+  bpm: 66
+  pulse_tick: true

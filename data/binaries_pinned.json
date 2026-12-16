@@ -1,0 +1,61 @@
+{
+  "retrieval_date": "2026-12-06",
+  "binaries": {
+    "Alpha Centauri": {
+      "primary": "Alpha Centauri A",
+      "secondary": "Alpha Centauri B",
+      "mass_a_msun": 1.1055,
+      "mass_b_msun": 0.9373,
+      "radius_a_rsun": 1.2234,
+      "radius_b_rsun": 0.8632,
+      "period_yr": 79.91,
+      "semi_major_au": 23.3,
+      "eccentricity": 0.5179,
+      "inclination_deg": 79.205,
+      "distance_pc": 1.339,
+      "citation": "Kervella et al. (2016, A&A 594, A107); Akeson et al. (2021, ApJ 907, 91)"
+    },
+    "Sirius": {
+      "primary": "Sirius A",
+      "secondary": "Sirius B",
+      "mass_a_msun": 2.063,
+      "mass_b_msun": 1.018,
+      "radius_a_rsun": 1.711,
+      "radius_b_rsun": 0.008098,
+      "period_yr": 50.128,
+      "semi_major_au": 19.77,
+      "eccentricity": 0.5914,
+      "inclination_deg": 136.336,
+      "distance_pc": 2.637,
+      "citation": "Bond et al. (2017, ApJ 840, 70)"
+    },
+    "Procyon": {
+      "primary": "Procyon A",
+      "secondary": "Procyon B",
+      "mass_a_msun": 1.478,
+      "mass_b_msun": 0.592,
+      "radius_a_rsun": 2.048,
+      "radius_b_rsun": 0.0123,
+      "period_yr": 40.84,
+      "semi_major_au": 14.99,
+      "eccentricity": 0.3978,
+      "inclination_deg": 31.41,
+      "distance_pc": 3.51,
+      "citation": "Bond et al. (2015, ApJ 813, 106)"
+    },
+    "61 Cygni": {
+      "primary": "61 Cygni A",
+      "secondary": "61 Cygni B",
+      "mass_a_msun": 0.7,
+      "mass_b_msun": 0.63,
+      "radius_a_rsun": 0.665,
+      "radius_b_rsun": 0.595,
+      "period_yr": 659.0,
+      "semi_major_au": 84.0,
+      "eccentricity": 0.48,
+      "inclination_deg": 52.0,
+      "distance_pc": 3.497,
+      "citation": "Kervella et al. (2008, A&A 488, 667); Izmailov (2019, AstBull 74, 303)"
+    }
+  }
+}

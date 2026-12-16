@@ -1,0 +1,178 @@
+# Jupiter's Ganymede Flyby Record: Juno at 1,038 km
+# F3-23, Planet Flyover week slate. Format 3, stage A plain sim.
+#
+# Angle: the Juno encounter itself, distinct from F1-16, which
+# flew Ganymede's grooved terrain and hidden ocean. Ganymede
+# sits at the centre at true scale (radius 2,634 km). The gold
+# Juno marker flies one schematic arc whose closest point is
+# the true published distance: 3,672 km from Ganymede's centre,
+# 1,038 km above the surface, reached at mid-film. The real
+# path is a hyperbola bent by Ganymede's gravity; the drawn arc
+# is an ellipse (a 8,000 km, e 0.541) standing in for the bend,
+# and the marker never completes it. The pale blue ring markers
+# ride at 3,134 km from the centre, the 500 km-altitude circular
+# orbit ESA's Juice will settle into after December 2034; their
+# circling is schematic. Timing is schematic; every printed
+# number is a published value.
+# Display: 150,000 scene units per AU, so Ganymede's disc radius
+# 2.64 units is its true 2,634 km at this scale, the Juice ring
+# is 3.14 units and Juno's closest point 3.68 units.
+schema_version: 2
+slug: juno-ganymede-flyby
+template: composable
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "What did Juno hear flying past"
+    - "the solar system's biggest moon?"
+  color: "#FFD166"
+
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+    - { t_sec: 0.0, rate_yr_per_sec: 0.1, label: "JUNO CLOCK" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.1, label: "JUNO CLOCK" }
+
+actors:
+  - id: flyby
+    kind: kepler_bodies
+    bodies:
+      - name: Ganymede
+        semi_major_au: 1.0e-12
+        eccentricity: 0.0
+        period_yr: 1.0
+        m0_deg: 0.0
+        radius_units: 2.64
+        color_hex: "#C9B18C"
+      - name: Juno
+        semi_major_au: 5.3477e-05
+        eccentricity: 0.541
+        period_yr: 6.0
+        m0_deg: -90.0
+        radius_units: 0.18
+        color_hex: "#FFD700"
+      - name: Juice orbit marker 1
+        semi_major_au: 2.095e-05
+        eccentricity: 0.0
+        period_yr: 3.0
+        inclination_deg: 35.0
+        m0_deg: 0.0
+        radius_units: 0.10
+        color_hex: "#BFE3FF"
+      - name: Juice orbit marker 2
+        semi_major_au: 2.095e-05
+        eccentricity: 0.0
+        period_yr: 3.0
+        inclination_deg: 35.0
+        m0_deg: 45.0
+        radius_units: 0.10
+        color_hex: "#BFE3FF"
+      - name: Juice orbit marker 3
+        semi_major_au: 2.095e-05
+        eccentricity: 0.0
+        period_yr: 3.0
+        inclination_deg: 35.0
+        m0_deg: 90.0
+        radius_units: 0.10
+        color_hex: "#BFE3FF"
+      - name: Juice orbit marker 4
+        semi_major_au: 2.095e-05
+        eccentricity: 0.0
+        period_yr: 3.0
+        inclination_deg: 35.0
+        m0_deg: 135.0
+        radius_units: 0.10
+        color_hex: "#BFE3FF"
+      - name: Juice orbit marker 5
+        semi_major_au: 2.095e-05
+        eccentricity: 0.0
+        period_yr: 3.0
+        inclination_deg: 35.0
+        m0_deg: 180.0
+        radius_units: 0.10
+        color_hex: "#BFE3FF"
+      - name: Juice orbit marker 6
+        semi_major_au: 2.095e-05
+        eccentricity: 0.0
+        period_yr: 3.0
+        inclination_deg: 35.0
+        m0_deg: 225.0
+        radius_units: 0.10
+        color_hex: "#BFE3FF"
+      - name: Juice orbit marker 7
+        semi_major_au: 2.095e-05
+        eccentricity: 0.0
+        period_yr: 3.0
+        inclination_deg: 35.0
+        m0_deg: 270.0
+        radius_units: 0.10
+        color_hex: "#BFE3FF"
+      - name: Juice orbit marker 8
+        semi_major_au: 2.095e-05
+        eccentricity: 0.0
+        period_yr: 3.0
+        inclination_deg: 35.0
+        m0_deg: 315.0
+        radius_units: 0.10
+        color_hex: "#BFE3FF"
+    trails: true
+    trail_px: 3.2
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 150000.0
+
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0, dist: 17.0, elev_deg: 58.0, azim_deg: -70.0, target: origin }
+    - { t_sec: 15.0, dist: 18.0, elev_deg: 58.0, azim_deg: -64.0, target: origin }
+    - { t_sec: 30.0, dist: 19.0, elev_deg: 58.0, azim_deg: -58.0, target: origin }
+
+hud:
+  mode: "none"
+  cards:
+    - id: flyby
+      preset: table
+      anchor: top_center
+      header: "THE FLYBY, 7 JUNE 2021"
+      rows:
+        - { label: "Closest approach", value: "1,038 km up" }
+        - { label: "Relative speed", value: "67,000 km/h" }
+      notes: ["Closest pass in over 20 years.", "Ganymede is bigger than Mercury."]
+      t_start_sec: 0.0
+      t_end_sec: 10.0
+    - id: heard
+      preset: table
+      anchor: top_center
+      header: "WHAT JUNO HEARD"
+      rows:
+        - { label: "Waves instrument", value: "radio emissions" }
+        - { label: "Shifted into", value: "the audible band" }
+      notes: ["JIRAM: fine water ice at the poles.", "Salts and organics near the equator."]
+      t_start_sec: 10.0
+      t_end_sec: 21.0
+    - id: juice
+      preset: table
+      anchor: top_center
+      header: "NEXT: ESA'S JUICE"
+      rows:
+        - { label: "Jupiter arrival", value: "July 2031" }
+        - { label: "Ganymede orbit", value: "December 2034" }
+      notes: ["First orbiter of another planet's moon.", "Settles to a 500 km orbit."]
+      t_start_sec: 21.0
+      t_end_sec: 30.0
+
+look:
+  surface_style: schematic_matte
+
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 72
+  pulse_tick: true

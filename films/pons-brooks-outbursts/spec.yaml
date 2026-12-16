@@ -1,0 +1,138 @@
+# 12P/Pons-Brooks: The Devil Comet's Outbursts, Counted
+# F3-20, Planet Flyover week slate. Format 3, stage A plain sim.
+#
+# 12P/Pons-Brooks is a Halley-type comet on a 71.3-year orbit
+# (Minor Planet Center elements, epoch 13 Sep 2023: a = 17.187 AU,
+# e = 0.95457, i = 74.191 deg, node = 255.855 deg, arg peri =
+# 198.987 deg, q = 0.7809 AU). Perihelion was 21 April 2024 at
+# 0.78 AU; aphelion is about 33.6 AU, just beyond Neptune.
+# Gritsevich et al. (MNRAS 2025) count 14 well-documented
+# outbursts between 13 June 2023 and April 2024, at heliocentric
+# distances 4.26 to 0.85 AU, plus two more after perihelion in
+# summer 2024. Counts in other studies are smaller because they
+# use a higher brightness threshold for what counts as large.
+# The first, on 20 July 2023, brightened the comet by about
+# 5 magnitudes, about 100 times, and the expanding dust shell
+# gave the coma its famous horned shape (Manzini et al. 2023,
+# ATel; BAA Comet Section). The nucleus size is an upper limit:
+# radius 17 plus or minus 6 km (Ye et al. 2020), so at most
+# about 34 km across, probably less because dust inflated the
+# measurement. Next perihelion is in 2095.
+#
+# The sim runs one full 71.3-year orbit in 30 seconds, starting
+# and ending at aphelion, with perihelion at the midpoint.
+# Neptune's orbit is drawn true beside it as the scale ring:
+# aphelion sits just outside it. Display mapping (declared):
+# the Sun at the origin, true orbital elements in three
+# dimensions at one linear factor (1 scene unit = 2 AU), so
+# aphelion draws at 16.8 units and Neptune's orbit at 15 units.
+# Body disc sizes are set for visibility and disclosed in
+# SCRIPT.md. Every printed number is a published value.
+schema_version: 2
+slug: pons-brooks-outbursts
+template: composable
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "How many times did a comet"
+    - "grow horns in 2023-24?"
+  color: "#FFD166"
+
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+    - { t_sec: 0.0, rate_yr_per_sec: 2.3766667, label: "COMET ORBIT CLOCK" }
+    - { t_sec: 30.0, rate_yr_per_sec: 2.3766667, label: "COMET ORBIT CLOCK" }
+
+actors:
+  - id: orbit
+    kind: kepler_bodies
+    bodies:
+      - name: Sun
+        semi_major_au: 1.0e-12
+        eccentricity: 0.0
+        period_yr: 1.0
+        m0_deg: 0.0
+        radius_units: 0.35
+        color_hex: "#FFC94D"
+      - name: 12P/Pons-Brooks
+        semi_major_au: 17.187
+        eccentricity: 0.95457
+        period_yr: 71.3
+        inclination_deg: 74.191
+        node_deg: 255.855
+        arg_peri_deg: 198.987
+        m0_deg: 180.0
+        radius_units: 0.45
+        color_hex: "#4CC9F0"
+      - name: Neptune reference
+        semi_major_au: 30.07
+        eccentricity: 0.0086
+        period_yr: 164.8
+        inclination_deg: 1.77
+        node_deg: 131.78
+        arg_peri_deg: 273.19
+        m0_deg: 90.0
+        radius_units: 0.16
+        color_hex: "#5B8DEF"
+    trails: true
+    trail_px: 3.2
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 0.5
+
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0, dist: 60.0, elev_deg: 55.0, azim_deg: -70.0, target: sun, screen_uv: [0.5, 0.47] }
+    - { t_sec: 15.0, dist: 62.0, elev_deg: 55.0, azim_deg: -65.0, target: sun, screen_uv: [0.5, 0.47] }
+    - { t_sec: 30.0, dist: 64.0, elev_deg: 55.0, azim_deg: -60.0, target: sun, screen_uv: [0.5, 0.47] }
+
+hud:
+  mode: "none"
+  cards:
+    - id: horns
+      preset: table
+      anchor: top_center
+      header: "THE DEVIL COMET GREW HORNS"
+      rows:
+        - { label: "Outbursts, Jun 2023-Apr 2024", value: "14 documented" }
+        - { label: "Orbit period", value: "71.3 years" }
+      notes: ["Counts vary with the brightness", "threshold a study uses."]
+      t_start_sec: 0.0
+      t_end_sec: 10.0
+    - id: first
+      preset: table
+      anchor: top_center
+      header: "FIRST OUTBURST: 20 JULY 2023"
+      rows:
+        - { label: "Brightening", value: "about 100x" }
+        - { label: "Magnitude jump", value: "about 5" }
+      notes: ["Dust shell swept back by sunlight", "looked like two horns."]
+      t_start_sec: 10.0
+      t_end_sec: 21.0
+    - id: perihelion
+      preset: table
+      anchor: top_center
+      header: "PERIHELION: 21 APRIL 2024"
+      rows:
+        - { label: "Closest to the Sun", value: "0.78 AU" }
+        - { label: "Next return", value: "2095" }
+      notes: ["Blue ring: Neptune. Aphelion sits", "just outside it, at 33.6 AU."]
+      t_start_sec: 21.0
+      t_end_sec: 30.0
+
+look:
+  surface_style: schematic_matte
+
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 72
+  pulse_tick: true

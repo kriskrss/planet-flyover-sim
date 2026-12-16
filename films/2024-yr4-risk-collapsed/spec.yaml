@@ -1,0 +1,89 @@
+# 2024 YR4: The Risk That Collapsed to a 21,200 km Miss
+# F2-4, Planet Flyover week slate. Format 2 schematic sim.
+#
+# The question is the collapse: in January 2025 the asteroid
+# carried a 3.1 percent chance of hitting Earth, the highest
+# Earth-impact probability ever recorded. By February 2026,
+# JWST astrometry had measured the pass: it will miss the Moon
+# by 21,200 km on 22 December 2032. The sim integrates the real
+# JPL Horizons orbit (solution 80) so the asteroid flies past
+# the Moon exactly where the true trajectory puts it, and the
+# gold ring marks the measured miss distance.
+#
+# Display mapping (declared): selenocentric ecliptic positions
+# at one linear factor (0.001 scene units per km, so 1 unit is
+# 1,000 km), the Moon at the origin. The miss ring is a circle
+# of the measured closest-approach radius in the plane of the
+# encounter. Body disc sizes are set for visibility and
+# disclosed in SCRIPT.md. Every printed number is the true
+# value from the bake or the cited published source.
+slug: 2024-yr4-risk-collapsed
+template: yr4_moon_flyby
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "A 3.1% chance of hitting Earth."
+    - "How does that become a measured miss?"
+  color: "#FFE9A8"
+
+epoch:
+  start_yr: 2032.9736964936249
+  clock_schedule:
+    - { t_sec: 0.0,  rate_yr_per_sec: 0.000022815423226100844, label: "2024 YR4 ENCOUNTER CLOCK" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.000022815423226100844, label: "2024 YR4 ENCOUNTER CLOCK" }
+
+subjects:
+  sun_galactic:
+    r0_kpc: 8.2
+    v_circ_kms: 230.0
+    z_amp_pc: 68.0
+    z_period_myr: 64.0
+  tracked_stars: []
+  planets: []
+  yr4_moon_flyby:
+    asteroid: "2024 YR4"
+    epoch_jd: 2463392.5
+    eccentricity: 0.6557585859799513
+    semi_major_au: 2.524792975979859
+    inclination_deg: 3.428730507316317
+    node_deg: 270.7869941168742
+    arg_peri_deg: 134.9726530642196
+    perihelion_jd: 2463557.617498240434
+    period_days: 1465.3355528318436
+    closest_jd: 2463589.123218060
+    window_half_days: 0.125
+    moon_radius_units: 5.0
+    asteroid_radius_units: 1.2
+  background_stars_mag_limit: 6.5
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 0.001
+  trail_thickness_units: 0.05
+
+# One continuous shot, a slow pull-back. The camera holds on the
+# Moon from above the ecliptic while 2024 YR4 runs its 6-hour
+# pass: in from about 150,000 km, past its closest approach, and
+# back out. The gold ring marks the measured miss distance.
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0,  dist: 550.0, elev_deg: 64.0, azim_deg: -70.0, target: focus }
+    - { t_sec: 15.0, dist: 595.0, elev_deg: 64.0, azim_deg: -70.0, target: focus }
+    - { t_sec: 30.0, dist: 640.0, elev_deg: 64.0, azim_deg: -70.0, target: focus }
+
+hud:
+  star_label_mode: right_column_docked
+  max_visible_labels: 4
+  distance_unit: km
+  distance_decimals: 0
+
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 72
+  pulse_tick: true

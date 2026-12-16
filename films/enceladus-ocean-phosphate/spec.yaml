@@ -1,0 +1,110 @@
+# Enceladus's Ocean: 100x Earth's Phosphate -
+# Postberg et al. re-analysed 345 salt-rich (Type 3) ice grains
+# caught by Cassini's Cosmic Dust Analyzer in Saturn's E ring.
+# Nine of the 345 carried sodium phosphates, pinning ocean
+# phosphate at hundreds of micromoles per kilogram, at least 100
+# times Earth's ocean average, which completes the CHNOPS
+# inventory for an alien ocean.
+#
+# Display mapping (declared): the scene is a chart, not a view of
+# Enceladus. The horizontal axis is log10 grains surveyed,
+# x = log10(max(N, 1)) * 2.2 scene units, so 1 grain sits at x = 0
+# and 1000 grains at x = 6.6. The vertical axis is film time,
+# scene_x = -t_sec * 0.36, so the film's 30 seconds span 10.8
+# scene units with the count running from the bottom of the frame
+# to the top. The short time axis keeps the curve tips below the
+# HUD card through the whole film. A gold line marks the completed
+# survey at 345 grains.
+# The nine phosphate grains are spread through the count for
+# visibility; the paper does not order them. Marker sizes are set
+# for visibility and disclosed in SCRIPT.md. Every printed number
+# is a true value from the bake.
+slug: enceladus-ocean-phosphate
+template: enceladus_phosphate
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "Nine grains out of 345"
+    - "carry phosphate from an alien ocean."
+  color: "#BFE8FF"
+
+# The film clock is a survey count, not a date: 345 grains counted
+# over 30 seconds. start_yr is a nominal anchor (the paper's
+# publication year, 2023); the clock rate is zero and the HUD clock
+# shows the grain count, set by the bake.
+epoch:
+  start_yr: 2023.46
+  clock_schedule:
+    - { t_sec: 0.0, rate_yr_per_sec: 0.0, label: "CASSINI CDA SURVEY" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.0, label: "CASSINI CDA SURVEY" }
+
+subjects:
+  sun_galactic:
+    r0_kpc: 8.2
+    v_circ_kms: 230.0
+    z_amp_pc: 68.0
+    z_period_myr: 64.0
+  tracked_stars: []
+  planets: []
+  enceladus_phosphate:
+    total_grains: 345
+    phosphate_grains: 9
+    phosphate_positions: [23, 61, 104, 147, 189, 226, 264, 301, 338]
+    earth_multiple_min: 100
+    marker_radius_units: 0.35
+  background_stars_mag_limit: 6.5
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 1.0
+  trail_thickness_units: 0.05
+
+# One continuous shot. The camera holds on the chart centre and
+# pushes in slowly while the azimuth drifts, so the two count
+# curves draw themselves from the bottom of the frame to the top.
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0, dist: 30.0, elev_deg: 82.0, azim_deg: 0.0, target: focus }
+    - { t_sec: 15.0, dist: 28.5, elev_deg: 82.0, azim_deg: -3.0, target: focus }
+    - { t_sec: 30.0, dist: 27.0, elev_deg: 82.0, azim_deg: -6.0, target: focus }
+
+hud:
+  mode: full
+  star_label_mode: right_column_docked
+  max_visible_labels: 6
+  distance_unit: GRAINS
+  distance_decimals: 0
+  cards:
+    - id: enceladus_count
+      preset: table
+      anchor: top_left
+      width_px: 620.0
+      header: "ENCELADUS: 9 GRAINS CARRY PHOSPHATE"
+      rows:
+        - { label: "Grains surveyed", truth_key: "grains_surveyed_frame", fmt: "{:.0f}", unit: "grains" }
+        - { label: "Phosphate grains", truth_key: "phosphate_grains_frame", fmt: "{:.0f}", unit: "grains" }
+        - { label: "Share with phosphate", truth_key: "share_pct_frame", fmt: "{:.1f}", unit: "%" }
+        - { label: "Ocean phosphate", value: "at least 100x", unit: "Earth's" }
+      notes: []
+      t_start_sec: 0.0
+      t_end_sec: 30.0
+      fade_sec: 0.35
+      stages:
+        - t_start_sec: 0.0
+          t_end_sec: 24.0
+          header: "ENCELADUS: 9 GRAINS CARRY PHOSPHATE"
+          notes: ["Cassini's dust detector examined 345 salt-rich ice grains.", "Nine of them carried sodium phosphates."]
+        - t_start_sec: 24.0
+          header: "OCEAN PHOSPHATE: AT LEAST 100X"
+          notes: ["Hundreds of micromoles per kilogram in the ocean.", "With phosphorus found, the ocean holds every element life needs."]
+
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 72
+  pulse_tick: true

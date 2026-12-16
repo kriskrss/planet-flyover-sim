@@ -1,0 +1,125 @@
+# DART's 33 Minutes, Then Hera Arrived
+# F3-10, Planet Flyover week slate. Format 3 sim spine.
+#
+# Live re-check Dec 10, 2026: ESA Hera did NOT arrive in December.
+# It arrived at Didymos in early November 2026 (first close-up
+# Nov 5), unveiled first Dimorphos images Nov 25 (one face flattened
+# by a stadium-sized crater, chaotic tumbling, hundreds of orbiting
+# boulders), and in December 2026 approaches from 25-30 km to about
+# 13 km. The film is worded to that actual state.
+#
+# Sim: Dimorphos before/after orbits from published periods
+# (11 h 55 min at 1,189 m; 11 h 22 min 03 s at 1,152 m), plus a
+# schematic Hera marker ring. Hera's true 13-30 km distance would
+# dwarf the 1.15 km Dimorphos orbit, so its ring is drawn at
+# 11 scene units for visibility and disclosed as not to scale;
+# every printed distance is the true ESA value.
+schema_version: 2
+slug: dart-hera-dimorphos
+template: composable
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "What does a shoved moon look like"
+    - "four years later?"
+  color: "#FFE9A8"
+
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+    - { t_sec: 0.0, rate_yr_per_sec: 0.0002737851, label: "DIMORPHOS ORBIT CLOCK" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.0002737851, label: "DIMORPHOS ORBIT CLOCK" }
+
+actors:
+  - id: dimorphos
+    kind: kepler_bodies
+    bodies:
+      - name: Didymos
+        semi_major_au: 1.0e-12
+        eccentricity: 0.0
+        period_yr: 1.0
+        m0_deg: 0.0
+        radius_units: 1.3
+        color_hex: "#B8A88A"
+      - name: Dimorphos-before
+        semi_major_au: 7.947974e-09
+        eccentricity: 0.0
+        period_yr: 0.00135997
+        m0_deg: 0.0
+        radius_units: 0.55
+        color_hex: "#FFD27D"
+      - name: Dimorphos-after
+        semi_major_au: 7.700644e-09
+        eccentricity: 0.0
+        period_yr: 0.00129677
+        m0_deg: 0.0
+        radius_units: 0.55
+        color_hex: "#4CC9F0"
+      - name: Hera-schematic
+        semi_major_au: 1.1e-08
+        eccentricity: 0.0
+        period_yr: 0.08
+        m0_deg: 140.0
+        radius_units: 0.38
+        color_hex: "#8FE388"
+    trails: true
+    trail_px: 3.2
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 1000000000.0
+
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0, dist: 38.0, elev_deg: 64.0, azim_deg: -70.0, target: didymos }
+    - { t_sec: 15.0, dist: 40.0, elev_deg: 64.0, azim_deg: -70.0, target: didymos }
+    - { t_sec: 30.0, dist: 42.0, elev_deg: 64.0, azim_deg: -70.0, target: didymos }
+
+hud:
+  mode: "none"
+  cards:
+    - id: dart
+      preset: table
+      anchor: top_center
+      header: "DART HIT DIMORPHOS IN 2022"
+      rows:
+        - { label: "Period change", value: "33 min shorter" }
+        - { label: "Moon width", value: "151 m" }
+      notes: ["Gold: old orbit. Cyan: new orbit. Green: Hera."]
+      t_start_sec: 0.0
+      t_end_sec: 9.5
+    - id: hera-found
+      preset: table
+      anchor: top_center
+      header: "HERA ARRIVED IN NOVEMBER 2026"
+      rows:
+        - { label: "Crater", value: "stadium-sized" }
+        - { label: "Dimorphos", value: "tumbling" }
+      notes: ["One face flattened. Hundreds of boulders nearby."]
+      t_start_sec: 9.5
+      t_end_sec: 20.0
+    - id: closing
+      preset: table
+      anchor: top_center
+      header: "HERA CLOSES IN THIS DECEMBER"
+      rows:
+        - { label: "From", value: "25 to 30 km" }
+        - { label: "To", value: "about 13 km" }
+      notes: ["Measuring the crater and the mass directly."]
+      t_start_sec: 20.0
+      t_end_sec: 30.0
+
+look:
+  surface_style: schematic_matte
+
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 72
+  pulse_tick: true

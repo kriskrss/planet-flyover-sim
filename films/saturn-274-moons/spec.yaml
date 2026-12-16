@@ -1,0 +1,126 @@
+# Saturn's 274 Moons, Counted Around the Rings
+# F3-11, Planet Flyover week slate. Format 3, stage A plain sim.
+#
+# On 11 March 2025 the IAU Minor Planet Center recognised 128
+# new moons of Saturn at once (MPEC 2025-E153, 2025-E154,
+# 2025-E155), taking Saturn from 146 to 274 confirmed moons.
+# The other planets together had 142 that day (Jupiter 95,
+# Uranus 28, Neptune 16, Mars 2, Earth 1), so Saturn holds
+# almost twice as many moons as all the others put together.
+# This film counts Saturn against that 142. It is not the
+# announcement film (saturn-gains-128-moons): the card opens
+# on the versus count, the camera is tilted rather than
+# top-down, and the closing card states the size range,
+# Titan at 5,150 km across down to new shards of about
+# 2 to 4 km.
+#
+# Display mapping (declared): one linear factor, 1 scene unit
+# per 1,000,000 km, Saturn at the origin. The drawn orbit
+# ellipses are the true catalogue orbits at that scale.
+# Saturn's disc, its display ring and the moon markers are
+# scaled for visibility; marker sizes are display sizes, not
+# body sizes. The 128 new moons light up innermost first
+# between 6 and 24 seconds; that order is a display choice,
+# the count is exact. SCRIPT.md states all of this.
+slug: saturn-274-moons
+template: saturn_moons
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "Can one planet have more moons"
+    - "than all the others together?"
+  color: "#FFD9A0"
+
+epoch:
+  start_yr: 2025.1889
+  clock_schedule:
+    - { t_sec: 0.0,  rate_yr_per_sec: 0.0000912617, label: "11 MAR 2025" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.0000912617, label: "11 MAR 2025" }
+
+subjects:
+  sun_galactic:
+    r0_kpc: 8.2
+    v_circ_kms: 230.0
+    z_amp_pc: 68.0
+    z_period_myr: 64.0
+  tracked_stars: []
+  planets: []
+  saturn_moons:
+    parent: "Saturn"
+    start_jd: 2460745.5
+    clock_days_per_sec: 0.0333333333
+    saturn_radius_units: 0.10
+    titan_radius_units: 0.08
+    moonlet_radius_units: 0.025
+    irregular_radius_units: 0.05
+  background_stars_mag_limit: 6.5
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 0.000001
+  trail_thickness_units: 0.05
+
+# One continuous tilted pull-back, fifteen-fold, field radius
+# 2.0 to 30.0 million km. Tilted well off the equatorial plane
+# so the flat regular disc and the tilted irregular swarm read
+# as different families while the count runs.
+camera:
+  rig: continuous_orbit_pullback
+  dist_interp: log
+  keyframes:
+    - { t_sec: 0.0,  dist: 5.93,  elev_deg: 64.0, azim_deg: -38.0, target: moon_cloud }
+    - { t_sec: 15.0, dist: 22.95, elev_deg: 62.0, azim_deg: -48.0, target: moon_cloud }
+    - { t_sec: 30.0, dist: 88.89, elev_deg: 60.0, azim_deg: -58.0, target: moon_cloud }
+
+hud:
+  mode: full
+  star_label_mode: right_column_docked
+  max_visible_labels: 13
+  distance_unit: MKM
+  distance_decimals: 1
+  cards:
+    - id: versus_count
+      preset: table
+      anchor: top_left
+      width_px: 620.0
+      header: "SATURN AGAINST EVERYONE ELSE"
+      rows:
+        - { label: "Saturn", truth_key: "count_frame", fmt: "{:.0f}" }
+        - { label: "All other planets combined", value: "142" }
+      notes: []
+      t_start_sec: 0.0
+      t_end_sec: 30.0
+      fade_sec: 0.35
+      stages:
+        - t_start_sec: 0.0
+          t_end_sec: 6.0
+          header: "EVERY OTHER PLANET: 142 MOONS"
+          rows:
+            - { label: "Saturn, before 11 Mar 2025", truth_key: "count_frame", fmt: "{:.0f}" }
+            - { label: "All other planets combined", value: "142" }
+            - { label: "Jupiter alone", value: "95" }
+          notes: ["Saturn already leads. Then the count jumps."]
+        - t_start_sec: 6.0
+          t_end_sec: 24.0
+          header: "COUNTING SATURN'S MOONS"
+          rows:
+            - { label: "Saturn", truth_key: "count_frame", fmt: "{:.0f}" }
+            - { label: "All other planets combined", value: "142" }
+          notes: ["128 new shards, about 2 to 4 km across.", "Most circle backwards, in distant families."]
+        - t_start_sec: 24.0
+          header: "274 AGAINST 142"
+          rows:
+            - { label: "Saturn", truth_key: "count_frame", fmt: "{:.0f}" }
+            - { label: "All other planets combined", value: "142" }
+            - { label: "Titan, widest moon", value: "5,150 km" }
+          notes: ["Almost two to one, against everyone.", "Smallest new moons: about 2 to 4 km."]
+
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 72
+  pulse_tick: true

@@ -1,0 +1,133 @@
+# BepiColombo: Six Flybys, Then Orbit at 295 km
+# F3-14, Planet Flyover week slate. Format 3, stage A plain sim.
+#
+# Angle: the flyby-count / cruise spine, not the north-pole
+# terrain (F1-4 already flew that). Sun at origin; Mercury,
+# Venus and Earth on circular orbits at true relative radii
+# (0.387, 0.723, 1.000 AU) and true relative periods (0.241,
+# 0.615, 1.000 yr). The cyan BepiColombo marker rides one
+# schematic cruise ellipse (a 0.65 AU, e 0.40: perihelion
+# 0.39 AU at Mercury's orbit, aphelion 0.91 AU inside Earth's),
+# period 0.524 yr by Kepler's third law. It is a schematic of
+# the braking spiral, not the flown trajectory, and its laps
+# are not the nine flyby events; the cards carry the real
+# counts and dates. Clock: 0.1 yr per second, 3 years in 30 s,
+# so Earth laps once, Venus about 1.6 times, Mercury about
+# 4.1 times, at true relative rates. Display: 1 AU = 3.2
+# scene units. Disc sizes set for visibility, disclosed.
+schema_version: 2
+slug: bepicolombo-six-flybys
+template: composable
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "9 flybys and 8 years"
+    - "to reach Mercury?"
+  color: "#FFE9A8"
+
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+    - { t_sec: 0.0, rate_yr_per_sec: 0.1, label: "CRUISE CLOCK" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.1, label: "CRUISE CLOCK" }
+
+actors:
+  - id: cruise
+    kind: kepler_bodies
+    bodies:
+      - name: Sun
+        semi_major_au: 1.0e-12
+        eccentricity: 0.0
+        period_yr: 1.0
+        m0_deg: 0.0
+        radius_units: 0.16
+        color_hex: "#FFC94D"
+      - name: Mercury
+        semi_major_au: 0.387
+        eccentricity: 0.0
+        period_yr: 0.240846
+        m0_deg: 20.0
+        radius_units: 0.09
+        color_hex: "#C9B8A3"
+      - name: Venus
+        semi_major_au: 0.723
+        eccentricity: 0.0
+        period_yr: 0.615198
+        m0_deg: 140.0
+        radius_units: 0.12
+        color_hex: "#E8C47C"
+      - name: Earth
+        semi_major_au: 1.0
+        eccentricity: 0.0
+        period_yr: 1.0
+        m0_deg: 260.0
+        radius_units: 0.13
+        color_hex: "#4CC9F0"
+      - name: BepiColombo
+        semi_major_au: 0.65
+        eccentricity: 0.40
+        period_yr: 0.524047
+        m0_deg: 300.0
+        radius_units: 0.10
+        color_hex: "#FF6B6B"
+    trails: true
+    trail_px: 3.2
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 3.2
+
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0, dist: 11.0, elev_deg: 62.0, azim_deg: -70.0, target: origin }
+    - { t_sec: 15.0, dist: 9.5, elev_deg: 62.0, azim_deg: -62.0, target: origin }
+    - { t_sec: 30.0, dist: 11.0, elev_deg: 62.0, azim_deg: -54.0, target: origin }
+
+hud:
+  mode: "none"
+  cards:
+    - id: flybys
+      preset: table
+      anchor: top_center
+      header: "NINE FLYBYS TO SLOW DOWN"
+      rows:
+        - { label: "Earth 1, Venus 2", value: "Mercury 6" }
+        - { label: "Launched", value: "20 October 2018" }
+      notes: ["Falling sunward means gaining speed.", "Each flyby braked the spacecraft."]
+      t_start_sec: 0.0
+      t_end_sec: 10.0
+    - id: lastpass
+      preset: table
+      anchor: top_center
+      header: "LAST PASS: 295 KM UP"
+      rows:
+        - { label: "Sixth Mercury flyby", value: "8 January 2025" }
+        - { label: "Cruise distance", value: "9.9 billion km" }
+      notes: ["It skimmed Prokofiev's shadowed floor", "at dawn, near the north pole."]
+      t_start_sec: 10.0
+      t_end_sec: 20.0
+    - id: orbit
+      preset: table
+      anchor: top_center
+      header: "NOW TWO ORBITERS"
+      rows:
+        - { label: "Entered Mercury orbit", value: "21 November 2026" }
+        - { label: "MPO and Mio split", value: "9 December 2026" }
+      notes: ["First two-spacecraft mission at Mercury.", "Science begins April 2027."]
+      t_start_sec: 20.0
+      t_end_sec: 30.0
+
+look:
+  surface_style: schematic_matte
+
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 72
+  pulse_tick: true

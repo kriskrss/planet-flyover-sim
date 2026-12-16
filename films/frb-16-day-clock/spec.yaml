@@ -1,0 +1,1205 @@
+# A Repeating Fast Radio Burst With a 16.35-Day Clock
+# F2-24, Planet Flyover week slate. Format 2 schematic sim.
+#
+# FRB 180916.J0158+65 repeats with a period of 16.35 plus or
+# minus 0.15 days (CHIME/FRB Collaboration, Nature, 2020).
+# In 38 bursts recorded from 16 September 2018 to 4 February
+# 2020, all bursts arrive in a 5-day phase window, and half
+# arrive in a 0.6-day phase window. The quiet stretch is
+# therefore about 11.35 days. The source sits in a
+# star-forming region of a nearby massive spiral galaxy at
+# redshift 0.0337, about 500 million light-years away
+# (Marcote et al., Nature, 2020).
+#
+# Display mapping (declared): the ring is one 16.35-day
+# cycle drawn as a clock face. Angle around the ring is
+# phase in the cycle, 360 degrees per 16.35 days. The gold
+# arc spans 110.1 degrees, the 5-day active window, centred
+# at the top. The dim arc is the remaining 11.35 quiet days.
+# The 38 red dots inside the gold arc stand for the 38
+# bursts in the Nature sample: 19 of them sit inside the
+# central 0.6-day slice and 19 spread across the rest of
+# the 5-day window. Their exact angles and radii are
+# schematic, chosen for legibility; the counts and the
+# window widths are the published values. The white marker
+# sweeps the ring once in 30 seconds, one full cycle, so
+# it crosses the gold arc in about 9.2 seconds and the
+# quiet arc in about 20.8 seconds. Dot sizes are enlarged
+# for visibility. The centre dot is a schematic marker for
+# the source, not a picture of it.
+schema_version: 2
+slug: frb-16-day-clock
+template: composable
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "What deep-space signal switches"
+    - "on and off every 16 days?"
+  color: "#FFD166"
+
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+    - { t_sec: 0.0, rate_yr_per_sec: 0.0333333, label: "16.35-DAY CYCLE" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.0333333, label: "16.35-DAY CYCLE" }
+
+actors:
+  - id: active-arc
+    kind: kepler_bodies
+    bodies:
+      - name: active 0
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 34.9541
+        radius_units: 0.075
+        color_hex: "#FFB35C"
+      - name: active 1
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 37.4562
+        radius_units: 0.075
+        color_hex: "#FFB35C"
+      - name: active 2
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 39.9583
+        radius_units: 0.075
+        color_hex: "#FFB35C"
+      - name: active 3
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 42.4604
+        radius_units: 0.075
+        color_hex: "#FFB35C"
+      - name: active 4
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 44.9625
+        radius_units: 0.075
+        color_hex: "#FFB35C"
+      - name: active 5
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 47.4646
+        radius_units: 0.075
+        color_hex: "#FFB35C"
+      - name: active 6
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 49.9666
+        radius_units: 0.075
+        color_hex: "#FFB35C"
+      - name: active 7
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 52.4687
+        radius_units: 0.075
+        color_hex: "#FFB35C"
+      - name: active 8
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 54.9708
+        radius_units: 0.075
+        color_hex: "#FFB35C"
+      - name: active 9
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 57.4729
+        radius_units: 0.075
+        color_hex: "#FFB35C"
+      - name: active 10
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 59.9750
+        radius_units: 0.075
+        color_hex: "#FFB35C"
+      - name: active 11
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 62.4771
+        radius_units: 0.075
+        color_hex: "#FFB35C"
+      - name: active 12
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 64.9791
+        radius_units: 0.075
+        color_hex: "#FFB35C"
+      - name: active 13
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 67.4812
+        radius_units: 0.075
+        color_hex: "#FFB35C"
+      - name: active 14
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 69.9833
+        radius_units: 0.075
+        color_hex: "#FFB35C"
+      - name: active 15
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 72.4854
+        radius_units: 0.075
+        color_hex: "#FFB35C"
+      - name: active 16
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 74.9875
+        radius_units: 0.075
+        color_hex: "#FFB35C"
+      - name: active 17
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 77.4896
+        radius_units: 0.075
+        color_hex: "#FFB35C"
+      - name: active 18
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 79.9917
+        radius_units: 0.075
+        color_hex: "#FFB35C"
+      - name: active 19
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 82.4937
+        radius_units: 0.075
+        color_hex: "#FFB35C"
+      - name: active 20
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 84.9958
+        radius_units: 0.075
+        color_hex: "#FFB35C"
+      - name: active 21
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 87.4979
+        radius_units: 0.075
+        color_hex: "#FFB35C"
+      - name: active 22
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 90.0000
+        radius_units: 0.075
+        color_hex: "#FFB35C"
+      - name: active 23
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 92.5021
+        radius_units: 0.075
+        color_hex: "#FFB35C"
+      - name: active 24
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 95.0042
+        radius_units: 0.075
+        color_hex: "#FFB35C"
+      - name: active 25
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 97.5063
+        radius_units: 0.075
+        color_hex: "#FFB35C"
+      - name: active 26
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 100.0083
+        radius_units: 0.075
+        color_hex: "#FFB35C"
+      - name: active 27
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 102.5104
+        radius_units: 0.075
+        color_hex: "#FFB35C"
+      - name: active 28
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 105.0125
+        radius_units: 0.075
+        color_hex: "#FFB35C"
+      - name: active 29
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 107.5146
+        radius_units: 0.075
+        color_hex: "#FFB35C"
+      - name: active 30
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 110.0167
+        radius_units: 0.075
+        color_hex: "#FFB35C"
+      - name: active 31
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 112.5188
+        radius_units: 0.075
+        color_hex: "#FFB35C"
+      - name: active 32
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 115.0209
+        radius_units: 0.075
+        color_hex: "#FFB35C"
+      - name: active 33
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 117.5229
+        radius_units: 0.075
+        color_hex: "#FFB35C"
+      - name: active 34
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 120.0250
+        radius_units: 0.075
+        color_hex: "#FFB35C"
+      - name: active 35
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 122.5271
+        radius_units: 0.075
+        color_hex: "#FFB35C"
+      - name: active 36
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 125.0292
+        radius_units: 0.075
+        color_hex: "#FFB35C"
+      - name: active 37
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 127.5313
+        radius_units: 0.075
+        color_hex: "#FFB35C"
+      - name: active 38
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 130.0334
+        radius_units: 0.075
+        color_hex: "#FFB35C"
+      - name: active 39
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 132.5354
+        radius_units: 0.075
+        color_hex: "#FFB35C"
+      - name: active 40
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 135.0375
+        radius_units: 0.075
+        color_hex: "#FFB35C"
+      - name: active 41
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 137.5396
+        radius_units: 0.075
+        color_hex: "#FFB35C"
+      - name: active 42
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 140.0417
+        radius_units: 0.075
+        color_hex: "#FFB35C"
+      - name: active 43
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 142.5438
+        radius_units: 0.075
+        color_hex: "#FFB35C"
+      - name: active 44
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 145.0459
+        radius_units: 0.075
+        color_hex: "#FFB35C"
+    trails: false
+    trail_px: 2.0
+  - id: quiet-arc
+    kind: kepler_bodies
+    bodies:
+      - name: quiet 0
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 147.5450
+        radius_units: 0.05
+        color_hex: "#46506A"
+      - name: quiet 1
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 152.5431
+        radius_units: 0.05
+        color_hex: "#46506A"
+      - name: quiet 2
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 157.5413
+        radius_units: 0.05
+        color_hex: "#46506A"
+      - name: quiet 3
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 162.5394
+        radius_units: 0.05
+        color_hex: "#46506A"
+      - name: quiet 4
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 167.5376
+        radius_units: 0.05
+        color_hex: "#46506A"
+      - name: quiet 5
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 172.5358
+        radius_units: 0.05
+        color_hex: "#46506A"
+      - name: quiet 6
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 177.5339
+        radius_units: 0.05
+        color_hex: "#46506A"
+      - name: quiet 7
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 182.5321
+        radius_units: 0.05
+        color_hex: "#46506A"
+      - name: quiet 8
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 187.5303
+        radius_units: 0.05
+        color_hex: "#46506A"
+      - name: quiet 9
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 192.5284
+        radius_units: 0.05
+        color_hex: "#46506A"
+      - name: quiet 10
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 197.5266
+        radius_units: 0.05
+        color_hex: "#46506A"
+      - name: quiet 11
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 202.5248
+        radius_units: 0.05
+        color_hex: "#46506A"
+      - name: quiet 12
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 207.5229
+        radius_units: 0.05
+        color_hex: "#46506A"
+      - name: quiet 13
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 212.5211
+        radius_units: 0.05
+        color_hex: "#46506A"
+      - name: quiet 14
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 217.5193
+        radius_units: 0.05
+        color_hex: "#46506A"
+      - name: quiet 15
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 222.5174
+        radius_units: 0.05
+        color_hex: "#46506A"
+      - name: quiet 16
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 227.5156
+        radius_units: 0.05
+        color_hex: "#46506A"
+      - name: quiet 17
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 232.5138
+        radius_units: 0.05
+        color_hex: "#46506A"
+      - name: quiet 18
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 237.5119
+        radius_units: 0.05
+        color_hex: "#46506A"
+      - name: quiet 19
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 242.5101
+        radius_units: 0.05
+        color_hex: "#46506A"
+      - name: quiet 20
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 247.5083
+        radius_units: 0.05
+        color_hex: "#46506A"
+      - name: quiet 21
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 252.5064
+        radius_units: 0.05
+        color_hex: "#46506A"
+      - name: quiet 22
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 257.5046
+        radius_units: 0.05
+        color_hex: "#46506A"
+      - name: quiet 23
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 262.5028
+        radius_units: 0.05
+        color_hex: "#46506A"
+      - name: quiet 24
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 267.5009
+        radius_units: 0.05
+        color_hex: "#46506A"
+      - name: quiet 25
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 272.4991
+        radius_units: 0.05
+        color_hex: "#46506A"
+      - name: quiet 26
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 277.4972
+        radius_units: 0.05
+        color_hex: "#46506A"
+      - name: quiet 27
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 282.4954
+        radius_units: 0.05
+        color_hex: "#46506A"
+      - name: quiet 28
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 287.4936
+        radius_units: 0.05
+        color_hex: "#46506A"
+      - name: quiet 29
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 292.4917
+        radius_units: 0.05
+        color_hex: "#46506A"
+      - name: quiet 30
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 297.4899
+        radius_units: 0.05
+        color_hex: "#46506A"
+      - name: quiet 31
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 302.4881
+        radius_units: 0.05
+        color_hex: "#46506A"
+      - name: quiet 32
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 307.4862
+        radius_units: 0.05
+        color_hex: "#46506A"
+      - name: quiet 33
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 312.4844
+        radius_units: 0.05
+        color_hex: "#46506A"
+      - name: quiet 34
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 317.4826
+        radius_units: 0.05
+        color_hex: "#46506A"
+      - name: quiet 35
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 322.4807
+        radius_units: 0.05
+        color_hex: "#46506A"
+      - name: quiet 36
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 327.4789
+        radius_units: 0.05
+        color_hex: "#46506A"
+      - name: quiet 37
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 332.4771
+        radius_units: 0.05
+        color_hex: "#46506A"
+      - name: quiet 38
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 337.4752
+        radius_units: 0.05
+        color_hex: "#46506A"
+      - name: quiet 39
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 342.4734
+        radius_units: 0.05
+        color_hex: "#46506A"
+      - name: quiet 40
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 347.4716
+        radius_units: 0.05
+        color_hex: "#46506A"
+      - name: quiet 41
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 352.4697
+        radius_units: 0.05
+        color_hex: "#46506A"
+      - name: quiet 42
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 357.4679
+        radius_units: 0.05
+        color_hex: "#46506A"
+      - name: quiet 43
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 362.4661
+        radius_units: 0.05
+        color_hex: "#46506A"
+      - name: quiet 44
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 367.4642
+        radius_units: 0.05
+        color_hex: "#46506A"
+      - name: quiet 45
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 372.4624
+        radius_units: 0.05
+        color_hex: "#46506A"
+      - name: quiet 46
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 377.4606
+        radius_units: 0.05
+        color_hex: "#46506A"
+      - name: quiet 47
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 382.4587
+        radius_units: 0.05
+        color_hex: "#46506A"
+      - name: quiet 48
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 387.4569
+        radius_units: 0.05
+        color_hex: "#46506A"
+      - name: quiet 49
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 392.4550
+        radius_units: 0.05
+        color_hex: "#46506A"
+    trails: false
+    trail_px: 2.0
+  - id: bursts
+    kind: kepler_bodies
+    bodies:
+      - name: burst 1
+        semi_major_au: 0.921843
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 91.0228
+        radius_units: 0.055
+        color_hex: "#FF5A3C"
+      - name: burst 2
+        semi_major_au: 1.015857
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 96.4690
+        radius_units: 0.055
+        color_hex: "#FF5A3C"
+      - name: burst 3
+        semi_major_au: 0.931004
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 88.9502
+        radius_units: 0.055
+        color_hex: "#FF5A3C"
+      - name: burst 4
+        semi_major_au: 0.945184
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 89.1306
+        radius_units: 0.055
+        color_hex: "#FF5A3C"
+      - name: burst 5
+        semi_major_au: 0.968364
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 90.2534
+        radius_units: 0.055
+        color_hex: "#FF5A3C"
+      - name: burst 6
+        semi_major_au: 1.051962
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 91.1298
+        radius_units: 0.055
+        color_hex: "#FF5A3C"
+      - name: burst 7
+        semi_major_au: 1.082734
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 93.4419
+        radius_units: 0.055
+        color_hex: "#FF5A3C"
+      - name: burst 8
+        semi_major_au: 0.937460
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 86.6195
+        radius_units: 0.055
+        color_hex: "#FF5A3C"
+      - name: burst 9
+        semi_major_au: 1.087660
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 91.3465
+        radius_units: 0.055
+        color_hex: "#FF5A3C"
+      - name: burst 10
+        semi_major_au: 1.019496
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 90.7803
+        radius_units: 0.055
+        color_hex: "#FF5A3C"
+      - name: burst 11
+        semi_major_au: 0.994270
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 85.4311
+        radius_units: 0.055
+        color_hex: "#FF5A3C"
+      - name: burst 12
+        semi_major_au: 1.064697
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 89.5001
+        radius_units: 0.055
+        color_hex: "#FF5A3C"
+      - name: burst 13
+        semi_major_au: 1.030220
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 94.6595
+        radius_units: 0.055
+        color_hex: "#FF5A3C"
+      - name: burst 14
+        semi_major_au: 0.952195
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 94.7302
+        radius_units: 0.055
+        color_hex: "#FF5A3C"
+      - name: burst 15
+        semi_major_au: 1.021394
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 92.7996
+        radius_units: 0.055
+        color_hex: "#FF5A3C"
+      - name: burst 16
+        semi_major_au: 1.080455
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 91.7802
+        radius_units: 0.055
+        color_hex: "#FF5A3C"
+      - name: burst 17
+        semi_major_au: 0.968023
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 94.0896
+        radius_units: 0.055
+        color_hex: "#FF5A3C"
+      - name: burst 18
+        semi_major_au: 0.944534
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 93.3110
+        radius_units: 0.055
+        color_hex: "#FF5A3C"
+      - name: burst 19
+        semi_major_au: 1.062844
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 90.2214
+        radius_units: 0.055
+        color_hex: "#FF5A3C"
+      - name: burst 20
+        semi_major_au: 1.091077
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 72.6952
+        radius_units: 0.055
+        color_hex: "#FF5A3C"
+      - name: burst 21
+        semi_major_au: 1.071275
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 133.3876
+        radius_units: 0.055
+        color_hex: "#FF5A3C"
+      - name: burst 22
+        semi_major_au: 1.020522
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 74.0495
+        radius_units: 0.055
+        color_hex: "#FF5A3C"
+      - name: burst 23
+        semi_major_au: 1.097983
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 127.9819
+        radius_units: 0.055
+        color_hex: "#FF5A3C"
+      - name: burst 24
+        semi_major_au: 1.099271
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 71.7230
+        radius_units: 0.055
+        color_hex: "#FF5A3C"
+      - name: burst 25
+        semi_major_au: 0.981555
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 134.7091
+        radius_units: 0.055
+        color_hex: "#FF5A3C"
+      - name: burst 26
+        semi_major_au: 1.058442
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 52.0461
+        radius_units: 0.055
+        color_hex: "#FF5A3C"
+      - name: burst 27
+        semi_major_au: 0.936595
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 133.5736
+        radius_units: 0.055
+        color_hex: "#FF5A3C"
+      - name: burst 28
+        semi_major_au: 0.999557
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 43.7891
+        radius_units: 0.055
+        color_hex: "#FF5A3C"
+      - name: burst 29
+        semi_major_au: 0.965253
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 114.9705
+        radius_units: 0.055
+        color_hex: "#FF5A3C"
+      - name: burst 30
+        semi_major_au: 1.052588
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 57.2610
+        radius_units: 0.055
+        color_hex: "#FF5A3C"
+      - name: burst 31
+        semi_major_au: 1.052713
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 115.2295
+        radius_units: 0.055
+        color_hex: "#FF5A3C"
+      - name: burst 32
+        semi_major_au: 1.076189
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 69.8268
+        radius_units: 0.055
+        color_hex: "#FF5A3C"
+      - name: burst 33
+        semi_major_au: 1.077076
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 127.2043
+        radius_units: 0.055
+        color_hex: "#FF5A3C"
+      - name: burst 34
+        semi_major_au: 1.039438
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 78.6734
+        radius_units: 0.055
+        color_hex: "#FF5A3C"
+      - name: burst 35
+        semi_major_au: 1.004957
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 126.5259
+        radius_units: 0.055
+        color_hex: "#FF5A3C"
+      - name: burst 36
+        semi_major_au: 1.033929
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 56.2799
+        radius_units: 0.055
+        color_hex: "#FF5A3C"
+      - name: burst 37
+        semi_major_au: 0.971512
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 115.8821
+        radius_units: 0.055
+        color_hex: "#FF5A3C"
+      - name: burst 38
+        semi_major_au: 1.014672
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 67.3534
+        radius_units: 0.055
+        color_hex: "#FF5A3C"
+    trails: false
+    trail_px: 2.0
+  - id: marker
+    kind: kepler_bodies
+    bodies:
+      - name: cycle marker
+        semi_major_au: 1.300000
+        eccentricity: 0.0
+        period_yr: 1.0
+        orbit_ring: false
+        m0_deg: 34.9541
+        radius_units: 0.18
+        color_hex: "#FFFFFF"
+      - name: source centre
+        semi_major_au: 0.000100
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 90.0000
+        radius_units: 0.2
+        color_hex: "#FFD166"
+    trails: true
+    trail_px: 3.2
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 2.0
+
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0, dist: 13.0, elev_deg: 72.0, azim_deg: -90.0, target: origin, screen_uv: [0.5, 0.52] }
+    - { t_sec: 15.0, dist: 12.25, elev_deg: 72.0, azim_deg: -90.0, target: origin, screen_uv: [0.5, 0.52] }
+    - { t_sec: 30.0, dist: 11.5, elev_deg: 72.0, azim_deg: -90.0, target: origin, screen_uv: [0.5, 0.52] }
+
+hud:
+  mode: "none"
+  cards:
+    - id: clock
+      preset: table
+      anchor: top_center
+      header: "ON FOR 5 DAYS, OFF FOR 11"
+      rows:
+        - { label: "Period", value: "16.35 +/- 0.15 days" }
+        - { label: "Active window", value: "5 days of 16.35" }
+      notes: ["38 bursts, CHIME 2018-2020.", "Half arrive in 0.6 days."]
+      t_start_sec: 0.0
+      t_end_sec: 10.0
+    - id: host
+      preset: table
+      anchor: top_center
+      header: "500 MILLION LIGHT-YEARS AWAY"
+      rows:
+        - { label: "Host galaxy", value: "massive spiral" }
+        - { label: "Where in it", value: "star-forming region" }
+      notes: ["Redshift 0.0337.", "Marcote et al. 2020."]
+      t_start_sec: 10.0
+      t_end_sec: 20.0
+    - id: mystery
+      preset: table
+      anchor: top_center
+      header: "WHY THE CLOCK? STILL UNKNOWN"
+      rows:
+        - { label: "Chance alignment", value: "about 1 in 10 million" }
+        - { label: "First of its kind", value: "periodic FRB" }
+      notes: ["Binary orbit or precession?", "CHIME/FRB, Nature 2020."]
+      t_start_sec: 20.0
+      t_end_sec: 30.0
+
+look:
+  surface_style: schematic_matte
+
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 72
+  pulse_tick: true

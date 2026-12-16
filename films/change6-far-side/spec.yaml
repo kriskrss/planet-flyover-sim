@@ -1,0 +1,137 @@
+# Chang'e-6: 1,935.3 Grams From the Far Side
+# F3-13, Planet Flyover week slate. Format 3, stage A plain sim.
+#
+# Mission-profile film, not a remake of F1-5 Apollo Basin: that
+# film flew the basin. This one draws the relay geometry that made
+# a far-side sample return possible. The Moon sits at the origin.
+# The Chang'e-6 lander marker rides the far-side point, always
+# opposite Earth, because the Moon is tidally locked: both turn
+# once in 27.321661 days. Queqiao-2 loops the Moon on its design
+# frozen ellipse, about 200 by 16,000 km altitude, period about
+# 24 hours, inclination 62.4 degrees. It is NOT the 65,000 km
+# Earth-Moon L2 halo orbit: that was Queqiao-1, for Chang'e-4.
+#
+# Display mapping (declared): 1 phys unit = 10,000 km, drawn at
+# 0.9 scene units per phys unit. Moon, lander point and the
+# Queqiao-2 ellipse are at true relative scale: ellipse semi-major
+# 0.98374 units (9,837.4 km from the Moon's centre), eccentricity
+# 0.803058, periapsis 1,937.4 km from the centre (200 km up),
+# apoapsis 17,737.4 km (16,000 km up). Earth is drawn at 2.2 phys
+# units (22,000 km) instead of the true 384,400 km, about 17 times
+# closer, so the geometry fits the frame; its direction is true.
+# Disc sizes are set for visibility and disclosed in SCRIPT.md.
+# The lander marker is drawn in the orbital plane; its true
+# latitude, 41.64 degrees south, is stated on the card.
+# Clock: four days in 30 s, so Queqiao-2 makes four loops while
+# Earth and the far-side point turn about 53 degrees together.
+schema_version: 2
+slug: change6-far-side
+template: composable
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "Land, drill, launch again"
+    - "where Earth never sees?"
+  color: "#FFE9A8"
+
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+    - { t_sec: 0.0, rate_yr_per_sec: 0.0003650468, label: "RELAY CLOCK" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.0003650468, label: "RELAY CLOCK" }
+
+actors:
+  - id: relay
+    kind: kepler_bodies
+    bodies:
+      - name: Moon
+        semi_major_au: 1.0e-12
+        eccentricity: 0.0
+        period_yr: 1.0
+        m0_deg: 0.0
+        radius_units: 0.16
+        color_hex: "#D8D8D8"
+      - name: Earth
+        semi_major_au: 2.2
+        eccentricity: 0.0
+        period_yr: 0.0748026311
+        m0_deg: 180.0
+        radius_units: 0.20
+        color_hex: "#4CC9F0"
+      - name: Queqiao-2 relay
+        semi_major_au: 0.98374
+        eccentricity: 0.803058
+        period_yr: 0.0027378508
+        m0_deg: 180.0
+        inclination_deg: 62.4
+        arg_peri_deg: 180.0
+        radius_units: 0.09
+        color_hex: "#FFD166"
+      - name: Chang'e-6 lander
+        semi_major_au: 0.17374
+        eccentricity: 0.0
+        period_yr: 0.0748026311
+        m0_deg: 0.0
+        radius_units: 0.075
+        color_hex: "#FF6B6B"
+    trails: true
+    trail_px: 3.2
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 0.9
+
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0, dist: 8.5, elev_deg: 60.0, azim_deg: -70.0, target: origin }
+    - { t_sec: 15.0, dist: 7.8, elev_deg: 60.0, azim_deg: -62.0, target: origin }
+    - { t_sec: 30.0, dist: 8.5, elev_deg: 60.0, azim_deg: -54.0, target: origin }
+
+hud:
+  mode: "none"
+  cards:
+    - id: landing
+      preset: table
+      anchor: top_center
+      header: "LANDING WHERE EARTH NEVER SEES"
+      rows:
+        - { label: "Chang'e-6 landed", value: "1 June 2024" }
+        - { label: "Apollo Basin", value: "41.64 S, 153.99 W" }
+      notes: ["Inside the South Pole-Aitken basin.", "The red point is the far-side lander."]
+      t_start_sec: 0.0
+      t_end_sec: 10.0
+    - id: relay
+      preset: table
+      anchor: top_center
+      header: "THE RELAY THAT MADE IT POSSIBLE"
+      rows:
+        - { label: "Queqiao-2 orbit", value: "about 200 x 16,000 km" }
+        - { label: "One loop", value: "about 24 hours" }
+      notes: ["Every command went through the relay.", "A frozen ellipse, not a halo orbit."]
+      t_start_sec: 10.0
+      t_end_sec: 20.0
+    - id: sample
+      preset: table
+      anchor: top_center
+      header: "1,935.3 GRAMS CAME HOME"
+      rows:
+        - { label: "Scoop and drill", value: "about 1 m deep" }
+        - { label: "Capsule landed", value: "25 June 2024" }
+      notes: ["Basalt dated about 2.8 billion years.", "First far-side sample return ever."]
+      t_start_sec: 20.0
+      t_end_sec: 30.0
+
+look:
+  surface_style: schematic_matte
+
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 70
+  pulse_tick: true

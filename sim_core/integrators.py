@@ -407,3 +407,463 @@ def integrate_galactic_orbits(
         "max_energy_drift": float(np.max(e_rel)),
         "max_lz_drift": float(np.max(lz_rel)),
     }
+
+
+
+
+
+
+# ---------------------------------------------------------------------------
+# Phase 3 A2: adaptive high-order integrators with 1PN and J2 physics.
+#
+# Two adaptive engines share the state layout y = (pos.ravel(), vel.ravel())
+# and the same result-dict shape as the symplectic integrators above:
+#   dop853_nbody  - scipy DOP853 (8th order) with dense output.
+#   ias15_nbody   - 8-stage Gauss-Radau collocation (order 15, the IAS15
+#                   method family) with step-doubling error control.
+# Optional per-primary physics (PrimaryPhysics) adds a J2 quadrupole term
+# and a test-particle 1PN correction around flagged primaries. The 1PN
+# term is applied to each orbiting body in the primary's rest frame; the
+# primary's own 1PN back-reaction is neglected (documented limit, the
+# standard test-particle form used for perihelion-precession work).
+# ---------------------------------------------------------------------------
+
+C_AU_PER_YR = 63241.07708426628  # speed of light, AU / yr
+
+
+@dataclass(frozen=True)
+class PrimaryPhysics:
+    """Optional extra physics for one primary body, keyed by body index.
+
+    j2:     dimensionless quadrupole moment (0 disables the J2 term).
+    radius: equatorial radius in the position units of the integration;
+            required when j2 != 0.
+    pn1:    apply the 1PN correction to bodies orbiting this primary.
+    """
+
+    j2: float = 0.0
+    radius: float = 0.0
+    pn1: bool = False
+
+
+def extended_accelerations(
+    pos: np.ndarray,
+    vel: np.ndarray,
+    masses: np.ndarray,
+    G: float = G_AU_YR_MSUN,
+    softening: float = 0.0,
+    physics: dict[int, PrimaryPhysics] | None = None,
+    c: float = C_AU_PER_YR,
+) -> np.ndarray:
+    """Newtonian accelerations plus J2 and 1PN terms from flagged primaries.
+
+    The J2 term assumes the primary's spin axis is the frame +Z axis (the
+    render side orients bodies with sim_core.orientation; the integration
+    frame is the ecliptic-style frame every bake already uses).
+    """
+    pos = np.asarray(pos, dtype=np.float64)
+    vel = np.asarray(vel, dtype=np.float64)
+    m = np.asarray(masses, dtype=np.float64)
+    acc = nbody_accelerations(pos, m, G=G, softening=softening)
+    if not physics:
+        return acc
+    for p_idx, phys in physics.items():
+        mu = G * float(m[p_idx])
+        rel = pos - pos[p_idx]  # rel[i] = r_i - r_p
+        vrel = vel - vel[p_idx]
+        r2 = np.sum(rel * rel, axis=-1)
+        # The primary's own row has r = 0; use a safe denominator there
+        # and zero its correction row explicitly before adding.
+        r2_safe = np.where(r2 > 0.0, r2, 1.0)
+        r = np.sqrt(r2_safe)
+        if phys.j2 != 0.0:
+            if phys.radius <= 0.0:
+                raise ValueError("PrimaryPhysics.radius must be > 0 when j2 != 0")
+            z2_over_r2 = (rel[:, 2] * rel[:, 2]) / r2_safe
+            fac = -1.5 * phys.j2 * (phys.radius * phys.radius) * mu / (r2_safe * r2_safe * r)
+            # a = fac * r_vec * (1 - 5 z^2/r^2) for x,y; (3 - 5 z^2/r^2) for z
+            coef = np.empty_like(rel)
+            coef[:, 0] = fac * (1.0 - 5.0 * z2_over_r2)
+            coef[:, 1] = fac * (1.0 - 5.0 * z2_over_r2)
+            coef[:, 2] = fac * (3.0 - 5.0 * z2_over_r2)
+            j2_corr = coef * rel
+            j2_corr[p_idx] = 0.0
+            if float(m[p_idx]) > 0.0:
+                j2_corr[p_idx] = -np.sum(m[:, None] * j2_corr, axis=0) / float(m[p_idx])
+            acc = acc + j2_corr
+        if phys.pn1:
+            v2 = np.sum(vrel * vrel, axis=-1)
+            rdotv = np.sum(rel * vrel, axis=-1)
+            coef_pn = mu / (c * c * r2_safe * r)  # mu / (c^2 r^3)
+            pn1_corr = coef_pn[:, None] * (
+                (4.0 * mu / r - v2)[:, None] * rel + 4.0 * rdotv[:, None] * vrel
+            )
+            pn1_corr[p_idx] = 0.0
+            acc = acc + pn1_corr
+    return acc
+
+
+def generalized_energy(
+    pos: np.ndarray,
+    vel: np.ndarray,
+    masses: np.ndarray,
+    G: float = G_AU_YR_MSUN,
+    softening: float = 0.0,
+    physics: dict[int, PrimaryPhysics] | None = None,
+    c: float = C_AU_PER_YR,
+) -> float:
+    """Generalized Hamiltonian energy including J2 and test-particle 1PN terms.
+
+    Includes the Newtonian mechanical energy, the J2 quadrupole potential of
+    flagged primaries, and the harmonic-Schwarzschild test-particle 1PN energy
+    correction sum_{i != p} (m_i / c^2) * (3/8 v_rel^4 + 3 mu/(2 r) v_rel^2 +
+    mu^2 / (2 r^2)) for primaries with pn1=True.
+    """
+    e = nbody_energy(pos, vel, masses, G=G, softening=softening)
+    if not physics:
+        return e
+    pos = np.asarray(pos, dtype=np.float64)
+    vel = np.asarray(vel, dtype=np.float64)
+    m = np.asarray(masses, dtype=np.float64)
+    for p_idx, phys in physics.items():
+        if phys.j2 == 0.0 and not phys.pn1:
+            continue
+        mu = G * float(m[p_idx])
+        rel = pos - pos[p_idx]
+        r2 = np.sum(rel * rel, axis=-1)
+        r2_safe = np.where(r2 > 0.0, r2, 1.0)
+        r = np.sqrt(r2_safe)
+        if phys.j2 != 0.0:
+            p2 = 0.5 * (3.0 * (rel[:, 2] * rel[:, 2]) / r2_safe - 1.0)
+            phi_j2 = mu * phys.j2 * phys.radius * phys.radius * p2 / (r2_safe * r)
+            phi_j2[p_idx] = 0.0
+            e += float(np.sum(m * phi_j2))
+        if phys.pn1:
+            vrel = vel - vel[p_idx]
+            v2 = np.sum(vrel * vrel, axis=-1)
+            e_pn1 = (
+                (3.0 / 8.0) * (v2 * v2)
+                + (1.5 * mu / r) * v2
+                + 0.5 * (mu * mu) / r2_safe
+            ) / (c * c)
+            e_pn1[p_idx] = 0.0
+            e += float(np.sum(m * e_pn1))
+    return e
+
+
+def orbital_elements(
+    rel_pos: np.ndarray, rel_vel: np.ndarray, mu: float
+) -> dict[str, float]:
+    """Keplerian elements of one body relative to a primary (mu = G*M)."""
+    r_vec = np.asarray(rel_pos, dtype=np.float64)
+    v_vec = np.asarray(rel_vel, dtype=np.float64)
+    r = float(np.linalg.norm(r_vec))
+    v2 = float(np.dot(v_vec, v_vec))
+    energy = 0.5 * v2 - mu / r
+    h_vec = np.cross(r_vec, v_vec)
+    e_vec = np.cross(v_vec, h_vec) / mu - r_vec / r
+    e = float(np.linalg.norm(e_vec))
+    a = -mu / (2.0 * energy) if energy != 0.0 else math.inf
+    period = 2.0 * math.pi * math.sqrt(abs(a) ** 3 / mu) if a > 0 else math.inf
+    return {
+        "a": float(a),
+        "e": e,
+        "energy": float(energy),
+        "period": float(period),
+        "r_peri": float(a * (1.0 - e)) if a > 0 else r,
+        "r_ap": float(a * (1.0 + e)) if a > 0 else r,
+        "h": h_vec,
+        "e_vec": e_vec,
+    }
+
+
+def _state_rhs(
+    y: np.ndarray,
+    n_bodies: int,
+    masses: np.ndarray,
+    G: float,
+    softening: float,
+    physics: dict[int, PrimaryPhysics] | None,
+    c: float,
+) -> np.ndarray:
+    pos = y[: 3 * n_bodies].reshape(n_bodies, 3)
+    vel = y[3 * n_bodies :].reshape(n_bodies, 3)
+    acc = extended_accelerations(
+        pos, vel, masses, G=G, softening=softening, physics=physics, c=c
+    )
+    return np.concatenate([vel.ravel(), acc.ravel()])
+
+
+def _pack_result(
+    t_out: np.ndarray,
+    y_out: np.ndarray,
+    n_bodies: int,
+    masses: np.ndarray,
+    G: float,
+    softening: float,
+    physics: dict[int, PrimaryPhysics] | None,
+    extra: dict[str, float],
+    c: float = C_AU_PER_YR,
+) -> dict[str, np.ndarray | float]:
+    pos_out = y_out[:, : 3 * n_bodies].reshape(-1, n_bodies, 3)
+    vel_out = y_out[:, 3 * n_bodies :].reshape(-1, n_bodies, 3)
+    e_out = np.array(
+        [
+            generalized_energy(
+                pos_out[i], vel_out[i], masses, G=G, softening=softening, physics=physics, c=c
+            )
+            for i in range(len(t_out))
+        ]
+    )
+    l_out = np.array(
+        [nbody_angular_momentum(pos_out[i], vel_out[i], masses) for i in range(len(t_out))]
+    )
+    e0 = e_out[0]
+    max_e_drift = float(np.max(np.abs(e_out - e0)) / max(abs(e0), 1e-30))
+    l0_norm = float(np.linalg.norm(l_out[0]))
+    max_l_drift = float(np.max(np.linalg.norm(l_out - l_out[0], axis=-1)) / max(l0_norm, 1e-30))
+    out: dict[str, np.ndarray | float] = {
+        "t": t_out,
+        "pos": pos_out,
+        "vel": vel_out,
+        "energy": e_out,
+        "angular_momentum": l_out,
+        "max_energy_drift": max_e_drift,
+        "max_angmom_drift": max_l_drift,
+    }
+    out.update(extra)
+    return out
+
+
+def dop853_nbody(
+    pos0: np.ndarray,
+    vel0: np.ndarray,
+    masses: np.ndarray,
+    t_out: np.ndarray,
+    G: float = G_AU_YR_MSUN,
+    softening: float = 0.0,
+    physics: dict[int, PrimaryPhysics] | None = None,
+    rtol: float = 1e-12,
+    atol: float = 1e-14,
+    c: float = C_AU_PER_YR,
+) -> dict[str, np.ndarray | float]:
+    """Adaptive DOP853 integration sampled at the requested output times."""
+    from scipy.integrate import solve_ivp
+
+    pos = np.asarray(pos0, dtype=np.float64)
+    vel = np.asarray(vel0, dtype=np.float64)
+    m = np.asarray(masses, dtype=np.float64)
+    n_bodies = pos.shape[0]
+    t_arr = np.asarray(t_out, dtype=np.float64)
+    y0 = np.concatenate([pos.ravel(), vel.ravel()])
+
+    def fun(_t: float, y: np.ndarray) -> np.ndarray:
+        return _state_rhs(y, n_bodies, m, G, softening, physics, c)
+
+    if len(t_arr) <= 1 or float(t_arr[-1]) == float(t_arr[0]):
+        y_out = np.tile(y0, (len(t_arr), 1))
+        extra = {"n_steps": 0.0, "min_step": 0.0, "max_step": 0.0}
+        return _pack_result(t_arr, y_out, n_bodies, m, G, softening, physics, extra, c=c)
+
+    sol = solve_ivp(
+        fun,
+        (float(t_arr[0]), float(t_arr[-1])),
+        y0,
+        method="DOP853",
+        dense_output=True,
+        rtol=rtol,
+        atol=atol,
+    )
+    if not sol.success:
+        raise RuntimeError(f"DOP853 integration failed: {sol.message}")
+    y_out = sol.sol(t_arr).T
+    steps = np.diff(sol.t)
+    extra = {
+        "n_steps": float(len(steps)),
+        "min_step": float(np.min(steps)) if len(steps) else 0.0,
+        "max_step": float(np.max(steps)) if len(steps) else 0.0,
+    }
+    return _pack_result(t_arr, y_out, n_bodies, m, G, softening, physics, extra, c=c)
+
+
+_RADAU_CACHE: dict[str, np.ndarray] = {}
+
+
+def _radau_tableaux() -> tuple[np.ndarray, np.ndarray]:
+    """8-stage Radau IIA nodes on [0, 1] and the collocation A matrix.
+
+    Nodes are the roots of P_8(x) - P_7(x) mapped from [-1, 1] to [0, 1]
+    (the 8th root is exactly 1). A_ij = integral_0^{c_i} l_j(s) ds with
+    l_j the Lagrange basis on the nodes, evaluated via 16-point
+    Gauss-Legendre quadrature (exact to machine precision for degree <= 31,
+    avoiding monomial-basis conditioning loss). Order of the method is
+    2*8 - 1 = 15.
+    """
+    if "A" in _RADAU_CACHE:
+        return _RADAU_CACHE["c"], _RADAU_CACHE["A"]
+    from numpy.polynomial import legendre as leg
+
+    s = 8
+    coef = np.zeros(s + 1)
+    coef[s - 1] = -1.0
+    coef[s] = 1.0
+    roots_c = leg.legroots(coef)
+    if float(np.max(np.abs(np.imag(roots_c)))) > 1e-12:
+        raise RuntimeError("Radau nodes are not real")
+    roots = np.real(roots_c)
+    nodes = np.sort((roots + 1.0) / 2.0)
+    nodes[-1] = 1.0
+    gl_x, gl_w = leg.leggauss(16)
+    A = np.empty((s, s), dtype=np.float64)
+    for i in range(s):
+        pts = 0.5 * nodes[i] * (gl_x + 1.0)
+        w_scaled = 0.5 * nodes[i] * gl_w
+        for j in range(s):
+            others = np.delete(nodes, j)
+            denom = float(np.prod(nodes[j] - others))
+            vals = np.prod(pts[:, None] - others[None, :], axis=1) / denom
+            A[i, j] = float(np.dot(w_scaled, vals))
+    _RADAU_CACHE["c"] = nodes
+    _RADAU_CACHE["A"] = A
+    return nodes, A
+
+
+def _radau_step(
+    rhs,
+    y0: np.ndarray,
+    h: float,
+    nodes: np.ndarray,
+    A: np.ndarray,
+    iter_tol: float = 1e-14,
+    max_iter: int = 100,
+) -> np.ndarray | None:
+    """One Gauss-Radau collocation step; None if the iteration stalls."""
+    s = len(nodes)
+    f0 = rhs(y0)
+    Y = y0[None, :] + (h * nodes)[:, None] * f0[None, :]
+    for _ in range(max_iter):
+        F = np.array([rhs(Y[i]) for i in range(s)])
+        Y_new = y0[None, :] + h * (A @ F)
+        corr = float(np.max(np.abs(Y_new - Y)))
+        Y = Y_new
+        if corr < iter_tol * (1.0 + float(np.max(np.abs(Y_new)))):
+            break
+    else:
+        return None
+    return Y[-1]
+
+
+def ias15_nbody(
+    pos0: np.ndarray,
+    vel0: np.ndarray,
+    masses: np.ndarray,
+    t_out: np.ndarray,
+    G: float = G_AU_YR_MSUN,
+    softening: float = 0.0,
+    physics: dict[int, PrimaryPhysics] | None = None,
+    rtol: float = 1e-12,
+    atol: float = 1e-14,
+    c: float = C_AU_PER_YR,
+    h_init: float | None = None,
+) -> dict[str, np.ndarray | float]:
+    """Order-15 Gauss-Radau (IAS15-family) adaptive integration.
+
+    Error control is by step doubling: each accepted state comes from two
+    half steps, compared against one full step, with the difference scaled
+    by 1 / (2^15 - 1) and a Richardson-extrapolated state carried forward.
+    Step sizes adapt per encounter, shrinking to seconds-scale steps at a
+    sungrazer periastron while taking year-scale steps near apastron.
+    """
+    pos = np.asarray(pos0, dtype=np.float64)
+    vel = np.asarray(vel0, dtype=np.float64)
+    m = np.asarray(masses, dtype=np.float64)
+    n_bodies = pos.shape[0]
+    t_arr = np.asarray(t_out, dtype=np.float64)
+    nodes, A = _radau_tableaux()
+
+    def rhs(y: np.ndarray) -> np.ndarray:
+        return _state_rhs(y, n_bodies, m, G, softening, physics, c)
+
+    y = np.concatenate([pos.ravel(), vel.ravel()])
+    y_rows = [y.copy()]
+    step_sizes: list[float] = []
+    all_step_sizes: list[float] = []
+    t_cur = float(t_arr[0])
+    h = float(h_init) if h_init else max(abs(float(t_arr[-1] - t_arr[0])) / 64.0, 1e-12)
+
+    for target in t_arr[1:]:
+        t_prev = t_cur
+        target = float(target)
+        while t_cur < target - 1e-15:
+            rem = target - t_cur
+            clipped = h > rem + 1e-15
+            h_step = rem if clipped else h
+            is_sliver = clipped and (t_cur > t_prev + 1e-15)
+            y_full = _radau_step(rhs, y, h_step, nodes, A)
+            y_half = None
+            if y_full is not None:
+                y_mid = _radau_step(rhs, y, h_step / 2.0, nodes, A)
+                if y_mid is not None:
+                    y_half = _radau_step(rhs, y_mid, h_step / 2.0, nodes, A)
+            if y_full is None or y_half is None:
+                h = h_step * 0.5
+                if h < 1e-15:
+                    raise RuntimeError("IAS15 step size underflow")
+                continue
+            scale = atol + rtol * np.maximum(np.abs(y), np.abs(y_half))
+            err = float(np.max(np.abs(y_half - y_full) / scale)) / (2.0**15 - 1.0)
+            if err <= 1.0:
+                y = y_half + (y_half - y_full) / (2.0**15 - 1.0)
+                t_cur += h_step
+                all_step_sizes.append(h_step)
+                if not is_sliver:
+                    step_sizes.append(h_step)
+            factor = 0.9 * (1.0 / max(err, 1e-16)) ** (1.0 / 16.0)
+            if err <= 1.0 and clipped:
+                # Preserve the unclipped proposal so frame boundaries do not crush h.
+                h = max(h, h_step * float(min(5.0, max(0.2, factor))))
+            else:
+                h = h_step * float(min(5.0, max(0.2, factor)))
+            if h < 1e-15:
+                raise RuntimeError("IAS15 step size underflow")
+        y_rows.append(y.copy())
+
+    steps = np.array(
+        step_sizes if step_sizes else (all_step_sizes if all_step_sizes else [0.0])
+    )
+    extra = {
+        "n_steps": float(len(all_step_sizes)),
+        "min_step": float(np.min(steps)),
+        "max_step": float(np.max(steps)),
+        "step_sizes": steps,
+    }
+    return _pack_result(
+        t_arr, np.array(y_rows), n_bodies, m, G, softening, physics, extra, c=c
+    )
+
+
+def integrate_adaptive_at_times(
+    pos0: np.ndarray,
+    vel0: np.ndarray,
+    masses: np.ndarray,
+    t_yr: np.ndarray,
+    method: str = "ias15",
+    G: float = G_AU_YR_MSUN,
+    softening: float = 0.0,
+    physics: dict[int, PrimaryPhysics] | None = None,
+    rtol: float = 1e-12,
+    atol: float = 1e-14,
+    c: float = C_AU_PER_YR,
+) -> dict[str, np.ndarray | float]:
+    """Adaptive counterpart of integrate_nbody_at_times (method ias15/dop853)."""
+    if method == "ias15":
+        return ias15_nbody(
+            pos0, vel0, masses, t_yr, G=G, softening=softening,
+            physics=physics, rtol=rtol, atol=atol, c=c,
+        )
+    if method == "dop853":
+        return dop853_nbody(
+            pos0, vel0, masses, t_yr, G=G, softening=softening,
+            physics=physics, rtol=rtol, atol=atol, c=c,
+        )
+    raise ValueError(f"Unknown adaptive method '{method}'")

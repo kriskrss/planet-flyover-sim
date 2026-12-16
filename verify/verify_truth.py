@@ -116,11 +116,24 @@ def verify_truth(
                 errors.append(f"Frame count mismatch vs spec: {len(t_yr)} != {spec_frames}")
 
         diffs = np.diff(t_yr)
-        if "rate_yr_per_sec" in data.files and np.all(data["rate_yr_per_sec"] > 0.0):
-            if np.any(diffs <= 0.0):
-                errors.append("t_yr is not strictly increasing despite positive clock rates")
-        elif np.any(diffs < 0.0):
-            errors.append("t_yr decreases across frames")
+        tl_kind = summary.get("timeline_kind", "integrated_clock")
+        if tl_kind not in ("parameter_sweep", "static_comparison"):
+            if "rate_yr_per_sec" in data.files and np.all(data["rate_yr_per_sec"] > 0.0):
+                if np.any(diffs <= 0.0):
+                    errors.append("t_yr is not strictly increasing despite positive clock rates")
+            elif np.any(diffs < 0.0):
+                errors.append("t_yr decreases across frames")
+
+        pkg_path = t_dir / "scene_package.json"
+        if pkg_path.exists():
+            try:
+                pkg = json.loads(pkg_path.read_text(encoding="utf-8"))
+                for actor in pkg.get("actors", []):
+                    pk = actor.get("pos_key")
+                    if pk and pk not in data.files:
+                        errors.append(f"scene_package actor '{actor.get('id')}' missing pos_key '{pk}' in truth_frames.npz")
+            except Exception as exc:
+                errors.append(f"Invalid scene_package.json: {exc}")
 
         if "energy_drift_max" in data.files:
             e_drift = float(data["energy_drift_max"])
@@ -155,8 +168,158 @@ def verify_truth(
             if not depths["Sun"] < float(layout.get("bh_throat_depth", 14.0)):
                 errors.append("Well-depth order broken: Sun well not shallower than the black hole throat")
             metrics["well_depths"] = {k: round(v, 3) for k, v in depths.items()}
+            ladder_wells = layout.get("ladder_wells")
+            if ladder_wells and "seated_names" in data.files and "seated_xyz" in data.files:
+                # Ladder films (the-well-ladder): when the rungs carry
+                # a truth block, depths and radii must match the
+                # played-scale mapping recomputed here from the
+                # declared true masses and radii; every body must seat
+                # on the full sheet built from the declared wells,
+                # with the same z-only seat formula and 0.02 tolerance
+                # as the sheet film's spot check below. The spot check
+                # itself assumes orbiting planets and the formula eps
+                # values, so it does not apply to a declared ladder.
+                order_l = layout.get("ladder_order", list(ladder_wells))
+                ldepths = {
+                    n: gs.well_depth(
+                        float(ladder_wells[n]["W"]), float(ladder_wells[n]["eps"])
+                    )
+                    for n in order_l
+                }
+                ladder_truth = layout.get("ladder_truth") or {}
+                if ladder_truth:
+                    # Played-scale ladder (Dec 3, 2026): every depth
+                    # must equal the log map on surface potential
+                    # (gs.ladder_display_depth) recomputed here from
+                    # the rung's declared true mass and radius, with
+                    # the reference escape velocity derived from the
+                    # same declared inputs (gs.ladder_reference_v_esc);
+                    # escape velocity is c for a black hole, so every
+                    # black hole depth must land on the cap and all
+                    # four must be equal. Every body radius must equal
+                    # the power map on the true radius
+                    # (gs.ladder_display_radius), every black hole's
+                    # funnel width and mouth must equal the derivation
+                    # from its display radius, and every black hole's
+                    # declared radius must match its Schwarzschild
+                    # radius within the published rounding. This
+                    # replaces the rising-order check for mapped
+                    # ladders: under the mapping the depths follow
+                    # escape velocity, not rung order (Betelgeuse is
+                    # shallower than the Sun), so the mapping itself is
+                    # the truth being verified.
+                    v_ref = gs.ladder_reference_v_esc(
+                        [
+                            {
+                                "name": n,
+                                "mass_msun": ladder_truth[n]["mass_msun"],
+                                "radius_km": ladder_truth[n]["radius_km"],
+                                "kind": ladder_truth[n]["kind"],
+                            }
+                            for n in order_l
+                        ]
+                    )
+                    scale_rec = layout.get("ladder_scale") or {}
+                    if scale_rec:
+                        rec_v = float(scale_rec.get("v_ref_km_s", v_ref))
+                        if abs(rec_v - v_ref) > 1e-9 * v_ref:
+                            errors.append(
+                                f"Ladder scale v_ref drift: baked {rec_v:.6g} "
+                                f"vs recomputed {v_ref:.6g} km/s"
+                            )
+                    radii_map = layout.get("sphere_radii", {})
+                    bh_depths: list[float] = []
+                    for n in order_l:
+                        t = ladder_truth[n]
+                        if t["kind"] == "black_hole":
+                            bh_depths.append(ldepths[n])
+                            rs = gs.schwarzschild_radius_km(float(t["mass_msun"]))
+                            if abs(float(t["radius_km"]) - rs) > 0.02 * rs:
+                                errors.append(
+                                    f"Ladder horizon radius off for {n}: declared "
+                                    f"{float(t['radius_km']):.6g} km vs Schwarzschild "
+                                    f"{rs:.6g} km (2% published-rounding tolerance)"
+                                )
+                            v = gs.C_KM_S
+                        else:
+                            v = gs.escape_velocity_km_s(
+                                float(t["mass_msun"]), float(t["radius_km"])
+                            )
+                        expect_d = gs.ladder_display_depth(v, v_ref)
+                        got_d = ldepths[n]
+                        if abs(got_d - expect_d) > max(1e-12, 1e-6 * expect_d):
+                            errors.append(
+                                f"Ladder played-scale depth off for {n}: baked "
+                                f"{got_d:.6g} vs log-map depth {expect_d:.6g}"
+                            )
+                        expect_r = gs.ladder_display_radius(float(t["radius_km"]))
+                        got_r = float(radii_map.get(n, -1.0))
+                        if abs(got_r - expect_r) > 1e-9 * max(1.0, expect_r):
+                            errors.append(
+                                f"Ladder played-scale radius off for {n}: baked "
+                                f"{got_r:.6g} vs power-map radius {expect_r:.6g}"
+                            )
+                        if t["kind"] == "black_hole":
+                            expect_eps = gs.ladder_black_hole_eps(expect_r)
+                            got_eps = float(ladder_wells[n]["eps"])
+                            if abs(got_eps - expect_eps) > 1e-9 * max(1.0, expect_eps):
+                                errors.append(
+                                    f"Ladder black hole eps off for {n}: baked "
+                                    f"{got_eps:.6g} vs derived {expect_eps:.6g}"
+                                )
+                            expect_rc = gs.ladder_black_hole_r_cut(expect_r)
+                            got_rc = float(ladder_wells[n]["r_cut"])
+                            if abs(got_rc - expect_rc) > 1e-9 * max(1.0, expect_rc):
+                                errors.append(
+                                    f"Ladder black hole r_cut off for {n}: baked "
+                                    f"{got_rc:.6g} vs derived {expect_rc:.6g}"
+                                )
+                    if bh_depths and max(bh_depths) - min(bh_depths) > 1e-9:
+                        errors.append(
+                            "Ladder black hole depths are not all equal: "
+                            f"{[round(d, 6) for d in bh_depths]}"
+                        )
+                    metrics["ladder_depths"] = {
+                        k: float(f"{v:.6g}") for k, v in ldepths.items()
+                    }
+                    metrics["ladder_v_ref_km_s"] = float(f"{v_ref:.6g}")
+                else:
+                    for a, b in zip(order_l, order_l[1:]):
+                        if not ldepths[a] < ldepths[b]:
+                            errors.append(
+                                f"Ladder depth order broken: {a} ({ldepths[a]:.3f}) !< {b} ({ldepths[b]:.3f})"
+                            )
+                    metrics["ladder_depths"] = {k: round(v, 3) for k, v in ldepths.items()}
+                names_l = [str(n) for n in data["seated_names"]]
+                seated_l = data["seated_xyz"]
+                radii_l = np.array(
+                    [float(layout.get("sphere_radii", {}).get(n, 0.06)) for n in names_l]
+                )
+                wells_l = [
+                    {
+                        "x": float(ladder_wells[n]["x"]),
+                        "y": float(ladder_wells[n]["y"]),
+                        "W": float(ladder_wells[n]["W"]),
+                        "eps": float(ladder_wells[n]["eps"]),
+                        "r_cut": float(ladder_wells[n]["r_cut"]),
+                    }
+                    for n in names_l
+                ]
+                xy_l = np.array([[w["x"], w["y"]] for w in wells_l], dtype=np.float64)
+                expect_l = gs.seat_spheres_on_sheet(
+                    xy_l, radii_l, wells_l, eta=[gs.seat_eta(n) for n in names_l]
+                )
+                for f in (0, len(t_yr) // 2, len(t_yr) - 1):
+                    gap = np.abs(seated_l[f] - expect_l)
+                    if float(gap.max()) > 0.02:
+                        bad = names_l[
+                            int(np.unravel_index(int(np.argmax(gap)), gap.shape)[0])
+                        ]
+                        errors.append(
+                            f"Ladder seating gap off at frame {f} for {bad}: {float(gap.max()):.4f}"
+                        )
             # Seating spot check for the Sun and Jupiter.
-            if "seated_names" in data.files and "seated_xyz" in data.files:
+            elif "seated_names" in data.files and "seated_xyz" in data.files:
                 names = [str(n) for n in data["seated_names"]]
                 seated = data["seated_xyz"]
                 radii = np.array([gs.SPHERE_RADII.get(n, 0.06) for n in names])
@@ -307,3 +470,115 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+# ---------------------------------------------------------------------------
+# Phase 3 A2 Gate B1 additions: generalized-energy and convergence checks
+# for the adaptive integrators. These are library-level checks the bake
+# and the test suite call directly; the file-level verify_truth above is
+# unchanged.
+# ---------------------------------------------------------------------------
+
+
+def verify_generalized_energy(
+    pos_series: np.ndarray,
+    vel_series: np.ndarray,
+    masses: np.ndarray,
+    physics: dict | None = None,
+    max_drift: float = 1e-6,
+    G: float | None = None,
+    softening: float = 0.0,
+    c: float | None = None,
+) -> GateB1Result:
+    """Check conservation of the generalized (Newtonian + J2 + 1PN) energy.
+
+    pos_series / vel_series have shape (T, N, 3). When pn1 is enabled on a
+    primary, generalized_energy includes the test-particle 1PN Hamiltonian
+    term, so drift is bounded down to the O(v^6 / c^4) 2PN floor.
+    """
+    from sim_core.constants import G_AU_YR_MSUN
+    from sim_core.integrators import C_AU_PER_YR, generalized_energy
+
+    g_val = G_AU_YR_MSUN if G is None else float(G)
+    c_val = C_AU_PER_YR if c is None else float(c)
+    pos_series = np.asarray(pos_series, dtype=np.float64)
+    vel_series = np.asarray(vel_series, dtype=np.float64)
+    masses = np.asarray(masses, dtype=np.float64)
+    energies = np.array(
+        [
+            generalized_energy(
+                pos_series[i],
+                vel_series[i],
+                masses,
+                G=g_val,
+                softening=softening,
+                physics=physics,
+                c=c_val,
+            )
+            for i in range(len(pos_series))
+        ]
+    )
+    e0 = float(energies[0])
+    drift = float(np.max(np.abs(energies - e0)) / max(abs(e0), 1e-30))
+    errors: list[str] = []
+    if not np.all(np.isfinite(energies)):
+        errors.append("Non-finite generalized energy in series")
+    if drift > max_drift:
+        errors.append(
+            f"Generalized energy drift {drift:.3e} exceeds bound {max_drift:.3e}"
+        )
+    return GateB1Result(
+        passed=not errors,
+        errors=errors,
+        metrics={"generalized_energy_drift": drift, "energy0": e0},
+    )
+
+
+def verify_adaptive_convergence(
+    pos0: np.ndarray,
+    vel0: np.ndarray,
+    masses: np.ndarray,
+    t_out: np.ndarray,
+    physics: dict | None = None,
+    rtol: float = 1e-11,
+    max_final_sep: float = 1e-6,
+    G: float | None = None,
+    softening: float = 0.0,
+    c: float | None = None,
+) -> GateB1Result:
+    """Integrate at rtol and at rtol/100; the end states must agree.
+
+    This is the adaptive-step convergence leg of Gate B1: a stepper that
+    claims a tolerance must land within max_final_sep (position units)
+    of the same integration run one hundred times tighter.
+    """
+    from sim_core.constants import G_AU_YR_MSUN
+    from sim_core.integrators import C_AU_PER_YR, ias15_nbody
+
+    g_val = G_AU_YR_MSUN if G is None else float(G)
+    c_val = C_AU_PER_YR if c is None else float(c)
+    coarse = ias15_nbody(
+        pos0, vel0, masses, t_out,
+        G=g_val, softening=softening, physics=physics,
+        rtol=rtol, atol=rtol * 1e-2, c=c_val,
+    )
+    fine = ias15_nbody(
+        pos0, vel0, masses, t_out,
+        G=g_val, softening=softening, physics=physics,
+        rtol=rtol / 100.0, atol=rtol * 1e-4, c=c_val,
+    )
+    sep = float(np.max(np.linalg.norm(coarse["pos"][-1] - fine["pos"][-1], axis=-1)))
+    errors: list[str] = []
+    if sep > max_final_sep:
+        errors.append(
+            f"Adaptive convergence: final separation {sep:.3e} exceeds {max_final_sep:.3e}"
+        )
+    return GateB1Result(
+        passed=not errors,
+        errors=errors,
+        metrics={
+            "adaptive_final_separation": sep,
+            "coarse_steps": float(coarse["n_steps"]),
+            "fine_steps": float(fine["n_steps"]),
+        },
+    )

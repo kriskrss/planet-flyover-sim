@@ -1,0 +1,2367 @@
+# Cassini's Grand Finale: 22 Orbits Between the Rings and the Planet
+# F2-27, Planet Flyover week slate. Format 2 schematic sim.
+#
+# Schematic, not a SPICE replay: no SPICE kernels were used.
+# The ellipse is drawn from the published Grand Finale geometry:
+# 22 orbits, each about 6.5 days, first ring-plane crossing
+# 26 Apr 2017, last dive 9 Sept 2017, atmospheric entry
+# 15 Sept 2017 (NASA Grand Finale orbit guide and overview).
+# NASA's overview calls the gap about 2,000 km wide; its orbit
+# guide says 2,400 km. The film prints both figures.
+# Altitude above the clouds varied about 1,600 to 4,000 km.
+#
+# Display mapping (declared): Saturn is the large centre body.
+# Four dotted rings stand for the ring system, inner ring at
+# display radius 0.85. Cassini is the bright marker on an
+# ellipse with periapsis inside the inner ring; it makes
+# exactly 22 loops in 30 s, one per Grand Finale orbit.
+# Twenty-two small gold ticks on a circle inside the rings
+# count the dives. Radii, ellipse shape and marker sizes are
+# compressed and enlarged for legibility, not to scale.
+schema_version: 2
+slug: cassini-grand-finale
+template: composable
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "How many times did Cassini dive"
+    - "where no spacecraft had been?"
+  color: "#FFD166"
+
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+    - { t_sec: 0.0, rate_yr_per_sec: 0.7333333, label: "22 GRAND FINALE ORBITS" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.7333333, label: "22 GRAND FINALE ORBITS" }
+
+actors:
+  - id: ring-0
+    kind: kepler_bodies
+    bodies:
+      - name: ring 0 dot 0
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 0.0000
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 1
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 5.6250
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 2
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 11.2500
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 3
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 16.8750
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 4
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 22.5000
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 5
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 28.1250
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 6
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 33.7500
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 7
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 39.3750
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 8
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 45.0000
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 9
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 50.6250
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 10
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 56.2500
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 11
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 61.8750
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 12
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 67.5000
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 13
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 73.1250
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 14
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 78.7500
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 15
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 84.3750
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 16
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 90.0000
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 17
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 95.6250
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 18
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 101.2500
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 19
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 106.8750
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 20
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 112.5000
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 21
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 118.1250
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 22
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 123.7500
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 23
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 129.3750
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 24
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 135.0000
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 25
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 140.6250
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 26
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 146.2500
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 27
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 151.8750
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 28
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 157.5000
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 29
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 163.1250
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 30
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 168.7500
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 31
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 174.3750
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 32
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 180.0000
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 33
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 185.6250
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 34
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 191.2500
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 35
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 196.8750
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 36
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 202.5000
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 37
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 208.1250
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 38
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 213.7500
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 39
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 219.3750
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 40
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 225.0000
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 41
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 230.6250
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 42
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 236.2500
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 43
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 241.8750
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 44
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 247.5000
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 45
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 253.1250
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 46
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 258.7500
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 47
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 264.3750
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 48
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 270.0000
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 49
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 275.6250
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 50
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 281.2500
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 51
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 286.8750
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 52
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 292.5000
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 53
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 298.1250
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 54
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 303.7500
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 55
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 309.3750
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 56
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 315.0000
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 57
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 320.6250
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 58
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 326.2500
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 59
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 331.8750
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 60
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 337.5000
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 61
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 343.1250
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 62
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 348.7500
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+      - name: ring 0 dot 63
+        semi_major_au: 0.850000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 354.3750
+        radius_units: 0.028
+        color_hex: "#C9B18C"
+    trails: false
+    trail_px: 2.0
+  - id: ring-1
+    kind: kepler_bodies
+    bodies:
+      - name: ring 1 dot 0
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 0.0000
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 1
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 5.6250
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 2
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 11.2500
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 3
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 16.8750
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 4
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 22.5000
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 5
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 28.1250
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 6
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 33.7500
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 7
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 39.3750
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 8
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 45.0000
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 9
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 50.6250
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 10
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 56.2500
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 11
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 61.8750
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 12
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 67.5000
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 13
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 73.1250
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 14
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 78.7500
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 15
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 84.3750
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 16
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 90.0000
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 17
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 95.6250
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 18
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 101.2500
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 19
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 106.8750
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 20
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 112.5000
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 21
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 118.1250
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 22
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 123.7500
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 23
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 129.3750
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 24
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 135.0000
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 25
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 140.6250
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 26
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 146.2500
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 27
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 151.8750
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 28
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 157.5000
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 29
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 163.1250
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 30
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 168.7500
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 31
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 174.3750
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 32
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 180.0000
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 33
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 185.6250
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 34
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 191.2500
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 35
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 196.8750
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 36
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 202.5000
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 37
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 208.1250
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 38
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 213.7500
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 39
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 219.3750
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 40
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 225.0000
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 41
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 230.6250
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 42
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 236.2500
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 43
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 241.8750
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 44
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 247.5000
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 45
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 253.1250
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 46
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 258.7500
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 47
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 264.3750
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 48
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 270.0000
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 49
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 275.6250
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 50
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 281.2500
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 51
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 286.8750
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 52
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 292.5000
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 53
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 298.1250
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 54
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 303.7500
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 55
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 309.3750
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 56
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 315.0000
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 57
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 320.6250
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 58
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 326.2500
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 59
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 331.8750
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 60
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 337.5000
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 61
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 343.1250
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 62
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 348.7500
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+      - name: ring 1 dot 63
+        semi_major_au: 1.050000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 354.3750
+        radius_units: 0.028
+        color_hex: "#E8D9B0"
+    trails: false
+    trail_px: 2.0
+  - id: ring-2
+    kind: kepler_bodies
+    bodies:
+      - name: ring 2 dot 0
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 0.0000
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 1
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 5.6250
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 2
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 11.2500
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 3
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 16.8750
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 4
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 22.5000
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 5
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 28.1250
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 6
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 33.7500
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 7
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 39.3750
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 8
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 45.0000
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 9
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 50.6250
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 10
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 56.2500
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 11
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 61.8750
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 12
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 67.5000
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 13
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 73.1250
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 14
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 78.7500
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 15
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 84.3750
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 16
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 90.0000
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 17
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 95.6250
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 18
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 101.2500
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 19
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 106.8750
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 20
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 112.5000
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 21
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 118.1250
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 22
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 123.7500
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 23
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 129.3750
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 24
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 135.0000
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 25
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 140.6250
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 26
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 146.2500
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 27
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 151.8750
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 28
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 157.5000
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 29
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 163.1250
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 30
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 168.7500
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 31
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 174.3750
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 32
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 180.0000
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 33
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 185.6250
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 34
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 191.2500
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 35
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 196.8750
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 36
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 202.5000
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 37
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 208.1250
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 38
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 213.7500
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 39
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 219.3750
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 40
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 225.0000
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 41
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 230.6250
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 42
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 236.2500
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 43
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 241.8750
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 44
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 247.5000
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 45
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 253.1250
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 46
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 258.7500
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 47
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 264.3750
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 48
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 270.0000
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 49
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 275.6250
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 50
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 281.2500
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 51
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 286.8750
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 52
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 292.5000
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 53
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 298.1250
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 54
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 303.7500
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 55
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 309.3750
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 56
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 315.0000
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 57
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 320.6250
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 58
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 326.2500
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 59
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 331.8750
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 60
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 337.5000
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 61
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 343.1250
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 62
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 348.7500
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+      - name: ring 2 dot 63
+        semi_major_au: 1.250000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 354.3750
+        radius_units: 0.028
+        color_hex: "#F2E6C4"
+    trails: false
+    trail_px: 2.0
+  - id: ring-3
+    kind: kepler_bodies
+    bodies:
+      - name: ring 3 dot 0
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 0.0000
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 1
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 5.6250
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 2
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 11.2500
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 3
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 16.8750
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 4
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 22.5000
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 5
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 28.1250
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 6
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 33.7500
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 7
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 39.3750
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 8
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 45.0000
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 9
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 50.6250
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 10
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 56.2500
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 11
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 61.8750
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 12
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 67.5000
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 13
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 73.1250
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 14
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 78.7500
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 15
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 84.3750
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 16
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 90.0000
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 17
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 95.6250
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 18
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 101.2500
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 19
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 106.8750
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 20
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 112.5000
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 21
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 118.1250
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 22
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 123.7500
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 23
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 129.3750
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 24
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 135.0000
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 25
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 140.6250
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 26
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 146.2500
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 27
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 151.8750
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 28
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 157.5000
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 29
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 163.1250
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 30
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 168.7500
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 31
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 174.3750
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 32
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 180.0000
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 33
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 185.6250
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 34
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 191.2500
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 35
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 196.8750
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 36
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 202.5000
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 37
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 208.1250
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 38
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 213.7500
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 39
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 219.3750
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 40
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 225.0000
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 41
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 230.6250
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 42
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 236.2500
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 43
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 241.8750
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 44
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 247.5000
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 45
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 253.1250
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 46
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 258.7500
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 47
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 264.3750
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 48
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 270.0000
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 49
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 275.6250
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 50
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 281.2500
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 51
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 286.8750
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 52
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 292.5000
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 53
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 298.1250
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 54
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 303.7500
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 55
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 309.3750
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 56
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 315.0000
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 57
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 320.6250
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 58
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 326.2500
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 59
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 331.8750
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 60
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 337.5000
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 61
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 343.1250
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 62
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 348.7500
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+      - name: ring 3 dot 63
+        semi_major_au: 1.450000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 354.3750
+        radius_units: 0.028
+        color_hex: "#D9C69A"
+    trails: false
+    trail_px: 2.0
+  - id: dive-ticks
+    kind: kepler_bodies
+    bodies:
+      - name: dive tick 1
+        semi_major_au: 0.680000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 90.0000
+        radius_units: 0.045
+        color_hex: "#FFD166"
+      - name: dive tick 2
+        semi_major_au: 0.680000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 106.3636
+        radius_units: 0.045
+        color_hex: "#FFD166"
+      - name: dive tick 3
+        semi_major_au: 0.680000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 122.7273
+        radius_units: 0.045
+        color_hex: "#FFD166"
+      - name: dive tick 4
+        semi_major_au: 0.680000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 139.0909
+        radius_units: 0.045
+        color_hex: "#FFD166"
+      - name: dive tick 5
+        semi_major_au: 0.680000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 155.4545
+        radius_units: 0.045
+        color_hex: "#FFD166"
+      - name: dive tick 6
+        semi_major_au: 0.680000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 171.8182
+        radius_units: 0.045
+        color_hex: "#FFD166"
+      - name: dive tick 7
+        semi_major_au: 0.680000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 188.1818
+        radius_units: 0.045
+        color_hex: "#FFD166"
+      - name: dive tick 8
+        semi_major_au: 0.680000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 204.5455
+        radius_units: 0.045
+        color_hex: "#FFD166"
+      - name: dive tick 9
+        semi_major_au: 0.680000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 220.9091
+        radius_units: 0.045
+        color_hex: "#FFD166"
+      - name: dive tick 10
+        semi_major_au: 0.680000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 237.2727
+        radius_units: 0.045
+        color_hex: "#FFD166"
+      - name: dive tick 11
+        semi_major_au: 0.680000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 253.6364
+        radius_units: 0.045
+        color_hex: "#FFD166"
+      - name: dive tick 12
+        semi_major_au: 0.680000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 270.0000
+        radius_units: 0.045
+        color_hex: "#FFD166"
+      - name: dive tick 13
+        semi_major_au: 0.680000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 286.3636
+        radius_units: 0.045
+        color_hex: "#FFD166"
+      - name: dive tick 14
+        semi_major_au: 0.680000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 302.7273
+        radius_units: 0.045
+        color_hex: "#FFD166"
+      - name: dive tick 15
+        semi_major_au: 0.680000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 319.0909
+        radius_units: 0.045
+        color_hex: "#FFD166"
+      - name: dive tick 16
+        semi_major_au: 0.680000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 335.4545
+        radius_units: 0.045
+        color_hex: "#FFD166"
+      - name: dive tick 17
+        semi_major_au: 0.680000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 351.8182
+        radius_units: 0.045
+        color_hex: "#FFD166"
+      - name: dive tick 18
+        semi_major_au: 0.680000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 368.1818
+        radius_units: 0.045
+        color_hex: "#FFD166"
+      - name: dive tick 19
+        semi_major_au: 0.680000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 384.5455
+        radius_units: 0.045
+        color_hex: "#FFD166"
+      - name: dive tick 20
+        semi_major_au: 0.680000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 400.9091
+        radius_units: 0.045
+        color_hex: "#FFD166"
+      - name: dive tick 21
+        semi_major_au: 0.680000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 417.2727
+        radius_units: 0.045
+        color_hex: "#FFD166"
+      - name: dive tick 22
+        semi_major_au: 0.680000
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 433.6364
+        radius_units: 0.045
+        color_hex: "#FFD166"
+    trails: false
+    trail_px: 2.0
+  - id: cassini
+    kind: kepler_bodies
+    bodies:
+      - name: Cassini
+        semi_major_au: 1.050000
+        eccentricity: 0.38
+        period_yr: 1.0
+        orbit_ring: false
+        m0_deg: 180.0000
+        radius_units: 0.11
+        color_hex: "#7FC8F8"
+      - name: Saturn centre
+        semi_major_au: 0.000100
+        eccentricity: 0.0
+        period_yr: 1000000.0
+        orbit_ring: false
+        m0_deg: 90.0000
+        radius_units: 0.52
+        color_hex: "#E3C078"
+    trails: true
+    trail_px: 3.2
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 2.0
+
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0, dist: 17.5, elev_deg: 72.0, azim_deg: -90.0, target: origin, screen_uv: [0.5, 0.52] }
+    - { t_sec: 15.0, dist: 16.75, elev_deg: 72.0, azim_deg: -90.0, target: origin, screen_uv: [0.5, 0.52] }
+    - { t_sec: 30.0, dist: 16.0, elev_deg: 72.0, azim_deg: -90.0, target: origin, screen_uv: [0.5, 0.52] }
+
+hud:
+  mode: "none"
+  cards:
+    - id: dives
+      preset: table
+      anchor: top_center
+      header: "22 DIVES WHERE NO ONE HAD BEEN"
+      rows:
+        - { label: "Grand Finale orbits", value: "22" }
+        - { label: "First dive", value: "26 April 2017" }
+      notes: ["Each orbit took about 6.5 days.", "Count the 22 gold ticks inside the rings."]
+      t_start_sec: 0.0
+      t_end_sec: 10.0
+    - id: gap
+      preset: table
+      anchor: top_center
+      header: "BETWEEN THE CLOUDS AND THE RINGS"
+      rows:
+        - { label: "Gap width", value: "about 2,000 km" }
+        - { label: "Height above clouds", value: "1,600 to 4,000 km" }
+      notes: ["NASA's orbit guide says 2,400 km.", "Last dive: 9 September 2017."]
+      t_start_sec: 10.0
+      t_end_sec: 20.0
+    - id: plunge
+      preset: table
+      anchor: top_center
+      header: "THEN IT BURNED UP ON PURPOSE"
+      rows:
+        - { label: "Atmospheric entry", value: "15 September 2017" }
+        - { label: "Targeted moon flybys", value: "162 in all" }
+      notes: ["127 Titan, 23 Enceladus, 12 others.", "Its last signal took 83 minutes to reach Earth."]
+      t_start_sec: 20.0
+      t_end_sec: 30.0
+
+look:
+  surface_style: schematic_matte
+
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 72
+  pulse_tick: true
+

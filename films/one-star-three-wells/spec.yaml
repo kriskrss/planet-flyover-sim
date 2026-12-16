@@ -1,0 +1,178 @@
+# One Star, Three Wells: Our Sun's Real Ending - one Sun stepping
+# through its three evolutionary stages on one wireframe sheet.
+# Today's Sun (1.00 solar mass, 695,700 km, depth 8.05) swells to
+# the red-giant peak (0.67 solar masses, 256 solar radii, depth
+# 3.75) and collapses to the Earth-sized white dwarf remnant (0.54
+# solar masses, about 9,000 km, depth 10.75), while Jupiter's cyan
+# orbital ring rides the outer funnel and widens 1.85-fold. Well
+# depth follows escape speed under the well ladder scale (the log
+# map on surface potential in sim_core/rogue_well_math.py): the Sun
+# escapes at 618 km/s today, the giant at 32 km/s, the remnant at
+# near 4,000 km/s, so the final well runs deeper than today's even
+# though the star has lost 46 percent of its mass. The three stages
+# are one body morphing, not three bodies: the funnel shallows then
+# plunges, the disc grows then shrinks, and the ring widens, all
+# interpolated between the stage holds. The body rests with its
+# lower pole at its funnel's lowest point at every frame, so it
+# sits once at the bottom of its well and never floats midway.
+# The white dwarf is drawn Earth-sized on screen (0.90 units):
+# bright, white-hot and clearly labelled, its narrow shaft
+# readable at the plunge.
+slug: one-star-three-wells
+template: well_comparison
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "If the dying Sun loses nearly half its mass,"
+    - "how does its final well end up deeper?"
+  color: "#FFD27A"
+
+# No simulated time passes: the film stages the Sun's evolution,
+# it does not integrate it. The readout states that plainly.
+epoch:
+  start_yr: 0.0
+  clock_schedule:
+    - { t_sec: 0.0,  rate_yr_per_sec: 0.0001, label: "NO TIME PASSES" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.0001, label: "NO TIME PASSES" }
+
+subjects:
+  sun_galactic:
+    r0_kpc: 8.2
+    v_circ_kms: 230.0
+    z_amp_pc: 68.0
+    z_period_myr: 64.0
+  tracked_stars: []
+  planets: []
+  background_stars_mag_limit: 6.5
+  well_comparison:
+    bodies:
+      - name: "THE SUN"
+        radius_km: 695700.0
+        mass_kg: 1.98847e30
+        x_units: 0.0
+        body_hex: "#FFC85C"
+        drawn_radius_units: 1.2
+        emissive_strength: 2.0
+        reference: true
+    stages:
+      - name: "Sun today"
+        radius_km: 695700.0
+        mass_kg: 1.98847e30
+        body_hex: "#FFC85C"
+        emissive_strength: 2.0
+        drawn_radius_units: 1.2
+        hold_start_sec: 0.0
+        hold_end_sec: 8.0
+        ring_radius_units: 5.0
+        clock_text: "SUN TODAY"
+        card_title: "TODAY'S SUN"
+        card_notes:
+          - "One solar mass, 695,700 km wide."
+          - "Escape speed 618 km/s, well 8.05 units deep."
+      - name: "Red giant peak"
+        radius_km: 178099200.0
+        mass_kg: 1.3322749e30
+        body_hex: "#FF5A2A"
+        emissive_strength: 2.0
+        drawn_radius_units: 4.5
+        hold_start_sec: 12.0
+        hold_end_sec: 18.0
+        ring_radius_units: 7.47
+        clock_text: "RED GIANT PEAK"
+        card_title: "THE RED GIANT PEAK"
+        card_notes:
+          - "0.67 solar masses spread over 256 solar radii."
+          - "Escape speed falls to 32 km/s, well shallows to 3.75."
+      - name: "White dwarf"
+        radius_km: 9000.0
+        mass_kg: 1.0737738e30
+        body_hex: "#FFFFFF"
+        emissive_strength: 3.0
+        drawn_radius_units: 0.9
+        hold_start_sec: 22.0
+        hold_end_sec: 30.0
+        ring_radius_units: 9.26
+        clock_text: "WHITE DWARF"
+        card_title: "THE WHITE DWARF"
+        card_notes:
+          - "0.54 solar masses in a ball barely wider than Earth."
+          - "Escape speed near 4,000 km/s, well 10.75 units deep."
+    orbit_ring_name: "Jupiter's orbit"
+    orbit_ring_color: "#35D0FF"
+    well_measure: "ladder_depth"
+    display_units_per_km: 0.000141263
+    funnel_eps_factor: 1.5
+    funnel_rim_units: 10.0
+    slope_line_start_sec: 3.0
+    slope_line_end_sec: 7.0
+    slope_half_len_units: 2.5
+    values_source: "Schroder and Connon Smith 2008, MNRAS 386, 155 (red-giant mass loss); Kalirai et al. 2008, ApJ 676, 594 (white dwarf mass); NASA Planetary Fact Sheet (Sun)"
+    card_title: "TODAY'S SUN"
+    card_mid_rows: ["radius", "escape_speed", "well_depth", "slope"]
+    card_notes:
+      - "One solar mass, 695,700 km wide."
+      - "Escape speed 618 km/s, well 8.05 units deep."
+    end_title: "ONE STAR, THREE WELLS"
+    end_rows: ["escape_speed", "well_depth"]
+    end_notes:
+      - "The well follows escape speed, not mass."
+      - "Jupiter's orbit settles 1.85 times wider."
+    # Docked labels carry the stage name only: the numbers live
+    # in the table cards, and a wide value label would be pushed
+    # up into the end card during the plunge to the white dwarf.
+    label_values: false
+    drawn_radius_note: "The Sun's discs are drawn at 1.20 units today, 4.50 units as a red giant and 0.90 units as a white dwarf: at true relative size the red giant would be 256 Sun widths wide and no single sheet could hold all three stages. The white dwarf's disc is drawn Earth-sized on screen (0.90 units); its true radius is 9,000 km against Earth's 6,371 km. Jupiter's ring is drawn at 5.00, 7.47 and 9.26 units for orbits of 5.20, 7.77 and 9.63 AU. Every funnel depth, mass, radius and escape speed is exact."
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 1.0
+  trail_thickness_units: 0.03
+
+# One continuous shot: wide over the sheet while today's Sun
+# holds, holding wide as it swells to the red-giant peak, then
+# closing in as it collapses and plunging down the white dwarf's
+# narrow shaft. The wide stops hold at distance 40 so the whole
+# sheet (half-extent 12 units) and the widest ring (9.26 units)
+# fit the portrait frame, and at 36-38 degrees elevation so the
+# Sun's disc reads as a ball at the bottom of its well rather
+# than a cap behind the near rim. The plunge closes to distance
+# 11 at 78 degrees elevation, looking nearly straight down the
+# shaft at the white dwarf's disc: steep enough that the sight
+# line clears the funnel wall all the way to the disc from
+# about 26 seconds on, and the camera stays above the sheet.
+# A shallower plunge hid the disc behind the near rim until
+# the last frames (preview frame 0809, first camera pass). The
+# tangent slope line draws in between 3 and 7 seconds, while
+# today's Sun holds, then follows the morph: 59.8 degrees at
+# the Sun's surface, 12.0 at the giant's, 71.9 at the dwarf's.
+# The mid-film cards carry radius, escape speed, well depth and
+# slope per stage; the end card carries escape speed and well
+# depth for all three stages.
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0,  dist: 40.0, elev_deg: 38.0, azim_deg: -90.0, target: row }
+    - { t_sec: 8.0,  dist: 40.0, elev_deg: 36.0, azim_deg: -90.0, target: row }
+    - { t_sec: 18.0, dist: 34.0, elev_deg: 36.0, azim_deg: -90.0, target: row }
+    - { t_sec: 22.0, dist: 20.0, elev_deg: 50.0, azim_deg: -90.0, target: "THE SUN" }
+    - { t_sec: 30.0, dist: 11.0, elev_deg: 78.0, azim_deg: -88.0, target: "THE SUN" }
+
+sheet:
+  palette: matte_grey
+  grid_lines: true
+
+hud:
+  star_label_mode: right_column_docked
+  max_visible_labels: 3
+  distance_unit: AU
+  distance_decimals: 2
+
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 72
+  pulse_tick: true

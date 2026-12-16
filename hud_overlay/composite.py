@@ -1,21 +1,112 @@
-"""FFmpeg video compositing, master MP4 encoding, and Instagram copy creation."""
+"""FFmpeg video compositing, single-pass 2x HUD overlay, and MP4 encoding."""
 
 from __future__ import annotations
 
 import argparse
 import concurrent.futures
 import json
+import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 from typing import Any, Sequence
 
 from PIL import Image
 
+from blender_kit.preview_plan import build_annotated_contact_sheet
 from blender_kit.project_2d import load_screen_anchors
-from hud_overlay.draw_hud import composite_hud_over_3d, format_star_clock, render_hud_frame
+from hud_overlay.cards import draw_card_2x, resolve_cards_for_sequence
+from hud_overlay.draw_hud import (
+    composite_hud_over_3d,
+    format_star_clock,
+    render_hud_frame,
+)
 from hud_overlay.layout_solver import FrameLayout, HudLayoutSolver
 from sim_core.spec_schema import load_spec
+
+
+def _hero_px_from_truth(
+    spec: Any,
+    truth_path: Path,
+    manifest_path: Path,
+    frame_indices: Sequence[int],
+    width: int,
+    height: int,
+) -> dict[int, float | None]:
+    """Fix 16: projected hero diameter (px) per frame, computed from the
+    truth bake and frame manifest with the same projection machinery as
+    verify.verify_visibility. Preview contact sheets use this when
+    screen_anchors.json carries no r_px (films rendered before Fix 10 made
+    templates record radii) and in the no-HUD path, which has no anchors at
+    all. Advisory only: any failure returns an empty map."""
+    try:
+        import math as _math
+
+        import numpy as _np
+
+        from blender_kit.camera_rigs import (
+            compute_fov_xy,
+            project_points_numpy,
+            resolve_effective_lens_mm,
+        )
+        from verify.verify_visibility import _camera_basis_from_look, _extract_hero_targets
+
+        truth_path = Path(truth_path)
+        manifest_path = Path(manifest_path)
+        if not truth_path.exists() or not manifest_path.exists():
+            return {}
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        summary: dict[str, Any] = {}
+        summary_path = truth_path.parent / "truth_summary.json"
+        if summary_path.exists():
+            summary = json.loads(summary_path.read_text(encoding="utf-8"))
+        frames = manifest.get("frames", [])
+        cam_spec = spec.camera
+        sensor_fit = str(getattr(cam_spec, "sensor_fit", "HORIZONTAL"))
+        fov_x_deg = getattr(cam_spec, "fov_x_deg", None)
+        eff_lens = resolve_effective_lens_mm(
+            float(getattr(cam_spec, "lens_mm", 30.0)),
+            sensor_fit,
+            fov_x_deg,
+            int(width),
+            int(height),
+            lens_explicit="lens_mm" in getattr(cam_spec, "model_fields_set", set()),
+        )
+        fov_x_rad, fov_y_rad = compute_fov_xy(
+            lens_mm=eff_lens, width=width, height=height, sensor_fit=sensor_fit, fov_x_deg=fov_x_deg
+        )
+        tan_hx = _math.tan(fov_x_rad * 0.5)
+        out: dict[int, float | None] = {}
+        with _np.load(truth_path) as truth:
+            positions, radii, _ovr, _aliases, presence = _extract_hero_targets(spec, truth, summary)
+            if not positions:
+                return {}
+            for idx in frame_indices:
+                if idx >= len(frames):
+                    out[idx] = None
+                    continue
+                fr = frames[idx]
+                cam_pos = _np.asarray(fr["cam_pos"], dtype=_np.float64)
+                cam_tgt = _np.asarray(fr["cam_target"], dtype=_np.float64)
+                cam_up = _np.asarray(fr["cam_up"], dtype=_np.float64) if fr.get("cam_up") else None
+                xr, yu, zb = _camera_basis_from_look(cam_pos, cam_tgt, cam_up)
+                best: float | None = None
+                for key, pos_arr in positions.items():
+                    pmask = presence.get(key)
+                    if pmask is not None and not bool(pmask[min(idx, len(pmask) - 1)]):
+                        continue
+                    pos = pos_arr if pos_arr.ndim == 1 else pos_arr[min(idx, len(pos_arr) - 1)]
+                    proj = project_points_numpy(pos, cam_pos, xr, yu, zb, fov_x_rad, fov_y_rad, width, height)
+                    z_cam = float(proj["z_cam"][0])
+                    if z_cam <= 0.0 or not bool(proj["in_frame"][0]):
+                        continue
+                    d_px = (2.0 * float(radii.get(key, 0.0)) / (z_cam * tan_hx)) * (width * 0.5)
+                    best = d_px if best is None else max(best, d_px)
+                out[idx] = best
+        return out
+    except Exception:
+        return {}
 
 
 def _run_checked(cmd: list[str]) -> subprocess.CompletedProcess[str]:
@@ -69,6 +160,8 @@ def encode_master_mp4(
         str(int(crf)),
         "-preset",
         preset,
+        "-x264-params",
+        "aq-mode=3:aq-strength=0.85",
         "-r",
         str(int(fps)),
         "-c:a",
@@ -122,6 +215,8 @@ def encode_ig_mp4(
             str(current_crf),
             "-preset",
             "slow",
+            "-x264-params",
+            "aq-mode=3:aq-strength=0.85",
             "-af",
             f"apad=whole_dur={dur_str}",
             "-t",
@@ -176,6 +271,31 @@ def _composite_one_frame(task: tuple[Any, ...]) -> str:
     return str(out_png)
 
 
+def _composite_cards_only_frame(task: tuple[Any, ...]) -> str:
+    src_png_str, dst_png_str, cards, width, height, supersample = task
+    src_p = Path(src_png_str)
+    dst_p = Path(dst_png_str)
+    if not cards:
+        if dst_p.exists():
+            dst_p.unlink()
+        try:
+            os.link(src_p, dst_p)
+        except OSError:
+            shutil.copy2(src_p, dst_p)
+        return str(dst_p)
+
+    ss = max(1, int(supersample))
+    canvas = Image.new("RGBA", (int(width) * ss, int(height) * ss), (0, 0, 0, 0))
+    from PIL import ImageDraw
+
+    draw = ImageDraw.Draw(canvas, "RGBA")
+    for card in cards:
+        draw_card_2x(canvas, draw, card, ss=ss, width=width, height=height)
+    hud_img = canvas.resize((int(width), int(height)), Image.Resampling.LANCZOS) if ss > 1 else canvas
+    out_png = composite_hud_over_3d(src_p, hud_img, dst_p)
+    return str(out_png)
+
+
 def composite_sequence(
     frames_3d_dir: Path | str,
     frames_comp_dir: Path | str,
@@ -190,7 +310,7 @@ def composite_sequence(
     frame_pattern: str = "frame_{:04d}.png",
     workers: int = 8,
 ) -> list[Path]:
-    """Render 2x supersampled HUD frames and alpha-composite them over 3D PNGs."""
+    """Render 2x supersampled HUD + declarative cards and alpha-composite over 3D PNGs."""
     src_dir = Path(frames_3d_dir)
     dst_dir = Path(frames_comp_dir)
     dst_dir.mkdir(parents=True, exist_ok=True)
@@ -248,13 +368,67 @@ def _load_clock_and_rates(
 
 
 def _composite_no_hud(args: argparse.Namespace, spec: Any) -> int:
-    """hud.mode 'none': no overlay. Preview copies frames and builds the
-    contact sheet; the full path hardlinks frames_3d into frames_comp and
-    encodes master + IG from them."""
-    import os
-    import shutil
+    """hud.mode 'none': composites any 2x cards/name_cards in parallel or hardlinks 3D frames."""
+    from verify.verify_hud_bounds import verify_hud_bounds
 
     width, height = spec.resolution
+    n_frames = int(round(float(spec.duration_sec) * float(spec.fps)))
+    cards_per_frame = resolve_cards_for_sequence(
+        spec=spec,
+        truth_npz_path=args.truth,
+        n_frames=n_frames,
+        width=width,
+        height=height,
+    )
+    has_cards = any(cards_per_frame)
+    if has_cards:
+        # Gate B2 checks all card safe-zone bounds even on hud.mode == 'none' films.
+        from hud_overlay.safe_zones import BBox
+
+        # Gate B2 compares each layout's t_yr against the truth clock, so the
+        # layouts must carry the real per-frame t_yr (Fix 8: this was
+        # hardcoded 0.0, which failed the clock check on every frame past 0).
+        # Source order: truth npz "t_yr", then frame_manifest.json, else 0.0.
+        import numpy as _np
+
+        t_yr_values: list[float] = [0.0] * n_frames
+        try:
+            with _np.load(args.truth) as _z:
+                if "t_yr" in _z:
+                    _arr = _np.asarray(_z["t_yr"], dtype=np.float64)
+                    for _i in range(min(n_frames, len(_arr))):
+                        t_yr_values[_i] = float(_arr[_i])
+        except Exception:
+            try:
+                _manifest_path = Path(args.truth).parent / "frame_manifest.json"
+                _manifest = json.loads(_manifest_path.read_text(encoding="utf-8"))
+                for _i, _mf in enumerate(_manifest.get("frames", [])[:n_frames]):
+                    if _mf.get("t_yr") is not None:
+                        t_yr_values[_i] = float(_mf["t_yr"])
+            except Exception:
+                pass
+
+        dummy_box = BBox(64.0, 188.0, 65.0, 189.0, kind="hook", label_id="none")
+        card_layouts = [
+            FrameLayout(
+                frame=i,
+                t_sec=i / float(spec.fps),
+                t_yr=t_yr_values[i],
+                hook_box=dummy_box,
+                clock_box=dummy_box,
+                labels=[],
+                cards=list(cards_per_frame[i]),
+            )
+            for i in range(n_frames)
+        ]
+        gate = verify_hud_bounds(
+            anchors_or_path=None,
+            solved_layouts=card_layouts,
+            truth_npz_path=args.truth,
+            spec_or_path=spec,
+        )
+        if not gate.passed:
+            raise RuntimeError(f"Gate B2 card bounds check failed: {gate.errors[:10]}")
 
     if args.preview:
         prev_3d_dir = args.out / "preview_3d"
@@ -264,37 +438,73 @@ def _composite_no_hud(args: argparse.Namespace, spec: Any) -> int:
         for png in sorted(prev_3d_dir.glob("frame_*.png")):
             m = re.fullmatch(r"frame_(\d+)", png.stem)
             if m:
-                dst = prev_comp_dir / png.name
-                shutil.copy2(png, dst)
-                matched.append((int(m.group(1)), dst))
+                matched.append((int(m.group(1)), png))
         if not matched:
             raise FileNotFoundError(f"No preview frames found in {prev_3d_dir}")
+
+        out_pngs: list[Path] = []
+        for idx, png in matched:
+            c_list = cards_per_frame[idx] if idx < len(cards_per_frame) else []
+            out_pngs.append(
+                Path(
+                    _composite_cards_only_frame(
+                        (str(png), str(prev_comp_dir / png.name), c_list, width, height, 2)
+                    )
+                )
+            )
         pw, ph = width // 2, height // 2
-        sheet = Image.new("RGB", (pw * len(matched), ph), (5, 7, 11))
-        for i, (_, p) in enumerate(matched):
+        sheet = Image.new("RGB", (pw * len(out_pngs), ph), (5, 7, 11))
+        for i, p in enumerate(out_pngs):
             with Image.open(p) as im:
                 sheet.paste(im.convert("RGB").resize((pw, ph), Image.Resampling.LANCZOS), (i * pw, 0))
         sheet_path = prev_comp_dir / "preview_sheet_4up.png"
         sheet.save(sheet_path, format="PNG")
-        print(f"Wrote {len(matched)} preview frames and {sheet_path} (hud.mode none)")
+        manifest_path = args.out / "frame_manifest.json"
+        if not manifest_path.exists():
+            manifest_path = args.truth.parent / "frame_manifest.json"
+        m_frames = json.loads(manifest_path.read_text(encoding="utf-8")).get("frames", []) if manifest_path.exists() else []
+        hero_map = _hero_px_from_truth(spec, Path(args.truth), manifest_path, [i for i, _ in matched], width, height)
+        items = []
+        for (idx, _), p in zip(matched, out_pngs):
+            fr_m = m_frames[idx] if idx < len(m_frames) else {}
+            items.append(
+                {
+                    "frame": idx,
+                    "path": p,
+                    "t_sec": fr_m.get("t_sec", idx / float(spec.fps)),
+                    "cam_dist": fr_m.get("cam_dist", 0.0),
+                    "cam_elev_deg": fr_m.get("cam_elev_deg", 0.0),
+                    "cam_azim_deg": fr_m.get("cam_azim_deg", 0.0),
+                    "hero_px": hero_map.get(idx),
+                }
+            )
+        smart_sheet_path = prev_comp_dir / "preview_sheet.png"
+        build_annotated_contact_sheet(items, smart_sheet_path)
+        print(f"Wrote {len(out_pngs)} preview frames, {smart_sheet_path}, and {sheet_path} (hud.mode none)")
         return 0
 
     frames_3d_dir = args.out / "frames_3d"
     frames_comp_dir = args.out / "frames_comp"
     frames_comp_dir.mkdir(parents=True, exist_ok=True)
-    n_linked = 0
+    tasks: list[tuple[Any, ...]] = []
     for png in sorted(frames_3d_dir.glob("frame_*.png")):
-        dst = frames_comp_dir / png.name
-        if dst.exists():
-            dst.unlink()
-        try:
-            os.link(png, dst)
-        except OSError:
-            shutil.copy2(png, dst)
-        n_linked += 1
-    if n_linked == 0:
+        m = re.fullmatch(r"frame_(\d+)", png.stem)
+        if not m:
+            continue
+        idx = int(m.group(1))
+        c_list = cards_per_frame[idx] if idx < len(cards_per_frame) else []
+        tasks.append((str(png), str(frames_comp_dir / png.name), c_list, width, height, 2))
+    if not tasks:
         raise FileNotFoundError(f"No frames found in {frames_3d_dir}")
-    print(f"Linked {n_linked} frames into {frames_comp_dir} (hud.mode none)")
+
+    workers = int(args.workers)
+    if workers <= 1 or len(tasks) <= 8 or not has_cards:
+        for task in tasks:
+            _composite_cards_only_frame(task)
+    else:
+        with concurrent.futures.ProcessPoolExecutor(max_workers=workers) as pool:
+            list(pool.map(_composite_cards_only_frame, tasks, chunksize=8))
+    print(f"Composited {len(tasks)} frames into {frames_comp_dir} (hud.mode none, cards={has_cards})")
 
     audio_wav = args.audio if args.audio is not None else (args.out / "score.wav")
     if not audio_wav.exists():
@@ -343,6 +553,14 @@ def main() -> int:
         manifest_path = args.truth.parent / "frame_manifest.json"
     clock_texts, rate_labels = _load_clock_and_rates(frames_anchors, manifest_path)
 
+    cards_per_frame = resolve_cards_for_sequence(
+        spec=spec,
+        truth_npz_path=args.truth,
+        n_frames=len(frames_anchors),
+        width=width,
+        height=height,
+    )
+
     solver = HudLayoutSolver(
         mode=spec.hud.star_label_mode,
         max_visible_labels=spec.hud.max_visible_labels,
@@ -355,6 +573,7 @@ def main() -> int:
         rate_labels=rate_labels,
         distance_unit=spec.hud.distance_unit,
         distance_decimals=spec.hud.distance_decimals,
+        cards_per_frame=cards_per_frame,
     )
 
     gate = verify_hud_bounds(
@@ -362,6 +581,7 @@ def main() -> int:
         solved_layouts=layouts,
         truth_npz_path=args.truth,
         spec_or_path=spec,
+        cards_per_frame=cards_per_frame,
     )
     if not gate.passed:
         raise RuntimeError(f"Gate B2 HUD bounds check failed: {gate.errors[:10]}")
@@ -396,7 +616,7 @@ def main() -> int:
             workers=min(int(args.workers), len(sel_layouts)),
         )
 
-        # Build 4-up contact sheet for rapid inspection.
+        # Build 4-up contact sheet and annotated preview_sheet.png for rapid inspection.
         pw, ph = width // 2, height // 2
         sheet = Image.new("RGB", (pw * len(out_pngs), ph), (5, 7, 11))
         for i, p in enumerate(out_pngs):
@@ -404,7 +624,28 @@ def main() -> int:
                 sheet.paste(im.convert("RGB").resize((pw, ph), Image.Resampling.LANCZOS), (i * pw, 0))
         sheet_path = prev_comp_dir / "preview_sheet_4up.png"
         sheet.save(sheet_path, format="PNG")
-        print(f"Wrote {len(out_pngs)} preview composite frames and {sheet_path}")
+        m_frames = json.loads(manifest_path.read_text(encoding="utf-8")).get("frames", []) if manifest_path.exists() else []
+        hero_map = _hero_px_from_truth(spec, Path(args.truth), manifest_path, [i for i, _ in matched], width, height)
+        items = []
+        for (idx, _), p in zip(matched, out_pngs):
+            fr_m = m_frames[idx] if idx < len(m_frames) else {}
+            r_vals = [float(v["r_px"]) for v in frames_anchors[idx].get("anchors", {}).values() if "r_px" in v] if idx < len(frames_anchors) else []
+            items.append(
+                {
+                    "frame": idx,
+                    "path": p,
+                    "t_sec": fr_m.get("t_sec", idx / float(spec.fps)),
+                    "cam_dist": fr_m.get("cam_dist", 0.0),
+                    "cam_elev_deg": fr_m.get("cam_elev_deg", 0.0),
+                    "cam_azim_deg": fr_m.get("cam_azim_deg", 0.0),
+                    # Anchors win when they carry r_px (Fix 10 renders);
+                    # otherwise fall back to the truth projection (Fix 16).
+                    "hero_px": (2.0 * max(r_vals)) if r_vals else hero_map.get(idx),
+                }
+            )
+        smart_sheet_path = prev_comp_dir / "preview_sheet.png"
+        build_annotated_contact_sheet(items, smart_sheet_path)
+        print(f"Wrote {len(out_pngs)} preview composite frames, {smart_sheet_path}, and {sheet_path}")
         return 0
 
     frames_3d_dir = args.out / "frames_3d"

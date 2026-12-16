@@ -1,0 +1,110 @@
+# TOI-849 b: A Planet That Is All Core
+# F3-26, Planet Flyover week slate. Format 3, stage A plain sim.
+#
+# Angle: a Neptune-sized planet (3.44 Earth radii) with 39.1 Earth
+# masses and Earth-like density 5.2 g/cm3, on an 18.4 hour orbit in
+# the hot Neptunian desert (Armstrong et al., Nature 2020). Orbit
+# drawn at 0.01598 AU at 300 units per AU; planet disc enlarged for
+# visibility against the star symbol. Clock 0.001 yr per second, so
+# the film spans about 11 days and the planet circles about 14
+# times. Every printed number is published, with uncertainties
+# where the paper gives them. "Stripped core" is an interpretation;
+# the alternative, a core that never gained its envelope, is
+# printed as such.
+schema_version: 2
+slug: toi849b-all-core
+template: composable
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "What does a stripped gas-giant"
+    - "core look like up close?"
+  color: "#FFD166"
+
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+    - { t_sec: 0.0, rate_yr_per_sec: 0.001, label: "TOI-849 CLOCK" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.001, label: "TOI-849 CLOCK" }
+
+actors:
+  - id: orbit
+    kind: kepler_bodies
+    bodies:
+      - name: TOI-849 star
+        semi_major_au: 1.0e-12
+        eccentricity: 0.0
+        period_yr: 1.0
+        m0_deg: 0.0
+        radius_units: 2.2
+        color_hex: "#FFE9A8"
+      - name: TOI-849 b
+        semi_major_au: 0.01598
+        eccentricity: 0.0
+        period_yr: 0.0020959
+        m0_deg: -40.0
+        radius_units: 0.55
+        color_hex: "#E8A87D"
+    trails: true
+    trail_px: 3.2
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 300.0
+
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0, dist: 17.0, elev_deg: 52.0, azim_deg: -70.0, target: origin }
+    - { t_sec: 15.0, dist: 18.0, elev_deg: 52.0, azim_deg: -64.0, target: origin }
+    - { t_sec: 30.0, dist: 19.0, elev_deg: 52.0, azim_deg: -58.0, target: origin }
+
+hud:
+  mode: "none"
+  cards:
+    - id: allcore
+      preset: table
+      anchor: top_center
+      header: "A PLANET THAT IS ALL CORE"
+      rows:
+        - { label: "Radius", value: "3.44 +0.16/-0.11 Earth radii" }
+        - { label: "Mass", value: "39.1 +2.7/-2.6 Earth masses" }
+        - { label: "Density", value: "5.2 +0.7/-0.8 g/cm3" }
+      notes: ["Smaller than Neptune.", "Density like Earth's."]
+      t_start_sec: 0.0
+      t_end_sec: 10.0
+    - id: desert
+      preset: table
+      anchor: top_center
+      header: "IN THE NEPTUNIAN DESERT"
+      rows:
+        - { label: "Year", value: "18.4 hours" }
+        - { label: "Orbit", value: "0.016 AU from its star" }
+        - { label: "Heat", value: "about 1,800 K" }
+      notes: ["Such planets should not be here.", "Hydrogen envelope under 3.9%."]
+      t_start_sec: 10.0
+      t_end_sec: 21.0
+    - id: interpretation
+      preset: table
+      anchor: top_center
+      header: "CORE, OR FAILED GIANT?"
+      rows:
+        - { label: "Idea one", value: "a giant stripped bare" }
+        - { label: "Idea two", value: "never gained its gas" }
+      notes: ["An interpretation, not settled.", "Armstrong et al., Nature 2020."]
+      t_start_sec: 21.0
+      t_end_sec: 30.0
+
+look:
+  surface_style: schematic_matte
+
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 60
+  pulse_tick: true

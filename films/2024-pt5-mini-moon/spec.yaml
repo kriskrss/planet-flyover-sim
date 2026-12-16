@@ -1,0 +1,141 @@
+# 2024 PT5: A Mini-Moon for Exactly 56.6 Days
+# F2-11, Planet Flyover week slate. Format 2 schematic sim.
+#
+# The question is a count of days. A rock about 10 metres across,
+# likely a piece of the Moon, rode an orbit almost like Earth's in
+# late 2024. By the dynamical count its energy relative to Earth
+# stayed negative for 56.6 days, 29 September to 25 November 2024
+# (de la Fuente Marcos and de la Fuente Marcos, Research Notes of
+# the AAS 2024, doi:10.3847/2515-5172/ad781f). It never completed
+# one revolution and never entered Earth's Hill sphere: it stayed
+# about 3.4 to 4.0 million km away, roughly nine times the Moon's
+# distance, which is why NASA calls it not quite a mini-moon.
+# Both counts are stated in the film.
+#
+# Method: the kamo_oalewa template in its capture variant. Sun,
+# Earth and 2024 PT5 integrated as a three-body system (IAS15)
+# from 1 September 2024, Earth from the DE421 ephemeris and the
+# asteroid from its JPL Horizons heliocentric state that day
+# (solution JPL#70). The bake measures the negative-energy
+# episode itself and checks it against the published 56.6 days.
+# First the two heliocentric orbits, then a three-second blend
+# into Earth's co-rotating frame, where the bound arc bends
+# around Earth and then lets go.
+#
+# Display mapping (declared): true positions at one linear factor
+# (20.0 scene units per AU) in both frames, so the Earth-relative
+# separation is drawn true. Earth's Hill sphere is drawn as a
+# gold ring at its true 1.50-million-kilometre radius, with no
+# exaggeration. Body discs are set for visibility and disclosed
+# in SCRIPT.md. Every printed number is the true value from the
+# bake or the cited published source.
+slug: 2024-pt5-mini-moon
+template: kamo_oalewa
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+hook:
+  lines:
+    - "Earth had a second moon in 2024."
+    - "For how many days?"
+  color: "#A8E6CF"
+
+epoch:
+  start_yr: 2024.6680355920603
+  clock_schedule:
+    - { t_sec: 0.0,  rate_yr_per_sec: 0.01003878621948437, label: "2024 PT5 ENCOUNTER CLOCK" }
+    - { t_sec: 30.0, rate_yr_per_sec: 0.01003878621948437, label: "2024 PT5 ENCOUNTER CLOCK" }
+
+subjects:
+  sun_galactic:
+    r0_kpc: 8.2
+    v_circ_kms: 230.0
+    z_amp_pc: 68.0
+    z_period_myr: 64.0
+  tracked_stars: []
+  planets: []
+  kamo_oalewa:
+    asteroid: "2024 PT5"
+    asteroid_full: "2024 PT5"
+    variant: capture
+    elements:
+      a: 1.012305060
+      e: 0.021476703
+      i: 1.5205167
+      Om: 305.572360
+      w: 116.24844
+      M: 323.67725
+    epoch_jd: 2460600.5
+    published_period_days: 372.02
+    published_eccentricity: 0.021476703
+    published_capture_days: 56.6
+    capture_tolerance_days: 2.0
+    min_hill_clearance: 1.0
+    period_tolerance_rel: 0.015
+    max_rel_dist_au: 0.05
+    orbit_credit: "Orbit: NASA/JPL Horizons, 2024 PT5 (JPL#70)."
+    card_intro_notes:
+      - "2024 PT5 rides an orbit almost like Earth's."
+      - "Earth: silver trail. 2024 PT5: coral trail."
+    card_frame_notes:
+      - "The frame now turns with Earth."
+      - "The gold ring is the Hill sphere, true size."
+    card_bound_notes:
+      - "About 10 metres across, likely lunar rock."
+      - "It sweeps 28 degrees, never one revolution."
+    card_released_notes:
+      - "It passes 1.8 million km out on 9 Jan 2025."
+      - "Next return: November 2055."
+    card_end_notes:
+      - "Published count: 56.6 days, 29 Sep to 25 Nov 2024."
+      - "NASA calls it not quite a mini-moon."
+    start_jd: 2460554.5
+    state_pos_au: [0.9394073807456506, -0.3693056140368047, 0.01280397463108749]
+    state_vel_au_day: [0.005916367175343558, 0.01608054795303287, 0.0004735932148271077]
+    eccentricity_exaggeration: 1.0
+    hill_exaggeration: 1.0
+    earth_radius_units: 0.135
+    sun_radius_units: 2.4
+    asteroid_radius_units: 0.02
+    hill_ring_width_units: 0.008
+    hill_ring_opacity: 0.9
+    trail_taper_units: 0.28
+    earth_trail_radius_units: 0.006
+    asteroid_trail_radius_units: 0.008
+    ellipse_ring_radius_units: 0.006
+  background_stars_mag_limit: 6.5
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 20.0
+  trail_thickness_units: 0.05
+
+camera:
+  rig: continuous_orbit_pullback
+  keyframes:
+    - { t_sec: 0.0,  dist: 70.0, elev_deg: 86.0, azim_deg: -90.0, target: focus, screen_uv: [0.5, 0.521] }
+    - { t_sec: 4.5,  dist: 70.0, elev_deg: 86.0, azim_deg: -90.0, target: focus, screen_uv: [0.5, 0.521] }
+    - { t_sec: 7.5,  dist: 3.6, elev_deg: 40.0, azim_deg: -90.0, target: earth, screen_uv: [0.5, 0.5] }
+    - { t_sec: 30.0, dist: 3.6, elev_deg: 40.0, azim_deg: -90.0, target: earth, screen_uv: [0.5, 0.5] }
+
+frame:
+  kind: corotating
+  primary: Sun
+  secondary: Earth
+  origin_mode: secondary
+  blend_start_sec: 4.5
+  blend_end_sec: 7.5
+
+hud:
+  star_label_mode: right_column_docked
+  max_visible_labels: 4
+  distance_unit: AU
+  distance_decimals: 1
+
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 72
+  pulse_tick: true

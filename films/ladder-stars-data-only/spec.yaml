@@ -47,17 +47,17 @@ camera:
   keyframes:
   - t_sec: 0.0
     target: origin
-    dist: 30.0
+    dist: 38.0
     elev_deg: 20.0
     azim_deg: -40.0
   - t_sec: 22.5
     target: origin
-    dist: 36.0
+    dist: 44.0
     elev_deg: 14.0
     azim_deg: 0.0
   - t_sec: 45.0
     target: origin
-    dist: 32.0
+    dist: 40.0
     elev_deg: 24.0
     azim_deg: 40.0
 hud:

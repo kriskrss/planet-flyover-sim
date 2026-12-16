@@ -529,9 +529,19 @@ def render_scene_package(
                         float(actor.get("r0_re", 10.0)),
                         float(actor.get("alpha", 0.5)),
                         name=f"{aid}_Magnetosphere")
+                # Anchor radius is the drawn subject size, not a
+                # blanket 6.0: a 6-unit eclipse anchor put its label
+                # outside the safe zone in Gate B2 (Rig v5 previews).
+                _anchor_name, _anchor_radius = {
+                    "interior": (str(actor.get("body") or aid),
+                                 float(actor.get("radius_units", 6.0))),
+                    "eclipse": ("Moon shadow", 0.5),
+                    "magnetosphere": ("Earth shield",
+                                      float(actor.get("r0_re", 10.0)) * 0.8),
+                }.get(kind, (aid, 6.0))
                 static_anchors.append({
-                    "name": aid, "radius": 6.0, "start_f": 0,
-                    "end_f": n_frames - 1})
+                    "name": _anchor_name, "radius": _anchor_radius,
+                    "start_f": 0, "end_f": n_frames - 1})
             except Exception as exc:
                 raise RuntimeError(f"v5 actor {aid} ({kind}) build failed: {exc}") from exc
 

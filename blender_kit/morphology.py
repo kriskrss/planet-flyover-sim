@@ -224,8 +224,12 @@ def build_giant_elliptical_cd(name: str = "giant_elliptical_cd",
     halo = bpy.context.active_object
     halo.name = name + "_halo"
     halo.scale = (1.0, 1.0, 0.72)
-    halo.data.materials.append(
-        _emissive_material(name + "_halo_mat", (0.55, 0.38, 0.18), 0.18))
+    halo_mat = _emissive_material(name + "_halo_mat", (0.55, 0.38, 0.18), 0.05)
+    halo_mat.blend_method = "BLEND"
+    for node in halo_mat.node_tree.nodes:
+        if node.type == "EMISSION":
+            node.inputs["Color"].default_value = (0.55, 0.38, 0.18, 0.12)
+    halo.data.materials.append(halo_mat)
     return obj
 
 

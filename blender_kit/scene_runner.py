@@ -456,11 +456,16 @@ def render_scene_package(
                         # Sagittarius A* is the black-hole ladder's home
                         # reference (our galaxy's centre); pinned data
                         # carries is_home only for Milky Way and Sun.
-                        ghost = (r_i == 0 or r_i == n_rungs - 1
+                        ghost = (r_i == 0
                                  or str(r_name) in ("Sagittarius A*", "Sgr A*")
                                  or (r_i < len(is_home) and bool(is_home[r_i])))
                         if ghost:
                             start_f, end_f = 0, n_frames - 1
+                        elif r_i == n_rungs - 1:
+                            # Last rung enters for its card (u 0.61) and
+                            # stays through the reference card. All-film
+                            # ghost filled the frame and hid the journey.
+                            start_f, end_f = int(0.58 * n_frames), n_frames - 1
                         else:
                             start_f = int(r_i * n_frames / n_rungs)
                             end_f = min(n_frames - 1,

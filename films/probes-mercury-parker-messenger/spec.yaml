@@ -106,7 +106,7 @@ hud:
   max_visible_labels: 4
   min_card_gap_sec: 1.8
   home_pin:
-    enabled: true
+    enabled: false
     target: mercury
     label: YOU ARE HERE
   cards:

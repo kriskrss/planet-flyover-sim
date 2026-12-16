@@ -516,7 +516,7 @@ def find_home_anchor(anchors: dict, home_pin: dict | None) -> tuple[str, dict] |
     if not anchors:
         return None
     target = str((home_pin or {}).get("target") or "").strip().lower()
-    hints = ([target] if target else []) + [h for h in _HOME_ANCHOR_HINTS if h != target]
+    hints = [target] if target else list(_HOME_ANCHOR_HINTS)
     lowered = {str(name).lower(): (str(name), entry) for name, entry in anchors.items()}
     for hint in hints:
         if hint in lowered:

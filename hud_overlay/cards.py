@@ -315,14 +315,21 @@ def _resolve_declarative_cards(
     per_frame: list[list[ResolvedCard]] = [[] for _ in range(n_frames)]
     fps = float(getattr(spec, "fps", 30))
 
+    five_cards = getattr(spec.hud, "format", "legacy") == "five_cards_v1"
+    duration_sec = float(getattr(spec, "duration_sec", 0.0) or (n_frames / fps))
     for card_spec in getattr(spec.hud, "cards", []) or []:
         for f_idx in range(n_frames):
             t_sec = f_idx / fps
-            alpha = _cosine_fade(t_sec, card_spec.t_start_sec, card_spec.t_end_sec, card_spec.fade_sec)
+            if five_cards:
+                from hud_overlay.five_cards import card_alpha
+
+                alpha = card_alpha(card_spec.model_dump(), t_sec, duration_sec)
+            else:
+                alpha = _cosine_fade(t_sec, card_spec.t_start_sec, card_spec.t_end_sec, card_spec.fade_sec)
             if alpha <= 0.004:
                 continue
 
-            header = card_spec.header
+            header = getattr(card_spec, "headline", "") or card_spec.header
             row_specs = list(card_spec.rows)
             notes = list(card_spec.notes)
             width_px = float(card_spec.width_px)

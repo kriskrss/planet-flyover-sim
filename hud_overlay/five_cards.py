@@ -290,7 +290,7 @@ def _card_layout(card: dict, truth: dict, size: tuple[int, int] = (1080, 1920)) 
     scale = width / 1080.0
     preset = card.get("preset", "beat_card")
     margin = 64 * scale
-    base_w = min(width - 2 * margin, 880 * scale)
+    base_w = min(width - 2 * margin, 800 * scale)
     scratch = ImageDraw.Draw(Image.new("RGBA", (8, 8)))
 
     def font(px: float, bold: bool = False) -> ImageFont.ImageFont:
@@ -318,7 +318,7 @@ def _card_layout(card: dict, truth: dict, size: tuple[int, int] = (1080, 1920)) 
             box_h += 78 * scale
         if counter_label:
             box_h += 34 * scale
-        return {"preset": preset, "x0": margin, "y0": 150 * scale, "box_w": box_w,
+        return {"preset": preset, "x0": margin, "y0": 190 * scale, "box_w": box_w,
                 "box_h": box_h, "lines": lines, "counter": counter,
                 "counter_label": counter_label, "scale": scale, "font": font}
 
@@ -337,7 +337,7 @@ def _card_layout(card: dict, truth: dict, size: tuple[int, int] = (1080, 1920)) 
             box_w = max(box_w, needed_w(takeaway.upper(), 24, bold=True))
         row_h = 58 * scale
         box_h = 104 * scale + row_h * len(rows) + (52 * scale if takeaway else 24 * scale)
-        return {"preset": preset, "x0": margin, "y0": height - 300 * scale - box_h,
+        return {"preset": preset, "x0": margin, "y0": height - 420 * scale - box_h,
                 "box_w": box_w, "box_h": box_h, "header": header, "rows": rows,
                 "takeaway": takeaway, "scale": scale, "font": font}
 

@@ -470,6 +470,26 @@ def _extract_hero_targets(
                     r_val = radii_map.get(name, radii_map.get(key, 0.22))
                     radii[key] = float(r_val)
 
+    # Static v5 actors (interior, magnetosphere) draw at the origin
+    # with no body track; without a hero target Gate B0 checked zero
+    # frames and failed their proof films (Rig v5 review follow-up).
+    _n_static = n_frames_hint or int(round(
+        float(getattr(spec, "duration_sec", 0) or 0)
+        * float(getattr(spec, "fps", 30) or 30))) or 1
+    for actor in _v2_actors_list(spec, scene_package):
+        kind = actor.get("kind")
+        aid = str(actor.get("id", kind or "static"))
+        if kind == "interior":
+            key = str(actor.get("body") or aid).lower()
+            positions.setdefault(key, np.zeros((_n_static, 3)))
+            radii.setdefault(key, float(actor.get("radius_units", 6.0)))
+        elif kind == "magnetosphere":
+            key = "earth"
+            positions.setdefault(key, np.zeros((_n_static, 3)))
+            # Hero is the shield standoff disc: r0 RE at the builder
+            # display scale 0.8 units per RE.
+            radii.setdefault(key, float(actor.get("r0_re", 10.0)) * 0.8)
+
     if int(getattr(spec, "schema_version", 1)) >= 3 and positions:
         # v3 proof films orbit the origin; featured heroes are the
         # extracted bodies, checked as a group at origin-target frames.

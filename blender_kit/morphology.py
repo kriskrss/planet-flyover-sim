@@ -177,8 +177,8 @@ def build_dwarf_spheroidal(name: str = "dwarf_spheroidal", radius: float = 1.0,
     dirs = rng.normal(size=(n_points, 3))
     dirs /= np.linalg.norm(dirs, axis=1, keepdims=True)
     r = radius * rng.random(n_points) ** 0.45
-    mat = _emissive_material(name + "_mat", (1.0, 0.82, 0.55), 1.6)
-    return _point_cloud_object(name, dirs * r[:, None], mat, 0.014 * radius)
+    mat = _emissive_material(name + "_mat", (1.0, 0.82, 0.55), 0.7)
+    return _point_cloud_object(name, dirs * r[:, None], mat, 0.005 * radius)
 
 
 def build_irregular_magellanic(name: str = "irregular_magellanic",
@@ -200,16 +200,16 @@ def build_irregular_magellanic(name: str = "irregular_magellanic",
             rng.normal(0.0, 0.04 * radius, k),
         ]))
     pts = np.vstack([bar] + knots)
-    mat = _emissive_material(name + "_mat", (0.75, 0.85, 1.0), 1.4)
-    return _point_cloud_object(name, pts, mat, 0.010 * radius)
+    mat = _emissive_material(name + "_mat", (0.75, 0.85, 1.0), 0.6)
+    return _point_cloud_object(name, pts, mat, 0.006 * radius)
 
 
 def build_barred_spiral(name: str = "barred_spiral", radius: float = 1.0,
                         n_points: int = 6000, seed: int = 7):
     """Barred spiral disc, Milky Way and M31 class."""
     pts = spiral_points(n_points, radius, arms=2, seed=seed)
-    mat = _emissive_material(name + "_mat", (1.0, 0.9, 0.72), 1.5)
-    return _point_cloud_object(name, pts, mat, 0.008 * radius)
+    mat = _emissive_material(name + "_mat", (1.0, 0.9, 0.72), 0.55)
+    return _point_cloud_object(name, pts, mat, 0.005 * radius)
 
 
 def build_giant_elliptical_cd(name: str = "giant_elliptical_cd",
@@ -217,8 +217,8 @@ def build_giant_elliptical_cd(name: str = "giant_elliptical_cd",
                               seed: int = 11):
     """Sersic n=4 golden ellipsoid plus diffuse halo shell, IC 1101 class."""
     pts = sersic_points(n_points, radius, n=4.0, seed=seed)
-    mat = _emissive_material(name + "_mat", (1.0, 0.78, 0.45), 1.7)
-    obj = _point_cloud_object(name, pts, mat, 0.009 * radius)
+    mat = _emissive_material(name + "_mat", (1.0, 0.78, 0.45), 0.65)
+    obj = _point_cloud_object(name, pts, mat, 0.005 * radius)
     bpy = _bpy()
     bpy.ops.mesh.primitive_uv_sphere_add(radius=radius, segments=48, ring_count=24)
     halo = bpy.context.active_object

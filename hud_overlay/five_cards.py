@@ -613,11 +613,11 @@ def render_labels_image(anchors_frame: dict | None, size: tuple[int, int] = (108
         if home and _visible_anchor(home[1], width, height):
             u, v = _anchor_xy(home[1])
         elif home:
-            u, v = _anchor_xy(home[1]) or (width / 2, height * 0.68)
+            u, v = _anchor_xy(home[1]) or (width / 2, height * 0.58)
             u = min(max(u, 80 * scale), width - 80 * scale)
             v = min(max(v, 220 * scale), 1500 * scale)
         else:
-            u, v = 150 * scale, height * 0.68
+            u, v = 150 * scale, height * 0.58
         ring = 26 * scale
         draw.ellipse([u - ring, v - ring, u + ring, v + ring],
                      outline=_GOLD, width=max(2, int(4 * scale)))

@@ -441,7 +441,7 @@ def render_scene_package(
                             dormant = str(r_name).startswith("Gaia BH")
                             _morph.build_black_hole(
                                 name=f"{aid}_{r_name}", rs_units=radius / 2.598,
-                                disc_strength=0.06 if dormant else 1.1)
+                                disc_strength=0.06 if dormant else 0.35, tilt_deg=72.0 - 2.0 * r_i)
                         elif ladder == "stars":
                             teff = float(teffs[r_i]) if r_i < len(teffs) and teffs[r_i] else 5778.0
                             _morph.build_star(teff, name=f"{aid}_{r_name}", radius=radius)

@@ -332,7 +332,7 @@ def build_black_hole(name: str = "black_hole", rs_units: float = 1.0,
 
     # Annulus, not a solid disc: inner edge at the ISCO (3 r_s) so the
     # disc never covers the shadow. A filled NGON hid the shadow whole.
-    inner_r, outer_r, segs = 3.0 * rs_units, 7.0 * rs_units, 96
+    inner_r, outer_r, segs = 3.0 * rs_units, 4.5 * rs_units, 96
     verts, faces = [], []
     for i in range(segs):
         a = 2.0 * math.pi * i / segs

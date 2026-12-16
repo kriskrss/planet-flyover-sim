@@ -428,6 +428,29 @@ def _frame_size(path: Path) -> tuple[int, int]:
         return img.size
 
 
+def _hud_exclude_boxes(spec_path, size) -> list:
+    """Lissajous/mission boxes excluded from occupancy (ARCH-05)."""
+    if not spec_path:
+        return []
+    from types import SimpleNamespace
+
+    import yaml
+
+    from hud_overlay.hud_boxes import resolve_frame_hud_boxes
+
+    raw = yaml.safe_load(Path(spec_path).read_text(
+        encoding="utf-8")) or {}
+    spec = SimpleNamespace(
+        actors=[SimpleNamespace(
+            kind=a.get("kind"),
+            lissajous_pairs=a.get("lissajous_pairs"))
+            for a in raw.get("actors") or [] if isinstance(a, dict)],
+        mission_segments=[SimpleNamespace(label=s.get("label"))
+                          for s in raw.get("mission_segments") or []
+                          if isinstance(s, dict)])
+    return list(resolve_frame_hud_boxes(spec, size=size).values())
+
+
 def resolve_frames(frame_0=None, frame_mid=None, out_dir=None,
                    spec_path=None, master=None, slug=None,
                    tmp_dir=None) -> dict:
@@ -512,10 +535,12 @@ def resolve_frames(frame_0=None, frame_mid=None, out_dir=None,
         "t_0": t_0, "t_mid": t_mid,
         "exclude_boxes_0": _active_card_boxes(
             cards, truth, t_0, duration, _frame_size(frame_0),
-            sparkline=(raw.get("hud") or {}).get("sparkline")),
+            sparkline=(raw.get("hud") or {}).get("sparkline"))
+        + _hud_exclude_boxes(spec_path, _frame_size(frame_0)),
         "exclude_boxes_mid": _active_card_boxes(
             cards, truth, t_mid, duration, _frame_size(frame_mid),
-            sparkline=(raw.get("hud") or {}).get("sparkline")),
+            sparkline=(raw.get("hud") or {}).get("sparkline"))
+        + _hud_exclude_boxes(spec_path, _frame_size(frame_mid)),
     }
 
 
@@ -583,7 +608,7 @@ def main(argv=None) -> int:
             slug=resolved["slug"], golden_root=args.golden_root,
             exclude_boxes_0=resolved["exclude_boxes_0"],
             exclude_boxes_mid=resolved["exclude_boxes_mid"],
-            occupancy_bounds=(0.0, OCCUPANCY_MAX) if waiver
+            occupancy_bounds=(0.008, OCCUPANCY_MAX) if waiver
             else (OCCUPANCY_MIN, OCCUPANCY_MAX))
         if waiver:
             # Explicit spec waiver, counted in metrics, never silent:

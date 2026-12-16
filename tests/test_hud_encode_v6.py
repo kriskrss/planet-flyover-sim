@@ -337,4 +337,4 @@ def test_dark_space_encode_contract():
                  "same-stars-every-night-recut-v6"):
         spec = load_spec(Path(__file__).resolve().parents[1]
                          / "films" / slug / "spec.yaml")
-        assert spec.look.dither_amplitude_lsb == 5.0, slug
+        assert spec.look.dither_amplitude_lsb == 4.0, slug

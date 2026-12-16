@@ -217,7 +217,10 @@ def ffmpeg_command(plan: dict, out_path: str | Path,
             f"[{i}:v]trim=duration={dur:.3f},setpts=PTS-STARTPTS,"
             f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
             f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black,"
-            f"setsar=1,fps={int(fps)},format=yuv420p[v{i}]")
+            # Sky grain before re-encode: masters' dither does not
+            # survive a second x264 pass over dark gradients.
+            f"setsar=1,fps={int(fps)},noise=alls=5:allf=t,"
+            f"format=yuv420p[v{i}]")
     score_idx = len(segments)
     cmd += ["-i", str(score_path)]
     concat_inputs = "".join(f"[v{i}]" for i in range(len(segments)))
@@ -292,6 +295,44 @@ def _run_ffmpeg(cmd: list[str]) -> None:
             f"{(proc.stderr or '')[-2000:]}")
 
 
+def verify_compilation(out_path: str | Path, plan: dict) -> dict:
+    """Post-encode duration, loudness and banding verification."""
+    from audio_kit.loudness import measure_loudness
+    from verify.verify_pixel_gate import (
+        HARD_BANDING, _frame_gray_native, mach_banding_score)
+
+    out = Path(out_path)
+    duration = probe_duration(out)
+    total = float(plan["total_sec"])
+    if abs(duration - total) > 0.5:
+        raise RuntimeError(
+            f"compilation duration {duration:.2f}s != plan "
+            f"{total:.2f}s")
+    loud = measure_loudness(out)
+    if abs(float(loud.integrated_lufs) - TARGET_LUFS) > 1.0:
+        raise RuntimeError(
+            f"compilation loudness {loud.integrated_lufs:.2f} LUFS "
+            f"outside {TARGET_LUFS} +/- 1.0")
+    if float(loud.true_peak_dbtp) > TRUE_PEAK_CEILING_DBTP + 0.3:
+        raise RuntimeError(
+            f"compilation true peak {loud.true_peak_dbtp:.2f} dBTP "
+            f"above ceiling {TRUE_PEAK_CEILING_DBTP}")
+    width = int(plan.get("width") or 1080)
+    height = int(plan.get("height") or 1920)
+    frame = _frame_gray_native(out, total / 2.0, width, height)
+    if frame is None:
+        raise RuntimeError("compilation banding frame unreadable")
+    band = mach_banding_score(frame)
+    if band["score"] is not None and band["score"] > HARD_BANDING:
+        raise RuntimeError(
+            f"compilation Mach banding {band['score']:.4f} above "
+            f"ceiling {HARD_BANDING}")
+    return {"duration_sec": duration,
+            "integrated_lufs": float(loud.integrated_lufs),
+            "true_peak_dbtp": float(loud.true_peak_dbtp),
+            "banding": band}
+
+
 def build(episodes: list[dict], out_path: str | Path, aspect: str = "9:16",
           execute: bool = False, *, fps: int = DEFAULT_FPS,
           score_path: str | Path | None = None,
@@ -333,6 +374,7 @@ def build(episodes: list[dict], out_path: str | Path, aspect: str = "9:16",
         plan, mastered_score, source_score=score_path,
         key=score_key, bpm=score_bpm, seed=score_seed)
     _run_ffmpeg(plan["ffmpeg_command"])
+    plan["verification"] = verify_compilation(out, plan)
     plan["executed"] = True
     return plan
 

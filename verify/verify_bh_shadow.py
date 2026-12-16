@@ -148,8 +148,56 @@ def check_bh_record(record: dict) -> list[str]:
     return errors
 
 
+_BH_BODY_NAMES = {
+    "black hole", "ton 618", "ton618", "m87*", "m87", "sgr a*",
+    "gaia bh1", "gaia bh2", "gaia bh3", "cygnus x-1",
+}
+
+
+def spec_has_black_hole(spec) -> bool:
+    """Any BH actor/body/parent in the spec, not only ladders."""
+    for actor in getattr(spec, "actors", []) or []:
+        if getattr(actor, "kind", "") == "scale_journey" and \
+                getattr(actor, "ladder", "") == "black_holes":
+            return True
+        td = getattr(actor, "tidal_disruption", None)
+        if td is not None and getattr(td, "bh_body", None):
+            return True
+        if getattr(actor, "capture", None) is not None:
+            return True
+        names = []
+        for body in getattr(actor, "bodies", []) or []:
+            names.append(body.get("name") if isinstance(body, dict)
+                         else getattr(body, "name", body))
+        names += [getattr(actor, "parent_body", None),
+                  getattr(actor, "hero", None)]
+        for name in names:
+            if name and str(name).strip().lower() in _BH_BODY_NAMES:
+                return True
+    return False
+
+
 def main(argv: list[str] | None = None) -> int:
-    argv = sys.argv[1:] if argv is None else argv
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if "--spec" in argv:
+        idx = argv.index("--spec")
+        spec_path = argv[idx + 1]
+        argv = argv[:idx] + argv[idx + 2:]
+        from sim_core.spec_schema import load_spec
+        spec = load_spec(spec_path)
+        if not spec_has_black_hole(spec):
+            print("FAIL: --spec has no black-hole actor",
+                  file=sys.stderr)
+            return 1
+        jets = list(getattr(spec.look, "black_hole_jets", []) or [])
+        torus = list(getattr(spec.look, "black_hole_dust_torus",
+                             []) or [])
+        errors = check_jets_request(jets) + check_jets_request(
+            torus, field="black_hole_dust_torus")
+        if errors:
+            for err in errors:
+                print(f"FAIL: {err}", file=sys.stderr)
+            return 1
     path = Path(argv[0]) if argv else (
         Path(__file__).resolve().parent.parent / "data" / "scale_ladders_pinned.json")
     data = json.loads(path.read_text())

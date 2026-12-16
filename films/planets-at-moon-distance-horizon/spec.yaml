@@ -78,7 +78,6 @@ scale_map:
       bodies: [Moon, Earth, Mars, Neptune, Uranus, Saturn, Jupiter, Sun]
       sun_engulfment_reveal: true
       opening_mode: horizon_plate
-      dwell_stops: [0.36, 0.62]
       source_note: "Source: IAU nominal solar radius, NASA fact sheet radii"
       source_note_card_index: 4
 camera:
@@ -160,4 +159,4 @@ look:
   # (Mach 0.0493 vs 0.02 ceiling, Dec 16, 2026 Mac rebuild).
   # Two-scale sky grain at +-5 plus crf 15 / aq-strength 1.00
   # scored 0.0005 on the synthetic equivalent; ceiling unchanged.
-  dither_amplitude_lsb: 5.0
+  dither_amplitude_lsb: 4.0

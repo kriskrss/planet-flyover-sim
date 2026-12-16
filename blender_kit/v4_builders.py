@@ -155,12 +155,11 @@ def build_interior_cutaway(model, radius_units: float = 6.0,
                 f"{name}_europa_surface_mat")
         elif is_outer and hero_world_texture \
                 and model.body.strip().lower() == "earth":
-            try:
-                outer_mat = materials.make_earth_hero_material(
-                    f"{name}_earth_surface_mat",
-                    normal_strength=0.45 * float(dem_slope_gain))
-            except FileNotFoundError:
-                outer_mat = wall_mat
+            # Declared hero texture missing is a build failure,
+            # not a silent flat wall.
+            outer_mat = materials.make_earth_hero_material(
+                f"{name}_earth_surface_mat",
+                normal_strength=0.45 * float(dem_slope_gain))
         else:
             outer_mat = wall_mat
         obj_name = f"{name}_{layer.kind}"
@@ -388,14 +387,13 @@ def build_magnetosphere_shell(r0: float, alpha: float,
     earth.name = name + "_Earth"
     for poly in earth.data.polygons:
         poly.use_smooth = True
-    try:
-        if hero_world_texture is False:
-            raise FileNotFoundError("hero texture not declared")
+    if hero_world_texture:
+        # Declared: missing texture fails loud.
         earth_mat = materials.make_earth_hero_material(
             name + "_earth_hero_mat",
             sun_direction=tuple(float(v) for v in sun_direction),
             normal_strength=0.45 * float(dem_slope_gain))
-    except FileNotFoundError:
+    else:
         earth_mat = _material(bpy, name + "_earth_mat",
                               (0.20, 0.45, 0.95, 1.0), emission=0.25)
     earth.data.materials.append(earth_mat)

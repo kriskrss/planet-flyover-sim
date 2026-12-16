@@ -91,6 +91,23 @@ def disc_mesh_data(radius_units: float, segments: int = 96) -> dict[str, Any]:
     return {"verts": verts, "faces": np.asarray(faces, dtype=np.int64)}
 
 
+def annulus_mesh_data(inner_radius_units: float,
+                      outer_radius_units: float,
+                      segments: int = 96) -> dict[str, Any]:
+    """Flat annulus in XY facing +Z: ring geometry with a real hole."""
+    inner, outer = float(inner_radius_units), float(outer_radius_units)
+    if inner <= 0.0 or outer <= inner:
+        raise ValueError("annulus needs 0 < inner < outer radius")
+    angles = np.linspace(0.0, 2.0 * math.pi, int(segments), endpoint=False)
+    cos, sin = np.cos(angles), np.sin(angles)
+    verts = np.vstack((
+        np.stack((inner * cos, inner * sin, np.zeros_like(cos)), axis=-1),
+        np.stack((outer * cos, outer * sin, np.zeros_like(cos)), axis=-1)))
+    n = int(segments)
+    faces = [(i, n + i, n + (i + 1) % n, (i + 1) % n) for i in range(n)]
+    return {"verts": verts, "faces": np.asarray(faces, dtype=np.int64)}
+
+
 def plate_mesh_data(points_xy: Sequence[tuple[float, float]],
                     depth_units: float = 0.0) -> dict[str, Any]:
     """Triangulated silhouette plate from a simple polygon outline.
@@ -225,16 +242,59 @@ def build_horizon_landmark_plate(points_xy, name: str = "horizon_landmark",
     return plate, rim
 
 
+BODY_DISC_RGBA = {
+    "Moon": (0.72, 0.72, 0.70, 1.0), "Earth": (0.25, 0.45, 0.85, 1.0),
+    "Mars": (0.80, 0.42, 0.25, 1.0), "Jupiter": (0.85, 0.72, 0.55, 1.0),
+    "Saturn": (0.87, 0.78, 0.58, 1.0),
+    "Saturn Rings": (0.82, 0.76, 0.62, 0.55),
+    "Uranus": (0.55, 0.85, 0.88, 1.0), "Neptune": (0.30, 0.45, 0.95, 1.0),
+    "Sun": (1.0, 0.80, 0.35, 1.0),
+}
+
+
 def build_sky_disc(angular_diameter_deg: float, disc_distance_units: float,
                    centre=(0.0, 0.0, 0.0), name: str = "sky_disc",
-                   rgba=(0.85, 0.90, 1.0, 1.0), emission: float = 0.35):
-    """Exact-angular sky disc facing +Z at the given centre."""
+                   rgba=(0.85, 0.90, 1.0, 1.0), emission: float = 0.35,
+                   inner_angular_diameter_deg: float | None = None,
+                   texture_path=None):
+    """Exact-angular sky disc facing +Z at the given centre.
+
+    With inner_angular_diameter_deg the geometry is an annulus
+    (Saturn rings around the globe), translucent, never a solid
+    disc hiding the planet. A texture path maps the body albedo
+    planar across the disc so each body reads as itself.
+    """
     bpy = _require_bpy()
     radius = disc_radius_units(angular_diameter_deg, disc_distance_units)
-    data = disc_mesh_data(radius)
-    material = _material(bpy, f"{name}_mat", rgba, emission=emission)
-    obj = _mesh_object(bpy, name, data["verts"], data["faces"],
-                       material=material, smooth=False)
+    if inner_angular_diameter_deg:
+        inner = disc_radius_units(
+            inner_angular_diameter_deg, disc_distance_units)
+        data = annulus_mesh_data(inner, radius)
+        material = _material(bpy, f"{name}_mat", rgba,
+                             emission=emission, alpha=rgba[3])
+        obj = _mesh_object(bpy, name, data["verts"], data["faces"],
+                           material=material, smooth=False)
+    else:
+        data = disc_mesh_data(radius)
+        material = _material(bpy, f"{name}_mat", rgba, emission=emission)
+        if texture_path is not None:
+            from pathlib import Path
+            tex = Path(texture_path)
+            if not tex.exists():
+                raise RuntimeError(
+                    f"sky disc texture missing: {tex}")
+            bsdf = material.node_tree.nodes["Principled BSDF"]
+            image = material.node_tree.nodes.new("ShaderNodeTexImage")
+            image.image = bpy.data.images.load(str(tex))
+            material.node_tree.links.new(
+                image.outputs["Color"], bsdf.inputs["Base Color"])
+            material.node_tree.links.new(
+                image.outputs["Color"], bsdf.inputs["Emission Color"])
+        verts = data["verts"]
+        uvs = np.stack((verts[:, 0] / (2.0 * radius) + 0.5,
+                        verts[:, 1] / (2.0 * radius) + 0.5), axis=-1)
+        obj = _mesh_object(bpy, name, verts, data["faces"],
+                           material=material, uvs=uvs, smooth=False)
     obj.location = tuple(float(c) for c in centre)
     obj["angular_diameter_deg"] = float(angular_diameter_deg)
     obj["disc_radius_units"] = radius

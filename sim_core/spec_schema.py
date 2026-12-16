@@ -214,6 +214,15 @@ class LimbForegroundSpec(_Phase6Decl):
     near_clip_units: float | None = Field(default=None, gt=0.0)
     dof_fstop: float | None = Field(default=None, ge=1.0, le=16.0)
 
+    @model_validator(mode="after")
+    def _no_phantom_dem(self) -> LimbForegroundSpec:
+        if self.dem_product is not None:
+            raise ValueError(
+                "limb_foreground.dem_product has no pinned DEM "
+                "consumer; the patch is procedural and must not "
+                "name a product it does not draw")
+        return self
+
 
 class HorizonLandmarkSpec(_Phase6Decl):
     """Horizon landmark plate + exact-angular discs (P6.1, T6.1)."""
@@ -226,13 +235,26 @@ class HorizonLandmarkSpec(_Phase6Decl):
     dwell_stops: list[float] = Field(default_factory=list)
     plate_distance_units: float = Field(default=30.0, gt=0.0)
     plate_width_units: float = Field(default=20.0, gt=0.0)
-    disc_distance_units: float = Field(default=30.0, gt=0.0)
+    disc_distance_units: float = Field(default=26.0, gt=0.0)
     source_note: str | None = None
     source_note_card_index: int | None = Field(default=None, ge=0, le=4)
     foreground_parallax: bool = False
     context: str | None = None
     near_clip_units: float | None = Field(default=None, gt=0.0)
     dof_fstop: float | None = Field(default=None, ge=1.0, le=16.0)
+
+    @model_validator(mode="after")
+    def _no_phantom_dwell(self) -> HorizonLandmarkSpec:
+        if self.dwell_stops:
+            raise ValueError(
+                "horizon_landmark.dwell_stops has no camera "
+                "consumer; disc windows are equal shares")
+        if self.disc_distance_units >= self.plate_distance_units:
+            raise ValueError(
+                "horizon discs must sit in front of the plate "
+                "(disc_distance_units < plate_distance_units); "
+                "coplanar discs z-fight the plate")
+        return self
 
 
 class Phase6ScaleMapSpec(_Phase6Decl):
@@ -289,8 +311,8 @@ class TidalDisruptionSpec(_Phase6Decl):
     tidal_radius_km: float | None = Field(default=None, gt=0.0)
     seed: int | None = None
     count: int | None = Field(default=None, ge=1)
-    spawn_trigger: str | None = None
-    spawn_at: str | None = None
+    spawn_trigger: Literal["tidal_radius_crossing"] | None = None
+    spawn_at: Literal["t_breach"] | None = None
     visible_before_breach: bool = False
     energy_spread: str | None = None
     bound_fraction: str | None = None
@@ -303,7 +325,7 @@ class TidalDisruptionSpec(_Phase6Decl):
     # that energy gives. Undeclared keeps the baked velocity.
     donor_orbit: Literal["near_parabolic", "integrated"] | None = None
     fallback_exponent: float = -5.0 / 3.0
-    fallback_applies_to: str | None = None
+    fallback_applies_to: Literal["bound_debris_return_rate"] | None = None
     jet_class_citation: str | None = None
 
 
@@ -330,7 +352,7 @@ class SonificationSpec(_Phase6Decl):
 
     mode: Literal["orbital_true_pitch", "pulsar_doppler_gr",
                   "orbit_event_drum_pitch"]
-    gain_db_below_score: float = Field(default=8.0, ge=0.0)
+    gain_db_below_score: float = Field(default=8.0, ge=-12.0, le=24.0)
     pitch_transpose_octaves: int = 0
 
 
@@ -2483,7 +2505,7 @@ class LookSpec(BaseModel):
 
     surface_style: Literal["observatory_physical", "schematic_matte"] = "observatory_physical"
     starfield: bool = True
-    ambient_emission: float = Field(default=0.01, ge=0.0, le=0.25)
+    ambient_emission: float = Field(default=0.01, ge=0.0, le=0.01)
     bloom_threshold: float = Field(default=0.7, gt=0.0)
     bloom_strength: float = Field(default=0.5, ge=0.0)
     bloom_core_threshold: float = Field(default=0.7, gt=0.0)
@@ -2580,7 +2602,7 @@ class LookSpec(BaseModel):
     # default +-4 (hud_overlay.composite encode contract). A film
     # whose dark gradient still bands at +-4 declares a stronger
     # amplitude here; the composite reads it, nothing else does.
-    dither_amplitude_lsb: float = Field(default=4.0, ge=0.0, le=8.0)
+    dither_amplitude_lsb: float = Field(default=4.0, ge=0.0, le=4.0)
 
     @model_validator(mode="after")
     def sync_legacy_bloom_alias(self) -> LookSpec:
@@ -2596,6 +2618,34 @@ class LookSpec(BaseModel):
             self.bloom_strength = self.bloom_core_strength
         elif "bloom_strength" in fields:
             self.bloom_core_strength = self.bloom_strength
+        # Phase 1 look contract is a cap, not a suggestion: bloom
+        # thresholds below the house tiers or strengths above them
+        # buy occupancy the geometry did not earn (9cb759c lowered
+        # six proof specs to 0.3/0.4 to clear the occupancy floor).
+        if self.bloom_core_threshold < 0.7 or self.bloom_threshold < 0.7:
+            raise ValueError(
+                "look bloom core threshold below house 0.7; "
+                "occupancy is not bought with bloom")
+        if self.bloom_halo_threshold < 0.9:
+            raise ValueError(
+                "look bloom halo threshold below house 0.9; "
+                "occupancy is not bought with bloom")
+        if self.bloom_core_strength > 0.5 or self.bloom_strength > 0.5:
+            raise ValueError("look bloom core strength above house 0.5")
+        if self.bloom_halo_strength > 0.35:
+            raise ValueError("look bloom halo strength above house 0.35")
+        # Phantom fields: validated-but-unwired declarations fail
+        # loud instead of silently doing nothing (ARCH-06).
+        if self.phase6_field_width_start_rs is not None:
+            raise ValueError(
+                "look.phase6_field_width_* has no camera consumer; "
+                "declare the shot zoom instead")
+        if self.phase6_wiring_status is not None or \
+                self.phase6_drawn_by_current_actor is not None:
+            raise ValueError(
+                "look.phase6_wiring_status / "
+                "phase6_drawn_by_current_actor are scaffolding, "
+                "not declarations; remove them")
         # Rig v6 Phase 2 guards (also mirrored in verify_claims for
         # raw specs and in scene_runner for hand-edited packages).
         self.black_hole_jets = check_active_jet_names(
@@ -3666,6 +3716,24 @@ class FilmSpec(BaseModel):
         # orbit_event_drum_pitch stem are one mechanism. Either
         # alone would render a silent flash or an untriggered
         # tone, so they declare together, exactly one actor.
+        # Fail-closed gate routing (ARCH-04): a v6/shot/five-card
+        # film may not omit schema_version and default to 1,
+        # evading Gates A/A2/B0/B3. v3 films must carry the hook
+        # or loop claim Gate B3 measures.
+        v6 = getattr(self.packaging, "script_contract", "") == "v6"
+        if (v6 or self.camera.shot is not None
+                or self.hud.format == "five_cards_v1") \
+                and self.schema_version < 3:
+            raise ValueError(
+                "camera.shot / script_contract v6 / five_cards_v1 "
+                "requires schema_version: 3 (gate routing is "
+                "fail-closed, not opt-in by omission)")
+        if self.schema_version >= 3 and not (
+                self.hook_opening.mode == "payoff_frame_zero"
+                or self.loop.seamless):
+            raise ValueError(
+                "schema_version 3 requires hook_opening mode "
+                "payoff_frame_zero or loop.seamless for Gate B3")
         orbit_actors = [a for a in self.actors
                         if a.kind == "orbit_event_trigger"]
         son = self.score.sonification

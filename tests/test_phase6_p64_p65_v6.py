@@ -434,11 +434,12 @@ def test_phase6_proof_films_load_and_declare() -> None:
     from sim_core.spec_schema import load_spec
 
     expected = {
-        # No sonification: orbital/pulsar stem modes have no baked
-        # series producer, so the proofs do not claim stems.
-        FILMS[0]: (54.0, "periapsis_skim_to_system_reveal", None),
-        FILMS[1]: (48.0, "periapsis_skim_to_system_reveal", None),
-        FILMS[2]: (48.0, "home_anchor_horizon_widening", None),
+        FILMS[0]: (54.0, "periapsis_skim_to_system_reveal",
+                   "orbital_true_pitch"),
+        FILMS[1]: (48.0, "periapsis_skim_to_system_reveal",
+                   "pulsar_doppler_gr"),
+        FILMS[2]: (48.0, "home_anchor_horizon_widening",
+                   "orbital_true_pitch"),
         FILMS[3]: (48.0, "oblique_cutaway_orbit", None),
     }
     for slug, (duration, preset, sonification) in expected.items():
@@ -451,7 +452,7 @@ def test_phase6_proof_films_load_and_declare() -> None:
         raw = _raw(slug)
         if sonification is not None:
             assert raw["score"]["sonification"]["mode"] == sonification
-            assert raw["score"]["sonification"]["gain_db_below_score"] == 8.0
+            assert raw["score"]["sonification"]["gain_db_below_score"] == 6.0
         else:
             assert "sonification" not in raw["score"]
         # Staged encounters say Hypothetical on Card 1; gravity does not.

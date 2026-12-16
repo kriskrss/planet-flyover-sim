@@ -89,9 +89,9 @@ camera:
   # silhouette, bow rings, dipole loops, streaks and Earth gives
   # roughly 30 percent occupancy before bloom, about 40 percent
   # with the Mac calibration factor from the old model. Zoom stays
-  # 1.125x by design: the storm squeeze is the motion, not a
-  # camera pullback.
-  raw_keyframe_waiver_reason: "Earth shield hold shot zoom 1.125x by design; distance set so shell occupancy stays under the visual-craft ceiling"
+  # 1.125x by design: the shell is drawn at its storm state
+  # (static geometry, 750 km/s wind); camera drift is the motion.
+  raw_keyframe_waiver_reason: "Earth shield hold shot re-shot in Rig v6 Phase 2/3, zoom 1.125x by design; distance set so shell occupancy stays under the visual-craft ceiling"
   keyframes:
   - t_sec: 0.0
     target: origin

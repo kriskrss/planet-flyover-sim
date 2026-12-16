@@ -687,6 +687,19 @@ def generate_score(
         peak = float(swell_peak_sec) if swell_peak_sec is not None else 0.82 * float(duration_sec)
         mixed = apply_slow_swell(mixed, float(duration_sec), peak, swell_params)
 
+    # Fade the musical bed only; the stem onset (frame-0 drum)
+    # must not be muted by the bed fade-in.
+    fade_in = min(int(0.025 * SAMPLE_RATE), target_samples // 8)
+    fade_out = min(int(0.100 * SAMPLE_RATE), target_samples // 4)
+    if fade_in > 0:
+        ramp_in = 0.5 - 0.5 * np.cos(
+            math.pi * np.linspace(0.0, 1.0, fade_in))
+        mixed[:fade_in] *= ramp_in[:, None]
+    if fade_out > 0:
+        ramp_out = 0.5 + 0.5 * np.cos(
+            math.pi * np.linspace(0.0, 1.0, fade_out))
+        mixed[-fade_out:] *= ramp_out[:, None]
+
     if sonification_stem is not None:
         # Calibrated sonification stem (audio_kit.sonification),
         # mixed at the declared gain below the score. Added after
@@ -699,16 +712,6 @@ def generate_score(
                         / 20.0)
         n_mix = min(len(mixed), len(stem))
         mixed[:n_mix] += (gain * stem[:n_mix])[:, None]
-
-    # Clean loop-friendly fade-in (25 ms) and fade-out (100 ms) so there are zero edge clicks.
-    fade_in = min(int(0.025 * SAMPLE_RATE), target_samples // 8)
-    fade_out = min(int(0.100 * SAMPLE_RATE), target_samples // 4)
-    if fade_in > 0:
-        ramp_in = 0.5 - 0.5 * np.cos(math.pi * np.linspace(0.0, 1.0, fade_in))
-        mixed[:fade_in] *= ramp_in[:, None]
-    if fade_out > 0:
-        ramp_out = 0.5 + 0.5 * np.cos(math.pi * np.linspace(0.0, 1.0, fade_out))
-        mixed[-fade_out:] *= ramp_out[:, None]
 
     # Headroom scale before loudness pass.
     peak = float(np.max(np.abs(mixed)))
@@ -928,10 +931,109 @@ def _orbit_event_stem_from_spec(spec: Any, spec_path: Path | str,
     return stem
 
 
+def _sonification_stem_from_truth(spec: Any, mode: str,
+                                  truth_path: Path | None,
+                                  out_dir: Path | None,
+                                  out_wav: Path | str):
+    """Orbital/pulsar stem from baked sonification series.
+
+    Fails loud when the bake series is absent: a declared mode
+    never renders silent. Writes solo stem WAV + metadata JSON.
+    """
+    import json
+
+    import numpy as _np
+
+    from audio_kit.sonification import (
+        synthesize_orbital_stem, synthesize_pulsar_stem)
+
+    candidates = []
+    if truth_path is not None:
+        candidates.append(Path(truth_path))
+    if out_dir is not None:
+        candidates.append(Path(out_dir) / "truth_frames.npz")
+    candidates.append(Path(out_wav).parent / "truth_frames.npz")
+    truth_file = next((c for c in candidates if c.exists()), None)
+    if truth_file is None:
+        raise FileNotFoundError(
+            f"score.sonification {mode} needs the bake first: no "
+            "truth_frames.npz (run make bake, pass --truth)")
+    with _np.load(truth_file) as z:
+        data = {k: z[k] for k in z.files}
+    if "sonification_t_sec" not in data:
+        raise ValueError(
+            f"bake carries no sonification series for {mode}; "
+            "re-bake with the current bake")
+    t = data["sonification_t_sec"].astype(float)
+    son = spec.score.sonification
+    if mode == "orbital_true_pitch":
+        if "sonification_omega_rad_s" not in data:
+            raise ValueError(
+                "bake carries no sonification_omega_rad_s; re-bake")
+        stem = synthesize_orbital_stem(
+            t, data["sonification_omega_rad_s"].astype(float),
+            duration_sec=float(spec.duration_sec),
+            transpose_octaves=(int(son.pitch_transpose_octaves)
+                               if son.pitch_transpose_octaves else None))
+    else:
+        for key in ("sonification_pulsar_periods_s",
+                    "sonification_pulsar_radii_rs",
+                    "sonification_pulsar_beta",
+                    "sonification_pulsar_pos_scene"):
+            if key not in data:
+                raise ValueError(f"bake carries no {key}; re-bake")
+        beta_vec = data["sonification_pulsar_beta"].astype(float)
+        beta = _np.linalg.norm(beta_vec, axis=2)
+        pos = data["sonification_pulsar_pos_scene"].astype(float)
+        # beta . n_cam from the baked camera poses: direction
+        # from each pulsar to the camera, per sonification frame.
+        manifest = truth_file.parent / "frame_manifest.json"
+        if not manifest.exists():
+            raise FileNotFoundError(
+                "pulsar_doppler_gr needs frame_manifest.json "
+                "camera poses beside the truth")
+        poses = json.loads(manifest.read_text(
+            encoding="utf-8")).get("frames") or []
+        cam = _np.array([
+            p.get("cam_pos") or p.get("position") or [0, 0, 0]
+            for p in poses], dtype=float)
+        if len(cam) < 2:
+            raise ValueError("frame manifest carries no camera poses")
+        cam_t = _np.linspace(0.0, float(spec.duration_sec), len(cam))
+        cam_at = _np.stack([
+            _np.interp(t, cam_t, cam[:, i]) for i in range(3)],
+            axis=1)
+        to_cam = cam_at[:, None, :] - pos
+        norm = _np.maximum(
+            _np.linalg.norm(to_cam, axis=2, keepdims=True), 1e-9)
+        beta_dot_n = _np.einsum(
+            "ijk,ijk->ij", beta_vec, to_cam / norm)
+        stem = synthesize_pulsar_stem(
+            t, data["sonification_pulsar_periods_s"].astype(float),
+            data["sonification_pulsar_radii_rs"].astype(float),
+            beta_dot_n, _np.clip(beta, 0.0, 0.999),
+            duration_sec=float(spec.duration_sec),
+            transpose_octaves=int(son.pitch_transpose_octaves))
+    stem_dir = Path(out_dir) if out_dir is not None else Path(
+        out_wav).parent
+    stem.write_wav(stem_dir / "sonification_stem.wav")
+    (stem_dir / "sonification_stem.json").write_text(json.dumps({
+        "mode": stem.mode,
+        "transpose_octaves": stem.transpose_octaves,
+        "gain_db_below_score": float(son.gain_db_below_score),
+        "peak_dbtp": stem.peak_dbtp,
+        "duration_sec": stem.duration_sec,
+    }, indent=2) + "\n", encoding="utf-8")
+    return stem
+
+
 def generate_score_from_spec(
     spec_path: Path | str,
     out_wav: Path | str,
     soundfont_path: Path | str | None = None,
+    truth_path: Path | str | None = None,
+    summary_path: Path | str | None = None,
+    out_dir: Path | str | None = None,
 ) -> Path:
     """Generate the score WAV configured by a film's spec.yaml."""
     spec = load_spec(spec_path)
@@ -968,17 +1070,12 @@ def generate_score_from_spec(
         son_gain_db = float(son.gain_db_below_score)
     elif son is not None and son.mode in (
             "orbital_true_pitch", "pulsar_doppler_gr"):
-        # Dead modes: the stem synthesizers exist in
-        # audio_kit.sonification, but no bake series feeds them
-        # (no omega series, no per-pulsar radii/beta arrays), so
-        # a spec declaring one claimed audio that was silently
-        # never made. Fail loud until a producer is wired; do
-        # not declare the mode in a film spec meanwhile.
-        raise ValueError(
-            f"score.sonification mode {son.mode!r} has no stem "
-            "producer: no baked series feeds it, so the score "
-            "cannot carry the claimed stem. Remove the "
-            "declaration or wire a bake producer first")
+        stem = _sonification_stem_from_truth(
+            spec, son.mode,
+            Path(truth_path) if truth_path else None,
+            Path(out_dir) if out_dir else None, out_wav)
+        son_stem = stem.samples
+        son_gain_db = float(son.gain_db_below_score)
     return generate_score(
         out_wav=out_wav,
         duration_sec=spec.duration_sec,
@@ -1011,10 +1108,16 @@ def main() -> int:
     parser.add_argument("--texture", type=str, default="minimalist_piano_organ", help="Score texture (see TEXTURES)")
     parser.add_argument("--reverb", action="store_true", help="Apply the algorithmic hall reverb")
     parser.add_argument("--out", type=Path, required=True, help="Output 48 kHz WAV file path")
+    parser.add_argument("--truth", type=Path, default=None,
+                        help="truth_frames.npz for sonification series")
+    parser.add_argument("--summary", type=Path, default=None,
+                        help="truth_summary.json beside the truth")
+    parser.add_argument("--out-dir", type=Path, default=None,
+                        help="variant out dir (stem/metadata home)")
     args = parser.parse_args()
 
     if args.spec is not None:
-        generate_score_from_spec(args.spec, args.out)
+        generate_score_from_spec(args.spec, args.out, truth_path=args.truth, summary_path=args.summary, out_dir=args.out_dir)
     else:
         generate_score(
             out_wav=args.out,

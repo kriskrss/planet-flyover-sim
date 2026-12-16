@@ -179,7 +179,9 @@ def verdicts(joined: list[dict]) -> dict[str, dict[str, Any]]:
     subs = _per_1k(joined, "subs")
     return {
         "E1": v("hook stayed-to-watch", None if stw is None else stw > 65.0,
-                stw, "> 65%", len(joined)),
+                stw, "> 65%",
+                sum(1 for r in joined
+                    if r.get("stayed_to_watch_pct") is not None)),
         "E2": v("news pegs >= 3x", None if not pegs else peg_hits >= 2,
                 f"{peg_hits}/{len(pegs)}", ">= 2 of 4 pegs >= 3x",
                 max(len(pegs), MIN_COHORT) if pegs else 0),
@@ -188,11 +190,17 @@ def verdicts(joined: list[dict]) -> dict[str, dict[str, Any]]:
                 {"30s": short, "45s+": long_best}, "45s+ median > 30s median",
                 sum(len(rs) for rs in by_len.values())),
         "E4": v("IG skip rate", None if skip is None else skip < 45.0,
-                skip, "< 45%", len(joined)),
+                skip, "< 45%",
+                sum(1 for r in joined
+                    if r.get("skip_rate_pct") is not None)),
         "E5": v("saves per 1K", None if saves is None else saves >= 5.0,
-                saves, ">= 5/1K", len(joined)),
+                saves, ">= 5/1K",
+                sum(1 for r in joined if r.get("saves") is not None
+                    and r.get("views"))),
         "E6": v("subs per 1K", None if subs is None else subs >= 2.0,
-                subs, ">= 2/1K", len(joined)),
+                subs, ">= 2/1K",
+                sum(1 for r in joined if r.get("subs") is not None
+                    and r.get("views"))),
     }
 
 

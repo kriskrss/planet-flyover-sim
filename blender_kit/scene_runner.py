@@ -1196,7 +1196,17 @@ def render_scene_package(
             phase2_cfg["milky_way_band_width_deg"])
 
     cam_settings = camera_settings_from_manifest(manifest, lens_mm)
-    cam = create_camera(scene, clip_start=0.05, clip_end=2500.0, **cam_settings)
+    # Declared foreground_parallax near_clip/dof drive the camera;
+    # they validated for a full round while clip_start hardcoded.
+    _par = phase6_cfg.get("foreground_parallax") or {}
+    _near = _par.get("near_clip_units")
+    cam = create_camera(
+        scene, clip_start=float(_near) if _near else 0.05,
+        clip_end=2500.0, **cam_settings)
+    _fstop = _par.get("dof_fstop")
+    if _fstop:
+        cam.data.dof.use_dof = True
+        cam.data.dof.aperture_fstop = float(_fstop)
     fov_x_deg = float(cam_settings.get("fov_x_deg") or math.degrees(cam.data.angle_x))
 
     body_tracks: list[dict[str, Any]] = []
@@ -1606,7 +1616,19 @@ def render_scene_package(
                     # stays zero-dependency and only reads data. Old
                     # packages without radii fall back to even spacing.
                     baked_radii = actor.get("radii", [])
+                    _single_target = (
+                        (actor.get("phase6_black_hole") or {})
+                        .get("target_rung")
+                        if phase6_cfg["black_hole"]["declared"]
+                        else None)
                     for r_i, r_name in enumerate(names):
+                        if _single_target is not None and \
+                                _normalize_bh_name(r_name) != \
+                                _normalize_bh_name(str(_single_target)):
+                            # Single-subject mode: a Phase 6 BH
+                            # film builds only its target rung,
+                            # not the whole ladder.
+                            continue
                         if r_i < len(baked_radii):
                             radius = float(baked_radii[r_i])
                         else:
@@ -1776,6 +1798,9 @@ def render_scene_package(
                     if actor.get("oval_lat_deg") is not None:
                         _p3_mag["aurora_oval_lat_deg"] = float(
                             actor["oval_lat_deg"])
+                    if actor.get("solar_wind_speed_km_s") is not None:
+                        _p3_mag["solar_wind_speed_km_s"] = float(
+                            actor["solar_wind_speed_km_s"])
                     _v4.build_magnetosphere_shell(
                         float(actor.get("r0_re", 10.0)),
                         float(actor.get("alpha", 0.5)),
@@ -1847,12 +1872,31 @@ def render_scene_package(
             plate_z = float(actor.get("plate_distance_units", 30.0))
             for _obj in (plate, rim):
                 _obj.location = (0.0, 0.0, plate_z)
+            _cast = {str(d["body"]).strip().lower()
+                     for d in actor.get("discs") or []}
+            for _bt in body_tracks:
+                if _bt["name"].strip().lower() in _cast:
+                    _bt["obj"].hide_render = True
+                    for _child in _bt["obj"].children:
+                        _child.hide_render = True
             for disc in actor.get("discs") or []:
+                _tex_name = {
+                    "Moon": "2k_moon.jpg", "Earth": "2k_earth_daymap.jpg",
+                    "Mars": "2k_mars.jpg", "Jupiter": "2k_jupiter.jpg",
+                    "Saturn": "2k_saturn.jpg", "Uranus": "2k_uranus.jpg",
+                    "Neptune": "2k_neptune.jpg",
+                }.get(str(disc["body"]))
                 disc_obj = _p6.build_sky_disc(
                     float(disc["angular_diameter_deg"]),
                     float(disc["disc_distance_units"]),
                     centre=tuple(disc["centre"]),
-                    name=f"{aid}_{disc['body']}")
+                    name=f"{aid}_{disc['body']}",
+                    rgba=_p6.BODY_DISC_RGBA.get(
+                        str(disc["body"]), (0.85, 0.90, 1.0, 1.0)),
+                    inner_angular_diameter_deg=disc.get(
+                        "inner_angular_diameter_deg"),
+                    texture_path=(tex_dir / _tex_name)
+                    if tex_dir is not None and _tex_name else None)
                 _keyframe_visibility_window(
                     disc_obj, int(disc["start_frame"]),
                     int(disc["end_frame"]), n_frames)

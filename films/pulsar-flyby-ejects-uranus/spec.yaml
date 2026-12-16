@@ -213,10 +213,6 @@ look:
     occupancy floor. Frame 0 fill is the preset band edge and the
     orbit faces the lit side; the floor is waived, not gamed with
     ambient fill or a smaller zoom.
-  bloom_core_threshold: 0.3
-  bloom_core_strength: 0.9
-  bloom_halo_threshold: 0.4
-  bloom_halo_strength: 0.7
   bg_hex: '#05070B'
   pulsar_beams: true
   pulsar_beams_citation: >-

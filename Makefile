@@ -1,6 +1,6 @@
 UV ?= uv
 BLENDER ?= blender
-JOBS ?= 1
+JOBS ?= 4
 SLUG ?= same-stars-every-night
 # Dark-space master encode contract (hud_overlay/composite.py
 # MASTER_CRF / X264_PARAMS; keep in sync). crf 15 + aq-strength
@@ -65,7 +65,7 @@ bake: $(if $(VARIANT),$(SPEC))
 	@$(MAKE) --no-print-directory verify-bh SLUG=$(SLUG) $(if $(VARIANT),VARIANT=$(VARIANT),)
 
 score:
-	$(UV) run python -m audio_kit.score_gen --spec $(SPEC) --out $(OUT_DIR)/score_raw.wav
+	$(UV) run python -m audio_kit.score_gen --spec $(SPEC) --out $(OUT_DIR)/score_raw.wav --truth $(OUT_DIR)/truth_frames.npz --summary $(OUT_DIR)/truth_summary.json --out-dir $(OUT_DIR)
 	$(UV) run python -m audio_kit.loudness $(OUT_DIR)/score_raw.wav $(OUT_DIR)/score.wav --target-lufs -16.0 --true-peak -1.2
 
 preview: verify-spec verify-data bake
@@ -143,20 +143,22 @@ slate:
 new-peg:
 	$(UV) run python tools/new_peg.py --franchise $(FRANCHISE) --slug $(SLUG) --title "$(TITLE)"
 
-# Gate B3: v3 films with a hook opening or seamless loop claim are
-# gated. Legacy films (schema < 3, no hook, no loop claim) skip clean.
+# Gate B3: unconditional for schema_version >= 3 / v6 films. The
+# schema requires the hook or loop claim, so a v3 film cannot opt
+# out by omitting it. Legacy schema < 3 films skip.
 verify-hook:
-	@GATE=$$($(UV) run python -c "from sim_core.spec_schema import load_spec; s=load_spec('$(SPEC)'); print(1 if s.schema_version>=3 and (s.hook_opening.mode=='payoff_frame_zero' or s.loop.seamless) else 0)"); \
+	@GATE=$$($(UV) run python -c "from sim_core.spec_schema import load_spec; s=load_spec('$(SPEC)'); print(1 if s.schema_version>=3 or s.packaging.script_contract=='v6' else 0)"); \
 	if [ "$$GATE" = "1" ]; then \
 		$(UV) run python -m tools.hook_report --spec $(SPEC) --out-dir $(OUT_DIR) && \
 		$(UV) run python -m verify.verify_hook_and_loop $(OUT_DIR)/hook_report.json; \
 	else echo "Gate B3 skip: legacy film, no hook or loop claim"; fi
 
-# BH shadow truth: runs only for black-hole ladder specs.
+# BH shadow truth: runs for every spec with a black-hole actor,
+# body, tidal/capture parent or ladder, not only ladders.
 verify-bh:
-	@BH=$$($(UV) run python -c "from sim_core.spec_schema import load_spec; s=load_spec('$(SPEC)'); print(1 if any(getattr(a,'kind','')=='scale_journey' and getattr(a,'ladder','')=='black_holes' for a in s.actors) else 0)"); \
-	if [ "$$BH" = "1" ]; then $(UV) run python -m verify.verify_bh_shadow; \
-	else echo "BH verifier skip: not a black-hole ladder spec"; fi
+	@BH=$$($(UV) run python -c "from sim_core.spec_schema import load_spec; from verify.verify_bh_shadow import spec_has_black_hole; print(1 if spec_has_black_hole(load_spec('$(SPEC)')) else 0)"); \
+	if [ "$$BH" = "1" ]; then $(UV) run python -m verify.verify_bh_shadow --spec $(SPEC); \
+	else echo "BH verifier skip: no black-hole actor in spec"; fi
 
 gc:
 	$(UV) run python -m tools.scratch_gc $(if $(APPLY),--apply,)

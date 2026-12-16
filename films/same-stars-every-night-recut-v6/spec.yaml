@@ -177,4 +177,4 @@ look:
   # worst tiles the near-flat dark-blue field at frame bottom).
   # Two-scale sky grain at +-5 plus crf 15 / aq-strength 1.00
   # scored 0.0011 on the synthetic equivalent; ceiling unchanged.
-  dither_amplitude_lsb: 5.0
+  dither_amplitude_lsb: 4.0

@@ -94,7 +94,12 @@ def omega_coord(r_rg: float, a_star: float) -> float:
     a = _check_spin(a_star)
     if r_rg <= 0:
         raise ValueError("r_rg must be positive")
-    return 1.0 / (float(r_rg) ** 1.5 + a)
+    denom = float(r_rg) ** 1.5 + a
+    if denom <= 0:
+        raise ValueError(
+            "r_rg inside the retrograde photon region: "
+            "coordinate omega singular")
+    return 1.0 / denom
 
 
 def omega_physical_rad_s(r_rg: float, a_star: float,
@@ -112,6 +117,10 @@ def orbital_period_s(r_rg: float, a_star: float,
     if mass_msun <= 0 or r_rg <= 0:
         raise ValueError("mass and radius must be positive")
     a = _check_spin(a_star)
+    if float(r_rg) ** 1.5 + a <= 0:
+        raise ValueError(
+            "r_rg inside the retrograde photon region: "
+            "orbital period undefined")
     return (2.0 * math.pi * (float(r_rg) ** 1.5 + a)
             * G_SI * float(mass_msun) * MSUN_KG / C_SI ** 3)
 

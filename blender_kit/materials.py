@@ -730,9 +730,12 @@ def make_hero_planet(
         elif canonical in AIRLESS_REGOLITH_BODIES:
             tex_file = tex_root / PLANET_TEXTURES[canonical]
             norm_file = (tex_root / aux["normal"]) if "normal" in aux else None
+            if not tex_file.exists():
+                raise FileNotFoundError(
+                    f"Missing regolith albedo {tex_file}")
             mat = make_regolith_material(
                 f"Mat_{canonical}_Regolith",
-                albedo_path=tex_file if tex_file.exists() else None,
+                albedo_path=tex_file,
                 normal_path=norm_file if (norm_file is not None and norm_file.exists()) else None,
                 normal_strength=normal_strength,
                 insolation_factor=insolation_factor,
@@ -2257,6 +2260,9 @@ def make_luminous_spiral_disk_material(
     the disk plane half-size, used to normalize object coordinates.
     Layered under the 3D bulge/spiral star cloud, the galaxy reads as
     a glowing spiral from oblique angles with no texture dependency.
+    Production builds prefer the textured galaxy_disk plane; this
+    procedural material is the fallback when textures are absent,
+    and no occupancy claim may cite its alpha as the drawn path.
     """
     b = _require_bpy()
     if radius_units <= 0:
@@ -2609,14 +2615,12 @@ def make_magnetopause_bow_material(
     where the shell turns to the flank. The bow-edge ring curve drawn
     on the surface carries the hard readable edge.
 
-    The alpha curve is steep on purpose. The old floor (alpha 0.05
-    face-on at strength 1.15) put a visible veil over the whole
-    projected shell: face-on radiance alone was about 0.04 linear,
-    well over the visual-craft luma floor, so the G5 film measured
-    86.76 percent scene occupancy against the 58 percent ceiling.
-    Alpha now stays under that floor until the surface is within
-    about 25 degrees of grazing (Facing^8), so only the silhouette
-    band, bow rings, dipole loops and streaks count as scene.
+    Alpha is Facing^2 with a 0.05 floor: the shell veil is real
+    scene content and counts toward occupancy. An earlier
+    Facing^8 / 0.0008 curve hid the veil under the visual-craft
+    luma floor to pass occupancy; that was gate gaming. Films
+    whose shell fills the frame carry a counted occupancy waiver
+    or frame wider instead.
     """
     b = _require_bpy()
     mat = b.data.materials.new(name)
@@ -2629,8 +2633,8 @@ def make_magnetopause_bow_material(
     out = nt.nodes.new("ShaderNodeOutputMaterial")
     layer = nt.nodes.new("ShaderNodeLayerWeight")
     layer.inputs["Blend"].default_value = 0.5
-    rim = _math_node(nt, "POWER", [layer.outputs["Facing"], 8.0], clamp=True)
-    alpha = _math_node(nt, "MULTIPLY_ADD", [rim, 0.55, 0.0008], clamp=True)
+    rim = _math_node(nt, "POWER", [layer.outputs["Facing"], 2.0], clamp=True)
+    alpha = _math_node(nt, "MULTIPLY_ADD", [rim, 0.50, 0.05], clamp=True)
     _transparent_emission_mix(
         nt, out, (float(color[0]), float(color[1]), float(color[2]), 1.0),
         float(strength), alpha)

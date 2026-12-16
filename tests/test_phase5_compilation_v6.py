@@ -155,6 +155,12 @@ def test_execute_mocked_score_and_ffmpeg(tmp_path, monkeypatch):
     monkeypatch.setattr(build_compilation, "build_continuous_score",
                         fake_score)
     monkeypatch.setattr(build_compilation.subprocess, "run", fake_run)
+    monkeypatch.setattr(
+        build_compilation, "verify_compilation",
+        lambda out, plan: {"duration_sec": plan["total_sec"],
+                           "integrated_lufs": -16.0,
+                           "true_peak_dbtp": -1.3,
+                           "banding": {"score": 0.0}})
     out = tmp_path / "comp" / "master.mp4"
     plan = build(episodes, out, execute=True)
 

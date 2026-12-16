@@ -267,7 +267,10 @@ def _state_ssb(jpl: Any, body: str, jd: float,
                fallbacks: set[str] | None = None):
     """SSB state (AU, AU/yr) with the DE440s Mars-segment fallback."""
     try:
-        return jpl.state_ssb(body, jd=float(jd))
+        result = jpl.state_ssb(body, jd=float(jd))
+        if fallbacks is not None:
+            fallbacks.update(getattr(jpl, "used_fallbacks", set()))
+        return result
     except KeyError:
         seg = _EPHEMERIS_FALLBACKS.get(str(body).strip().lower())
         spk = getattr(jpl, "_spk", None)
@@ -452,7 +455,7 @@ def _horizon_actor_record(
     truth, rows = _horizon_truth(decl)
     plate_distance = float(decl.get("plate_distance_units") or 30.0)
     plate_width = float(decl.get("plate_width_units") or 20.0)
-    disc_distance = float(decl.get("disc_distance_units") or plate_distance)
+    disc_distance = float(decl.get("disc_distance_units") or plate_distance * 0.87)
     points = landmark_plate_points(
         str(decl["landmark"]), plate_width, plate_distance)
     discs: list[dict[str, Any]] = []
@@ -490,7 +493,11 @@ def _horizon_actor_record(
                     "moon_widths": float(
                         truth["phase6_saturn_rings_moon_widths"]),
                     "disc_distance_units": disc_distance,
-                    "centre": [0.0, 0.0, disc_distance],
+                    # Rings are an annulus in front of the globe
+                    # disc, never a second solid coplanar disc.
+                    "centre": [0.0, 0.0, disc_distance - 0.05],
+                    "inner_angular_diameter_deg": float(
+                        truth["phase6_saturn_angular_diameter_deg"]),
                     **window,
                 })
     record = {
@@ -1536,6 +1543,17 @@ def bake_composable_film(
             sep_bh_wd_u = np.linalg.norm(
                 pos_units[:, 0] - pos_units[:, 2], axis=1)
             npz_payload[f"{prefix}_bh_wd_separation_units"] = sep_bh_wd_u
+            # Sonification producer: BH-WD orbital omega from the
+            # integrated separation and pair mass (SI).
+            _sep_km = np.maximum(
+                sep_bh_wd_u * float(config.length_unit_km), 1.0)
+            _mass_kg = float(masses_arr[0] + masses_arr[2]) * 1.98847e30
+            npz_payload["sonification_omega_rad_s"] = np.sqrt(
+                6.67430e-11 * _mass_kg / (_sep_km * 1000.0) ** 3)
+            npz_payload["sonification_t_sec"] = np.asarray(
+                t_sec, dtype=np.float64)
+            summary["sonification_omega_source"] = (
+                "BH-WD separation x length_unit_km, pair mass")
             summary["ensemble_k"] = int(ledger.ensemble_k)
             summary["ensemble_n"] = int(ledger.ensemble_n)
             summary["ensemble_base_rate"] = ledger.base_rate_text
@@ -2197,6 +2215,29 @@ def bake_composable_film(
                     summary["capture_declaration"] = sim["sink"].declaration
                     npz_payload["swallowed_count"] = swallowed
                     npz_payload["survived_count"] = survived
+                    # Sonification producer: per-pulsar radii,
+                    # beta vectors, scene positions and seeded
+                    # ATNF-range periods on the capture grid.
+                    _pos_rs = np.asarray(sim["positions"], dtype=np.float64)
+                    _vel_c = np.asarray(sim["velocities"], dtype=np.float64)
+                    _rng = np.random.default_rng(
+                        int(cap.seed if cap.seed is not None
+                            else actor.seed) + 1)
+                    npz_payload["sonification_pulsar_periods_s"] = np.exp(
+                        _rng.uniform(np.log(0.00140), np.log(8.51),
+                                     size=cnt))
+                    npz_payload["sonification_pulsar_radii_rs"] = \
+                        np.linalg.norm(_pos_rs, axis=2).astype(np.float32)
+                    npz_payload["sonification_pulsar_beta"] = \
+                        _vel_c.astype(np.float32)
+                    npz_payload["sonification_pulsar_pos_scene"] = (
+                        _pos_rs * rs_units).astype(np.float32)
+                    npz_payload["sonification_t_sec"] = np.linspace(
+                        0.0, float(spec.duration_sec),
+                        _pos_rs.shape[0])
+                    summary["sonification_pulsar_source"] = (
+                        "capture ensemble radii/beta, seeded "
+                        "log-uniform ATNF periods 1.40ms-8.51s")
                     npz_payload[f"{prefix}_visible"] = visible
                     # capture_frame indexes the capture model's own
                     # frame grid (cap.frames), while positions and
@@ -3923,6 +3964,48 @@ def bake_composable_film(
 
     # Default HYG starfield (before packaging so bg_stars_file is set).
     _write_default_bg_stars(spec, out_path, resolved_data, summary)
+
+    # TDE sonification producer: donor-BH separation from baked
+    # physical positions, pair mass from the tidal declaration.
+    if "sonification_omega_rad_s" not in npz_payload:
+        for _actor in spec.actors:
+            _td = getattr(_actor, "tidal_disruption", None)
+            if _td is None or not _td.bh_mass_msun:
+                continue
+            _donor = phys_pos_map.get(_td.donor_body.strip().lower())
+            _bh = phys_pos_map.get(_td.bh_body.strip().lower())
+            if _donor is None or _bh is None:
+                continue
+            from sim_core.constants import AU_TO_KM as _AU_KM
+            _sep_km = np.maximum(
+                np.linalg.norm(_donor - _bh, axis=1) * _AU_KM, 1.0)
+            _mass_kg = (float(_td.bh_mass_msun)
+                        + float(_td.donor_mass_msun or 0.0)) * 1.98847e30
+            npz_payload["sonification_omega_rad_s"] = np.sqrt(
+                6.67430e-11 * _mass_kg / (_sep_km * 1000.0) ** 3)
+            npz_payload["sonification_t_sec"] = np.asarray(
+                t_sec, dtype=np.float64)
+            summary["sonification_omega_source"] = (
+                "donor-BH baked separation, declared pair mass")
+            break
+
+    # Horizon stage anchors override ephemeris body anchors: the
+    # camera aims at the drawn stage (disc centre), not at the
+    # heliocentric Jupiter the ephemeris actor also carries.
+    for _am in actors_meta:
+        if _am.get("kind") == "horizon_landmark":
+            for _disc in _am.get("discs") or []:
+                _centre = np.tile(
+                    np.asarray(_disc["centre"], dtype=np.float64),
+                    (n_frames, 1))
+                anchor_map[str(_disc["body"]).lower()] = _centre
+                anchor_map[str(_disc["body"])] = _centre
+                anchor_map["horizon stage"] = _centre
+            _reveal = _am.get("sun_engulfment_reveal")
+            if _reveal:
+                anchor_map["Sun"] = anchor_map["sun"] = np.tile(
+                    np.asarray(_reveal["centre"], dtype=np.float64),
+                    (n_frames, 1))
 
     # Evaluate camera rig
     cam_interp = CameraAnchorInterpolator.from_camera_spec(

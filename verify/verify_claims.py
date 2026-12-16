@@ -782,8 +782,10 @@ def check_phase6_guards(spec: dict,
         try:
             from sim_core import horizon_landmark, limb_foreground
             from sim_core import script_shapes
-        except Exception:
-            return None
+        except Exception as exc:
+            raise ValueError(
+                "phase6 validators failed to load: "
+                f"{exc}") from exc
         return horizon_landmark, limb_foreground, script_shapes
 
     mods = _validators()
@@ -1116,16 +1118,9 @@ def check_phase6_guards(spec: dict,
             "score.sonification mode must be orbital_true_pitch, "
             "pulsar_doppler_gr or orbit_event_drum_pitch, got "
             f"{sonification.get('mode')!r}")
-    if isinstance(sonification, dict) and sonification.get("mode") in (
-            "orbital_true_pitch", "pulsar_doppler_gr"):
-        # Dead modes: synthesizers exist but no bake series feeds
-        # them, so the declared stem would never be made. A film
-        # must not claim it until a producer is wired.
-        errors.append(
-            f"score.sonification mode {sonification.get('mode')!r} "
-            "has no stem producer (no baked series feeds it); "
-            "remove the declaration and its SCRIPT.md claim, or "
-            "wire a bake producer first")
+    # orbital_true_pitch / pulsar_doppler_gr producers are wired:
+    # the bake emits sonification series and score_gen fails loud
+    # when they are absent, so no dead-mode guard is needed here.
     # Sonification unit pairing, mirrored raw so a schema-bypassing
     # spec still fails Gate A2: drum triggers and the drum-pitch
     # stem declare together, exactly one actor, tempo inside the

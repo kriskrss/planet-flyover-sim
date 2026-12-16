@@ -186,8 +186,10 @@ score:
   key: E_minor
   bpm: 64
   pulse_tick: true
-  # No sonification stem: orbital/pulsar stem modes have no
-  # baked series producer yet, so this film does not claim one.
+  sonification:
+    mode: orbital_true_pitch
+    gain_db_below_score: 6.0
+    pitch_transpose_octaves: 0
 look:
   surface_style: observatory_physical
   bg_hex: "#05070B"

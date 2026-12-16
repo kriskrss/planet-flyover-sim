@@ -198,10 +198,21 @@ def verify_hud_bounds(
                         all_boxes.append(BBox(
                             *panel, kind="lissajous",
                             label_id="lissajous_panel"))
+                    from hud_overlay.hud_boxes import (
+                        resolve_frame_hud_boxes)
+                    for _kind, _box in resolve_frame_hud_boxes(
+                            spec, size=(width, height)).items():
+                        if _kind == "mission_segment":
+                            avoid_boxes.append(_box)
+                            all_boxes.append(BBox(
+                                *_box, kind=_kind,
+                                label_id="mission_segment"))
                     placement = label_and_pin_placement(
                         {"anchors": anchor_map}, size=(width, height),
-                        max_labels=min(5, int(getattr(
-                            spec.hud, "max_visible_labels", 5))),
+                        max_labels=(min(5, int(getattr(
+                            spec.hud, "max_visible_labels", 5)))
+                            if getattr(spec.hud, "show_labels", True)
+                            else 0),
                         home_pin=dict(getattr(spec.hud, "home_pin", {}) or {}),
                         avoid_boxes=avoid_boxes or None)
                     for item in placement["placed"]:
@@ -211,6 +222,28 @@ def verify_hud_bounds(
                             kind=item["kind"],
                             label_id=f"{item['kind']}:{item['label']}"))
                     label_pin_boxes_total += len(placement["placed"])
+                    for item in placement["placed"]:
+                        _name = str(item["label"])
+                        if _name in anchor_map and float(
+                                anchor_map[_name].get("z_cam", 1.0)) <= 0.0:
+                            behind_cam_labels += 1
+                            errors.append(
+                                f"Frame {layout.frame} placed "
+                                f"{item['kind']} '{_name}' while "
+                                "z_cam <= 0")
+                        _cy = (float(item["box"][1])
+                               + float(item["box"][3])) / 2.0
+                        _key = f"placed:{item['kind']}:{_name}"
+                        if _key in prev_centers:
+                            _dy = abs(_cy - prev_centers[_key][1])
+                            max_observed_slew = max(
+                                max_observed_slew, _dy)
+                            if _dy > max_slew_px + 1e-6:
+                                errors.append(
+                                    f"Frame {layout.frame} placed "
+                                    f"{item['kind']} '{_name}' jumped "
+                                    f"{_dy:.2f} px > {max_slew_px} px")
+                        prev_centers[_key] = (0.0, _cy)
                     dropped_pin = placement["dropped_pin"]
                     if dropped_pin is not None:
                         # Render drops the pin rather than draw it
@@ -284,7 +317,9 @@ def verify_hud_bounds(
                         f"Frame {layout.frame} clock t_yr mismatch: {layout.t_yr} != {truth_t_yr[f_idx]}"
                     )
 
-            prev_centers = cur_centers
+            prev_centers = {**{k: v for k, v in prev_centers.items()
+                               if k.startswith("placed:")},
+                            **cur_centers}
     finally:
         if truth_data is not None:
             truth_data.close()

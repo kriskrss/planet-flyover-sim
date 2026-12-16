@@ -265,7 +265,7 @@ score:
   loop_turnaround: true
   sonification:
     mode: orbit_event_drum_pitch
-    gain_db_below_score: 0.0
+    gain_db_below_score: -6.0
     pitch_transpose_octaves: 0
 look:
   surface_style: observatory_physical

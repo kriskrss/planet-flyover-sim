@@ -674,6 +674,13 @@ class JPLEphemeris:
             if (center, target) not in self._spk.pairs:
                 if _BARYCENTRE_FALLBACK_LEGS.get(
                         body.strip().lower()) == (center, target):
+                    # Recorded, never silent: bake summary reads
+                    # used_fallbacks into ephemeris_fallbacks.
+                    if not hasattr(self, "used_fallbacks"):
+                        self.used_fallbacks = set()
+                    self.used_fallbacks.add(
+                        f"{body}: kernel has no centre segment, "
+                        "system barycentre segment used")
                     continue
                 raise KeyError((center, target))
             seg_pos, seg_vel = self._spk[center, target].compute_and_differentiate(jd)

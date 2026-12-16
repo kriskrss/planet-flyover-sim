@@ -212,15 +212,13 @@ score:
   key: D_minor
   bpm: 72
   pulse_tick: true
-  # No sonification stem: orbital/pulsar stem modes have no
-  # baked series producer yet, so this film does not claim one.
+  sonification:
+    mode: orbital_true_pitch
+    gain_db_below_score: 6.0
+    pitch_transpose_octaves: 0
 look:
   surface_style: observatory_physical
   # House ambient 0.01 (schema default): occupancy comes from the
   # lens disc, companion discs and trails, not night-side fill.
   # Bloom spreads the photon-ring glow.
-  bloom_core_threshold: 0.3
-  bloom_core_strength: 0.9
-  bloom_halo_threshold: 0.4
-  bloom_halo_strength: 0.7
   bg_hex: "#05070B"

@@ -171,8 +171,4 @@ look:
   # widened mid-film framing (see camera note). The galaxy core is
   # the bright subject; this spreads its real glow, it does not
   # lift the background (bg luma stays under the occupancy floor).
-  bloom_core_threshold: 0.3
-  bloom_core_strength: 0.9
-  bloom_halo_threshold: 0.4
-  bloom_halo_strength: 0.7
   bg_hex: '#05070B'

@@ -50,6 +50,15 @@ def compute_render_stamp(
         kit_hash.update(str(src.relative_to(kit)).encode())
         kit_hash.update(bytes.fromhex(_sha256_file(src)))
     files["blender_kit"] = kit_hash.hexdigest()
+    # Texture-only changes must also invalidate cached frames.
+    tex_dir = kit.parent / "data" / "textures"
+    if tex_dir.is_dir():
+        tex_hash = hashlib.sha256()
+        for src in sorted(p for p in tex_dir.rglob("*") if p.is_file()):
+            tex_hash.update(str(src.relative_to(tex_dir)).encode())
+            tex_hash.update(str(src.stat().st_size).encode())
+            tex_hash.update(bytes.fromhex(_sha256_file(src)))
+        files["textures"] = tex_hash.hexdigest()
     for path in extra_files:
         path = Path(path)
         if path.exists():
@@ -57,6 +66,28 @@ def compute_render_stamp(
     digest = hashlib.sha256(
         json.dumps(files, sort_keys=True).encode()).hexdigest()
     return {"version": 1, "digest": digest, "files": files}
+
+
+def assert_frames_fresh(frames_dir: Path, stamp: dict) -> None:
+    """Raise when cached frames do not match current inputs.
+
+    Composite calls this before encoding so stale 3D frames can
+    never ship under fresh HUD anchors (ARCH-01).
+    """
+    stamp_path = Path(frames_dir) / STAMP_NAME
+    if not stamp_path.exists():
+        raise ValueError(
+            f"{frames_dir} has no {STAMP_NAME}; re-render before "
+            "compositing")
+    try:
+        old = json.loads(stamp_path.read_text(encoding="utf-8"))
+    except (ValueError, OSError) as exc:
+        raise ValueError(f"render stamp unreadable: {exc}") from exc
+    if old.get("digest") != stamp.get("digest"):
+        raise ValueError(
+            "frames_3d render stamp mismatch: truth, package, "
+            "manifest, spec, blender_kit or textures changed "
+            "since render; re-render before compositing")
 
 
 def ensure_frames_fresh(frames_dir: Path, stamp: dict) -> bool:

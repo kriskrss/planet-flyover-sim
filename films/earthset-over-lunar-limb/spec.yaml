@@ -65,7 +65,6 @@ scale_map:
   phase6:
     limb_foreground:
       opening_mode: limb_pov
-      dem_product: lunar_lola_ldem_2k
       albedo_pair: moon_wac_2k
       claim_real_topography: false
       centre_lat_deg: -20.0
@@ -166,8 +165,4 @@ look:
   # limb staging, so the terminator carries the shape.
   ambient_emission: 0.01
   earth_night_lights: true
-  bloom_core_threshold: 0.3
-  bloom_core_strength: 0.9
-  bloom_halo_threshold: 0.4
-  bloom_halo_strength: 0.7
   bg_hex: '#05070B'

@@ -55,9 +55,9 @@ def test_look_spec_legacy_bloom_alias_syncs_to_core() -> None:
     legacy = LookSpec(bloom_threshold=0.9, bloom_strength=0.2)
     assert legacy.bloom_core_threshold == pytest.approx(0.9)
     assert legacy.bloom_core_strength == pytest.approx(0.2)
-    core = LookSpec(bloom_core_threshold=0.6, bloom_core_strength=0.8)
-    assert core.bloom_threshold == pytest.approx(0.6)
-    assert core.bloom_strength == pytest.approx(0.8)
+    core = LookSpec(bloom_core_threshold=0.8, bloom_core_strength=0.4)
+    assert core.bloom_threshold == pytest.approx(0.8)
+    assert core.bloom_strength == pytest.approx(0.4)
 
 
 # ------------------------------------------------------------- sun direction

@@ -986,6 +986,10 @@ def _phrase_caption_layers(phrases: list, spec: Any, cards: list, t_sec: float,
         boxes.append(resolved_card_box(
             card, truth or {}, size=(width, height),
             sparkline=sparkline, card_index=card_index))
+    from hud_overlay.hud_boxes import resolve_frame_hud_boxes
+    boxes.extend(
+        b for k, b in resolve_frame_hud_boxes(
+            spec, size=(width, height)).items() if k != "card")
     placed = place_caption(boxes, width=width, height=height)
     if placed is None:
         return []
@@ -1027,8 +1031,8 @@ def _mission_segment_layer(spec: Any, truth_arrays: dict, frame_idx: int,
     draw = ImageDraw.Draw(layer)
     font = _load_font(int(26 * scale), bold=True)
     tw = draw.textlength(label, font=font)
-    x0, y0 = 34 * scale, 34 * scale
-    x1, y1 = x0 + tw + 36 * scale, y0 + 52 * scale
+    from hud_overlay.hud_boxes import mission_segment_box
+    x0, y0, x1, y1 = mission_segment_box(tw, size=(width, height))
     hexcol = str(getattr(seg, "color_hex", "#4CC9F0") or "#4CC9F0").lstrip("#")
     try:
         rgb = tuple(int(hexcol[i:i + 2], 16) for i in (0, 2, 4))
@@ -1521,6 +1525,11 @@ def _composite_five_cards(args, spec) -> int:
                         avoid.append(lissajous_panel_box(
                             len(lissajous_cfg["curves"]),
                             size=(width, height)))
+            from hud_overlay.hud_boxes import resolve_frame_hud_boxes
+            avoid.extend(
+                b for k, b in resolve_frame_hud_boxes(
+                    spec, size=(width, height)).items()
+                if k == "mission_segment")
             avoid = avoid or None
             anchors_frame = anchors_frames[frame_idx] if frame_idx < len(anchors_frames) else None
             layers.append(render_labels_image(
@@ -1609,6 +1618,17 @@ def _composite_five_cards(args, spec) -> int:
             f"expected {expected} ({spec.duration_sec:g}s at {spec.fps} fps); "
             "stale or partial render, re-render before compositing"
         )
+    from blender_kit.render_stamp import (
+        assert_frames_fresh, compute_render_stamp)
+    _pkg = args.out / "scene_package.json"
+    _manifest = args.out / "frame_manifest.json"
+    assert_frames_fresh(frames_3d_dir, compute_render_stamp(
+        truth_path=Path(args.truth) if getattr(args, "truth", None)
+        else None,
+        package_path=_pkg if _pkg.exists() else None,
+        manifest_path=_manifest if _manifest.exists() else None,
+        spec_path=Path(args.spec) if getattr(args, "spec", None)
+        else None))
     audio_wav = args.audio if args.audio is not None else (args.out / "score.wav")
     if not audio_wav.exists():
         raise FileNotFoundError(f"Score WAV not found: {audio_wav}")

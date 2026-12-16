@@ -58,7 +58,14 @@ def retime_spec(spec_dict: dict, duration_sec: float) -> dict:
     def _scale_t(node):
         if isinstance(node, dict):
             for key, value in node.items():
-                if key == "t_sec" and isinstance(value, (int, float)):
+                if key == "dwell_sec" and isinstance(value, (int, float)):
+                    # Dwell scales with the cut but never under
+                    # the schema floor of 1.5 s.
+                    node[key] = round(max(1.5, float(value) * ratio), 6)
+                elif key in ("t_sec", "hold_until_sec",
+                       "ramp_end_sec", "lissajous_fade_start_sec",
+                       "lissajous_fade_end_sec") \
+                    and isinstance(value, (int, float)):
                     node[key] = round(float(value) * ratio, 6)
                 else:
                     _scale_t(value)

@@ -268,8 +268,12 @@ def build_hook_report(spec_path: Path, out_dir: Path,
     # surface even when the centre anchor is static.
     if poses and len(poses) > int(round(fps)):
         idx1 = min(int(round(fps)), len(poses) - 1)
-        c0 = np.array(poses[0].get("cam_pos") or poses[0].get("position") or [0, 0, 0], dtype=np.float64)
-        c1 = np.array(poses[idx1].get("cam_pos") or poses[idx1].get("position") or [0, 0, 0], dtype=np.float64)
+        # Angular motion about the camera target, not the origin:
+        # an off-origin hero orbit read near-zero from origin.
+        t0 = np.array(poses[0].get("cam_target") or [0, 0, 0], dtype=np.float64)
+        t1 = np.array(poses[idx1].get("cam_target") or t0, dtype=np.float64)
+        c0 = np.array(poses[0].get("cam_pos") or poses[0].get("position") or [0, 0, 0], dtype=np.float64) - t0
+        c1 = np.array(poses[idx1].get("cam_pos") or poses[idx1].get("position") or [0, 0, 0], dtype=np.float64) - t1
         n0, n1 = np.linalg.norm(c0), np.linalg.norm(c1)
         if n0 > 0 and n1 > 0 and idx1 >= 1:
             cosang = float(np.clip(np.dot(c0, c1) / (n0 * n1), -1.0, 1.0))

@@ -33,8 +33,11 @@ paths are not observations.
 Time runs 417,600 times faster than real time. The film covers the
 breach to about 5.7 fallback times, 232 days.
 
-Silent sim. Five timed text cards. Licensed music added in Edits at
-full volume. Mac preview and master are still owed; no render is
+The drawn stream is a schematic display cloud seeded at breach,
+not integrated debris trajectories. Sound: an orbital sonification
+stem at f_GW = Omega/pi from the baked donor-black-hole separation,
+transposed by whole octaves into the audible band when needed, mixed
+over the house score. Licensed music must not bury the stem. Mac preview and master are still owed; no render is
 claimed from this spec change.
 
 Caption: The star comes apart in a day. Its debris takes 41 days

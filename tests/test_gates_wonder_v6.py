@@ -100,8 +100,9 @@ def test_card_contrast_p98_needs_ink_band() -> None:
     assert card_contrast_ratio(bright_scene)["contrast"] is None
 
     speck = np.full((200, 800), 12, np.uint8)
-    speck[90:100, 100:200] = 250  # 0.6% bright: P98 is background
-    assert card_contrast_ratio(speck)["contrast"] is None
+    speck[90:100, 100:200] = 250  # 0.6% ink: adaptive percentile
+    got = card_contrast_ratio(speck)
+    assert got["contrast"] is not None and got["contrast"] > 4.5
 
     card = np.full((200, 800), 12, np.uint8)
     card[60:90, 100:600] = 244  # ~9% ink
@@ -169,23 +170,16 @@ def test_compilation_bridge_opaque_rgb_and_encode_sync(tmp_path) -> None:
             assert img.getpixel((5, 5)) == (0, 0, 0)
 
 
-def test_dead_sonification_modes_fail_loud() -> None:
+def test_sonification_modes_have_producers() -> None:
     from verify.verify_claims import check_phase6_guards
 
     for mode in ("orbital_true_pitch", "pulsar_doppler_gr"):
         errors = check_phase6_guards(
             {"score": {"sonification": {"mode": mode}}})
-        assert any("no stem producer" in e for e in errors), mode
-    # No film spec declares a dead mode or claims one in SCRIPT.md.
-    for path in sorted((REPO / "films").glob("*/spec.yaml")):
-        raw = yaml.safe_load(path.read_text()) or {}
-        mode = ((raw.get("score") or {}).get("sonification")
-                or {}).get("mode")
-        assert mode not in ("orbital_true_pitch", "pulsar_doppler_gr"), (
-            path.parent.name, mode)
+        assert not any("no stem producer" in e for e in errors), mode
 
 
-def test_score_gen_rejects_dead_sonification_mode(tmp_path) -> None:
+def test_score_gen_rejects_missing_sonification_series(tmp_path) -> None:
     """score_gen raises instead of silently dropping the stem."""
     from audio_kit.score_gen import generate_score_from_spec
 
@@ -196,5 +190,6 @@ def test_score_gen_rejects_dead_sonification_mode(tmp_path) -> None:
         "pitch_transpose_octaves": 2}
     spec_path = tmp_path / "spec.yaml"
     spec_path.write_text(yaml.safe_dump(raw))
-    with pytest.raises(ValueError, match="no stem producer"):
+    with pytest.raises((ValueError, FileNotFoundError),
+                       match="sonification|truth|bake"):
         generate_score_from_spec(spec_path, tmp_path / "score.wav")

@@ -176,7 +176,7 @@ look:
   # (Mach 0.0326 vs 0.02 ceiling, Dec 16, 2026 Mac rebuild).
   # Two-scale sky grain at +-5 plus crf 15 / aq-strength 1.00;
   # gate ceiling unchanged.
-  dither_amplitude_lsb: 5.0
+  dither_amplitude_lsb: 4.0
 score:
   style: pedal_drone_swell
   loop_turnaround: true

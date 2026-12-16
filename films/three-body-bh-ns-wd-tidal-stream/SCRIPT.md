@@ -42,8 +42,12 @@ observations.
 
 Time runs 508.3 times faster than real time.
 
-Silent sim. Five timed text cards. Licensed music added in Edits at
-full volume. Mac preview and master are still owed; no render is
+The drawn stream is a schematic display cloud seeded at breach,
+not integrated debris trajectories. Sound: an orbital sonification
+stem at f_GW = Omega/pi from the integrated black-hole-white-dwarf
+separation, transposed by whole octaves into the audible band when
+needed, mixed over the house score. Licensed music must not bury
+the stem. Mac preview and master are still owed; no render is
 claimed from this spec change.
 
 Caption: 20 in 246 random starts tear the white dwarf apart. This

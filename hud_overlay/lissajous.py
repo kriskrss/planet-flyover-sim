@@ -179,7 +179,7 @@ def render_lissajous_layer(config: dict, truth_arrays: dict,
         screen = [(cx + float(px) * amp_x,
                    fig_cy - float(py) * amp_y) for px, py in pts]
         rgb = _hex_rgb(curve["color_hex"])
-        draw.line(screen + [screen[0]],
+        draw.line(screen,
                   fill=(rgb[0], rgb[1], rgb[2], a),
                   width=max(1, int(3 * scale)))
         # Live dot at the pair's current phases: x from one

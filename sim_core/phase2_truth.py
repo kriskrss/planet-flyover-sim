@@ -406,8 +406,10 @@ def disc_orbital_beta(radius_rs: float) -> float:
     static observer. 0.5 at the ISCO.
     """
     r = float(radius_rs)
-    if r <= 1.0:
-        raise ValueError("radius_rs must be outside the horizon (1 r_s)")
+    if r <= 1.5:
+        raise ValueError(
+            "radius_rs must be outside the photon sphere "
+            "(1.5 r_s); beta reaches 1 there")
     return math.sqrt(1.0 / (2.0 * (r - 1.0)))
 
 

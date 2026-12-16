@@ -98,7 +98,7 @@ MIN_SSIM = 0.85
 def _apply_pixel_depth(path, duration, samples, metrics, errors, warnings,
                         preview_path, min_contrast, max_banding, min_ssim,
                         cards=None, truth=None, width=1080, height=1920,
-                        sparkline=None):
+                        sparkline=None, hud_exclude_boxes=()):
     """Contrast, banding, and SSIM depth checks (Rig v6 Phase 1).
 
     With spec cards: WCAG contrast >= 4.5 inside every active card
@@ -110,7 +110,8 @@ def _apply_pixel_depth(path, duration, samples, metrics, errors, warnings,
     """
     metrics["depth"] = pixel_depth_metrics(
         path, duration or 0, preview_path, cards=cards, truth=truth,
-        width=width, height=height, sparkline=sparkline)
+        width=width, height=height, sparkline=sparkline,
+        hud_exclude_boxes=hud_exclude_boxes)
     depth = metrics["depth"]
     mc = (MIN_CARD_CONTRAST if cards else 3.0) \
         if min_contrast is None else min_contrast
@@ -154,6 +155,12 @@ def _apply_pixel_depth(path, duration, samples, metrics, errors, warnings,
         errors.append(
             "Mach banding unmeasurable: no decoded frames to "
             "measure (ffmpeg missing or master unreadable)")
+    elif any(float(f.get("dark_total_px") or 0) > 0.40 * 1080 * 1920
+             for f in band_frames):
+        errors.append(
+            "Mach banding unscored on a dark-sky film: no "
+            "qualifying tiles but over 40% dark pixels; the gate "
+            "does not pass what it cannot measure")
     else:
         flat_n = sum(int(f.get("flat_tiles") or 0) for f in band_frames)
         steep_n = sum(int(f.get("steep_tiles") or 0) for f in band_frames)
@@ -358,10 +365,13 @@ def card_contrast_ratio(luma_crop) -> dict:
     if crop.size == 0:
         return {"contrast": None, "bright_frac": 0.0}
     bright_frac = float((crop > 180).mean())
-    if not 0.02 <= bright_frac <= 0.20:
+    if bright_frac > 0.20 or bright_frac <= 0.0:
         return {"contrast": None, "bright_frac": round(bright_frac, 4)}
     lum = _srgb_to_linear(crop)
-    hi = float(_np.percentile(lum, 98))
+    # Adaptive ink percentile: short cards carry 0.3-2% ink, so
+    # P98 reads pill background. Sample the middle of the ink.
+    hi = float(_np.percentile(
+        lum, min(99.5, max(90.0, 100.0 - 50.0 * bright_frac))))
     lo = float(_np.percentile(lum, 15))
     return {"contrast": round((hi + 0.05) / (lo + 0.05), 3),
             "bright_frac": round(bright_frac, 4)}
@@ -371,7 +381,7 @@ def pixel_depth_metrics(path: Path, duration_sec: float,
                         preview_path: str | None = None,
                         cards=None, truth=None,
                         width: int = 1080, height: int = 1920,
-                        sparkline=None) -> dict:
+                        sparkline=None, hud_exclude_boxes=()) -> dict:
     """Measured contrast, banding, and SSIM for sampled frames.
 
     With five-card spec cards: each card is decoded at its temporal
@@ -415,7 +425,8 @@ def pixel_depth_metrics(path: Path, duration_sec: float,
             result["card_contrast"].append({
                 "card": index + 1, "at_sec": round(at_sec, 3),
                 "box": [round(float(v), 1) for v in box], **got})
-            band = mach_banding_score(frame, exclude_boxes=[box])
+            band = mach_banding_score(
+                frame, exclude_boxes=[box, *hud_exclude_boxes])
             result["banding_frames"].append(
                 {"card": index + 1, "at_sec": round(at_sec, 3), **band})
             if band["score"] is not None:
@@ -465,7 +476,7 @@ def verify_pixels(path: Path, expect_width: int = 1080,
                   min_contrast: float | None = None,
                   max_banding: float | None = None,
                   min_ssim: float | None = None,
-                  cards=None, truth=None, sparkline=None) -> dict:
+                  cards=None, truth=None, sparkline=None, hud_exclude_boxes=()) -> dict:
     errors, warnings, metrics = [], [], {}
     if not path.is_file():
         return {"passed": False, "errors": [f"missing file {path}"],
@@ -509,7 +520,7 @@ def verify_pixels(path: Path, expect_width: int = 1080,
                          preview_path, min_contrast, max_banding, min_ssim,
                          cards=cards, truth=truth,
                          width=expect_width, height=expect_height,
-                         sparkline=sparkline)
+                         sparkline=sparkline, hud_exclude_boxes=hud_exclude_boxes)
     return {"passed": not errors, "errors": errors,
             "warnings": warnings, "metrics": metrics}
 
@@ -590,7 +601,9 @@ def main(argv=None) -> int:
         # Five-card films: per-card contrast + banding exclusion
         # boxes come from the spec cards (Rig v6 Phase 1).
         hud = raw.get("hud") or {}
-        if hud.get("format") == "five_cards_v1" and hud.get("cards"):
+        # Omitted format with cards is five-card (visual craft
+        # already treats it so); legacy degradation is not allowed.
+        if hud.get("format") in (None, "five_cards_v1") and hud.get("cards"):
             cards = hud["cards"]
             sparkline = hud.get("sparkline")
             summary = args.master.parent / "truth_summary.json"
@@ -607,10 +620,22 @@ def main(argv=None) -> int:
             out_dir, args.spec, duration, fps)
     else:
         preview, preview_stale = None, None
+    hud_boxes = ()
+    if args.spec is not None and args.spec.exists():
+        try:
+            from hud_overlay.hud_boxes import resolve_frame_hud_boxes
+            from sim_core.spec_schema import load_spec
+            hud_boxes = tuple(resolve_frame_hud_boxes(
+                load_spec(args.spec)).values())
+        except Exception as exc:
+            print(json.dumps({"passed": False, "errors": [
+                f"HUD box resolution failed: {exc}"]}, indent=2))
+            return 1
     report = verify_pixels(args.master, expect_duration_sec=duration,
                            expect_fps=fps,
                            preview_path=str(preview) if preview else None,
-                           cards=cards, truth=truth, sparkline=sparkline)
+                           cards=cards, truth=truth, sparkline=sparkline,
+                           hud_exclude_boxes=hud_boxes)
     if preview_stale:
         report["errors"].append(f"SSIM reference stale: {preview_stale}")
         report["passed"] = False

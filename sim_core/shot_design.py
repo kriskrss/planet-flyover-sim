@@ -384,7 +384,7 @@ def _elev_at(u: float, start: float, mid: float, end: float) -> float:
 
 def _resolved(shot: Mapping[str, Any], duration_sec: float) -> dict[str, Any]:
     preset = SHOT_PRESETS[str(shot["preset"])]
-    dwell = float(shot.get("dwell_sec") or 2.0)
+    dwell = float(2.0 if shot.get("dwell_sec") is None else shot["dwell_sec"])
     orbit = shot.get("orbit_deg")
     if orbit is None:
         # Default sweep keeps azimuth drift at or above the floor for the
@@ -394,8 +394,8 @@ def _resolved(shot: Mapping[str, Any], duration_sec: float) -> dict[str, Any]:
         "preset": preset,
         "hero": str(shot["hero"]),
         "zoom_curve": str(shot.get("zoom_curve") or preset.zoom_curve),
-        "zoom_ratio": float(shot.get("zoom_ratio") or preset.zoom_default),
-        "fill_frac": float(shot.get("fill_frac") or preset.fill_default),
+        "zoom_ratio": float(preset.zoom_default if shot.get("zoom_ratio") is None else shot["zoom_ratio"]),
+        "fill_frac": float(preset.fill_default if shot.get("fill_frac") is None else shot["fill_frac"]),
         "hero_radius_units": shot.get("hero_radius_units"),
         "rung_radii": [float(r) for r in (shot.get("rung_radii") or [])],
         "orbit_deg": float(orbit),
@@ -410,7 +410,7 @@ def _resolved(shot: Mapping[str, Any], duration_sec: float) -> dict[str, Any]:
         ),
         "handedness": str(shot.get("handedness") or "left"),
         "dwell_sec": dwell,
-        "periapsis_u": float(shot.get("periapsis_u") or 0.08),
+        "periapsis_u": float(0.08 if shot.get("periapsis_u") is None else shot["periapsis_u"]),
         "top_down_reason": shot.get("top_down_reason"),
         "foreground_element": shot.get("foreground_element"),
         "foreground_none_reason": shot.get("foreground_none_reason"),

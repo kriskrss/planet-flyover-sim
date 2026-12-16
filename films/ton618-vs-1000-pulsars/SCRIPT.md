@@ -33,8 +33,10 @@ the film's spec); individual particle paths are not observations.
 
 Time runs 1,807,000 times faster than real time.
 
-Silent sim. Five timed text cards. Licensed music added in Edits at
-full volume. Mac preview and master are still owed; no render is
+Sound: a pulsar sonification stem. Each voice pitch is the seeded
+spin period shifted by Doppler toward the camera and gravitational
+redshift, fading at the horizon, mixed over the house score.
+Licensed music must not bury the stem. Mac preview and master are still owed; no render is
 claimed from this spec change.
 
 Caption: 243 swallowed, 757 survived. Which side would your pulsar

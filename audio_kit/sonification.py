@@ -1,10 +1,9 @@
 """Calibrated physical sonification stem (Rig v6 Phase 6, P6.4).
 
-Wiring status: only ``orbit_event_drum_pitch`` has a producer
-(score_gen builds it from the orbit-event bake). The orbital and
-pulsar synthesizers below are tested stem builders with no baked
-series feeding them yet; film specs must not declare those modes
-(Gate A2 and score_gen fail loud) until a producer is wired.
+Wiring status: all three modes have producers. The bake emits
+sonification series (orbital omega; pulsar radii, beta vectors,
+scene positions, seeded periods) and score_gen dispatches each
+mode, failing loud when the series is absent.
 
 Three modes, all honest about pitch:
 

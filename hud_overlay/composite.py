@@ -1346,6 +1346,12 @@ def _composite_five_cards(args, spec) -> int:
     # Phase 4 sparkline: resolve/validate before rendering a frame.
     spark_cfg = _sparkline_config(spec, truth_summary, truth_arrays,
                                   n_cards=len(cards))
+    # Sonification unit: Lissajous inset from the orbit-event
+    # actor's baked alpha/phase arrays. Resolved up front so a
+    # missing bake fails before frame 0, not mid-encode.
+    from hud_overlay.lissajous import lissajous_config
+    lissajous_cfg = lissajous_config(spec, truth_summary,
+                                     truth_arrays)
 
     # Tracked labels and home pin from screen anchors.
     anchors_frames = []
@@ -1439,6 +1445,13 @@ def _composite_five_cards(args, spec) -> int:
             spec, truth_arrays, frame_idx, width, height)
         if seg_layer is not None:
             layers.append(seg_layer)
+        if lissajous_cfg is not None and not card_locale:
+            from hud_overlay.lissajous import render_lissajous_layer
+            lis_layer = render_lissajous_layer(
+                lissajous_cfg, truth_arrays, frame_idx,
+                size=(width, height))
+            if lis_layer is not None:
+                layers.append(lis_layer)
         # Phrase captions: narrated exceptions only (Rig v5). Silent
         # films never reach this branch.
         if phrases:

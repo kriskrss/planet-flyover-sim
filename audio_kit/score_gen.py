@@ -548,6 +548,8 @@ def generate_score(
     loop_turnaround: bool = False,
     swell_params: Any = None,
     swell_peak_sec: float | None = None,
+    sonification_stem: Any = None,
+    sonification_gain_db_below_score: float = 8.0,
 ) -> Path:
     """Render an original minimalist piano + warm organ pad (+ optional pulse tick) 48 kHz WAV.
 
@@ -684,6 +686,19 @@ def generate_score(
     if swell_params is not None:
         peak = float(swell_peak_sec) if swell_peak_sec is not None else 0.82 * float(duration_sec)
         mixed = apply_slow_swell(mixed, float(duration_sec), peak, swell_params)
+
+    if sonification_stem is not None:
+        # Calibrated sonification stem (audio_kit.sonification),
+        # mixed at the declared gain below the score. Added after
+        # reverb/swell so drum onsets stay sample-exact and dry;
+        # the stem carries its own end fade.
+        stem = np.asarray(sonification_stem, dtype=np.float64)
+        if stem.ndim == 2:
+            stem = stem[:, 0]
+        gain = 10.0 ** (-float(sonification_gain_db_below_score)
+                        / 20.0)
+        n_mix = min(len(mixed), len(stem))
+        mixed[:n_mix] += (gain * stem[:n_mix])[:, None]
 
     # Clean loop-friendly fade-in (25 ms) and fade-out (100 ms) so there are zero edge clicks.
     fade_in = min(int(0.025 * SAMPLE_RATE), target_samples // 8)
@@ -849,6 +864,70 @@ def _read_truth_events(spec_path: Path | str) -> list[float]:
     return []
 
 
+def _orbit_event_stem_from_spec(spec: Any, spec_path: Path | str,
+                                out_wav: Path | str) -> Any:
+    """Build the orbit-event drum-pitch stem for a loaded spec.
+
+    Events come from the bake's truth_summary.json (out/ beside
+    the spec); bodies and tempo come from the spec actor. The two
+    must agree on body names or the score fails loud instead of
+    stamping drums for a stale bake. The solo stem is written
+    beside the score as sonification_stem.wav.
+    """
+    import json
+
+    from audio_kit.sonification import synthesize_orbit_event_stem
+    from sim_core.orbit_events import OrbitEventBody, TempoSchedule
+
+    actor = next((a for a in spec.actors
+                  if getattr(a, "kind", "") == "orbit_event_trigger"),
+                 None)
+    if actor is None:
+        raise ValueError(
+            "score.sonification orbit_event_drum_pitch needs an "
+            "orbit_event_trigger actor")
+    base = Path(spec_path).parent
+    summary = None
+    for candidate in (base / "out" / "truth_summary.json",
+                      base / "truth_summary.json"):
+        if candidate.exists():
+            summary = json.loads(
+                candidate.read_text(encoding="utf-8"))
+            break
+    if summary is None or not summary.get("orbit_events"):
+        raise FileNotFoundError(
+            "orbit_event_drum_pitch needs the bake first: no "
+            "orbit_events in truth_summary.json beside the spec "
+            "(run make bake)")
+    events = summary["orbit_events"]
+    bodies = [OrbitEventBody(
+        name=b.name, period_days=float(b.period_days),
+        orbit_radius_units=float(b.orbit_radius_units),
+        radius_units=float(b.radius_units), color_hex=b.color_hex,
+        phase0_cycles=float(b.phase0_cycles),
+        mass_ratio_to_primary=float(b.mass_ratio_to_primary))
+        for b in actor.bodies]
+    names = [b.name for b in bodies]
+    for ev in events:
+        idx = int(ev.get("body_index", -1))
+        if not 0 <= idx < len(names) or ev.get("body") != names[idx]:
+            raise ValueError(
+                f"baked orbit event body {ev.get('body')!r} at "
+                f"index {idx} disagrees with spec bodies {names}; "
+                "re-bake before scoring")
+    tempo = TempoSchedule(
+        speedup_start=float(actor.speedup_start),
+        speedup_final=float(actor.speedup_final),
+        hold_until_sec=float(actor.hold_until_sec),
+        ramp_end_sec=float(actor.ramp_end_sec))
+    stem = synthesize_orbit_event_stem(
+        bodies, tempo, events, duration_sec=float(spec.duration_sec),
+        drum_max_rate_hz=float(actor.drum_max_rate_hz))
+    stem_path = Path(out_wav).parent / "sonification_stem.wav"
+    stem.write_wav(stem_path)
+    return stem
+
+
 def generate_score_from_spec(
     spec_path: Path | str,
     out_wav: Path | str,
@@ -880,6 +959,16 @@ def generate_score_from_spec(
                 deduped.append(t_ev)
         sync_list = deduped
     swell = swell_params_from_spec(spec)
+    son_stem = None
+    son_gain_db = 8.0
+    son = getattr(spec.score, "sonification", None)
+    if son is not None and son.mode == "orbit_event_drum_pitch":
+        stem = _orbit_event_stem_from_spec(spec, spec_path, out_wav)
+        son_stem = stem.samples
+        son_gain_db = float(son.gain_db_below_score)
+    # orbital_true_pitch / pulsar_doppler_gr keep their existing
+    # behaviour here: their stems are built by their owning paths,
+    # score_gen does not invent them from a spec alone.
     return generate_score(
         out_wav=out_wav,
         duration_sec=spec.duration_sec,
@@ -897,6 +986,8 @@ def generate_score_from_spec(
         loop_turnaround=spec.score.loop_turnaround,
         swell_params=swell[0] if swell else None,
         swell_peak_sec=swell[1] if swell else None,
+        sonification_stem=son_stem,
+        sonification_gain_db_below_score=son_gain_db,
     )
 
 

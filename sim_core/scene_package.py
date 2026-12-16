@@ -107,6 +107,10 @@ def build_scene_package(
                     referenced_bodies.append(item)
                 elif isinstance(item, dict) and item.get("name"):
                     referenced_bodies.append(str(item["name"]))
+                elif getattr(item, "name", None):
+                    referenced_bodies.append(str(item.name))
+        if getattr(actor, "primary_name", None):
+            referenced_bodies.append(str(actor.primary_name))
         if hasattr(actor, "body"):
             referenced_bodies.append(str(getattr(actor, "body")))
     if "planet_names" in npz_payload:

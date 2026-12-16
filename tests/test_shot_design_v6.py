@@ -45,6 +45,8 @@ def _default_shot(name: str) -> dict:
         "hero_radius_units": 2.6,
         "foreground_element": "test foreground edge",
     }
+    if name == "top_down_to_side_tracking":
+        shot["top_down_reason"] = "plane view opens the film"
     if name == "scale_engulf_pullback":
         # Rung ratio 2 per jump: segment dex 0.067 at 45 s, inside the
         # card-read cap. Ratio 4 jumps (dex 0.134) now fail that cap;
@@ -60,6 +62,7 @@ def test_registry_matches_schema_literals() -> None:
         "home_anchor_horizon_widening",
         "oblique_cutaway_orbit",
         "impact_corotating_lock",
+        "top_down_to_side_tracking",
         "observer_sky_to_space_handoff",
     }
     assert set(ZOOM_CURVES) == {"log_exp_cruise", "periapsis_hyperbolic", "stepped_rung_log"}
@@ -90,6 +93,7 @@ def test_each_preset_compiles_inside_contract(name: str) -> None:
         name, kfs, duration_sec=45.0, hero_radius_units=2.6 if name != "scale_engulf_pullback" else 0.5,
         fov_x_deg=compiled.fov_x_deg, lens_mm=compiled.lens_mm,
         foreground_element="test foreground edge",
+        top_down_reason=_default_shot(name).get("top_down_reason"),
     )
     assert errors == []
 

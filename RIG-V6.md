@@ -43,3 +43,43 @@ Implemented on branch rig-v6 (ab7d527). P6.1/P6.2 POV and script shapes, P6.3 Ke
 ## Status Dec 16, 2026
 
 Phases 1-6 are implemented on branch rig-v6, not merged to main and not posted. Spark review findings are being fixed in follow-up commits on the same branch. Still deferred: Mac verification (golden stills, rendered pixel checks, proof masters and previews; VM has no libEGL), DEM pinning (above), and Sai's verdicts on proof films before any posting.
+
+## Sonification unit: orbit-event drum to pitch (Dec 16, 2026)
+
+Implemented on branch rig-v6, uncommitted at Sai's order, Mac
+validation separate. Reference: Ordo Mirabilis reel
+instagram.com/reel/DfGEeI5j35z (58.3 s, drum per circuit, 1 s =
+3.5 days, side view, fifty million times into E2/E3/E4,
+Lissajous figures, then Beethoven). Proof film
+films/jupiter-moons-laplace-resonance records the reference in
+its SCRIPT.md and states the honest offset the reference rounds
+away: at 50,930,000x, Ganymede 82.4 Hz, Europa 166.0 Hz
+(about 13 cents sharp of the octave), Io 333.2 Hz (about
+19 cents sharp of two octaves). Periods Io 1.769 d, Europa
+3.551 d, Ganymede 7.155 d.
+
+- Actor orbit_event_trigger (sim_core/orbit_events.py): one
+  baked phase-crossing event list drives the drum audio sample,
+  the hit ring flash and pulse dot flare in the runner, and the
+  truth claims. Tempo holds 302,400x to 14 s, ramps in log
+  speedup to 50,930,000x at 34 s. 247 drum events at or under
+  24 Hz (Io 95, Europa 79, Ganymede 73). Laplace angle held at
+  180 degrees. Moon dots fade past frame sampling; rings and
+  the Lissajous inset (hud_overlay/lissajous.py, ratios 2.007:1
+  and 2.015:1) carry the ratio.
+- Sonification mode orbit_event_drum_pitch: drum bursts stamped
+  at event samples, tone phase from the same phase integral,
+  crossfade 4 to 24 Hz, stem written beside the score and mixed
+  dry at the declared gain. Sound is the content, so the proof
+  is the named exception to the licensed audio route: no
+  full-volume licensed track over the drums.
+- Seventh shot preset top_down_to_side_tracking: 82 degrees to
+  8 degrees, target locked on Jupiter at the barycentre,
+  top_down_reason required by schema and Gate A2.
+- Schema and Gate A2 mirror guards pair the actor with the stem
+  mode both ways. Tests: tests/test_sonification_jupiter_v6.py.
+- Deferred to Mac: rendered hit flashes and Lissajous inset,
+  FluidSynth house score render (VM has no fluidsynth; the
+  45 s stem rendered and measured -12.8 LUFS, peak -1.0 dBTP),
+  proof preview and Sai's listen. The Ode to Joy section of the
+  reference is not implemented.

@@ -1,0 +1,263 @@
+# Jupiter's Three Moons Become One Note
+# Rig v6 sonification unit proof. Io, Europa and Ganymede orbit in
+# the Laplace resonance, near 4:2:1. The orbit_event_trigger actor
+# bakes one event per phase crossing; each event stamps a drum
+# burst in the audio stem and flashes the hit marker on the same
+# frame. Tempo holds at 302,400x (1 film second = 3.5 days), then
+# ramps to 50,930,000x, where the repetition rates are 82.4,
+# 166.0 and 333.2 Hz. The periods are not exact integer ratios, so
+# the notes are not exact octaves: Europa runs about 13 cents
+# sharp and Io about 19 cents sharp against octaves of Ganymede.
+# That offset is stated on Card 5 and in SCRIPT.md, never tuned
+# away. Reference reel recorded in SCRIPT.md.
+schema_version: 3
+slug: jupiter-moons-laplace-resonance
+template: composable
+mode: silent_sim
+duration_sec: 45.0
+fps: 30
+resolution: [1080, 1920]
+# No duration variants: the tempo ramp is authored against the
+# 45 s film (hold to 14 s, ramp to 34 s). A retimed variant would
+# need its own tempo declaration, not a card retime.
+packaging:
+  title: Jupiter's Three Moons Become One Note
+  topic_class: planet_comparison
+  awe_film: false
+  is_news_peg: false
+  series_id: ''
+  script_contract: v6
+  hero_object: Jupiter
+  hero_number: 3
+  comparison: false
+  time_compression:
+    factor: 50930000
+    disclosure: >-
+      Time speed rises from 302,400 times faster than real time
+      to 50,930,000 times faster than real time.
+  claims:
+  - label: Io period days
+    truth_key: io_period_days
+    expected: 1.769
+    tol: 0.001
+  - label: Europa period days
+    truth_key: europa_period_days
+    expected: 3.551
+    tol: 0.001
+  - label: Ganymede period days
+    truth_key: ganymede_period_days
+    expected: 7.155
+    tol: 0.001
+  - label: Ganymede final pitch Hz
+    truth_key: ganymede_final_freq_hz
+    expected: 82.4
+    tol: 0.1
+  - label: Europa final pitch Hz
+    truth_key: europa_final_freq_hz
+    expected: 166.0
+    tol: 0.1
+  - label: Io final pitch Hz
+    truth_key: io_final_freq_hz
+    expected: 333.2
+    tol: 0.1
+  - label: Final time speedup
+    truth_key: orbit_speedup_final
+    expected: 50930000
+    tol: 1
+  - label: Laplace angle degrees
+    truth_key: laplace_angle_deg
+    expected: 180
+    tol: 0.1
+  - label: Europa cents sharp vs octave
+    truth_key: europa_cents_sharp_vs_octave
+    expected: 12.9
+    tol: 0.5
+  - label: Io cents sharp vs octave
+    truth_key: io_cents_sharp_vs_octave
+    expected: 19.2
+    tol: 0.5
+  - label: Drum events baked
+    truth_key: orbit_drum_event_count
+    expected: 247
+    tol: 0
+hook_opening:
+  mode: payoff_frame_zero
+loop:
+  seamless: false
+series_id: ''
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  # Clock knots mirror the actor tempo: rate_yr_per_sec is
+  # speedup / 31,557,600 (seconds per Julian year), so the film
+  # clock and the orbit phase describe the same time.
+  clock_schedule:
+  - t_sec: 0.0
+    rate_yr_per_sec: 0.0095827
+    label: 1 SEC = 3.5 DAYS
+  - t_sec: 14.0
+    rate_yr_per_sec: 0.0095827
+    label: 1 SEC = 3.5 DAYS
+  - t_sec: 34.0
+    rate_yr_per_sec: 1.61387
+    label: 50.9 MILLION TIMES
+  - t_sec: 45.0
+    rate_yr_per_sec: 1.61387
+    label: 50.9 MILLION TIMES
+actors:
+- id: jupiter_moons
+  kind: orbit_event_trigger
+  primary_name: Jupiter
+  primary_radius_units: 1.05
+  primary_color_hex: '#D8A46E'
+  bodies:
+  # Periods rounded to 0.001 days. Phase0 values hold the Laplace
+  # angle lambda_Io - 3 lambda_Europa + 2 lambda_Ganymede at
+  # 180 degrees: 0.75 - 0.75 + 0.50 = 0.50 cycles.
+  - name: Io
+    period_days: 1.769
+    orbit_radius_units: 2.35
+    radius_units: 0.16
+    color_hex: '#FFBE5A'
+    phase0_cycles: 0.75
+    mass_ratio_to_primary: 0.0000470
+  - name: Europa
+    period_days: 3.551
+    orbit_radius_units: 3.74
+    radius_units: 0.15
+    color_hex: '#96D2FF'
+    phase0_cycles: 0.25
+    mass_ratio_to_primary: 0.0000253
+  - name: Ganymede
+    period_days: 7.155
+    orbit_radius_units: 5.96
+    radius_units: 0.20
+    color_hex: '#BEAAFF'
+    phase0_cycles: 0.25
+    mass_ratio_to_primary: 0.0000781
+  speedup_start: 302400
+  speedup_final: 50930000
+  hold_until_sec: 14.0
+  ramp_end_sec: 34.0
+  trigger_phase_cycles: 0.0
+  drum_max_rate_hz: 24.0
+  hit_decay_sec: 0.35
+  lissajous_pairs:
+  - [Io, Europa]
+  - [Europa, Ganymede]
+  lissajous_fade_start_sec: 25.0
+  lissajous_fade_end_sec: 32.0
+  trails: false
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 1.0
+  trail_thickness_units: 0.05
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  # Top-down over the orbital plane, tilting to a side view while
+  # locked on Jupiter at the barycentre. Hero extent is the
+  # Ganymede orbit radius plus its disc.
+  shot:
+    preset: top_down_to_side_tracking
+    hero: Jupiter
+    secondary: Ganymede
+    hero_radius_units: 6.15
+    fill_frac: 0.62
+    zoom_ratio: 1.7
+    elev_start_deg: 82.0
+    elev_end_deg: 8.0
+    azim_start_deg: -40.0
+    orbit_deg: 72.0
+    top_down_reason: >-
+      The plane view opens the film so the three orbit rings and
+      the phase crossings read as a clock face before the tilt
+      to the side view.
+    foreground_element: Ganymede orbit ring crossing the frame edge
+hud:
+  format: five_cards_v1
+  max_visible_labels: 4
+  min_card_gap_sec: 1.8
+  show_labels: true
+  cards:
+  - id: c1_hook
+    preset: hook_payoff_card
+    u_start: 0.0
+    u_end: 0.16
+    headline: [Jupiter's 3 moons, one note]
+    counter_key: actor_jupiter_moons_speedup
+    counter_label: Sound on. Time speed
+    counter_unit: x
+    counter_fmt: '{:,.0f}'
+  - id: c2_beat
+    preset: beat_card
+    u_start: 0.21
+    u_end: 0.36
+    header: EACH LAP, ONE DRUM
+    rows:
+    - label: Io
+      value: 1.769 days
+    - label: Europa
+      value: 3.551 days
+    - label: Ganymede
+      value: 7.155 days
+  - id: c3_beat
+    preset: beat_card
+    u_start: 0.41
+    u_end: 0.56
+    header: TILT TO THE SIDE
+    rows:
+    - label: Io
+      value: 4 laps
+    - label: Europa
+      value: 2 laps
+    - label: Ganymede
+      value: 1 lap
+  - id: c4_beat
+    preset: beat_card
+    u_start: 0.61
+    u_end: 0.76
+    header: DRUMS MERGE INTO PITCH
+    rows:
+    - label: Speed
+      value: 50.9 million times
+    - label: Note
+      value: E2, E3, E4
+  - id: c5_ref
+    preset: reference_end_card
+    u_start: 0.82
+    u_end: 0.98
+    header: LAPLACE RESONANCE
+    rows:
+    - label: Ganymede
+      truth_key: ganymede_final_freq_hz
+      fmt: '{:.1f}'
+      unit: Hz
+    - label: Europa
+      truth_key: europa_final_freq_hz
+      fmt: '{:.1f}'
+      unit: Hz
+    - label: Io
+      truth_key: io_final_freq_hz
+      fmt: '{:.1f}'
+      unit: Hz
+    notes: ["Real periods run slightly sharp.", "Not exact octaves."]
+    takeaway: '4 : 2 : 1, NEARLY THREE OCTAVES'
+score:
+  style: pedal_drone_swell
+  key: E_minor
+  bpm: 60
+  pulse_tick: false
+  loop_turnaround: true
+  sonification:
+    mode: orbit_event_drum_pitch
+    gain_db_below_score: 0.0
+    pitch_transpose_octaves: 0
+look:
+  surface_style: observatory_physical
+  bg_hex: '#05070B'
+  occupancy_waiver_reason: >-
+    Line-art orbit system: Jupiter disc is about 0.5 percent of
+    frame area at the solved distance, rings, moons, hit flashes
+    and the Lissajous inset carry the frame. Same waiver class as
+    voyager-light-day-v3.

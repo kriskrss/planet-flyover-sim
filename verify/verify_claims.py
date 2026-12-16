@@ -203,6 +203,8 @@ def _actor_object_names(spec: dict) -> list[str]:
     for actor in spec.get("actors") or []:
         if not isinstance(actor, dict):
             continue
+        if actor.get("primary_name"):
+            names.append(str(actor["primary_name"]))
         for body in actor.get("bodies") or []:
             if isinstance(body, dict) and body.get("name"):
                 names.append(str(body["name"]))
@@ -1091,10 +1093,61 @@ def check_phase6_guards(spec: dict,
     sonification = score.get("sonification") if isinstance(
         score, dict) else None
     if isinstance(sonification, dict) and sonification.get("mode") \
-            not in ("orbital_true_pitch", "pulsar_doppler_gr"):
+            not in ("orbital_true_pitch", "pulsar_doppler_gr",
+                    "orbit_event_drum_pitch"):
         errors.append(
-            "score.sonification mode must be orbital_true_pitch or "
-            f"pulsar_doppler_gr, got {sonification.get('mode')!r}")
+            "score.sonification mode must be orbital_true_pitch, "
+            "pulsar_doppler_gr or orbit_event_drum_pitch, got "
+            f"{sonification.get('mode')!r}")
+    # Sonification unit pairing, mirrored raw so a schema-bypassing
+    # spec still fails Gate A2: drum triggers and the drum-pitch
+    # stem declare together, exactly one actor, tempo inside the
+    # film, and the top-down opening states its reason.
+    orbit_actors = [
+        a for a in (spec.get("actors") or [])
+        if isinstance(a, dict)
+        and a.get("kind") == "orbit_event_trigger"]
+    orbit_mode = isinstance(sonification, dict) and \
+        sonification.get("mode") == "orbit_event_drum_pitch"
+    if orbit_mode and len(orbit_actors) != 1:
+        errors.append(
+            "score.sonification orbit_event_drum_pitch needs "
+            f"exactly one orbit_event_trigger actor, got "
+            f"{len(orbit_actors)}")
+    if orbit_actors and not orbit_mode:
+        errors.append(
+            "orbit_event_trigger actor needs score.sonification "
+            "mode orbit_event_drum_pitch")
+    duration = spec.get("duration_sec")
+    for actor in orbit_actors:
+        ramp_end = actor.get("ramp_end_sec")
+        if _is_number(ramp_end) and _is_number(duration) and \
+                float(ramp_end) > float(duration):
+            errors.append(
+                f"orbit_event_trigger[{actor.get('id')}] "
+                f"ramp_end_sec {float(ramp_end):g} exceeds film "
+                f"duration {float(duration):g}")
+        bodies = actor.get("bodies") or []
+        if len(bodies) < 2:
+            errors.append(
+                f"orbit_event_trigger[{actor.get('id')}] needs "
+                "at least two bodies")
+        for body in bodies:
+            if isinstance(body, dict) and not (
+                    _is_number(body.get("period_days"))
+                    and float(body["period_days"]) > 0):
+                errors.append(
+                    f"orbit_event_trigger[{actor.get('id')}] "
+                    f"body {body.get('name')!r} period_days must "
+                    "be positive")
+    camera = spec.get("camera") or {}
+    shot = camera.get("shot") if isinstance(camera, dict) else None
+    if isinstance(shot, dict) and \
+            shot.get("preset") == "top_down_to_side_tracking" and \
+            not str(shot.get("top_down_reason") or "").strip():
+        errors.append(
+            "top_down_to_side_tracking needs "
+            "camera.shot.top_down_reason")
     return errors
 
 

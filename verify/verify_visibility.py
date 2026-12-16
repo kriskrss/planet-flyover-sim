@@ -481,7 +481,7 @@ def _extract_hero_targets(
     if int(getattr(spec, "schema_version", 1)) >= 2 or (scene_package and int(scene_package.get("schema_version", 1)) >= 2):
         for actor in _v2_actors_list(spec, scene_package):
             kind = actor.get("kind")
-            if kind not in ("ephemeris_bodies", "kepler_bodies", "nbody_group", "star_field_6d", "trajectory_bodies", "scale_journey"):
+            if kind not in ("ephemeris_bodies", "kepler_bodies", "nbody_group", "star_field_6d", "trajectory_bodies", "scale_journey", "orbit_event_trigger"):
                 continue
             aid = str(actor.get("id", ""))
             pos_key = actor.get("pos_key") or f"actor_{aid}_scene_xyz"

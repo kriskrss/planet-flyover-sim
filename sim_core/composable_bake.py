@@ -948,6 +948,144 @@ def bake_composable_film(
                 actor.model_dump(), aid, n_frames)
             summary.update(truth)
             actors_meta.append(record)
+        elif actor.kind == "orbit_event_trigger":
+            # Sonification unit: phase crossings baked once here
+            # drive the runner hit flashes, the HUD Lissajous
+            # inset and the audio drum stamps. One event list,
+            # one timestamp per crossing, no later alignment.
+            from sim_core.orbit_events import (
+                OrbitEventBody, TempoSchedule, bake_orbit_events,
+                lissajous_points)
+
+            decl = actor.model_dump()
+            tempo = TempoSchedule(
+                speedup_start=float(actor.speedup_start),
+                speedup_final=float(actor.speedup_final),
+                hold_until_sec=float(actor.hold_until_sec),
+                ramp_end_sec=float(actor.ramp_end_sec))
+            bodies = [OrbitEventBody(
+                name=b.name, period_days=float(b.period_days),
+                orbit_radius_units=float(b.orbit_radius_units),
+                radius_units=float(b.radius_units),
+                color_hex=b.color_hex,
+                phase0_cycles=float(b.phase0_cycles),
+                mass_ratio_to_primary=float(
+                    b.mass_ratio_to_primary))
+                for b in actor.bodies]
+            baked = bake_orbit_events(
+                primary_name=actor.primary_name, bodies=bodies,
+                tempo=tempo, t_sec=t_sec, fps=int(spec.fps),
+                duration_sec=float(spec.duration_sec),
+                trigger_phase_cycles=float(
+                    actor.trigger_phase_cycles),
+                drum_max_rate_hz=float(actor.drum_max_rate_hz),
+                hit_decay_sec=float(actor.hit_decay_sec),
+                lissajous_pairs=actor.lissajous_pairs,
+                lissajous_fade_start_sec=(
+                    actor.lissajous_fade_start_sec),
+                lissajous_fade_end_sec=(
+                    actor.lissajous_fade_end_sec))
+            summary.update(baked.truth)
+            event_dicts = [ev.to_dict() for ev in baked.events]
+            summary["orbit_events"] = event_dicts
+            npz_payload[f"{prefix}_names"] = np.asarray(baked.names)
+            npz_payload[f"{prefix}_scene_xyz"] = baked.scene_xyz
+            npz_payload[f"{prefix}_phase_cycles"] = \
+                baked.phase_cycles
+            npz_payload[f"{prefix}_rate_hz"] = baked.rate_hz
+            npz_payload[f"{prefix}_speedup"] = baked.speedup
+            npz_payload[f"{prefix}_hit_strength"] = \
+                baked.hit_strength
+            npz_payload[f"{prefix}_dot_alpha"] = baked.dot_alpha
+            npz_payload[f"{prefix}_lissajous_alpha"] = \
+                baked.lissajous_alpha
+            npz_payload[f"{prefix}_event_t_sec"] = np.array(
+                [ev.t_sec for ev in baked.events], dtype=np.float64)
+            npz_payload[f"{prefix}_event_body_index"] = np.array(
+                [ev.body_index for ev in baked.events],
+                dtype=np.int64)
+            for idx, b_name in enumerate(baked.names):
+                _register_body_anchor(
+                    anchor_map, vel_map, b_name,
+                    baked.scene_xyz[:, idx, :])
+            # Barycentre anchor: the origin the primary wobbles
+            # around. Camera lock targets the primary anchor; the
+            # two differ by the baked sub-pixel offset.
+            anchor_map["barycenter"] = np.zeros(
+                (n_frames, 3), dtype=np.float64)
+            anchor_map["barycentre"] = anchor_map["barycenter"]
+            ellipses_scene: dict[str, str] = {}
+            ring_ang = np.linspace(0.0, 2.0 * np.pi, 240,
+                                   endpoint=False)
+            for idx, body in enumerate(bodies):
+                ring = np.column_stack([
+                    body.orbit_radius_units * np.cos(ring_ang),
+                    body.orbit_radius_units * np.sin(ring_ang),
+                    np.zeros_like(ring_ang)])
+                ell_key = f"{prefix}_ellipse_{idx}_scene_xyz"
+                npz_payload[ell_key] = ring
+                ellipses_scene[body.name] = ell_key
+            by_name = {b.name: b for b in bodies}
+            lissajous_curves = []
+            for pair in actor.lissajous_pairs:
+                pts = lissajous_points(
+                    by_name[pair[0]], by_name[pair[1]], tempo)
+                lissajous_curves.append({
+                    "pair": [str(pair[0]), str(pair[1])],
+                    "ratio": float(
+                        by_name[pair[1]].period_seconds
+                        / by_name[pair[0]].period_seconds),
+                    "color_hex": by_name[pair[0]].color_hex,
+                    "points": [[float(x), float(y)]
+                               for x, y in pts],
+                })
+            radii_map = {actor.primary_name: float(
+                actor.primary_radius_units)}
+            colors_map = {actor.primary_name:
+                          actor.primary_color_hex}
+            for body in bodies:
+                radii_map[body.name] = float(body.radius_units)
+                colors_map[body.name] = body.color_hex
+            actors_meta.append({
+                "id": aid,
+                "kind": "orbit_event_trigger",
+                "names": baked.names,
+                "names_key": f"{prefix}_names",
+                "pos_key": f"{prefix}_scene_xyz",
+                "ellipse_keys": ellipses_scene,
+                "radii_units": radii_map,
+                "colors": colors_map,
+                "trails": bool(actor.trails),
+                "trail_px": float(actor.trail_px),
+                "primary_name": actor.primary_name,
+                "declaration": decl,
+                "orbit_events": {
+                    "events": event_dicts,
+                    "phase_key": f"{prefix}_phase_cycles",
+                    "rate_key": f"{prefix}_rate_hz",
+                    "speedup_key": f"{prefix}_speedup",
+                    "hit_strength_key":
+                        f"{prefix}_hit_strength",
+                    "dot_alpha_key": f"{prefix}_dot_alpha",
+                    "lissajous_alpha_key":
+                        f"{prefix}_lissajous_alpha",
+                    "trigger_phase_cycles": float(
+                        actor.trigger_phase_cycles),
+                    "drum_max_rate_hz": float(
+                        actor.drum_max_rate_hz),
+                    "lissajous": lissajous_curves,
+                },
+            })
+            summary.setdefault("disclosures", []).append({
+                "actor": aid, "structure": "orbit_event_trigger",
+                "text": (
+                    "Orbit periods, phase crossings, drum rate "
+                    "and final pitch are true values from the "
+                    "declared periods. Body sizes and orbit radii "
+                    "are display units scaled for visibility. "
+                    "Moon dots fade when the orbit rate passes "
+                    "what the frame rate can sample; the phase "
+                    "and the audio never slow down.")})
         elif actor.kind == "ephemeris_bodies" and (
                 getattr(actor, "layout_mode", None) == "comparative_lineup"
                 or script_shape_decl.get("layout_mode")

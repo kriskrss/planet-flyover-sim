@@ -198,6 +198,33 @@ SHOT_PRESETS: dict[str, ShotPreset] = {
             azim_start_deg=-50.0,
             direction="loop",
         ),
+        # Sonification unit: the camera starts over the orbital
+        # plane (82 deg, the whole system readable as rings and
+        # phase), then tilts down to a side view (8 deg, circular
+        # motion reading as a wave) while tracking the locked
+        # primary/barycentre anchor. Push-pull distance keeps the
+        # system large through the tilt. Elevation over 60 deg
+        # still needs the spec's top_down_reason: the preset names
+        # the move, the film states why the plane view opens it.
+        ShotPreset(
+            name="top_down_to_side_tracking",
+            zoom_curve="log_exp_cruise",
+            zoom_floor=1.5,
+            zoom_default=1.7,
+            fill_default=0.62,
+            fill_band=(0.56, 0.68),
+            elev_start=82.0,
+            elev_mid=30.0,
+            elev_end=8.0,
+            elev_band=(5.0, 86.0),
+            lens_mm=40.0,
+            lens_band=(32.0, 55.0),
+            orbit_deg=72.0,
+            azim_start_deg=-40.0,
+            direction="push_pull",
+            symmetric=True,
+            orbit_floor_deg=60.0,
+        ),
         ShotPreset(
             name="observer_sky_to_space_handoff",
             zoom_curve="log_exp_cruise",

@@ -320,9 +320,16 @@ class VectorFieldSpec(_Phase6Decl):
 
 
 class SonificationSpec(_Phase6Decl):
-    """Calibrated sonification stem declaration (P6.4)."""
+    """Calibrated sonification stem declaration (P6.4).
 
-    mode: Literal["orbital_true_pitch", "pulsar_doppler_gr"]
+    orbit_event_drum_pitch (sonification unit) needs exactly one
+    orbit_event_trigger actor: its baked phase crossings are the
+    drum timestamps and its tempo integral is the tone phase.
+    FilmSpec enforces the pairing at load.
+    """
+
+    mode: Literal["orbital_true_pitch", "pulsar_doppler_gr",
+                  "orbit_event_drum_pitch"]
     gain_db_below_score: float = Field(default=8.0, ge=0.0)
     pitch_transpose_octaves: int = 0
 
@@ -2189,6 +2196,7 @@ class ShotSpec(BaseModel):
         "home_anchor_horizon_widening",
         "oblique_cutaway_orbit",
         "impact_corotating_lock",
+        "top_down_to_side_tracking",
         "observer_sky_to_space_handoff",
     ]
     hero: str = Field(min_length=1)
@@ -3224,6 +3232,122 @@ class HorizonLandmarkActorSpec(HorizonLandmarkSpec):
     id: str = Field(min_length=1)
 
 
+class OrbitEventBodySpec(BaseModel):
+    """One orbiting body in an orbit_event_trigger actor.
+
+    period_days is the true orbital period the phase, drum rate
+    and final pitch all derive from. orbit_radius_units and
+    radius_units are display sizes, disclosed in SCRIPT.md.
+    phase0_cycles sets the starting phase; a resonant trio states
+    its Laplace angle through these values. mass_ratio_to_primary
+    places the primary at the barycenter offset.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1)
+    period_days: float = Field(gt=0.0)
+    orbit_radius_units: float = Field(gt=0.0)
+    radius_units: float = Field(gt=0.0)
+    color_hex: str = "#FFD27D"
+    phase0_cycles: float = 0.0
+    mass_ratio_to_primary: float = Field(default=0.0, ge=0.0)
+
+    @field_validator("color_hex")
+    @classmethod
+    def check_color(cls, v: str) -> str:
+        if not _HEX_COLOR_RE.match(v):
+            raise ValueError(f"Invalid hex color '{v}'")
+        return v
+
+
+class OrbitEventTriggerActorSpec(BaseModel):
+    """Phase-crossing trigger actor (Rig v6 sonification unit).
+
+    The bake (sim_core.orbit_events) emits one event per phase
+    crossing in the drum regime, hit-marker strength per frame,
+    orbit rings, and Lissajous figures for the declared pairs.
+    The runner draws bodies, rings and hit flashes from that
+    record; the audio stem stamps drums on the same event
+    timestamps and integrates the same phase into pitch. Tempo:
+    hold at speedup_start until hold_until_sec, smoothstep-log
+    ramp to speedup_final at ramp_end_sec, then hold. Speedup is
+    simulated seconds per film second, stated on a card and in
+    SCRIPT.md through packaging.time_compression.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["orbit_event_trigger"]
+    id: str = Field(min_length=1)
+    primary_name: str = Field(default="Jupiter", min_length=1)
+    primary_radius_units: float = Field(default=1.05, gt=0.0)
+    primary_color_hex: str = "#D8A46E"
+    bodies: list[OrbitEventBodySpec] = Field(min_length=2)
+    speedup_start: float = Field(gt=0.0)
+    speedup_final: float = Field(gt=0.0)
+    hold_until_sec: float = Field(ge=0.0)
+    ramp_end_sec: float = Field(gt=0.0)
+    trigger_phase_cycles: float = 0.0
+    drum_max_rate_hz: float = Field(default=24.0, gt=0.0, le=60.0)
+    hit_decay_sec: float = Field(default=0.35, gt=0.0, le=2.0)
+    lissajous_pairs: list[list[str]] = Field(default_factory=list)
+    lissajous_fade_start_sec: float | None = Field(
+        default=None, ge=0.0)
+    lissajous_fade_end_sec: float | None = Field(default=None, gt=0.0)
+    trails: bool = False
+    trail_px: float = Field(default=3.0, gt=0.0, le=20.0)
+
+    @field_validator("primary_color_hex")
+    @classmethod
+    def check_primary_color(cls, v: str) -> str:
+        if not _HEX_COLOR_RE.match(v):
+            raise ValueError(f"Invalid hex color '{v}'")
+        return v
+
+    @model_validator(mode="after")
+    def check_orbit_event_declaration(self) -> OrbitEventTriggerActorSpec:
+        names = [b.name.strip() for b in self.bodies]
+        if len(set(n.lower() for n in names)) != len(names):
+            raise ValueError(
+                f"orbit_event_trigger[{self.id}] body names must "
+                f"be unique, got {names}")
+        if self.primary_name.strip().lower() in \
+                {n.lower() for n in names}:
+            raise ValueError(
+                f"orbit_event_trigger[{self.id}] primary "
+                f"{self.primary_name!r} also appears as a body")
+        if self.ramp_end_sec <= self.hold_until_sec:
+            raise ValueError(
+                f"orbit_event_trigger[{self.id}] ramp_end_sec "
+                "must exceed hold_until_sec")
+        if self.speedup_final <= self.speedup_start:
+            raise ValueError(
+                f"orbit_event_trigger[{self.id}] speedup_final "
+                "must exceed speedup_start (drums merge into "
+                "pitch by speeding up, not slowing down)")
+        known = {n.lower() for n in names}
+        for pair in self.lissajous_pairs:
+            if len(pair) != 2 or any(
+                    str(p).strip().lower() not in known for p in pair):
+                raise ValueError(
+                    f"orbit_event_trigger[{self.id}] lissajous "
+                    f"pair {pair!r} must name two of its bodies "
+                    f"{names}")
+        fade_start = self.lissajous_fade_start_sec
+        fade_end = self.lissajous_fade_end_sec
+        if (fade_start is None) != (fade_end is None):
+            raise ValueError(
+                f"orbit_event_trigger[{self.id}] lissajous fade "
+                "start and end declare together")
+        if fade_start is not None and fade_end is not None \
+                and fade_end <= fade_start:
+            raise ValueError(
+                f"orbit_event_trigger[{self.id}] lissajous fade "
+                "end must exceed fade start")
+        return self
+
+
 ActorSpec = Annotated[
     Union[
         EphemerisBodiesActorSpec,
@@ -3244,6 +3368,7 @@ ActorSpec = Annotated[
         MagnetosphereActorSpec,
         LimbForegroundActorSpec,
         HorizonLandmarkActorSpec,
+        OrbitEventTriggerActorSpec,
     ],
     Field(discriminator="kind"),
 ]
@@ -3533,6 +3658,49 @@ class FilmSpec(BaseModel):
                         "(0, 6371]")
         if errors:
             raise ValueError("; ".join(errors))
+        return self
+
+    @model_validator(mode="after")
+    def check_sonification_pairing(self) -> FilmSpec:
+        # Sonification unit: the orbit_event_trigger actor and the
+        # orbit_event_drum_pitch stem are one mechanism. Either
+        # alone would render a silent flash or an untriggered
+        # tone, so they declare together, exactly one actor.
+        orbit_actors = [a for a in self.actors
+                        if a.kind == "orbit_event_trigger"]
+        son = self.score.sonification
+        orbit_mode = son is not None and \
+            son.mode == "orbit_event_drum_pitch"
+        if orbit_mode and len(orbit_actors) != 1:
+            raise ValueError(
+                "score.sonification orbit_event_drum_pitch needs "
+                f"exactly one orbit_event_trigger actor, got "
+                f"{len(orbit_actors)}")
+        if orbit_actors and not orbit_mode:
+            raise ValueError(
+                "orbit_event_trigger actor needs "
+                "score.sonification mode orbit_event_drum_pitch: "
+                "its phase crossings are drum triggers, and a "
+                "silent trigger actor would flash without sound")
+        for actor in orbit_actors:
+            if actor.ramp_end_sec > self.duration_sec:
+                raise ValueError(
+                    f"orbit_event_trigger[{actor.id}] "
+                    f"ramp_end_sec {actor.ramp_end_sec:g} exceeds "
+                    f"film duration {self.duration_sec:g}")
+            if actor.lissajous_fade_end_sec is not None and \
+                    actor.lissajous_fade_end_sec > self.duration_sec:
+                raise ValueError(
+                    f"orbit_event_trigger[{actor.id}] lissajous "
+                    "fade end exceeds film duration")
+        shot = self.camera.shot
+        if shot is not None and \
+                shot.preset == "top_down_to_side_tracking" and \
+                not (shot.top_down_reason or "").strip():
+            raise ValueError(
+                "top_down_to_side_tracking opens over the orbital "
+                "plane; camera.shot.top_down_reason must state "
+                "why the plane view opens the film")
         return self
 
     @model_validator(mode="after")

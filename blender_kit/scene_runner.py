@@ -995,6 +995,17 @@ def _make_translucent_emissive_material(name: str, color_hex: str, alpha: float 
     return mat
 
 
+def _set_translucent_alpha(mat: Any, alpha: float) -> None:
+    """Set the mix factor of a _make_translucent_emissive_material."""
+    if mat is None or not getattr(mat, "use_nodes", False):
+        return
+    for node in mat.node_tree.nodes:
+        if node.type == "MIX_SHADER":
+            node.inputs["Fac"].default_value = float(
+                max(0.0, min(1.0, alpha)))
+            return
+
+
 def _build_pulsar_beams(body_obj: Any, radius: float, name: str) -> list[Any]:
     """Two opposed emission cones parented to the pulsar body.
 
@@ -1330,6 +1341,119 @@ def render_scene_package(
                             if pre_arr.ndim == 3 and b_i < pre_arr.shape[1]:
                                 preroll = pre_arr[:, b_i, :]
                         trail_tracks.append({"obj": t_obj, "pos": body_traj, "preroll": preroll})
+
+        elif kind == "orbit_event_trigger":
+            # Sonification unit: primary plus orbiting bodies from
+            # the bake, orbit rings, and per-body hit markers. The
+            # hit_strength / dot_alpha arrays are baked from the
+            # same phase crossings the audio stem stamps drums on,
+            # so the ring flash and dot flare land on the drum
+            # frame. The Lissajous figure rides the actor record
+            # to the HUD inset (hud_overlay.lissajous), where it
+            # stays readable through the side-view tilt.
+            oe = actor.get("orbit_events") or {}
+            pos_key = actor.get("pos_key")
+            if not pos_key or pos_key not in truth_data:
+                raise RuntimeError(
+                    f"orbit_event_trigger[{aid}] has no baked "
+                    f"positions ({pos_key!r}); re-bake")
+            for key_name in ("hit_strength_key", "dot_alpha_key"):
+                if oe.get(key_name) not in truth_data:
+                    raise RuntimeError(
+                        f"orbit_event_trigger[{aid}] missing "
+                        f"{key_name} in truth; re-bake")
+            if not oe.get("events"):
+                raise RuntimeError(
+                    f"orbit_event_trigger[{aid}] baked no phase "
+                    "crossing events; the drum would never sound")
+            pos_arr = truth_data[pos_key].astype(np.float64)
+            hit_arr = truth_data[oe["hit_strength_key"]].astype(
+                np.float64)
+            dot_arr = truth_data[oe["dot_alpha_key"]].astype(
+                np.float64)
+            b_names = list(actor.get("names", []))
+            radii_map = actor.get("radii_units", {})
+            colors_map = actor.get("colors", {})
+            ell_keys = actor.get("ellipse_keys", {})
+            decl_bodies = {
+                str(b.get("name")): b
+                for b in (actor.get("declaration") or {}).get(
+                    "bodies", []) if isinstance(b, dict)}
+            for b_i, b_name in enumerate(b_names):
+                rad = float(radii_map.get(b_name, 0.22))
+                col = colors_map.get(
+                    b_name,
+                    _TRAIL_PALETTE[(a_idx + b_i)
+                                   % len(_TRAIL_PALETTE)])
+                obj = _build_body_object(
+                    b_name, radius=rad,
+                    location=tuple(pos_arr[0, b_i]), color_hex=col,
+                    surface_style=surface_style,
+                    textures_dir=tex_dir, actor_kind=str(kind),
+                    sun_direction=sun_dir0,
+                    ambient_emission=ambient_emission,
+                    phase3_cfg=phase3_cfg)
+                track: dict[str, Any] = {
+                    "name": b_name, "obj": obj,
+                    "pos": pos_arr[:, b_i, :], "radius": rad,
+                    "quat": None}
+                phase4_bodies_seen.add(b_name.strip().lower())
+                if b_name in ell_keys and \
+                        ell_keys[b_name] in truth_data:
+                    ell_pts = truth_data[ell_keys[b_name]].astype(
+                        np.float64)
+                    ring_mat = make_tapered_trail_material(
+                        f"Mat_{aid}_{b_name}_OrbitRing",
+                        color_hex=col, head_strength=0.85,
+                        tail_strength=0.85, tail_alpha=0.42,
+                        alpha_power=1.0)
+                    build_curve_object(
+                        name=f"{aid}_{b_name}_OrbitRing",
+                        points=np.vstack([ell_pts, ell_pts[0]]),
+                        camera_obj=cam, fov_x_deg=fov_x_deg,
+                        width_px=float(width), target_px=2.2,
+                        r_min=0.004, r_max=0.035,
+                        profile_segments=6, material=ring_mat,
+                        taper_tail_ratio=1.0)
+                moon_idx = b_i - 1  # names[0] is the primary
+                if moon_idx >= 0 and moon_idx < hit_arr.shape[1]:
+                    orbit_r = float(decl_bodies.get(
+                        b_name, {}).get("orbit_radius_units", 0.0))
+                    # Ring flash: a flat torus on the orbit that
+                    # brightens and swells on the drum frame.
+                    flash_mat = _make_translucent_emissive_material(
+                        f"Mat_{aid}_{b_name}_HitRing", col,
+                        alpha=0.0, strength=2.6)
+                    bpy.ops.mesh.primitive_torus_add(
+                        major_segments=96, minor_segments=8,
+                        major_radius=max(orbit_r, rad),
+                        minor_radius=0.035,
+                        location=(0.0, 0.0, 0.0))
+                    ring_flash = bpy.context.active_object
+                    ring_flash.name = f"{aid}_{b_name}_HitRing"
+                    ring_flash.scale = (1.0, 1.0, 0.35)
+                    ring_flash.data.materials.append(flash_mat)
+                    # Pulse dot flare: an emissive halo sphere on
+                    # the moon, scaled by hit strength per frame.
+                    flare_mat = _make_translucent_emissive_material(
+                        f"Mat_{aid}_{b_name}_HitFlare", col,
+                        alpha=0.0, strength=3.2)
+                    bpy.ops.mesh.primitive_uv_sphere_add(
+                        segments=24, ring_count=12,
+                        radius=rad * 2.3,
+                        location=tuple(pos_arr[0, b_i]))
+                    flare = bpy.context.active_object
+                    flare.name = f"{aid}_{b_name}_HitFlare"
+                    flare.data.materials.append(flare_mat)
+                    track.update({
+                        "hit": hit_arr[:, moon_idx],
+                        "dot_alpha": dot_arr[:, moon_idx],
+                        "flare_obj": flare,
+                        "flare_mat": flare_mat,
+                        "ring_flash_obj": ring_flash,
+                        "ring_flash_mat": flash_mat,
+                    })
+                body_tracks.append(track)
 
         elif kind in ("cosmic_structure", "curve_cloud", "fov_frame", "scale_journey"):
             try:
@@ -1895,6 +2019,28 @@ def render_scene_package(
                 q = bt["quat"][f_idx]
                 bt["obj"].rotation_mode = "QUATERNION"
                 bt["obj"].rotation_quaternion = Quaternion((float(q[0]), float(q[1]), float(q[2]), float(q[3])))
+            if "hit" in bt:
+                # Orbit-event hit marker, baked from the same
+                # phase crossings as the audio drums: ring flash
+                # plus dot flare on the event frame, dot fading
+                # out when the orbit rate outruns the frame rate.
+                hit_v = float(bt["hit"][min(f_idx, len(bt["hit"]) - 1)])
+                dot_v = float(bt["dot_alpha"][
+                    min(f_idx, len(bt["dot_alpha"]) - 1)])
+                scale_v = max(dot_v, 0.001) * (1.0 + 0.35 * hit_v)
+                bt["obj"].scale = (scale_v, scale_v, scale_v)
+                flare = bt["flare_obj"]
+                flare.location = (float(p[0]), float(p[1]),
+                                  float(p[2]))
+                flare_s = 0.25 + 1.75 * hit_v
+                flare.scale = (flare_s, flare_s, flare_s)
+                _set_translucent_alpha(
+                    bt["flare_mat"], 0.55 * hit_v * max(dot_v, 0.15))
+                ring_flash = bt["ring_flash_obj"]
+                ring_s = 1.0 + 0.03 * hit_v
+                ring_flash.scale = (ring_s, ring_s, 0.35)
+                _set_translucent_alpha(
+                    bt["ring_flash_mat"], 0.85 * hit_v)
             if bt["name"].strip().lower() != "sun":
                 # True per-body direction when the Sun is drawn, else
                 # the baked heliocentric sun_dir_scene for this frame.

@@ -1,6 +1,15 @@
 """Calibrated physical sonification stem (Rig v6 Phase 6, P6.4).
 
-Two modes, both honest about pitch:
+Three modes, all honest about pitch:
+
+``orbit_event_drum_pitch``
+    Orbit phase crossings (sim_core.orbit_events) stamp drum
+    bursts on their baked timestamps while the repetition rate is
+    slow. As the tempo ramps, each body's voice crossfades to a
+    tone at its instantaneous orbital rate, phase-integrated from
+    the same integral, so drums merge into pitch at the true final
+    frequency. Near-integer period ratios sound near-octave, with
+    the cents offset stated in the film's truth summary.
 
 ``orbital_true_pitch``
     A compact binary's gravitational-wave frequency is
@@ -281,17 +290,128 @@ def synthesize_pulsar_stem(
         peak_dbtp=20.0 * math.log10(peak) if peak > 0 else -math.inf)
 
 
+def synthesize_orbit_event_stem(
+    bodies: Any,
+    tempo: Any,
+    events: Any,
+    duration_sec: float,
+    sample_rate: int = SAMPLE_RATE,
+    drum_max_rate_hz: float = 24.0,
+) -> SonificationStem:
+    """Drum-to-pitch stem from orbit phase crossings.
+
+    ``bodies`` / ``tempo`` / ``events`` are the sim_core.orbit_events
+    objects the bake used, so the drum bursts land on the baked
+    event timestamps sample-exactly (round(t * sample_rate)) and
+    the tone voice integrates the same phase: voice phase is
+    2 pi (phase0 + integral S / period), evaluated by cumulative
+    trapezoid at audio rate. Each body crossfades from drum bursts
+    to its tone as its repetition rate rises through the drum
+    regime: drum gain falls and tone gain rises on log rate between
+    4 Hz and drum_max_rate_hz, so the strokes audibly merge into
+    pitch instead of switching. Final pitch is the true rate at
+    speedup_final, never retuned to a scale; near-octave periods
+    sound near-octave, cents sharp and all.
+
+    Drum burst timbre: a damped sine at the body's final frequency
+    plus a softer second partial, so each moon's drum already
+    carries the pitch it will become.
+    """
+    n = int(round(float(duration_sec) * sample_rate))
+    if n <= 0:
+        raise ValueError("duration_sec must be positive")
+    audio_t = np.arange(n, dtype=np.float64) / sample_rate
+    speedup = tempo.speedup(audio_t)
+    # Cumulative trapezoid integral of speedup: simulated seconds
+    # at each audio sample, the same integral the bake evaluates
+    # with Gauss panels at frame times.
+    sim = np.empty(n, dtype=np.float64)
+    sim[0] = 0.0
+    if n > 1:
+        np.cumsum(0.5 * (speedup[1:] + speedup[:-1]) / sample_rate,
+                  out=sim[1:])
+
+    events_by_body: dict[int, list[Any]] = {}
+    for ev in events:
+        idx = int(ev["body_index"] if isinstance(ev, dict)
+                  else ev.body_index)
+        events_by_body.setdefault(idx, []).append(ev)
+
+    samples = np.zeros(n, dtype=np.float64)
+    # Slowest body loudest, fastest softest: the low note carries.
+    order = sorted(range(len(bodies)),
+                   key=lambda i: -bodies[i].period_seconds)
+    voice_gain = {idx: 0.52 - 0.09 * rank
+                  for rank, idx in enumerate(order)}
+    log_lo, log_hi = math.log(4.0), math.log(max(drum_max_rate_hz, 8.0))
+    for idx, body in enumerate(bodies):
+        rate = speedup / body.period_seconds
+        # Tone envelope on log rate: silent in the drum regime,
+        # full once the rate passes the drum cutoff.
+        u = np.clip((np.log(np.maximum(rate, 1e-9)) - log_lo)
+                    / (log_hi - log_lo), 0.0, 1.0)
+        tone_env = u * u * (3.0 - 2.0 * u)
+        phase = 2.0 * math.pi * (
+            body.phase0_cycles + sim / body.period_seconds)
+        samples += voice_gain[idx] * tone_env * (
+            np.sin(phase) + 0.22 * np.sin(2.0 * phase + 0.3))
+
+        final_hz = float(body.final_freq_hz(tempo))
+        burst_len = int(0.24 * sample_rate)
+        seg_t = np.arange(burst_len, dtype=np.float64) / sample_rate
+        burst = np.exp(-seg_t * 20.0) * (
+            np.sin(2.0 * math.pi * final_hz * seg_t)
+            + 0.38 * np.sin(4.0 * math.pi * final_hz * seg_t))
+        # Short attack ramp so the burst onset is a drum stroke,
+        # not a click, while still starting on the event sample.
+        attack = min(int(0.002 * sample_rate), burst_len)
+        if attack > 1:
+            burst[:attack] *= np.linspace(0.0, 1.0, attack)
+        for ev in events_by_body.get(idx, []):
+            t_ev = float(ev["t_sec"] if isinstance(ev, dict)
+                         else ev.t_sec)
+            rate_ev = float(ev["rate_hz"] if isinstance(ev, dict)
+                            else ev.rate_hz)
+            # Drum gain mirrors the tone envelope at the event:
+            # full in the slow regime, gone at the cutoff.
+            u_ev = min(1.0, max(0.0, (math.log(max(rate_ev, 1e-9))
+                                      - log_lo) / (log_hi - log_lo)))
+            drum_gain = 1.0 - (u_ev * u_ev * (3.0 - 2.0 * u_ev))
+            if drum_gain <= 0.01:
+                continue
+            start = int(round(t_ev * sample_rate))
+            if start < 0 or start >= n:
+                continue
+            end = min(n, start + burst_len)
+            samples[start:end] += (voice_gain[idx] * drum_gain
+                                   * burst[:end - start])
+
+    # Gentle end fade only; the opening drum must land at full
+    # strength on its event sample.
+    fade = min(int(0.25 * sample_rate), n // 4)
+    if fade > 0:
+        ramp = 0.5 + 0.5 * np.cos(np.linspace(0.0, math.pi, fade))
+        samples[-fade:] *= ramp
+    samples = _limit_peak(samples)
+    peak = float(np.max(np.abs(samples))) if n else 0.0
+    return SonificationStem(
+        samples=samples, sample_rate=sample_rate,
+        mode="orbit_event_drum_pitch", transpose_octaves=0,
+        peak_dbtp=20.0 * math.log10(peak) if peak > 0 else -math.inf)
+
+
 @dataclass(frozen=True)
 class SonificationSpec:
     """Declared score.sonification block (schema wiring is the parent's)."""
 
-    mode: str = "none"  # none | pulsar_doppler_gr | orbital_true_pitch
+    mode: str = "none"  # none | pulsar_doppler_gr | orbital_true_pitch | orbit_event_drum_pitch
     gain_db_below_score: float = 8.0
     pitch_transpose_octaves: int = 0
 
     def __post_init__(self) -> None:
         if self.mode not in ("none", "pulsar_doppler_gr",
-                             "orbital_true_pitch"):
+                             "orbital_true_pitch",
+                             "orbit_event_drum_pitch"):
             raise ValueError(f"unknown sonification mode {self.mode!r}")
         if self.gain_db_below_score < 0:
             raise ValueError("gain_db_below_score must be non-negative")

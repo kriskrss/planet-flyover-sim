@@ -528,6 +528,122 @@ def _composite_no_hud(args: argparse.Namespace, spec: Any) -> int:
     return 0
 
 
+def encode_master_pipe(frame_images, audio_wav, out_mp4, fps=30, width=1080, height=1920, crf=18):
+    """Direct-pipe compositor encode (Rig v3 F1.2).
+
+    Streams RGB24 frames into ffmpeg stdin. No intermediate PNG writes.
+    frame_images is an iterable of PIL Images at width x height.
+    """
+    import subprocess
+
+    out_path = Path(out_mp4)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    cmd = [
+        "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+        "-f", "rawvideo", "-pix_fmt", "rgb24",
+        "-s", f"{int(width)}x{int(height)}", "-r", str(int(fps)),
+        "-i", "-", "-i", str(audio_wav),
+        "-c:v", "libx264", "-profile:v", "high", "-pix_fmt", "yuv420p",
+        "-crf", str(int(crf)), "-preset", "medium",
+        "-x264-params", "aq-mode=3:aq-strength=0.85",
+        "-r", str(int(fps)), "-c:a", "aac", "-b:a", "192k",
+        "-ar", "48000", "-ac", "2", "-movflags", "+faststart",
+        "-shortest", str(out_path),
+    ]
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
+    count = 0
+    try:
+        for img in frame_images:
+            proc.stdin.write(img.convert("RGB").tobytes())
+            count += 1
+    finally:
+        if proc.stdin:
+            proc.stdin.close()
+    proc.wait()
+    if proc.returncode != 0:
+        raise RuntimeError(f"ffmpeg pipe encode failed rc={proc.returncode}")
+    print(f"Pipe-encoded {count} frames into {out_path}")
+    return out_path
+
+
+def _composite_five_cards(args, spec) -> int:
+    """Five-card sparse HUD path (Rig v3 Phase 1). Direct pipe, no PNGs."""
+    from hud_overlay.five_cards import active_card, card_alpha, render_card_image
+
+    width, height = spec.resolution
+    cards = [c.model_dump() for c in spec.hud.cards]
+    truth_summary = {}
+    summary_path = args.out / "truth_summary.json"
+    if summary_path.exists():
+        truth_summary = json.loads(summary_path.read_text(encoding="utf-8"))
+
+    if args.preview:
+        src_dir = args.out / "preview_3d"
+        dst_dir = args.out / "preview_comp"
+        dst_dir.mkdir(parents=True, exist_ok=True)
+        made = []
+        for png in sorted(src_dir.glob("frame_*.png")):
+            m = re.fullmatch(r"frame_(\d+)", png.stem)
+            if not m:
+                continue
+            t_sec = int(m.group(1)) / float(spec.fps)
+            with Image.open(png) as base:
+                frame = base.convert("RGBA").resize((width, height))
+            card = active_card(cards, t_sec, spec.duration_sec)
+            if card is not None:
+                overlay = render_card_image(card, truth_summary, size=(width, height))
+                alpha = card_alpha(card, t_sec, spec.duration_sec)
+                if alpha < 1.0:
+                    a = overlay.split()[3].point(lambda v: int(v * alpha))
+                    overlay.putalpha(a)
+                frame.alpha_composite(overlay)
+            out_png = dst_dir / png.name
+            frame.convert("RGB").save(out_png)
+            made.append(out_png)
+        print(f"Wrote {len(made)} five-card preview frames into {dst_dir}")
+        return 0
+
+    frames_3d_dir = args.out / "frames_3d"
+    pngs = sorted(frames_3d_dir.glob("frame_*.png"))
+    if not pngs:
+        raise FileNotFoundError(f"No 3D frames found in {frames_3d_dir}")
+    audio_wav = args.audio if args.audio is not None else (args.out / "score.wav")
+    if not audio_wav.exists():
+        raise FileNotFoundError(f"Score WAV not found: {audio_wav}")
+
+    def frame_iter():
+        for idx, png in enumerate(pngs):
+            t_sec = idx / float(spec.fps)
+            with Image.open(png) as base:
+                frame = base.convert("RGBA")
+                if frame.size != (width, height):
+                    frame = frame.resize((width, height))
+            card = active_card(cards, t_sec, spec.duration_sec)
+            if card is not None:
+                overlay = render_card_image(card, truth_summary, size=(width, height))
+                alpha = card_alpha(card, t_sec, spec.duration_sec)
+                if alpha < 1.0:
+                    a = overlay.split()[3].point(lambda v: int(v * alpha))
+                    overlay.putalpha(a)
+                frame.alpha_composite(overlay)
+            yield frame
+
+    master_mp4 = args.out / "master.mp4"
+    encode_master_pipe(frame_iter(), audio_wav, master_mp4,
+                       fps=spec.fps, width=width, height=height)
+    ig_mp4 = args.out / "ig.mp4"
+    if master_mp4.stat().st_size <= 80 * 1024 * 1024:
+        import shutil
+        shutil.copyfile(master_mp4, ig_mp4)
+        print(f"Master under 80 MB. ig.mp4 is a copy, no re-encode.")
+    else:
+        encode_ig_mp4(master_mp4=master_mp4, out_ig_mp4=ig_mp4,
+                      duration_sec=spec.duration_sec)
+    print(f"Encoded {master_mp4} and {ig_mp4}")
+    return 0
+
+
+
 def main() -> int:
     from verify.verify_hud_bounds import verify_hud_bounds
 
@@ -542,6 +658,8 @@ def main() -> int:
     args = parser.parse_args()
 
     spec = load_spec(args.spec)
+    if getattr(spec.hud, "format", "legacy") == "five_cards_v1":
+        return _composite_five_cards(args, spec)
     if spec.hud.mode == "none":
         return _composite_no_hud(args, spec)
     anchors_data = load_screen_anchors(args.anchors)

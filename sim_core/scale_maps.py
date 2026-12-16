@@ -125,11 +125,62 @@ def gravity_sheet_v1(
     }
 
 
+def cosmic_zoom_v1(
+    pos_au: np.ndarray,
+    log_field_radius_au: float | np.ndarray = 0.3,
+    r_ref: float = 10.0,
+    alpha: float = 1.0,
+    **_: Any,
+) -> dict[str, Any]:
+    """Camera-relative log-shell map (Rig v3 Phase 3).
+
+    Scene radius is r_ref * asinh(r_au / (alpha * 10**L)) where L is
+    log10 of the current field radius in AU. Direction is preserved.
+    Truth readouts always come from pos_au, never from scene units.
+    """
+    pos = np.asarray(pos_au, dtype=np.float64)
+    r = np.linalg.norm(pos, axis=-1, keepdims=True)
+    safe_r = np.where(r > 0.0, r, 1.0)
+    unit_dir = np.where(r > 0.0, pos / safe_r, 0.0)
+    field = np.power(10.0, np.asarray(log_field_radius_au, dtype=np.float64))
+    if field.ndim:
+        field = field.reshape(field.shape + (1,) * (pos.ndim - field.ndim))
+    r_scene = float(r_ref) * np.arcsinh(r / (float(alpha) * field))
+    meta = {
+        "scheme": "cosmic_zoom_v1",
+        "r_ref": float(r_ref),
+        "alpha": float(alpha),
+        "disclosure": "Log-shell display compression. Readouts show true physical values.",
+    }
+    return {"scene_xyz": unit_dir * r_scene, "metadata": meta}
+
+
+def scale_journey_v1(
+    pos: np.ndarray,
+    units_per_phys: float = 1.0,
+    **_: Any,
+) -> dict[str, Any]:
+    """True local relative scale for ladder rungs (Rig v3 Phase 4).
+
+    Linear on purpose: adjacent rungs keep exact size ratios. The
+    journey moves the camera, not the scale.
+    """
+    out = linear_v1(pos, units_per_phys=units_per_phys)
+    out["metadata"] = {
+        "scheme": "scale_journey_v1",
+        "units_per_phys": float(units_per_phys),
+        "disclosure": "Rungs shown in true relative size. Camera distance changes per rung.",
+    }
+    return out
+
+
 AVAILABLE_SCALE_MAPS: dict[str, Callable[..., dict[str, Any]]] = {
     "galactic_neighborhood_v1": galactic_neighborhood_v1,
     "solar_system_log_v1": solar_system_log_v1,
     "linear_v1": linear_v1,
     "gravity_sheet_v1": gravity_sheet_v1,
+    "cosmic_zoom_v1": cosmic_zoom_v1,
+    "scale_journey_v1": scale_journey_v1,
 }
 
 

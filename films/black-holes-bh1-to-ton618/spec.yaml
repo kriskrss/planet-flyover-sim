@@ -1,0 +1,120 @@
+schema_version: 3
+slug: black-holes-bh1-to-ton618
+template: composable
+mode: silent_sim
+duration_sec: 54.0
+fps: 30
+resolution:
+- 1080
+- 1920
+variants:
+- 30.0
+- 54.0
+packaging:
+  title: This Black Hole Swallows a Light-Day Whole
+  topic_class: superlative_scale
+  is_news_peg: false
+  series_id: scale_journey
+  claims: []
+hook_opening:
+  mode: payoff_frame_zero
+  trail_preroll_yr: 1.0
+loop:
+  seamless: false
+series_id: scale_journey
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+  - t_sec: 0.0
+    rate_yr_per_sec: 0.05
+    label: SIM TIME
+  - t_sec: 54.0
+    rate_yr_per_sec: 0.05
+    label: SIM TIME
+actors:
+- id: ladder
+  kind: scale_journey
+  ladder: black_holes
+  home_reference: Voyager light-day ring
+scale_map:
+  scheme: scale_journey_v1
+  inner_scale: 3.0
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  keyframes:
+  - t_sec: 0.0
+    target: origin
+    dist: 26.0
+    elev_deg: 48.0
+    azim_deg: -110.0
+  - t_sec: 27.0
+    target: origin
+    dist: 34.0
+    elev_deg: 42.0
+    azim_deg: -70.0
+  - t_sec: 54.0
+    target: origin
+    dist: 26.0
+    elev_deg: 48.0
+    azim_deg: -30.0
+hud:
+  format: five_cards_v1
+  max_visible_labels: 4
+  min_card_gap_sec: 1.8
+  home_pin:
+    enabled: true
+    target: sun
+    label: YOU ARE HERE
+  cards:
+  - id: c1_hook
+    preset: hook_payoff_card
+    u_start: 0.0
+    u_end: 0.16
+    headline:
+    - The first black hole here is 57 km wide
+    - The last one eats a light-day
+  - id: c2_beat
+    preset: beat_card
+    u_start: 0.21
+    u_end: 0.36
+    header: GAIA BH1
+    rows:
+    - label: Mass
+      value: 9.6 Suns
+  - id: c3_beat
+    preset: beat_card
+    u_start: 0.41000000000000003
+    u_end: 0.56
+    header: SAGITTARIUS A*
+    rows:
+    - label: Mass
+      value: 4.3 million Suns
+  - id: c4_beat
+    preset: beat_card
+    u_start: 0.61
+    u_end: 0.76
+    header: TON 618
+    rows:
+    - label: Mass
+      value: about 40 to 66 billion Suns
+  - id: c5_ref
+    preset: reference_end_card
+    u_start: 0.82
+    u_end: 0.98
+    header: BLACK HOLE SIZES
+    rows:
+    - label: Gaia BH1
+      value: 9.6 Suns
+    - label: M87 star
+      value: 6.5 billion Suns
+    - label: TON 618
+      value: about 40 to 66 billion Suns
+    takeaway: SCALE JOURNEY · BLACK HOLES
+score:
+  style: pedal_drone_swell
+  loop_turnaround: true
+look:
+  surface_style: observatory_physical
+  bg_hex: '#05070B'

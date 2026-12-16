@@ -1,0 +1,154 @@
+schema_version: 3
+slug: our-cosmic-address-fermi-bubbles
+template: composable
+mode: silent_sim
+duration_sec: 60.0
+fps: 30
+resolution:
+- 1080
+- 1920
+variants:
+- 30.0
+- 45.0
+- 60.0
+packaging:
+  title: 50,000-Light-Year Bubbles Above Our Galaxy
+  topic_class: superlative_scale
+  is_news_peg: false
+  series_id: cosmic_address
+  claims:
+  - label: Fermi total span
+    truth_key: fermi_total_span_ly
+    expected: 50000.0
+    tol: 1000.0
+  - label: Heliopause
+    truth_key: heliopause_au
+    expected: 121.0
+    tol: 5.0
+hook_opening:
+  mode: payoff_frame_zero
+  trail_preroll_yr: 1.0
+loop:
+  seamless: true
+series_id: cosmic_address
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+  - t_sec: 0.0
+    rate_yr_per_sec: 0.05
+    label: SIM TIME
+  - t_sec: 60.0
+    rate_yr_per_sec: 0.05
+    label: SIM TIME
+actors:
+- id: main
+  kind: kepler_bodies
+  bodies:
+  - name: Earth
+    semi_major_au: 1.0
+    eccentricity: 0.0
+    period_yr: 1.0
+    m0_deg: 0.0
+    inclination_deg: 0.0
+    radius_units: 0.3
+    color_hex: '#4CC9F0'
+  - name: Sun
+    semi_major_au: 0.05
+    eccentricity: 0.0
+    period_yr: 100000.0
+    m0_deg: 0.0
+    inclination_deg: 0.0
+    radius_units: 0.6
+    color_hex: '#FFD166'
+  trails: true
+- id: helio
+  kind: cosmic_structure
+  structure: heliosphere_shell
+- id: galactic
+  kind: cosmic_structure
+  structure: galactic_structure
+- id: local-group
+  kind: cosmic_structure
+  structure: local_group_field
+scale_map:
+  scheme: cosmic_zoom_v1
+  inner_scale: 3.0
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  keyframes:
+  - t_sec: 0.0
+    target: origin
+    dist: 26.0
+    elev_deg: 48.0
+    azim_deg: -110.0
+  - t_sec: 30.0
+    target: origin
+    dist: 34.0
+    elev_deg: 42.0
+    azim_deg: -70.0
+  - t_sec: 60.0
+    target: origin
+    dist: 26.0
+    elev_deg: 48.0
+    azim_deg: -30.0
+hud:
+  format: five_cards_v1
+  max_visible_labels: 4
+  min_card_gap_sec: 1.8
+  home_pin:
+    enabled: true
+    target: sun
+    label: YOU ARE HERE
+  cards:
+  - id: c1_hook
+    preset: hook_payoff_card
+    u_start: 0.0
+    u_end: 0.16
+    headline:
+    - Earth rides inside four giant bubbles
+    - You never feel any of them
+  - id: c2_beat
+    preset: beat_card
+    u_start: 0.21
+    u_end: 0.36
+    header: 1. THE HELIOSPHERE
+    rows:
+    - label: Edge
+      value: 121 AU
+  - id: c3_beat
+    preset: beat_card
+    u_start: 0.41000000000000003
+    u_end: 0.56
+    header: 2. RADCLIFFE WAVE
+    rows:
+    - label: Length
+      value: 8,800 ly
+  - id: c4_beat
+    preset: beat_card
+    u_start: 0.61
+    u_end: 0.76
+    header: 3. FERMI BUBBLES
+    rows:
+    - label: Tip to tip
+      value: 50,000 ly
+  - id: c5_ref
+    preset: reference_end_card
+    u_start: 0.82
+    u_end: 0.98
+    header: YOUR COSMIC ADDRESS
+    rows:
+    - label: Heliopause
+      value: 121 AU
+    - label: Milky Way disk
+      value: 100,000 ly
+    - label: Fermi Bubbles
+      value: 50,000 ly tall
+    takeaway: COSMIC ADDRESS · EPISODE 1
+score:
+  style: pedal_drone_swell
+  loop_turnaround: true
+look:
+  surface_style: observatory_physical
+  bg_hex: '#05070B'

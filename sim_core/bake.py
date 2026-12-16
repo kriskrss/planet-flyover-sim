@@ -108,7 +108,7 @@ def bake_film(
     out_path.mkdir(parents=True, exist_ok=True)
     resolved_data = Path(data_dir) if data_dir is not None else default_data_dir()
 
-    if spec.schema_version == 2 or (spec.actors and spec.template == "composable"):
+    if spec.schema_version >= 2 or (spec.actors and spec.template == "composable"):
         from sim_core.composable_bake import bake_composable_film
 
         return bake_composable_film(spec, out_path, resolved_data)

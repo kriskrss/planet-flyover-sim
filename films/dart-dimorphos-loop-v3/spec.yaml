@@ -1,0 +1,145 @@
+schema_version: 3
+slug: dart-dimorphos-loop-v3
+template: composable
+mode: silent_sim
+duration_sec: 45.0
+fps: 30
+resolution:
+- 1080
+- 1920
+variants:
+- 30.0
+- 45.0
+- 60.0
+packaging:
+  title: We Moved a Moon. It Laps Its Old Orbit
+  topic_class: superlative_scale
+  is_news_peg: false
+  series_id: ''
+  claims: []
+hook_opening:
+  mode: payoff_frame_zero
+  trail_preroll_yr: 1.0
+loop:
+  seamless: true
+series_id: ''
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+  - t_sec: 0.0
+    rate_yr_per_sec: 0.05
+    label: SIM TIME
+  - t_sec: 45.0
+    rate_yr_per_sec: 0.05
+    label: SIM TIME
+actors:
+- id: main
+  kind: kepler_bodies
+  bodies:
+  - name: Didymos
+    semi_major_au: 0.05
+    eccentricity: 0.0
+    period_yr: 100000.0
+    m0_deg: 0.0
+    inclination_deg: 0.0
+    radius_units: 0.8
+    color_hex: '#C9ADA7'
+  - name: Dimorphos before
+    semi_major_au: 1.0
+    eccentricity: 0.0
+    period_yr: 2.0
+    m0_deg: 0.0
+    inclination_deg: 0.0
+    radius_units: 0.3
+    color_hex: '#FFD166'
+  - name: Dimorphos after
+    semi_major_au: 0.97
+    eccentricity: 0.0
+    period_yr: 1.91
+    m0_deg: 4
+    inclination_deg: 0.0
+    radius_units: 0.3
+    color_hex: '#4CC9F0'
+  trails: true
+scale_map:
+  scheme: solar_system_log_v1
+  inner_scale: 3.0
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  keyframes:
+  - t_sec: 0.0
+    target: origin
+    dist: 26.0
+    elev_deg: 48.0
+    azim_deg: -110.0
+  - t_sec: 22.5
+    target: origin
+    dist: 34.0
+    elev_deg: 42.0
+    azim_deg: -70.0
+  - t_sec: 45.0
+    target: origin
+    dist: 26.0
+    elev_deg: 48.0
+    azim_deg: -30.0
+hud:
+  format: five_cards_v1
+  max_visible_labels: 4
+  min_card_gap_sec: 1.8
+  home_pin:
+    enabled: true
+    target: sun
+    label: YOU ARE HERE
+  cards:
+  - id: c1_hook
+    preset: hook_payoff_card
+    u_start: 0.0
+    u_end: 0.16
+    headline:
+    - NASA hit this moon in 2022
+    - Its lap got 33 minutes shorter
+  - id: c2_beat
+    preset: beat_card
+    u_start: 0.21
+    u_end: 0.36
+    header: BEFORE IMPACT
+    rows:
+    - label: One lap
+      value: 11 h 55 min
+  - id: c3_beat
+    preset: beat_card
+    u_start: 0.41000000000000003
+    u_end: 0.56
+    header: AFTER IMPACT
+    rows:
+    - label: One lap
+      value: 11 h 22 min
+  - id: c4_beat
+    preset: beat_card
+    u_start: 0.61
+    u_end: 0.76
+    header: EVERY LAP
+    rows:
+    - label: Lead grows
+      value: 33 minutes
+  - id: c5_ref
+    preset: reference_end_card
+    u_start: 0.82
+    u_end: 0.98
+    header: DART IMPACT
+    rows:
+    - label: Period before
+      value: 11 h 55 min
+    - label: Period after
+      value: 11 h 22 min
+    - label: Change
+      value: 33 minutes
+    takeaway: DART · DIMORPHOS LOOP
+score:
+  style: pedal_drone_swell
+  loop_turnaround: true
+look:
+  surface_style: observatory_physical
+  bg_hex: '#05070B'

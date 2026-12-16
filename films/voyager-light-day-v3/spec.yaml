@@ -1,0 +1,149 @@
+schema_version: 3
+slug: voyager-light-day-v3
+template: composable
+mode: silent_sim
+duration_sec: 45.0
+fps: 30
+resolution:
+- 1080
+- 1920
+variants:
+- 30.0
+- 45.0
+- 60.0
+packaging:
+  title: A Signal Now Takes a Day to Reach Voyager
+  topic_class: superlative_scale
+  is_news_peg: false
+  series_id: ''
+  claims:
+  - label: Voyager distance AU
+    truth_key: voyager_1_dist_au
+    expected: 173.14
+    tol: 1.0
+hook_opening:
+  mode: payoff_frame_zero
+  trail_preroll_yr: 1.0
+loop:
+  seamless: false
+series_id: ''
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+  - t_sec: 0.0
+    rate_yr_per_sec: 0.05
+    label: SIM TIME
+  - t_sec: 45.0
+    rate_yr_per_sec: 0.05
+    label: SIM TIME
+actors:
+- id: main
+  kind: kepler_bodies
+  bodies:
+  - name: Earth
+    semi_major_au: 1.0
+    eccentricity: 0.0
+    period_yr: 1.0
+    m0_deg: 0.0
+    inclination_deg: 0.0
+    radius_units: 0.3
+    color_hex: '#4CC9F0'
+  - name: Neptune
+    semi_major_au: 30.07
+    eccentricity: 0.0
+    period_yr: 164.89221128664627
+    m0_deg: 80
+    inclination_deg: 0.0
+    radius_units: 0.3
+    color_hex: '#4361EE'
+  - name: Voyager 1
+    semi_major_au: 173.14
+    eccentricity: 0.0
+    period_yr: 100000.0
+    m0_deg: 20
+    inclination_deg: 0.0
+    radius_units: 0.22
+    color_hex: '#FFD166'
+  trails: true
+scale_map:
+  scheme: solar_system_log_v1
+  inner_scale: 3.0
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  keyframes:
+  - t_sec: 0.0
+    target: origin
+    dist: 26.0
+    elev_deg: 48.0
+    azim_deg: -110.0
+  - t_sec: 22.5
+    target: origin
+    dist: 34.0
+    elev_deg: 42.0
+    azim_deg: -70.0
+  - t_sec: 45.0
+    target: origin
+    dist: 26.0
+    elev_deg: 48.0
+    azim_deg: -30.0
+hud:
+  format: five_cards_v1
+  max_visible_labels: 4
+  min_card_gap_sec: 1.8
+  home_pin:
+    enabled: true
+    target: sun
+    label: YOU ARE HERE
+  cards:
+  - id: c1_hook
+    preset: hook_payoff_card
+    u_start: 0.0
+    u_end: 0.16
+    headline:
+    - A radio signal at light speed now takes
+    - 24 hours to reach Voyager 1
+  - id: c2_beat
+    preset: beat_card
+    u_start: 0.21
+    u_end: 0.36
+    header: 1. THE MOON
+    rows:
+    - label: Signal time
+      value: 1.3 seconds
+  - id: c3_beat
+    preset: beat_card
+    u_start: 0.41000000000000003
+    u_end: 0.56
+    header: 2. THE SUN
+    rows:
+    - label: Signal time
+      value: 8.3 minutes
+  - id: c4_beat
+    preset: beat_card
+    u_start: 0.61
+    u_end: 0.76
+    header: 3. NEPTUNE
+    rows:
+    - label: Signal time
+      value: 4.1 hours
+  - id: c5_ref
+    preset: reference_end_card
+    u_start: 0.82
+    u_end: 0.98
+    header: ONE LIGHT-DAY
+    rows:
+    - label: Distance
+      value: 25.90 billion km
+    - label: One-way light
+      value: 24 hours
+    - label: Voyager speed
+      value: about 17 km/s
+    takeaway: VOYAGER 1 · ONE LIGHT-DAY
+score:
+  style: pedal_drone_swell
+  loop_turnaround: true
+look:
+  surface_style: observatory_physical
+  bg_hex: '#05070B'

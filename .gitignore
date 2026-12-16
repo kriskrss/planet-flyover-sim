@@ -18,3 +18,9 @@ data/de440s.bsp
 data/stars_6d_cache.npz
 films/**/*.mp4
 films/*/out-v1/
+
+# Rig v3 hygiene (plan section 6): variant outputs, audio, pinned kernels, ledger
+films/**/out*/
+*.wav
+data/horizons_pinned/
+data/experiment_ledger.jsonl

@@ -261,7 +261,7 @@ def render_scene_package(
         kind = actor.get("kind")
         aid = str(actor.get("id", f"actor_{a_idx}"))
 
-        if kind in ("ephemeris_bodies", "kepler_bodies", "nbody_group", "star_field_6d"):
+        if kind in ("ephemeris_bodies", "kepler_bodies", "nbody_group", "star_field_6d", "trajectory_bodies"):
             pos_key = actor.get("pos_key")
             names_key = actor.get("names_key")
             if not pos_key or pos_key not in truth_data:
@@ -352,7 +352,53 @@ def render_scene_package(
                             material=t_mat,
                             taper_tail_ratio=0.25,
                         )
-                        trail_tracks.append({"obj": t_obj, "pos": body_traj})
+                        pre_key = actor.get("trail_preroll_key")
+                        preroll = None
+                        if pre_key and pre_key in truth_data:
+                            pre_arr = truth_data[pre_key].astype(np.float64)
+                            if pre_arr.ndim == 3 and b_i < pre_arr.shape[1]:
+                                preroll = pre_arr[:, b_i, :]
+                        trail_tracks.append({"obj": t_obj, "pos": body_traj, "preroll": preroll})
+
+        elif kind in ("cosmic_structure", "curve_cloud", "fov_frame", "scale_journey"):
+            try:
+                if kind == "cosmic_structure":
+                    from blender_kit import cosmic_builders as _cb
+                    structure = str(actor.get("structure", ""))
+                    radius = float(actor.get("scene_radius", 12.0))
+                    if structure == "heliosphere_shell":
+                        _cb.build_heliosphere_shell(radius, radius * 0.74, name=f"{aid}_Heliosphere")
+                    elif structure == "galactic_structure":
+                        _cb.build_fermi_bubbles(radius, name=f"{aid}_FermiBubbles")
+                        _cb.build_radcliffe_wave(radius * 0.6, radius * 0.035, name=f"{aid}_RadcliffeWave")
+                    elif structure == "local_group_field":
+                        _cb.build_local_group_field(_cb.local_group_placements(lambda ly: radius * ly / 2540000.0), lambda ly: max(0.2, radius * ly / 152000.0), name=f"{aid}_LocalGroup")
+                    elif structure == "cosmic_web_filament":
+                        _cb.build_cosmic_web_filament(radius, name=f"{aid}_CosmicWeb")
+                elif kind == "curve_cloud":
+                    from blender_kit.curve_cloud_builder import build_curve_cloud
+                    from sim_core.curve_cloud import curve_cloud_polylines
+                    build_curve_cloud(aid, curve_cloud_polylines(actor.get("curves", [])))
+                elif kind == "fov_frame":
+                    from blender_kit.curve_cloud_builder import build_fov_frame
+                    build_fov_frame(aid, actor, float(actor.get("distance", 20.0)))
+                else:  # scale_journey: morphology builders per rung
+                    from blender_kit import morphology as _morph
+                    sizes_key = actor.get("sizes_key")
+                    sizes = truth_data[sizes_key] if sizes_key in truth_data else []
+                    names = actor.get("names", [])
+                    ladder = str(actor.get("ladder", "galaxies"))
+                    for r_i, r_name in enumerate(names):
+                        frac = (r_i + 1) / max(len(names), 1)
+                        radius = 2.0 + 10.0 * frac
+                        if ladder == "black_holes":
+                            _morph.build_black_hole(name=f"{aid}_{r_name}", rs_units=radius / 2.598)
+                        elif ladder == "stars":
+                            _morph.build_star(5778.0, name=f"{aid}_{r_name}", radius=radius)
+                        else:
+                            _morph.build_galaxy("barred_spiral", name=f"{aid}_{r_name}", radius=radius)
+            except Exception as exc:  # keep render alive, report plainly
+                print(f"v3 actor {aid} ({kind}) build failed: {exc}")
 
         elif kind == "particle_swarm":
             p_file = actor.get("particles_file")
@@ -606,8 +652,10 @@ def render_scene_package(
             if not force and out_png.exists() and out_png.stat().st_size > 0:
                 continue
             for tt in trail_tracks:
-                if f_idx >= 1:
+                if f_idx >= 1 or tt.get("preroll") is not None:
                     pts = tt["pos"][: f_idx + 1]
+                    if tt.get("preroll") is not None and len(tt["preroll"]) > 0:
+                        pts = np.vstack([tt["preroll"], pts])
                     if len(pts) > 400:
                         idx_sub = np.unique(np.round(np.linspace(0, len(pts) - 1, 400)).astype(int))
                         pts = pts[idx_sub]

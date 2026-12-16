@@ -1,0 +1,134 @@
+schema_version: 3
+slug: earth-in-the-cosmic-web
+template: composable
+mode: silent_sim
+duration_sec: 60.0
+fps: 30
+resolution:
+- 1080
+- 1920
+variants:
+- 45.0
+- 60.0
+packaging:
+  title: Earth Sits in One Thread of a Cosmic Web
+  topic_class: superlative_scale
+  is_news_peg: false
+  series_id: cosmic_address
+  claims: []
+hook_opening:
+  mode: payoff_frame_zero
+  trail_preroll_yr: 1.0
+loop:
+  seamless: true
+series_id: cosmic_address
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+  - t_sec: 0.0
+    rate_yr_per_sec: 0.05
+    label: SIM TIME
+  - t_sec: 60.0
+    rate_yr_per_sec: 0.05
+    label: SIM TIME
+actors:
+- id: main
+  kind: kepler_bodies
+  bodies:
+  - name: Earth
+    semi_major_au: 1.0
+    eccentricity: 0.0
+    period_yr: 1.0
+    m0_deg: 0.0
+    inclination_deg: 0.0
+    radius_units: 0.3
+    color_hex: '#4CC9F0'
+  trails: true
+- id: local-group
+  kind: cosmic_structure
+  structure: local_group_field
+- id: web
+  kind: cosmic_structure
+  structure: cosmic_web_filament
+scale_map:
+  scheme: cosmic_zoom_v1
+  inner_scale: 3.0
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  keyframes:
+  - t_sec: 0.0
+    target: origin
+    dist: 26.0
+    elev_deg: 48.0
+    azim_deg: -110.0
+  - t_sec: 30.0
+    target: origin
+    dist: 34.0
+    elev_deg: 42.0
+    azim_deg: -70.0
+  - t_sec: 60.0
+    target: origin
+    dist: 26.0
+    elev_deg: 48.0
+    azim_deg: -30.0
+hud:
+  format: five_cards_v1
+  max_visible_labels: 4
+  min_card_gap_sec: 1.8
+  home_pin:
+    enabled: true
+    target: sun
+    label: YOU ARE HERE
+  cards:
+  - id: c1_hook
+    preset: hook_payoff_card
+    u_start: 0.0
+    u_end: 0.16
+    headline:
+    - Galaxies hang on glowing threads
+    - Earth sits inside one of them
+  - id: c2_beat
+    preset: beat_card
+    u_start: 0.21
+    u_end: 0.36
+    header: MILKY WAY
+    rows:
+    - label: Width
+      value: 100,000 ly
+  - id: c3_beat
+    preset: beat_card
+    u_start: 0.41000000000000003
+    u_end: 0.56
+    header: LOCAL GROUP
+    rows:
+    - label: Andromeda
+      value: 2.54 million ly
+  - id: c4_beat
+    preset: beat_card
+    u_start: 0.61
+    u_end: 0.76
+    header: LANIAKEA
+    rows:
+    - label: Span
+      value: about 520 million ly
+  - id: c5_ref
+    preset: reference_end_card
+    u_start: 0.82
+    u_end: 0.98
+    header: YOUR COSMIC ADDRESS
+    rows:
+    - label: Milky Way
+      value: 100,000 ly
+    - label: Andromeda
+      value: 2.54 million ly
+    - label: Laniakea
+      value: about 520 million ly
+    takeaway: COSMIC ADDRESS · EPISODE 2
+score:
+  style: pedal_drone_swell
+  loop_turnaround: true
+look:
+  surface_style: observatory_physical
+  bg_hex: '#05070B'

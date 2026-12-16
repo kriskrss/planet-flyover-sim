@@ -1,0 +1,138 @@
+schema_version: 3
+slug: probes-mercury-parker-messenger
+template: composable
+mode: silent_sim
+duration_sec: 45.0
+fps: 30
+resolution:
+- 1080
+- 1920
+variants:
+- 30.0
+- 45.0
+packaging:
+  title: Two Probes Threaded Mercury and the Sun
+  topic_class: superlative_scale
+  is_news_peg: false
+  series_id: planet_probes
+  claims: []
+hook_opening:
+  mode: payoff_frame_zero
+  trail_preroll_yr: 1.0
+loop:
+  seamless: false
+series_id: planet_probes
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+  - t_sec: 0.0
+    rate_yr_per_sec: 0.05
+    label: SIM TIME
+  - t_sec: 45.0
+    rate_yr_per_sec: 0.05
+    label: SIM TIME
+actors:
+- id: probes
+  kind: trajectory_bodies
+  trails: true
+  bodies:
+  - name: Mercury
+    semi_major_au: 0.387
+    eccentricity: 0.206
+    m0_deg: 40.0
+    radius_units: 0.3
+    color_hex: '#C9ADA7'
+  - name: Parker Solar Probe
+    semi_major_au: 0.39
+    eccentricity: 0.88
+    m0_deg: 170.0
+    radius_units: 0.2
+    color_hex: '#FFD166'
+  - name: MESSENGER
+    semi_major_au: 0.38
+    eccentricity: 0.3
+    m0_deg: 90.0
+    radius_units: 0.2
+    color_hex: '#4CC9F0'
+scale_map:
+  scheme: solar_system_log_v1
+  inner_scale: 3.0
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  keyframes:
+  - t_sec: 0.0
+    target: origin
+    dist: 26.0
+    elev_deg: 48.0
+    azim_deg: -110.0
+  - t_sec: 22.5
+    target: origin
+    dist: 34.0
+    elev_deg: 42.0
+    azim_deg: -70.0
+  - t_sec: 45.0
+    target: origin
+    dist: 26.0
+    elev_deg: 48.0
+    azim_deg: -30.0
+hud:
+  format: five_cards_v1
+  max_visible_labels: 4
+  min_card_gap_sec: 1.8
+  home_pin:
+    enabled: true
+    target: sun
+    label: YOU ARE HERE
+  cards:
+  - id: c1_hook
+    preset: hook_payoff_card
+    u_start: 0.0
+    u_end: 0.16
+    headline:
+    - Parker dives closer to the Sun
+    - than any machine in history
+  - id: c2_beat
+    preset: beat_card
+    u_start: 0.21
+    u_end: 0.36
+    header: PERIHELION
+    rows:
+    - label: Above surface
+      value: 6.16 million km
+  - id: c3_beat
+    preset: beat_card
+    u_start: 0.41000000000000003
+    u_end: 0.56
+    header: TOP SPEED
+    rows:
+    - label: Parker
+      value: about 192 km/s
+  - id: c4_beat
+    preset: beat_card
+    u_start: 0.61
+    u_end: 0.76
+    header: MERCURY ORBIT
+    rows:
+    - label: Range
+      value: 0.31 to 0.47 AU
+  - id: c5_ref
+    preset: reference_end_card
+    u_start: 0.82
+    u_end: 0.98
+    header: PLANET PROBES
+    rows:
+    - label: Parker perihelion
+      value: 6.16 million km
+    - label: Parker speed
+      value: about 192 km/s
+    - label: Mercury year
+      value: 88 days
+    takeaway: PLANET PROBES · 1 OF 8 · NEXT VENUS
+score:
+  style: pedal_drone_swell
+  loop_turnaround: true
+look:
+  surface_style: observatory_physical
+  bg_hex: '#05070B'

@@ -41,13 +41,13 @@ score:
 	$(UV) run python -m audio_kit.loudness $(OUT_DIR)/score_raw.wav $(OUT_DIR)/score.wav --target-lufs -16.0 --true-peak -1.2
 
 preview: verify-spec bake
-	@RUNNER=$$($(UV) run python -c "from sim_core.spec_schema import load_spec; s=load_spec('$(SPEC)'); print('blender_kit/scene_runner.py' if (s.schema_version==2 or s.template=='composable') else f'blender_kit/templates/{s.template}.py')"); \
+	@RUNNER=$$($(UV) run python -c "from sim_core.spec_schema import load_spec; s=load_spec('$(SPEC)'); print('blender_kit/scene_runner.py' if (s.schema_version>=2 or s.template=='composable') else f'blender_kit/templates/{s.template}.py')"); \
 	PYTHONPATH=. $(BLENDER) -b --python-use-system-env --python $${RUNNER} -- --spec $(SPEC) --truth $(OUT_DIR)/truth_frames.npz --out $(OUT_DIR) --preview
 	$(UV) run python -m verify.verify_hud_bounds $(OUT_DIR)/screen_anchors.json --spec $(SPEC) --truth $(OUT_DIR)/truth_frames.npz
 	$(UV) run python -m hud_overlay.composite --spec $(SPEC) --truth $(OUT_DIR)/truth_frames.npz --anchors $(OUT_DIR)/screen_anchors.json --out $(OUT_DIR) --preview
 
 build: verify-spec bake score
-	@TEMPLATE=$$($(UV) run python -c "from sim_core.spec_schema import load_spec; s=load_spec('$(SPEC)'); print('composable' if (s.schema_version==2 or s.template=='composable') else s.template)"); \
+	@TEMPLATE=$$($(UV) run python -c "from sim_core.spec_schema import load_spec; s=load_spec('$(SPEC)'); print('composable' if (s.schema_version>=2 or s.template=='composable') else s.template)"); \
 	$(UV) run python tools/render_sharded.py --template $${TEMPLATE} --spec $(SPEC) --truth $(OUT_DIR)/truth_frames.npz --out $(OUT_DIR) --jobs $(JOBS) --blender $(BLENDER)
 	$(UV) run python -m verify.verify_hud_bounds $(OUT_DIR)/screen_anchors.json --spec $(SPEC) --truth $(OUT_DIR)/truth_frames.npz
 	$(UV) run python -m hud_overlay.composite --spec $(SPEC) --truth $(OUT_DIR)/truth_frames.npz --anchors $(OUT_DIR)/screen_anchors.json --audio $(OUT_DIR)/score.wav --out $(OUT_DIR)
@@ -63,3 +63,24 @@ sync:
 
 clean:
 	rm -rf $(OUT_DIR)/frames_3d $(OUT_DIR)/frames_comp $(OUT_DIR)/score_raw.wav
+
+# Rig v3 targets (Dec 15, 2026)
+.PHONY: bootstrap-data verify-data verify-claims variants slate new-peg
+
+bootstrap-data:
+	$(UV) run python tools/bootstrap_data.py
+
+verify-data:
+	$(UV) run python tools/bootstrap_data.py --verify-only
+
+verify-claims:
+	$(UV) run python -m verify.verify_claims $(SPEC) $(OUT_DIR)/truth_summary.json
+
+variants: bake
+	@echo "Variant packages written by bake to $(OUT_DIR)/<dur>s/ (30/45/60 from one bake)"
+
+slate:
+	$(UV) run python tools/run_slate_variants.py $(SLATE) --jobs $(JOBS)
+
+new-peg:
+	$(UV) run python tools/new_peg.py --franchise $(FRANCHISE) --slug $(SLUG) --title "$(TITLE)"

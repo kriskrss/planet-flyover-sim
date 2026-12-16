@@ -1,0 +1,393 @@
+"""Blender builders for ``cosmic_zoom_v1`` actors (Rig v3 Phase 3, F3.2).
+
+Builders for the heliosphere shell, Fermi Bubbles, Radcliffe Wave,
+Local Group field, and Cosmic Web filament actors. Physical sizes come
+from ``data/cosmic_structures_pinned.json`` through
+``sim_core.cosmic_structures``; the caller passes the scene-unit radius
+that ``sim_core.multiscale.shell_map`` assigned to the structure at the
+current log-scale ``L``, so these builders never invent a size.
+
+Shells use a translucent Fresnel rim-glow material: transparent face-on
+so inner structures stay crisp inside them, glowing at the limb where
+the boundary reads on screen (Gate B0 non-occlusion). Decision D7
+disclosures for every actor kind live in
+``sim_core.cosmic_structures.disclosure_text``.
+
+``bpy`` is imported lazily inside each builder, so this module imports
+cleanly outside Blender and the pure geometry helpers below stay
+unit-testable. Calling a builder without Blender raises RuntimeError.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import Any, Sequence
+
+import numpy as np
+
+from sim_core.cosmic_structures import get_structure, local_group_galaxies
+
+# Observatory Dark adjacent hues for cosmic structures.
+HELIO_CYAN = "#4CC9F0"
+FERMI_VIOLET = "#B388FF"
+EROSITA_BLUE = "#7FB2F0"
+WAVE_CYAN = "#4CC9F0"
+GALAXY_GOLD = "#FFD27D"
+WEB_MINT = "#A8E6CF"
+
+
+def _require_bpy() -> Any:
+    try:
+        import bpy
+    except ImportError:
+        raise RuntimeError(
+            "cosmic_builders must run inside Blender (bpy is unavailable)"
+        ) from None
+    return bpy
+
+
+# ---------------------------------------------------------------------------
+# Pure geometry helpers (no Blender, unit-tested).
+# ---------------------------------------------------------------------------
+
+
+def radcliffe_spine_points(
+    length_scene: float,
+    amplitude_scene: float,
+    n_points: int = 129,
+    waves: float = 1.5,
+) -> np.ndarray:
+    """Damped sine spine for the Radcliffe Wave, shape ``(n_points, 3)``.
+
+    The wave runs along local X with vertical (Z) undulation whose
+    amplitude tapers to zero at both ends, matching the published
+    picture of a coherent wave in the solar neighbourhood (Alves et al.
+    2020). ``length_scene`` and ``amplitude_scene`` are the pinned
+    8,800 ly length and 500 ly amplitude after shell mapping.
+    """
+    if length_scene <= 0.0 or amplitude_scene < 0.0:
+        raise ValueError("length must be positive and amplitude non-negative")
+    u = np.linspace(0.0, 1.0, int(n_points))
+    x = (u - 0.5) * length_scene
+    taper = np.sin(np.pi * u) ** 0.5
+    z = amplitude_scene * taper * np.sin(2.0 * np.pi * waves * u)
+    return np.column_stack([x, np.zeros_like(x), z])
+
+
+def local_group_placements(
+    scene_radius_for_distance_ly: Any,
+    galaxies: Sequence[dict] | None = None,
+) -> list[dict]:
+    """Scene placements for the Local Group field.
+
+    ``scene_radius_for_distance_ly`` maps a pinned distance in ly to a
+    scene radius (the bake supplies a shell_map closure at the current
+    ``L``). Direction is a deterministic golden-angle spiral so the
+    field reads in 3D without pretending to be a sky chart; the home
+    galaxy sits at the origin. Each placement carries the galaxy name,
+    scene position, and pinned diameter for the builder and labels.
+    """
+    records = list(galaxies) if galaxies is not None else local_group_galaxies()
+    placements: list[dict] = []
+    golden = math.pi * (3.0 - math.sqrt(5.0))
+    for i, galaxy in enumerate(records):
+        distance_ly = float(galaxy["distance_ly"])
+        radius = float(scene_radius_for_distance_ly(distance_ly)) if distance_ly > 0 else 0.0
+        theta = golden * i
+        # Tilt the spiral out of plane so depth reads on a portrait frame.
+        phi = 0.45 * math.sin(1.7 * i)
+        pos = np.array(
+            [
+                radius * math.cos(theta) * math.cos(phi),
+                radius * math.sin(theta) * math.cos(phi),
+                radius * math.sin(phi),
+            ]
+        )
+        placements.append(
+            {
+                "name": galaxy["name"],
+                "position_scene": pos,
+                "diameter_ly": float(galaxy["diameter_ly"]),
+                "distance_ly": distance_ly,
+            }
+        )
+    return placements
+
+
+def cosmic_web_nodes(
+    n_nodes: int = 24,
+    scene_radius: float = 30.0,
+    seed: int = 710,
+) -> tuple[np.ndarray, list[tuple[int, int]]]:
+    """Seeded schematic Cosmic Web nodes and filament edges.
+
+    Nodes are deterministic (fixed seed) points in a flattened volume;
+    edges connect each node to its two nearest neighbours, which reads
+    as a filament network. These are the seeded tracers that decision
+    D7 requires disclosing; named supercluster anchors are placed by
+    the bake from pinned positions, not by this helper.
+    """
+    if n_nodes < 3:
+        raise ValueError("cosmic web needs at least 3 nodes")
+    rng = np.random.default_rng(seed)
+    nodes = rng.normal(size=(n_nodes, 3))
+    nodes[:, 2] *= 0.35  # flatten toward the supergalactic plane
+    norms = np.linalg.norm(nodes, axis=1, keepdims=True)
+    nodes = nodes / np.where(norms > 0, norms, 1.0)
+    radii = scene_radius * (0.25 + 0.75 * rng.random(n_nodes))
+    nodes = nodes * radii[:, None]
+    edges: set[tuple[int, int]] = set()
+    for i in range(n_nodes):
+        dists = np.linalg.norm(nodes - nodes[i], axis=1)
+        nearest = np.argsort(dists)[1:3]
+        for j in nearest:
+            edges.add((min(i, int(j)), max(i, int(j))))
+    return nodes, sorted(edges)
+
+
+# ---------------------------------------------------------------------------
+# Materials.
+# ---------------------------------------------------------------------------
+
+
+def _rim_glow_material(name: str, hex_color: str, strength: float, rim_power: float = 2.0) -> Any:
+    """Translucent Fresnel rim-glow shell material.
+
+    Transparent where the surface faces the camera, emissive at the
+    limb. Inner helices and the home pin stay visible through the
+    shell interior, which is the Gate B0 non-occlusion requirement.
+    """
+    b = _require_bpy()
+    from blender_kit.compat_53 import (
+        ensure_node_tree,
+        hex_to_linear_rgba,
+        set_material_render_method,
+    )
+
+    mat = b.data.materials.new(name)
+    set_material_render_method(mat, "DITHERED")
+    nt = ensure_node_tree(mat)
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    mix = nt.nodes.new("ShaderNodeMixShader")
+    transparent = nt.nodes.new("ShaderNodeBsdfTransparent")
+    emission = nt.nodes.new("ShaderNodeEmission")
+    emission.inputs["Color"].default_value = hex_to_linear_rgba(hex_color)
+    emission.inputs["Strength"].default_value = float(strength)
+    fresnel = nt.nodes.new("ShaderNodeFresnel")
+    fresnel.inputs["IOR"].default_value = 1.05
+    power = nt.nodes.new("ShaderNodeMath")
+    power.operation = "POWER"
+    power.inputs[1].default_value = float(rim_power)
+    nt.links.new(fresnel.outputs["Fac"], power.inputs[0])
+    nt.links.new(power.outputs["Value"], mix.inputs["Fac"])
+    nt.links.new(transparent.outputs["BSDF"], mix.inputs[1])
+    nt.links.new(emission.outputs["Emission"], mix.inputs[2])
+    nt.links.new(mix.outputs["Shader"], out.inputs["Surface"])
+    return mat
+
+
+def _emissive_material(name: str, hex_color: str, strength: float) -> Any:
+    b = _require_bpy()
+    from blender_kit.compat_53 import ensure_node_tree, hex_to_linear_rgba
+
+    mat = b.data.materials.new(name)
+    nt = ensure_node_tree(mat)
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    emission = nt.nodes.new("ShaderNodeEmission")
+    emission.inputs["Color"].default_value = hex_to_linear_rgba(hex_color)
+    emission.inputs["Strength"].default_value = float(strength)
+    nt.links.new(emission.outputs["Emission"], out.inputs["Surface"])
+    return mat
+
+
+def _add_uv_sphere(name: str, location: Sequence[float], scale: Sequence[float],
+                   material: Any, segments: int = 48, rings: int = 32) -> Any:
+    b = _require_bpy()
+    b.ops.mesh.primitive_uv_sphere_add(
+        segments=segments, ring_count=rings, radius=1.0, location=tuple(location)
+    )
+    obj = b.context.active_object
+    obj.name = name
+    obj.scale = tuple(float(s) for s in scale)
+    if material is not None:
+        obj.data.materials.append(material)
+    return obj
+
+
+def _add_curve(name: str, points: np.ndarray, bevel_depth: float, material: Any) -> Any:
+    b = _require_bpy()
+    curve = b.data.curves.new(name, type="CURVE")
+    curve.dimensions = "3D"
+    curve.bevel_depth = float(bevel_depth)
+    curve.bevel_resolution = 3
+    spline = curve.splines.new("POLY")
+    spline.points.add(len(points) - 1)
+    for point, co in zip(spline.points, points):
+        point.co = (float(co[0]), float(co[1]), float(co[2]), 1.0)
+    obj = b.data.objects.new(name, curve)
+    b.context.collection.objects.link(obj)
+    if material is not None:
+        curve.materials.append(material)
+    return obj
+
+
+# ---------------------------------------------------------------------------
+# Actor builders. Scene sizes arrive shell-mapped from the bake.
+# ---------------------------------------------------------------------------
+
+
+def build_heliosphere_shell(
+    heliopause_radius_scene: float,
+    termination_shock_radius_scene: float | None = None,
+    location: Sequence[float] = (0.0, 0.0, 0.0),
+    name: str = "HeliosphereShell",
+) -> dict[str, Any]:
+    """Heliopause teardrop shell plus optional termination shock shell.
+
+    Radii are scene units for the pinned 121 AU heliopause and the
+    85 to 94 AU termination shock range after shell mapping. The shell
+    is stretched along local X to read as the heliotail teardrop.
+    """
+    _require_bpy()
+    record = get_structure("heliosphere")
+    assert record["heliopause_au"] > 0  # pinned landmark, Gate B1 reads it
+    mat = _rim_glow_material(f"{name}Mat", HELIO_CYAN, strength=1.6)
+    r = float(heliopause_radius_scene)
+    heliopause = _add_uv_sphere(
+        name, location, (r * 1.35, r, r), mat
+    )
+    objects: dict[str, Any] = {"heliopause": heliopause}
+    if termination_shock_radius_scene is not None:
+        ts_mat = _rim_glow_material(f"{name}ShockMat", HELIO_CYAN, strength=0.9)
+        ts_r = float(termination_shock_radius_scene)
+        objects["termination_shock"] = _add_uv_sphere(
+            f"{name}TerminationShock", location, (ts_r * 1.2, ts_r, ts_r), ts_mat
+        )
+    return objects
+
+
+def build_fermi_bubbles(
+    lobe_height_scene: float,
+    location: Sequence[float] = (0.0, 0.0, 0.0),
+    include_erosita: bool = False,
+    erosita_height_scene: float | None = None,
+    name: str = "FermiBubbles",
+) -> dict[str, Any]:
+    """Twin bipolar Fermi Bubble lobes above and below the Galactic centre.
+
+    ``lobe_height_scene`` is the pinned 25,000 ly lobe height after
+    shell mapping; lobes are ellipsoids about 0.6 as wide as tall,
+    matching the published gamma-ray outline. The optional eROSITA
+    shell is the larger 45,000 ly X-ray bubble pair.
+    """
+    _require_bpy()
+    record = get_structure("fermi_bubbles")
+    assert record["total_span_ly"] == 2.0 * record["lobe_height_ly"]
+    mat = _rim_glow_material(f"{name}Mat", FERMI_VIOLET, strength=1.8)
+    h = float(lobe_height_scene)
+    objects: dict[str, Any] = {}
+    for suffix, sign in (("North", 1.0), ("South", -1.0)):
+        centre = (location[0], location[1], location[2] + sign * h * 0.5)
+        objects[suffix.lower()] = _add_uv_sphere(
+            f"{name}{suffix}", centre, (h * 0.32, h * 0.32, h * 0.5), mat
+        )
+    if include_erosita:
+        if erosita_height_scene is None:
+            raise ValueError("erosita_height_scene is required with include_erosita")
+        e_mat = _rim_glow_material(f"{name}ErositaMat", EROSITA_BLUE, strength=0.8)
+        eh = float(erosita_height_scene)
+        for suffix, sign in (("North", 1.0), ("South", -1.0)):
+            centre = (location[0], location[1], location[2] + sign * eh * 0.5)
+            objects[f"erosita_{suffix.lower()}"] = _add_uv_sphere(
+                f"{name}Erosita{suffix}", centre, (eh * 0.36, eh * 0.36, eh * 0.5), e_mat
+            )
+    return objects
+
+
+def build_radcliffe_wave(
+    length_scene: float,
+    amplitude_scene: float,
+    location: Sequence[float] = (0.0, 0.0, 0.0),
+    bevel_depth: float = 0.06,
+    name: str = "RadcliffeWave",
+) -> Any:
+    """Radcliffe Wave spine as a glowing bevelled curve.
+
+    Length and amplitude are the pinned 8,800 ly and 500 ly values
+    after shell mapping.
+    """
+    _require_bpy()
+    record = get_structure("radcliffe_wave")
+    assert record["length_ly"] > record["amplitude_ly"]
+    points = radcliffe_spine_points(length_scene, amplitude_scene)
+    points = points + np.asarray(location, dtype=float)
+    mat = _emissive_material(f"{name}Mat", WAVE_CYAN, strength=2.2)
+    return _add_curve(name, points, bevel_depth, mat)
+
+
+def build_local_group_field(
+    placements: Sequence[dict],
+    diameter_scene_for_ly: Any,
+    name: str = "LocalGroupField",
+) -> list[Any]:
+    """Galaxy disks/clouds at shell-mapped Local Group placements.
+
+    ``placements`` comes from ``local_group_placements``;
+    ``diameter_scene_for_ly`` maps a pinned diameter in ly to scene
+    units at the current scale. Each galaxy is a flattened emissive
+    ellipsoid, gold for spirals and the home galaxy, pale cyan for
+    dwarfs. Schematic disks, disclosed per D7.
+    """
+    _require_bpy()
+    gold = _emissive_material(f"{name}GoldMat", GALAXY_GOLD, strength=1.4)
+    pale = _emissive_material(f"{name}PaleMat", HELIO_CYAN, strength=0.9)
+    objects: list[Any] = []
+    for placement in placements:
+        diameter_scene = max(float(diameter_scene_for_ly(placement["diameter_ly"])), 0.02)
+        r = diameter_scene * 0.5
+        mat = gold if placement["diameter_ly"] >= 50_000.0 else pale
+        obj = _add_uv_sphere(
+            f"{name}_{placement['name'].replace(' ', '_')}",
+            tuple(placement["position_scene"]),
+            (r, r, r * 0.22),
+            mat,
+            segments=32,
+            rings=16,
+        )
+        objects.append(obj)
+    return objects
+
+
+def build_cosmic_web_filament(
+    scene_radius: float = 30.0,
+    n_nodes: int = 24,
+    seed: int = 710,
+    bevel_depth: float = 0.05,
+    name: str = "CosmicWebFilament",
+) -> dict[str, Any]:
+    """Seeded Cosmic Web filament network: node spheres plus curve edges.
+
+    Seeded schematic tracers between pinned anchors; the D7 disclosure
+    for ``cosmic_web_filament`` must ride in SCRIPT.md and the caption.
+    """
+    _require_bpy()
+    record = get_structure("cosmic_web")
+    assert record["laniakea_span_mly"] > 0
+    nodes, edges = cosmic_web_nodes(n_nodes=n_nodes, scene_radius=scene_radius, seed=seed)
+    filament_mat = _emissive_material(f"{name}Mat", WEB_MINT, strength=1.2)
+    node_mat = _emissive_material(f"{name}NodeMat", GALAXY_GOLD, strength=1.8)
+    objects: dict[str, Any] = {"filaments": [], "nodes": []}
+    for i, (a, b_idx) in enumerate(edges):
+        objects["filaments"].append(
+            _add_curve(f"{name}Edge{i}", nodes[[a, b_idx]], bevel_depth, filament_mat)
+        )
+    for i, pos in enumerate(nodes):
+        objects["nodes"].append(
+            _add_uv_sphere(
+                f"{name}Node{i}", tuple(pos), (0.22, 0.22, 0.22), node_mat,
+                segments=16, rings=8,
+            )
+        )
+    return objects

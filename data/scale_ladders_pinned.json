@@ -1,0 +1,399 @@
+{
+  "retrieval_date": "2026-12-15",
+  "notes": "Rig v3 F4.1 pinned scale ladders. size_ly is the journey sort size. IC 1101 size_ly is the halo midpoint; its core and halo ranges stay separate. TON 618 and Betelgeuse carry explicit ranges. Display text must keep range wording where a range field exists.",
+  "galaxies": [
+    {
+      "name": "Willman 1",
+      "kind": "galaxy",
+      "diameter_ly": 160.0,
+      "size_ly": 160.0,
+      "morphology": "dwarf_spheroidal",
+      "citation": "Willman et al. 2005, ApJ 633, L89; Martin et al. 2007, ApJ 655, L125",
+      "display_range_text": "about 160 ly across",
+      "is_home": false
+    },
+    {
+      "name": "Segue 2",
+      "kind": "galaxy",
+      "diameter_ly": 220.0,
+      "size_ly": 220.0,
+      "morphology": "dwarf_spheroidal",
+      "citation": "Kirby et al. 2013, ApJ 770, 16",
+      "display_range_text": "about 220 ly across",
+      "is_home": false
+    },
+    {
+      "name": "Fornax dwarf spheroidal",
+      "kind": "galaxy",
+      "diameter_ly": 4600.0,
+      "size_ly": 4600.0,
+      "morphology": "dwarf_spheroidal",
+      "citation": "McConnachie 2012, AJ 144, 4",
+      "display_range_text": "about 4,600 ly across",
+      "is_home": false
+    },
+    {
+      "name": "Small Magellanic Cloud",
+      "kind": "galaxy",
+      "diameter_ly": 7000.0,
+      "size_ly": 7000.0,
+      "morphology": "irregular_magellanic",
+      "citation": "McConnachie 2012, AJ 144, 4; NED",
+      "display_range_text": "about 7,000 ly across",
+      "is_home": false
+    },
+    {
+      "name": "Large Magellanic Cloud",
+      "kind": "galaxy",
+      "diameter_ly": 32200.0,
+      "size_ly": 32200.0,
+      "morphology": "irregular_magellanic",
+      "citation": "McConnachie 2012, AJ 144, 4; NED",
+      "display_range_text": "about 32,200 ly across",
+      "is_home": false
+    },
+    {
+      "name": "M33 Triangulum",
+      "kind": "galaxy",
+      "diameter_ly": 61000.0,
+      "size_ly": 61000.0,
+      "morphology": "barred_spiral",
+      "citation": "Corbelli and Salucci 2000, MNRAS 311, 441; NED",
+      "display_range_text": "about 61,000 ly across",
+      "is_home": false
+    },
+    {
+      "name": "Milky Way",
+      "kind": "galaxy",
+      "diameter_ly": 100000.0,
+      "size_ly": 100000.0,
+      "morphology": "barred_spiral",
+      "citation": "Bland-Hawthorn and Gerhard 2016, ARA&A 54, 529",
+      "display_range_text": "about 100,000 ly across",
+      "is_home": true
+    },
+    {
+      "name": "M31 Andromeda",
+      "kind": "galaxy",
+      "diameter_ly": 152000.0,
+      "size_ly": 152000.0,
+      "morphology": "barred_spiral",
+      "citation": "Ibata et al. 2005, ApJ 634, 287; NED",
+      "display_range_text": "about 152,000 ly across",
+      "is_home": false
+    },
+    {
+      "name": "M87",
+      "kind": "galaxy",
+      "diameter_ly": 240000.0,
+      "size_ly": 240000.0,
+      "morphology": "giant_elliptical_cd",
+      "citation": "Janowiecki et al. 2010, ApJ 715, 972; NED",
+      "display_range_text": "about 240,000 ly across",
+      "is_home": false
+    },
+    {
+      "name": "NGC 6872 Condor",
+      "kind": "galaxy",
+      "diameter_ly": 522000.0,
+      "size_ly": 522000.0,
+      "morphology": "barred_spiral",
+      "citation": "Eufrasio et al. 2013, ApJ 777, L34",
+      "display_range_text": "about 522,000 ly across",
+      "is_home": false
+    },
+    {
+      "name": "ESO 383-76",
+      "kind": "galaxy",
+      "diameter_ly": 540000.0,
+      "size_ly": 540000.0,
+      "morphology": "giant_elliptical_cd",
+      "citation": "Lauberts and Valentijn 1989, ESO-LV catalogue; NED",
+      "display_range_text": "about 540,000 ly across",
+      "is_home": false
+    },
+    {
+      "name": "IC 1101",
+      "kind": "galaxy",
+      "diameter_ly": 475000.0,
+      "diameter_core_range_ly": [
+        400000.0,
+        550000.0
+      ],
+      "diameter_halo_range_ly": [
+        2000000.0,
+        4000000.0
+      ],
+      "size_ly": 3000000.0,
+      "size_basis": "halo midpoint; core range kept separate",
+      "morphology": "giant_elliptical_cd",
+      "citation": "Uson, Boughn and Kuhn 1991, ApJ 369, L75; Hickson et al. 1994, ApJ 436, 638; NED",
+      "display_range_text": "core about 400,000 to 550,000 ly; halo about 2 to 4 million ly",
+      "is_home": false
+    }
+  ],
+  "black_holes": [
+    {
+      "name": "Gaia BH2",
+      "kind": "black_hole",
+      "mass_msun": 8.9,
+      "morphology": "relativistic_shadow",
+      "citation": "El-Badry et al. 2023, MNRAS 521, 4323",
+      "display_range_text": "about 9 Suns",
+      "is_home": false
+    },
+    {
+      "name": "Gaia BH1",
+      "kind": "black_hole",
+      "mass_msun": 9.62,
+      "morphology": "relativistic_shadow",
+      "citation": "El-Badry et al. 2023, MNRAS 518, 1057",
+      "display_range_text": "about 10 Suns",
+      "is_home": false
+    },
+    {
+      "name": "VFTS 243",
+      "kind": "black_hole",
+      "mass_msun": 10.1,
+      "morphology": "relativistic_shadow",
+      "citation": "Shenar et al. 2022, Nature Astronomy 6, 1085",
+      "display_range_text": "about 10 Suns",
+      "is_home": false
+    },
+    {
+      "name": "M33 X-7",
+      "kind": "black_hole",
+      "mass_msun": 15.65,
+      "morphology": "relativistic_shadow",
+      "citation": "Orosz et al. 2007, Nature 448, 872",
+      "display_range_text": "about 16 Suns",
+      "is_home": false
+    },
+    {
+      "name": "Cygnus X-1",
+      "kind": "black_hole",
+      "mass_msun": 21.2,
+      "morphology": "relativistic_shadow",
+      "citation": "Miller-Jones et al. 2021, Science 371, 1046",
+      "display_range_text": "about 21 Suns",
+      "is_home": false
+    },
+    {
+      "name": "Gaia BH3",
+      "kind": "black_hole",
+      "mass_msun": 32.7,
+      "morphology": "relativistic_shadow",
+      "citation": "Panuzzo et al. 2024, A&A 686, L2",
+      "display_range_text": "about 33 Suns",
+      "is_home": false
+    },
+    {
+      "name": "GW190521 remnant",
+      "kind": "black_hole",
+      "mass_msun": 142.0,
+      "morphology": "relativistic_shadow",
+      "citation": "Abbott et al. 2020, Phys. Rev. Lett. 125, 101102",
+      "display_range_text": "about 142 Suns",
+      "is_home": false
+    },
+    {
+      "name": "Omega Centauri black hole",
+      "kind": "black_hole",
+      "mass_msun": 8200.0,
+      "morphology": "relativistic_shadow",
+      "citation": "Haberle et al. 2024, Nature 631, 285",
+      "display_range_text": "about 6,000 to 11,000 Suns",
+      "is_home": false,
+      "mass_range_msun": [
+        6000.0,
+        11000.0
+      ]
+    },
+    {
+      "name": "HLX-1",
+      "kind": "black_hole",
+      "mass_msun": 20000.0,
+      "morphology": "relativistic_shadow",
+      "citation": "Farrell et al. 2009, Nature 460, 73; Webb et al. 2012, Science 337, 554",
+      "display_range_text": "about 20,000 Suns",
+      "is_home": false
+    },
+    {
+      "name": "Sagittarius A*",
+      "kind": "black_hole",
+      "mass_msun": 4297000.0,
+      "morphology": "relativistic_shadow",
+      "citation": "GRAVITY Collaboration 2022, A&A 657, L12",
+      "display_range_text": "about 4.3 million Suns",
+      "is_home": false
+    },
+    {
+      "name": "M87*",
+      "kind": "black_hole",
+      "mass_msun": 6500000000.0,
+      "morphology": "relativistic_shadow",
+      "citation": "Event Horizon Telescope Collaboration 2019, ApJ 875, L6",
+      "display_range_text": "about 6.5 billion Suns",
+      "is_home": false
+    },
+    {
+      "name": "TON 618",
+      "kind": "black_hole",
+      "mass_msun": 53000000000.0,
+      "mass_range_msun": [
+        40000000000.0,
+        66000000000.0
+      ],
+      "morphology": "relativistic_shadow",
+      "citation": "Shemmer et al. 2004, ApJ 614, L81; Ge et al. 2019, ApJ 871, 144",
+      "display_range_text": "about 40 to 66 billion Suns",
+      "is_home": false
+    }
+  ],
+  "stars": [
+    {
+      "name": "Crab Pulsar",
+      "kind": "star",
+      "radius_rsun": 1.581141296535863e-05,
+      "radius_km": 11.0,
+      "teff_k": 1500000.0,
+      "morphology": "pulsar",
+      "citation": "Bejger and Haensel 2002, A&A 396, 917",
+      "display_range_text": "about 20 to 24 km wide",
+      "is_home": false,
+      "diameter_range_km": [
+        20.0,
+        24.0
+      ]
+    },
+    {
+      "name": "Sirius B",
+      "kind": "star",
+      "radius_rsun": 0.008098,
+      "radius_km": 5633.7786,
+      "teff_k": 25200.0,
+      "morphology": "white_dwarf",
+      "citation": "Bond et al. 2017, ApJ 840, 70",
+      "display_range_text": "about Earth sized",
+      "is_home": false
+    },
+    {
+      "name": "TRAPPIST-1",
+      "kind": "star",
+      "radius_rsun": 0.1192,
+      "radius_km": 82927.44,
+      "teff_k": 2566.0,
+      "morphology": "red_dwarf",
+      "citation": "Gillon et al. 2017, Nature 542, 456",
+      "display_range_text": "about 0.12 Suns wide",
+      "is_home": false
+    },
+    {
+      "name": "Proxima Centauri",
+      "kind": "star",
+      "radius_rsun": 0.1542,
+      "radius_km": 107276.94,
+      "teff_k": 2992.0,
+      "morphology": "red_dwarf",
+      "citation": "Demory et al. 2009, A&A 505, 205",
+      "display_range_text": "about 0.15 Suns wide",
+      "is_home": false
+    },
+    {
+      "name": "Sun",
+      "kind": "star",
+      "radius_rsun": 1.0,
+      "radius_km": 695700.0,
+      "teff_k": 5778.0,
+      "morphology": "main_sequence",
+      "citation": "IAU 2015 Resolution B3 nominal solar values",
+      "display_range_text": "1 Sun wide",
+      "is_home": true
+    },
+    {
+      "name": "Sirius A",
+      "kind": "star",
+      "radius_rsun": 1.711,
+      "radius_km": 1190342.7,
+      "teff_k": 9940.0,
+      "morphology": "main_sequence",
+      "citation": "Bond et al. 2017, ApJ 840, 70",
+      "display_range_text": "about 1.7 Suns wide",
+      "is_home": false
+    },
+    {
+      "name": "Pollux",
+      "kind": "star",
+      "radius_rsun": 8.8,
+      "radius_km": 6122160.000000001,
+      "teff_k": 4865.0,
+      "morphology": "red_giant",
+      "citation": "Reffert et al. 2006, A&A 448, 733",
+      "display_range_text": "about 9 Suns wide",
+      "is_home": false
+    },
+    {
+      "name": "Arcturus",
+      "kind": "star",
+      "radius_rsun": 25.4,
+      "radius_km": 17670780.0,
+      "teff_k": 4286.0,
+      "morphology": "red_giant",
+      "citation": "Ayres et al. 2015, ApJS 220, 15",
+      "display_range_text": "about 25 Suns wide",
+      "is_home": false
+    },
+    {
+      "name": "Aldebaran",
+      "kind": "star",
+      "radius_rsun": 45.1,
+      "radius_km": 31376070.0,
+      "teff_k": 3910.0,
+      "morphology": "red_giant",
+      "citation": "Richichi and Roccatagliata 2005, A&A 433, 305",
+      "display_range_text": "about 45 Suns wide",
+      "is_home": false
+    },
+    {
+      "name": "Rigel",
+      "kind": "star",
+      "radius_rsun": 74.1,
+      "radius_km": 51551369.99999999,
+      "teff_k": 12100.0,
+      "morphology": "blue_supergiant",
+      "citation": "Moravveji et al. 2012, A&A 544, A51",
+      "display_range_text": "about 74 Suns wide",
+      "is_home": false
+    },
+    {
+      "name": "Betelgeuse",
+      "kind": "star",
+      "radius_rsun": 730.0,
+      "radius_km": 507861000.0,
+      "teff_k": 3600.0,
+      "morphology": "red_supergiant",
+      "citation": "Joyce et al. 2020, ApJ 902, 63; Harper et al. 2020, ApJ 905, 34",
+      "display_range_text": "about 700 to 760 Suns wide",
+      "is_home": false,
+      "radius_range_rsun": [
+        700.0,
+        760.0
+      ]
+    },
+    {
+      "name": "Stephenson 2-18",
+      "kind": "star",
+      "radius_rsun": 2150.0,
+      "radius_km": 1495755000.0,
+      "teff_k": 3200.0,
+      "morphology": "red_supergiant",
+      "citation": "Negueruela et al. 2012, A&A 547, A15",
+      "display_range_text": "about 1,900 to 2,150 Suns wide",
+      "is_home": false,
+      "radius_range_rsun": [
+        1900.0,
+        2150.0
+      ]
+    }
+  ]
+}

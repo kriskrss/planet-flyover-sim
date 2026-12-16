@@ -1873,7 +1873,7 @@ class HudCardSpec(BaseModel):
     """Declarative 2x-supersampled HUD card rendered inside the parallel worker pool."""
 
     id: str = Field(min_length=1)
-    preset: Literal["table", "comparison_pill", "stopwatch", "name_card"] = "table"
+    preset: Literal["table", "comparison_pill", "stopwatch", "name_card", "hook_payoff_card", "beat_card", "reference_end_card"] = "table"
     anchor: Literal["top_left", "top_center", "top_right", "bottom_left", "bottom_center", "custom"] = "top_left"
     x0: float | None = None
     y0: float | None = None
@@ -1885,6 +1885,14 @@ class HudCardSpec(BaseModel):
     t_start_sec: float = Field(default=0.0, ge=0.0)
     t_end_sec: float | None = None
     fade_sec: float = Field(default=0.35, ge=0.0, le=5.0)
+    # Rig v3 five_cards_v1 fields. u windows are fractions of duration.
+    headline: list[str] = Field(default_factory=list)
+    counter_key: str | None = None
+    counter_unit_key: str | None = None
+    counter_fmt: str = "{}"
+    takeaway: str = ""
+    u_start: float | None = Field(default=None, ge=0.0, le=1.0)
+    u_end: float | None = Field(default=None, ge=0.0, le=1.0)
 
 
 class HudSpec(BaseModel):
@@ -1897,6 +1905,10 @@ class HudSpec(BaseModel):
     distance_decimals: int = Field(default=1, ge=0, le=3)
     name_cards: bool = False
     cards: list[HudCardSpec] = Field(default_factory=list)
+    # Rig v3: five_cards_v1 sparse timed-text format (Dec 15 house format).
+    format: Literal["legacy", "five_cards_v1"] = "legacy"
+    min_card_gap_sec: float = Field(default=1.8, ge=0.0, le=10.0)
+    home_pin: dict[str, Any] = Field(default_factory=dict)
 
 
 class ScoreSpec(BaseModel):
@@ -2152,6 +2164,96 @@ class BodyVectorsActorSpec(BaseModel):
     label: str = ""
 
 
+class ClaimSpec(BaseModel):
+    """One packaging claim checked against baked truth by Gate A2."""
+
+    label: str = Field(min_length=1)
+    truth_key: str = Field(min_length=1)
+    expected: float
+    tol: float = Field(default=0.0, ge=0.0)
+    text: str = ""
+
+
+class PackagingSpec(BaseModel):
+    """Title and claim packaging (Rig v3, D10)."""
+
+    title: str = ""
+    topic_class: str = ""
+    is_news_peg: bool = False
+    peg_lag_hours: float | None = None
+    series_id: str = ""
+    claims: list[ClaimSpec] = Field(default_factory=list)
+
+
+class HookOpeningSpec(BaseModel):
+    """Hook-first opening construction (Rig v3, D1: bake level, no jump cut)."""
+
+    mode: Literal["none", "payoff_frame_zero"] = "none"
+    trail_preroll_yr: float = Field(default=0.0, ge=0.0)
+    trail_preroll_sec: float = Field(default=0.0, ge=0.0)
+
+
+class LoopSpec(BaseModel):
+    """Seamless periodic loop request (Rig v3 Phase 2)."""
+
+    seamless: bool = False
+
+
+class TrajectoryBodiesActorSpec(BaseModel):
+    """Universal conic and pinned Horizons trajectory bodies (Phase 5)."""
+
+    kind: Literal["trajectory_bodies"]
+    id: str = Field(min_length=1)
+    bodies: list[dict[str, Any]] = Field(min_length=1)
+    trails: bool = True
+    trail_px: float = Field(default=3.0, gt=0.0, le=20.0)
+
+
+class CurveCloudActorSpec(BaseModel):
+    """Instanced multi-ring and data-curve actor (Phase 5)."""
+
+    kind: Literal["curve_cloud"]
+    id: str = Field(min_length=1)
+    curves: list[dict[str, Any]] = Field(min_length=1)
+    color_hex: str = "#4CC9F0"
+
+
+class FovFrameActorSpec(BaseModel):
+    """Credited telescope image at true angular field of view (Phase 5)."""
+
+    kind: Literal["fov_frame"]
+    id: str = Field(min_length=1)
+    image_path: str = Field(min_length=1)
+    fov_deg: float = Field(gt=0.0, le=180.0)
+    agency: str = Field(min_length=1)
+    instrument: str = Field(min_length=1)
+    credit: str = Field(min_length=1)
+
+
+class CosmicStructureActorSpec(BaseModel):
+    """Heliosphere, galactic structure, Local Group, Cosmic Web (Phase 3)."""
+
+    kind: Literal["cosmic_structure"]
+    id: str = Field(min_length=1)
+    structure: Literal[
+        "heliosphere_shell", "galactic_structure",
+        "local_group_field", "cosmic_web_filament",
+    ]
+    visible_span_au: tuple[float, float] | None = None
+    disclosure: str = ""
+
+
+class ScaleJourneyActorSpec(BaseModel):
+    """Continuous scale-journey ladder actor (Phase 4)."""
+
+    kind: Literal["scale_journey"]
+    id: str = Field(min_length=1)
+    ladder: Literal["galaxies", "black_holes", "stars"]
+    rungs: list[str] = Field(default_factory=list)
+    home_reference: str = ""
+
+
+
 ActorSpec = Annotated[
     Union[
         EphemerisBodiesActorSpec,
@@ -2162,15 +2264,20 @@ ActorSpec = Annotated[
         PotentialSheetActorSpec,
         ReferenceGeometryActorSpec,
         BodyVectorsActorSpec,
+        TrajectoryBodiesActorSpec,
+        CurveCloudActorSpec,
+        FovFrameActorSpec,
+        CosmicStructureActorSpec,
+        ScaleJourneyActorSpec,
     ],
     Field(discriminator="kind"),
 ]
 
 
 class FilmSpec(BaseModel):
-    """Top-level declarative specification for a simulation short (v1 and composable v2)."""
+    """Top-level declarative specification for a simulation short (v1, v2, v3)."""
 
-    schema_version: Literal[1, 2] = 1
+    schema_version: Literal[1, 2, 3] = 1
     slug: str = Field(pattern=r"^[a-z0-9-]+$")
     template: str = Field(default="composable", min_length=1)
     mode: Literal["silent_sim", "narrated_sim"] = "silent_sim"
@@ -2189,6 +2296,13 @@ class FilmSpec(BaseModel):
     sheet: SheetSpec = Field(default_factory=SheetSpec)
     look: LookSpec = Field(default_factory=LookSpec)
     frame: FrameSpec = Field(default_factory=FrameSpec)
+    # Rig v3 fields. All optional so v1 and v2 specs load unchanged.
+    extends: str | None = None
+    variants: list[float] = Field(default_factory=list)
+    packaging: PackagingSpec = Field(default_factory=PackagingSpec)
+    hook_opening: HookOpeningSpec = Field(default_factory=HookOpeningSpec)
+    loop: LoopSpec = Field(default_factory=LoopSpec)
+    series_id: str = ''
 
     @field_validator("resolution")
     @classmethod
@@ -2206,10 +2320,10 @@ class FilmSpec(BaseModel):
                 raise ValueError("v1 spec requires subjects")
         else:
             if not self.actors and self.subjects is None:
-                raise ValueError("v2 spec requires at least one actor in actors (or subjects)")
+                raise ValueError("v2/v3 spec requires at least one actor in actors (or subjects)")
             if self.epoch is None:
                 if self.timeline is None:
-                    raise ValueError("v2 spec requires timeline or epoch")
+                    raise ValueError("v2/v3 spec requires timeline or epoch")
                 if self.timeline.kind == "integrated_clock" and self.timeline.clock_schedule:
                     sched = self.timeline.clock_schedule
                 else:
@@ -2225,6 +2339,34 @@ class FilmSpec(BaseModel):
                     ]
                 self.epoch = EpochSpec(start_yr=float(self.timeline.start_yr), clock_schedule=sched)
 
+        if self.hud.format == "five_cards_v1":
+            cards = self.hud.cards
+            if len(cards) != 5:
+                raise ValueError("five_cards_v1 requires exactly 5 cards")
+            want = ["hook_payoff_card", "beat_card", "beat_card",
+                    "beat_card", "reference_end_card"]
+            got = [c.preset for c in cards]
+            if got != want:
+                raise ValueError(f"five_cards_v1 preset order must be {want}, got {got}")
+            for c in cards:
+                if c.u_start is None or c.u_end is None or c.u_end <= c.u_start:
+                    raise ValueError(f"card {c.id} needs u_start < u_end")
+            if cards[0].u_start != 0.0:
+                raise ValueError("hook card must start at u_start 0.0 (frame 0)")
+            for a, b in zip(cards, cards[1:]):
+                gap = (b.u_start - a.u_end) * self.duration_sec
+                if gap < self.hud.min_card_gap_sec - 1e-9:
+                    raise ValueError(
+                        f"card gap {a.id}->{b.id} is {gap:.2f}s, "
+                        f"below min_card_gap_sec {self.hud.min_card_gap_sec}")
+            for c in cards[1:4]:
+                words = len(" ".join(c.headline).split()) + len(c.header.split())
+                words += sum(len(r.label.split()) for r in c.rows)
+                if words > 14:
+                    raise ValueError(f"beat_card {c.id} has {words} words, max 14")
+            if len(cards[4].rows) > 3:
+                raise ValueError("reference_end_card allows at most 3 rows")
+
         assert self.epoch is not None
         if self.epoch.clock_schedule[-1].t_sec + 1e-6 < self.duration_sec:
             raise ValueError("epoch.clock_schedule must cover duration_sec")
@@ -2233,10 +2375,50 @@ class FilmSpec(BaseModel):
         return self
 
 
+def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
+    """Deep-merge override onto base. Dicts merge, everything else replaces."""
+    out = dict(base)
+    for key, value in override.items():
+        if key in out and isinstance(out[key], dict) and isinstance(value, dict):
+            out[key] = _deep_merge(out[key], value)
+        else:
+            out[key] = value
+    return out
+
+
+def _resolve_extends(spec_path: Path, extends: str) -> Path:
+    """Find a series base file relative to the spec, repo root, or cwd."""
+    candidates = [spec_path.parent / extends, Path.cwd() / extends]
+    for parent in spec_path.resolve().parents:
+        candidates.append(parent / extends)
+    for cand in candidates:
+        if cand.is_file():
+            return cand
+    raise FileNotFoundError(f"extends base not found: {extends}")
+
+
 def load_spec(path: Path | str) -> FilmSpec:
-    """Load and validate a YAML film specification file."""
+    """Load and validate a YAML film specification file.
+
+    Rig v3: a spec may declare extends: series/<name>.yaml. The base is
+    deep-merged under the film spec. Film values always win.
+    """
     spec_path = Path(path)
     raw = yaml.safe_load(spec_path.read_text(encoding="utf-8"))
     if not isinstance(raw, dict):
         raise ValueError(f"Spec file {spec_path} did not parse to a YAML mapping")
+    seen: set[str] = set()
+    while isinstance(raw.get("extends"), str):
+        extends = raw["extends"]
+        if extends in seen:
+            raise ValueError(f"extends cycle at {extends}")
+        seen.add(extends)
+        base_path = _resolve_extends(spec_path, extends)
+        base = yaml.safe_load(base_path.read_text(encoding="utf-8"))
+        if not isinstance(base, dict):
+            raise ValueError(f"Series base {base_path} did not parse to a YAML mapping")
+        merged = _deep_merge(base, raw)
+        merged["extends"] = base.get("extends")
+        raw = merged
+    raw.pop("extends", None)
     return FilmSpec.model_validate(raw)

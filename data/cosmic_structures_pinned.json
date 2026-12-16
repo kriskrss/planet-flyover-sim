@@ -1,0 +1,151 @@
+{
+  "local_group": [
+    {
+      "citation": "Home galaxy. Stellar disk diameter about 100,000 ly (about 30 kpc); Bland-Hawthorn and Gerhard 2016, ARA&A 54, 529.",
+      "diameter_ly": 100000.0,
+      "distance_ly": 0.0,
+      "distance_mly": 0.0,
+      "name": "Milky Way",
+      "note": "Home anchor for the YOU ARE HERE pin."
+    },
+    {
+      "citation": "Large Magellanic Cloud, distance about 50 kpc; McConnachie 2012, AJ 144, 4 (nearby galaxy catalogue).",
+      "diameter_ly": 32200.0,
+      "distance_ly": 163000.0,
+      "distance_mly": 0.163,
+      "name": "LMC",
+      "note": "Irregular Magellanic morphology."
+    },
+    {
+      "citation": "Small Magellanic Cloud, distance about 61 kpc; McConnachie 2012, AJ 144, 4.",
+      "diameter_ly": 18900.0,
+      "distance_ly": 200000.0,
+      "distance_mly": 0.2,
+      "name": "SMC",
+      "note": "Irregular Magellanic morphology."
+    },
+    {
+      "citation": "Sagittarius dwarf spheroidal, about 20 kpc from Earth, being tidally disrupted by the Milky Way; McConnachie 2012, AJ 144, 4.",
+      "diameter_ly": 10000.0,
+      "distance_ly": 65000.0,
+      "distance_mly": 0.065,
+      "name": "Sagittarius dSph",
+      "note": "Diameter is the main body extent; tidal streams reach much farther."
+    },
+    {
+      "citation": "Segue 2 ultra-faint dwarf, distance about 35 kpc, half-light radius about 35 pc; Kirby et al. 2013, ApJ 770, 16.",
+      "diameter_ly": 220.0,
+      "distance_ly": 114000.0,
+      "distance_mly": 0.114,
+      "name": "Segue 2",
+      "note": "Diameter shown is twice the half-light radius, about 220 ly. One of the smallest known galaxies."
+    },
+    {
+      "citation": "Fornax dwarf spheroidal, distance about 140 kpc; McConnachie 2012, AJ 144, 4.",
+      "diameter_ly": 6000.0,
+      "distance_ly": 460000.0,
+      "distance_mly": 0.46,
+      "name": "Fornax",
+      "note": "Diameter approximate from half-light radius about 710 pc."
+    },
+    {
+      "citation": "Andromeda Galaxy, distance 2.54 Mly (778 kpc); Riess et al. 2012, ApJ 745, 156. Diameter about 152,000 ly from isophotal extent, NASA/IPAC Extragalactic Database (NED).",
+      "diameter_ly": 152000.0,
+      "distance_ly": 2540000.0,
+      "distance_mly": 2.54,
+      "name": "M31",
+      "note": "Largest galaxy in the Local Group by stellar extent shown here."
+    },
+    {
+      "citation": "Triangulum Galaxy, distance about 840 kpc; McConnachie 2012, AJ 144, 4; NED isophotal diameter.",
+      "diameter_ly": 61000.0,
+      "distance_ly": 2730000.0,
+      "distance_mly": 2.73,
+      "name": "M33",
+      "note": "Third largest Local Group spiral."
+    },
+    {
+      "citation": "Barnard's Galaxy, distance about 500 kpc; McConnachie 2012, AJ 144, 4.",
+      "diameter_ly": 7000.0,
+      "distance_ly": 1630000.0,
+      "distance_mly": 1.63,
+      "name": "NGC 6822",
+      "note": "Barred irregular dwarf."
+    },
+    {
+      "citation": "IC 1613 dwarf irregular, distance about 730 kpc; McConnachie 2012, AJ 144, 4.",
+      "diameter_ly": 10000.0,
+      "distance_ly": 2380000.0,
+      "distance_mly": 2.38,
+      "name": "IC 1613",
+      "note": "One of the nearest isolated dwarf irregulars."
+    },
+    {
+      "citation": "NGC 5128, distance about 3.8 Mpc; NED. Nearby group anchor beyond the Local Group.",
+      "diameter_ly": 60000.0,
+      "distance_ly": 12000000.0,
+      "distance_mly": 12.0,
+      "name": "Centaurus A",
+      "note": "Elliptical with a dust lane and an active nucleus."
+    },
+    {
+      "citation": "Bode's Galaxy, distance about 3.6 Mpc; NED isophotal diameter.",
+      "diameter_ly": 90000.0,
+      "distance_ly": 11800000.0,
+      "distance_mly": 11.8,
+      "name": "M81",
+      "note": "Largest galaxy of the M81 Group."
+    },
+    {
+      "citation": "Virgo A, distance about 16.4 Mpc (53.5 Mly); Event Horizon Telescope Collaboration 2019, ApJ 875, L1 (distance); NED stellar diameter.",
+      "diameter_ly": 132000.0,
+      "distance_ly": 53500000.0,
+      "distance_mly": 53.5,
+      "name": "M87",
+      "note": "Giant elliptical at the centre of the Virgo Cluster. Diffuse halo reaches farther than the stellar diameter shown."
+    }
+  ],
+  "pinned_date": "2026-12-15",
+  "purpose": "Pinned, cited physical parameters for Rig v3 cosmic_zoom_v1 actors (Phase 3, F3.2). Every number printed on screen for these structures comes from this file. Ranges stay ranges. Analytic boundary shells and seeded tracers carry the plain-language disclosures in sim_core/cosmic_structures.py (decision D7).",
+  "schema_version": 1,
+  "structures": {
+    "cosmic_web": {
+      "actor_kind": "cosmic_web_filament",
+      "citation": "Tully et al. 2014, Nature 513, 71 (Laniakea supercluster, about 160 Mpc, about 520 Mly across); Cosmicflows-4, Tully et al. 2023, ApJ 944, 94 (local supercluster node positions).",
+      "laniakea_span_mly": 520.0,
+      "note": "Named nodes sit at pinned catalogue positions. Filament tracers between nodes are seeded schematic particles and are disclosed as such on screen and in the caption.",
+      "virgo_cluster_distance_mly": 53.5
+    },
+    "erosita_bubbles": {
+      "actor_kind": "galactic_structure",
+      "citation": "Predehl et al. 2020, Nature 588, 227: eROSITA X-ray bubbles extend about 14 kpc (about 45,000 ly) above and below the Galactic plane.",
+      "lobe_height_ly": 45000.0,
+      "note": "Optional outer shell around the Fermi Bubbles. Analytic surface at the published extent.",
+      "total_span_ly": 90000.0
+    },
+    "fermi_bubbles": {
+      "actor_kind": "galactic_structure",
+      "citation": "Su, Slatyer and Finkbeiner 2010, ApJ 724, 1044: twin gamma-ray lobes extending about 7.7 kpc (about 25,000 ly) above and below the Galactic centre, about 50,000 ly tip to tip.",
+      "lobe_height_ly": 25000.0,
+      "note": "Lobe outline on screen is an analytic surface at the published extent, not a gamma-ray image.",
+      "total_span_ly": 50000.0
+    },
+    "heliosphere": {
+      "actor_kind": "heliosphere_shell",
+      "citation": "Voyager 1 crossed the termination shock at 94 AU (2004) and the heliopause at 121.6 AU (2012); Voyager 2 crossed the termination shock at 83.7 AU (2007) and the heliopause at 119 AU (2018). Stone et al. 2013, Science 341, 150; Gurnett and Kurth 2019, Nature Astronomy 3, 1024; Stone et al. 2019, Nature Astronomy 3, 1013.",
+      "heliopause_au": 121.0,
+      "note": "Heliopause distance is direction dependent; 121 AU is the Voyager 1 nose-direction value used as the film landmark.",
+      "termination_shock_au": {
+        "max": 94.0,
+        "min": 85.0
+      }
+    },
+    "radcliffe_wave": {
+      "actor_kind": "galactic_structure",
+      "amplitude_ly": 500.0,
+      "citation": "Alves et al. 2020, Nature 578, 237: a coherent wave of gas about 2.7 kpc (about 8,800 ly) long with about 160 pc (about 500 ly) vertical amplitude in the solar neighbourhood.",
+      "length_ly": 8800.0,
+      "note": "Spine shape on screen is a damped sine through the published length and amplitude, not a traced map of individual clouds."
+    }
+  }
+}

@@ -294,6 +294,25 @@ def verify_spec(
                 except Exception as exc:
                     errors.append(f"actor[{actor.id}]: catalogue lookup failed for '{q}': {exc}")
 
+    # Rig v3 Gate A checks (Dec 15, 2026)
+    if int(spec.schema_version) >= 3:
+        if spec.hud.format == "five_cards_v1":
+            from hud_overlay.five_cards import validate_cards
+            for err in validate_cards(
+                [c.model_dump() for c in spec.hud.cards],
+                spec.duration_sec, spec.hud.min_card_gap_sec):
+                errors.append(f"five_cards: {err}")
+        title = spec.packaging.title
+        if title and (len(title) > 55 or ":" in title):
+            errors.append("packaging.title: over 55 chars or contains colon (D10)")
+        for actor in spec.actors:
+            if actor.kind == "fov_frame":
+                from sim_core.curve_cloud import validate_fov_frame
+                for err in validate_fov_frame(actor.model_dump()):
+                    errors.append(f"actor[{actor.id}]: {err}")
+            if actor.kind == "cosmic_structure" and not actor.disclosure:
+                pass  # bake fills the standard D7 disclosure; SCRIPT check below
+
     resolved_script: Path | None = None
     if script_path is not None:
         resolved_script = Path(script_path)
@@ -308,6 +327,13 @@ def verify_spec(
         else:
             script_text = resolved_script.read_text(encoding="utf-8")
             errors.extend(_check_script_requirements(script_text, spec))
+            for actor in spec.actors:
+                if getattr(actor, "kind", "") == "cosmic_structure":
+                    from sim_core.cosmic_structures import disclosure_text
+                    need = actor.disclosure or disclosure_text(actor.structure)
+                    if need.split(".")[0] not in script_text:
+                        errors.append(
+                            f"SCRIPT.md: missing D7 disclosure for {actor.structure}")
 
     return GateAResult(
         passed=len(errors) == 0,

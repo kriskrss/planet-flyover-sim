@@ -583,6 +583,119 @@ def check_phase3_look_guards(spec: dict,
     return errors
 
 
+# --- Rig v6 Phase 4 hypothetical Card 1 guard -------------------------------
+#
+# A staged encounter (the pulsar flyby) is hypothetical and says so
+# on Card 1, in the packaging declaration, and in SCRIPT.md. The
+# declaration chain is hard, with no legacy warn-only path: these
+# are new opt-in declarations, so a film that carries one and
+# breaks the chain fails Gate A2 instead of shipping a flyby that
+# reads as a real approaching pulsar. The schema mirrors the chain
+# at load (FilmSpec.check_phase4_declarations and the part A
+# PulsarPerturberSpec card1_text check); this guard reads the raw
+# spec so a hand-edited or schema-bypassing spec still fails.
+
+HYPOTHETICAL_CARD1_WORD = "hypothetical"
+_HYPOTHETICAL_RE = re.compile(r"\bhypothetical\b", re.IGNORECASE)
+
+
+def _perturber_blocks(spec: dict) -> list[dict]:
+    blocks = []
+    for actor in spec.get("actors") or []:
+        if isinstance(actor, dict) and isinstance(
+                actor.get("perturber"), dict):
+            blocks.append(actor["perturber"])
+    return blocks
+
+
+def check_hypothetical_card1_guard(
+        spec: dict, script_text: str | None = None) -> list[str]:
+    """Errors for the hypothetical declaration chain. Empty is clean.
+
+    Clean cases: no hypothetical declaration anywhere (ordinary
+    film), or a fully declared hypothetical film whose Card 1
+    headline carries the word, whose perturber card1_text matches
+    that headline, with a stated basis and a SCRIPT.md disclosure.
+    """
+    errors: list[str] = []
+    spec = spec or {}
+    packaging = spec.get("packaging") or {}
+    if not isinstance(packaging, dict):
+        return ["packaging must be a mapping"]
+    perturbers = _perturber_blocks(spec)
+    perturber_hypothetical = any(
+        bool(p.get("hypothetical")) for p in perturbers)
+    declared = bool(packaging.get("hypothetical"))
+
+    hud = spec.get("hud") or {}
+    cards = hud.get("cards") or [] if isinstance(hud, dict) else []
+    card1_headline = ""
+    if cards and isinstance(cards[0], dict):
+        headline = cards[0].get("headline") or cards[0].get("header") or ""
+        card1_headline = " ".join(str(x) for x in headline) \
+            if isinstance(headline, (list, tuple)) else str(headline)
+    card1_says_it = bool(_HYPOTHETICAL_RE.search(card1_headline))
+
+    if not declared and not perturber_hypothetical:
+        if card1_says_it:
+            errors.append(
+                "Card 1 says 'Hypothetical' but "
+                "packaging.hypothetical is not declared; declare "
+                "the hypothetical film and its basis, or reword "
+                "Card 1")
+        return errors
+
+    if perturber_hypothetical and not declared:
+        errors.append(
+            "perturber is hypothetical but packaging.hypothetical "
+            "is not declared; a hypothetical encounter is declared "
+            "in packaging and stated on Card 1")
+    if declared and not str(
+            packaging.get("hypothetical_basis") or "").strip():
+        errors.append(
+            "packaging.hypothetical needs "
+            "packaging.hypothetical_basis stating what is invented "
+            "and what is typical or measured")
+
+    if hud.get("format") != "five_cards_v1" or len(cards) != 5:
+        errors.append(
+            "hypothetical film has no five-card Card 1 to state "
+            "'Hypothetical' on; the word belongs on Card 1, not "
+            "only in the description")
+    elif not card1_says_it:
+        errors.append(
+            f"Card 1 headline {card1_headline!r} does not contain "
+            "the word 'Hypothetical'; a hypothetical encounter is "
+            "stated on Card 1 (Rig v6 Phase 4)")
+
+    for perturber in perturbers:
+        card1_text = str(perturber.get("card1_text") or "").strip()
+        if not card1_text:
+            errors.append(
+                "perturber.card1_text is missing; it records the "
+                "exact Card 1 wording that states the hypothetical")
+        elif not _HYPOTHETICAL_RE.search(card1_text):
+            errors.append(
+                f"perturber.card1_text {card1_text!r} does not "
+                "contain the word 'Hypothetical'")
+        elif card1_headline and " ".join(card1_text.split()).lower() != \
+                " ".join(card1_headline.split()).lower():
+            errors.append(
+                f"perturber.card1_text {card1_text!r} does not match "
+                f"the Card 1 headline {card1_headline!r}; the "
+                "declaration records the exact on-screen wording")
+
+    if script_text is None:
+        errors.append(
+            "SCRIPT.md not available to check the hypothetical "
+            "disclosure")
+    elif not _HYPOTHETICAL_RE.search(script_text):
+        errors.append(
+            "SCRIPT.md does not state that the encounter is "
+            "hypothetical (what is invented, what is typical)")
+    return errors
+
+
 def _load_spec(path: Path) -> dict:
     text = path.read_text(encoding="utf-8")
     if path.suffix.lower() == ".json":
@@ -615,6 +728,8 @@ def main(argv: list[str] | None = None) -> int:
     warnings.extend(contract_warnings)
     errors.extend(check_phase2_look_guards(spec))
     errors.extend(check_phase3_look_guards(spec, script_text=script_text))
+    errors.extend(check_hypothetical_card1_guard(
+        spec, script_text=script_text))
     if int(spec.get("schema_version", 1) or 1) >= 3 and not (packaging.get("claims") or []):
         errors.append("schema v3 film declares no packaging claims; Gate A2 has nothing to check")
     for warning in warnings:

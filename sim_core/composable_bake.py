@@ -858,6 +858,8 @@ def bake_composable_film(
             jpl = _open_ephemeris(resolved_data, actor.kernel)
             extra_radii: dict[str, float] = {}
             extra_colors: dict[str, str] = {}
+            perturber_decl = None
+            perturber_meta: dict[str, Any] | None = None
             try:
                 b_names = ["Sun"] + [b for b in actor.bodies if b.strip().lower() != "sun"]
                 p0_list, v0_list, masses = [], [], []
@@ -947,6 +949,38 @@ def bake_composable_film(
                     p0_list.append(pa)
                     v0_list.append(va)
                     masses.append(mass_val)
+
+                # Rig v6 Phase 4 part A: declarative pulsar perturber.
+                # Heliocentric declaration, appended as a real body so
+                # the group integration feels it; escape truth below
+                # is computed from the integrated states.
+                if getattr(actor, "perturber", None) is not None:
+                    from sim_core.pulsar_perturber import (
+                        PerturberDeclaration,
+                    )
+
+                    perturber_decl = PerturberDeclaration.from_mapping(
+                        actor.perturber.model_dump())
+                    known = {nm.strip().lower() for nm in b_names}
+                    if perturber_decl.name.strip().lower() in known:
+                        raise ValueError(
+                            f"nbody_group[{aid}] perturber name "
+                            f"{perturber_decl.name!r} collides with a body")
+                    for tracked_name in perturber_decl.tracked_bodies:
+                        if tracked_name.strip().lower() not in known:
+                            raise ValueError(
+                                f"nbody_group[{aid}] perturber tracked "
+                                f"body {tracked_name!r} is not in the "
+                                f"group {b_names}")
+                    p_rel, v_rel = perturber_decl.state_relative_primary()
+                    extra_radii[perturber_decl.name] = float(
+                        perturber_decl.radius_units)
+                    extra_colors[perturber_decl.name] = str(
+                        perturber_decl.color_hex)
+                    b_names.append(perturber_decl.name)
+                    p0_list.append(sun_p0 + p_rel)
+                    v0_list.append(sun_v0 + v_rel)
+                    masses.append(float(perturber_decl.mass_msun))
             finally:
                 jpl.close()
             physics_map: dict[int, PrimaryPhysics] = {}
@@ -1003,6 +1037,97 @@ def bake_composable_film(
                 summary[f"nbody_{aid}_n_steps"] = float(sim["n_steps"])
                 summary[f"nbody_{aid}_min_step_yr"] = float(sim["min_step"])
                 summary[f"nbody_{aid}_max_step_yr"] = float(sim["max_step"])
+            if perturber_decl is not None:
+                # Escape truth from the integrated SSB states (primary
+                # is index 0, the Sun). The per-body 1D eccentricity
+                # keys are the later sparkline truth_key targets; the
+                # threshold scalar is its escape line at e = 1.
+                from sim_core.pulsar_perturber import (
+                    atnf_truth_summary,
+                    escape_truth,
+                    load_atnf_record,
+                )
+
+                name_to_idx = {
+                    nm.strip().lower(): i for i, nm in enumerate(b_names)}
+                tracked_idx = [
+                    name_to_idx[b.strip().lower()]
+                    for b in perturber_decl.tracked_bodies]
+                esc = escape_truth(
+                    sim["pos"], sim["vel"], masses_arr, b_names,
+                    primary_index=0, tracked_indices=tracked_idx)
+                npz_payload[f"{prefix}_eccentricity"] = esc["eccentricity"]
+                npz_payload[f"{prefix}_specific_energy"] = \
+                    esc["specific_energy"]
+                npz_payload[f"{prefix}_escaped"] = esc["escaped"]
+                npz_payload[f"{prefix}_escape_count_live"] = \
+                    esc["escape_count_live"]
+                npz_payload[f"{prefix}_escape_count_cumulative"] = \
+                    esc["escape_count_cumulative"]
+                npz_payload[f"{prefix}_eccentricity_tracked_names"] = \
+                    np.asarray(esc["tracked_names"])
+                npz_payload[f"{prefix}_eccentricity_escape_threshold"] = \
+                    np.asarray(
+                        esc["eccentricity_escape_threshold"],
+                        dtype=np.float64)
+                ecc_keys: dict[str, str] = {}
+                for j, tracked_name in enumerate(esc["tracked_names"]):
+                    slug = tracked_name.strip().lower().replace(" ", "_")
+                    key = f"{prefix}_eccentricity_{slug}"
+                    npz_payload[key] = esc["eccentricity"][:, j]
+                    ecc_keys[tracked_name] = key
+                esc_summary = esc["summary"]
+                summary[f"nbody_{aid}_perturber_name"] = perturber_decl.name
+                summary[f"nbody_{aid}_perturber_mass_msun"] = float(
+                    perturber_decl.mass_msun)
+                summary[f"nbody_{aid}_perturber_hypothetical"] = True
+                summary[f"nbody_{aid}_perturber_card1_text"] = \
+                    perturber_decl.card1_text
+                summary[f"nbody_{aid}_escape_count_live_final"] = \
+                    esc_summary["escape_count_live_final"]
+                summary[f"nbody_{aid}_escape_count_live_max"] = \
+                    esc_summary["escape_count_live_max"]
+                summary[f"nbody_{aid}_escape_count_cumulative_final"] = \
+                    esc_summary["escape_count_cumulative_final"]
+                summary[f"nbody_{aid}_escaped_final"] = \
+                    esc_summary["escaped_final"]
+                summary[f"nbody_{aid}_ever_escaped"] = \
+                    esc_summary["ever_escaped"]
+                summary[f"nbody_{aid}_first_escape_frame"] = \
+                    esc_summary["first_escape_frame"]
+                summary[f"nbody_{aid}_eccentricity_escape_threshold"] = \
+                    esc_summary["eccentricity_escape_threshold"]
+                for tracked_name in esc["tracked_names"]:
+                    slug = tracked_name.strip().lower().replace(" ", "_")
+                    for suffix in ("initial", "final", "max"):
+                        summary[
+                            f"nbody_{aid}_eccentricity_{slug}_{suffix}"] = \
+                            esc_summary[f"eccentricity_{suffix}"][
+                                tracked_name]
+                atnf_path = Path(resolved_data) / "atnf_pulsar_pinned.json"
+                summary.update(atnf_truth_summary(
+                    load_atnf_record(atnf_path)
+                    if atnf_path.exists() else None))
+                perturber_meta = {
+                    "name": perturber_decl.name,
+                    "mass_msun": float(perturber_decl.mass_msun),
+                    "hypothetical": True,
+                    "card1_text": perturber_decl.card1_text,
+                    "tracked_bodies": list(perturber_decl.tracked_bodies),
+                    "eccentricity_escape_threshold":
+                        esc["eccentricity_escape_threshold"],
+                    "eccentricity_keys": ecc_keys,
+                    "escape_count_live_key":
+                        f"{prefix}_escape_count_live",
+                    "escape_count_cumulative_key":
+                        f"{prefix}_escape_count_cumulative",
+                }
+                credit = (
+                    "Pulsar data: ATNF Pulsar Catalogue "
+                    f"v{summary['atnf_catalogue_version']} "
+                    "(Manchester et al. 2005).")
+                if credit not in summary["credits"]:
+                    summary["credits"].append(credit)
             for idx, b_name in enumerate(b_names):
                 _register_body_anchor(anchor_map, vel_map, b_name, scene_xyz[:, idx, :])
                 phys_pos_map[b_name.lower()] = helio_au[:, idx, :]
@@ -1041,19 +1166,20 @@ def bake_composable_film(
                 b: extra_radii.get(b, _DEFAULT_BODY_RADII.get(b.lower(), 0.22))
                 for b in b_names
             }
-            actors_meta.append(
-                {
-                    "id": aid,
-                    "kind": "nbody_group",
-                    "method": actor.method,
-                    "names": b_names,
-                    "names_key": f"{prefix}_names",
-                    "pos_key": f"{prefix}_scene_xyz",
-                    "radii_units": radii,
-                    "colors": extra_colors,
-                    "trails": bool(actor.trails),
-                }
-            )
+            nbody_meta: dict[str, Any] = {
+                "id": aid,
+                "kind": "nbody_group",
+                "method": actor.method,
+                "names": b_names,
+                "names_key": f"{prefix}_names",
+                "pos_key": f"{prefix}_scene_xyz",
+                "radii_units": radii,
+                "colors": extra_colors,
+                "trails": bool(actor.trails),
+            }
+            if perturber_meta is not None:
+                nbody_meta["perturber"] = perturber_meta
+            actors_meta.append(nbody_meta)
             if "Ephemerides: NASA JPL." not in summary["credits"]:
                 summary["credits"].append("Ephemerides: NASA JPL.")
 

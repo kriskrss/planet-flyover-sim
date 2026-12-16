@@ -51,6 +51,54 @@ PHASE3_FEATURE_ACTOR_KINDS = {
     "solar_wind_streaks": "magnetosphere",
     "eclipse_umbra_track": "eclipse",
 }
+# Rig v6 Phase 4 (pulsar perturber + Geminids, part C declarations):
+# a hypothetical encounter is declared, never implied. The word
+# "hypothetical" must sit on Card 1 (Gate A2 guard in
+# verify.verify_claims.check_hypothetical_card1_guard), the basis is
+# stated in packaging, and the part A PulsarPerturberSpec on an
+# nbody_group forces the packaging declaration at load. Earth night lights and
+# pulsar beams are opt-in look declarations; beams are cited physics
+# (D6), not decoration. A meteor_stream particle swarm carries the
+# shower's published peak, rate, speed and radiant so the seasonal
+# template (series/meteor_shower_season.yaml) reuses one shape for
+# the Geminids, Perseids and Quadrantids.
+HYPOTHETICAL_CARD1_WORD = "hypothetical"
+PHASE4_BOOL_FEATURES = ("earth_night_lights", "pulsar_beams")
+_MONTH_DAY_RE = re.compile(r"^(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$")
+
+
+class MeteorStreamSpec(BaseModel):
+    """Published meteor-shower declaration on a particle swarm.
+
+    Dates are month-day (the shower recurs yearly; the film's
+    calendar timeline pins the year). zhr is the IMO zenithal hourly
+    rate at peak, entry_speed_km_s the IMO V-infinity, radiant the
+    IMO peak radiant. citation names the calendar the numbers came
+    from; an uncited shower does not load.
+    """
+
+    shower_name: str = Field(min_length=1)
+    parent_body: str = Field(min_length=1)
+    peak_month_day: str
+    active_start_month_day: str
+    active_end_month_day: str
+    zhr: float = Field(gt=0.0)
+    entry_speed_km_s: float = Field(gt=0.0)
+    radiant_ra_deg: float = Field(ge=0.0, lt=360.0)
+    radiant_dec_deg: float = Field(ge=-90.0, le=90.0)
+    solar_longitude_deg: float | None = Field(default=None, ge=0.0, lt=360.0)
+    citation: str = Field(min_length=1)
+
+    @field_validator("peak_month_day", "active_start_month_day",
+                     "active_end_month_day")
+    @classmethod
+    def check_month_day(cls, v: str) -> str:
+        if not _MONTH_DAY_RE.match(str(v).strip()):
+            raise ValueError(
+                f"meteor stream dates are month-day 'MM-DD', got {v!r}")
+        return str(v).strip()
+
+
 _JET_NAME_ALIASES = {
     "m87*": "M87*",
     "m87": "M87*",
@@ -2058,6 +2106,26 @@ class HudCardSpec(BaseModel):
     counter_unit_key: str | None = None
     counter_fmt: str = "{}"
     counter_index: int | None = Field(default=None, ge=0)
+    # Rig v6 Phase 4 date counter: counter_kind "date" reads the
+    # counter_key truth array as Julian dates and renders each frame
+    # with counter_date_format (strftime), so a seasonal film shows
+    # "DEC 04" ticking to "DEC 20" instead of a raw JD number.
+    counter_kind: Literal["number", "date"] = "number"
+    counter_date_format: str = "%b %d"
+
+    @model_validator(mode="after")
+    def check_date_counter(self) -> HudCardSpec:
+        if self.counter_kind == "date":
+            if not self.counter_key:
+                raise ValueError(
+                    "counter_kind 'date' needs counter_key naming the "
+                    "per-frame Julian-date truth array")
+            fmt = self.counter_date_format or ""
+            if "%d" not in fmt or not any(t in fmt for t in ("%b", "%B", "%m")):
+                raise ValueError(
+                    "counter_date_format must carry a month and day, "
+                    f"e.g. '%b %d', got {fmt!r}")
+        return self
     takeaway: str = ""
     u_start: float | None = Field(default=None, ge=0.0, le=1.0)
     u_end: float | None = Field(default=None, ge=0.0, le=1.0)
@@ -2195,6 +2263,14 @@ class LookSpec(BaseModel):
     magnetopause_bow_edge: bool = False
     solar_wind_streaks: bool = False
     eclipse_umbra_track: bool = False
+    # Rig v6 Phase 4, opt-in. earth_night_lights declares the Earth
+    # night-side city-lights map as a story element (the runner
+    # fails loud if no Earth body is drawn or the surface style
+    # would disable it). pulsar_beams draws the two emission cones
+    # on a body named as a pulsar; citation required (D6).
+    earth_night_lights: bool = False
+    pulsar_beams: bool = False
+    pulsar_beams_citation: str = ""
     bg_hex: str = "#05070B"
     # Explicit visual-craft occupancy waiver (line-art orbit systems
     # cannot meet the hero-disc floor); counted in gate metrics.
@@ -2224,6 +2300,10 @@ class LookSpec(BaseModel):
             raise ValueError(
                 "look.black_hole_jets needs look.black_hole_jets_citation: "
                 "jets are cited active-AGN physics, not decoration (D6)")
+        if self.pulsar_beams and not self.pulsar_beams_citation.strip():
+            raise ValueError(
+                "look.pulsar_beams needs look.pulsar_beams_citation: "
+                "beams are cited pulsar physics, not decoration (D6)")
         return self
 
     @field_validator("bg_hex")
@@ -2314,6 +2394,58 @@ class KeplerBodiesActorSpec(BaseModel):
     trail_px: float = Field(default=3.0, gt=0.0, le=20.0)
 
 
+class PulsarPerturberSpec(BaseModel):
+    """Declarative pulsar perturber inside an nbody_group (Phase 4).
+
+    Heliocentric state at the actor epoch; the bake appends it as a
+    real integrated body. The flyby is invented, so hypothetical
+    must be true and card1_text must say so: there is no declaration
+    for a real catalogue pulsar approaching the Solar System. The
+    physics and ATNF pin live in sim_core.pulsar_perturber.
+    """
+
+    name: str = Field(default="Pulsar", min_length=1)
+    mass_msun: float = Field(ge=0.5, le=3.0)
+    pos_au: tuple[float, float, float]
+    vel_au_yr: tuple[float, float, float]
+    hypothetical: Literal[True] = True
+    card1_text: str = Field(min_length=1)
+    tracked_bodies: list[str] = Field(min_length=1)
+    radius_units: float = Field(default=0.30, gt=0.0)
+    color_hex: str = "#A8E6CF"
+
+    @model_validator(mode="after")
+    def validate_perturber(self) -> PulsarPerturberSpec:
+        import math as _math
+
+        for field_name, vec in (("pos_au", self.pos_au),
+                                ("vel_au_yr", self.vel_au_yr)):
+            if not all(_math.isfinite(v) for v in vec):
+                raise ValueError(f"perturber {field_name} must be finite")
+            if _math.sqrt(sum(v * v for v in vec)) <= 0.0:
+                raise ValueError(f"perturber {field_name} must be non-zero")
+        if not re.search(r"\bhypothetical\b", self.card1_text,
+                         re.IGNORECASE):
+            raise ValueError(
+                "perturber card1_text must contain the word "
+                "'Hypothetical' (Rig v6 Phase 4: hypothetical stated "
+                "on Card 1)")
+        tracked = [str(b).strip() for b in self.tracked_bodies]
+        if any(not b for b in tracked):
+            raise ValueError("perturber tracked_bodies must not be blank")
+        lowered = [b.lower() for b in tracked]
+        if len(set(lowered)) != len(lowered):
+            raise ValueError("perturber tracked_bodies must be unique")
+        if "sun" in lowered or self.name.strip().lower() in lowered:
+            raise ValueError(
+                "perturber tracked_bodies must not include the Sun or "
+                "the perturber itself")
+        self.tracked_bodies = tracked
+        if not _HEX_COLOR_RE.match(self.color_hex):
+            raise ValueError(f"Invalid hex color '{self.color_hex}'")
+        return self
+
+
 class NBodyGroupActorSpec(BaseModel):
     """Self-consistent N-body integrated solar/planetary/small-body group."""
 
@@ -2329,6 +2461,10 @@ class NBodyGroupActorSpec(BaseModel):
     primary_physics: dict[str, dict[str, Any]] = Field(default_factory=dict)
     trails: bool = True
     extra_bodies: list[dict[str, Any]] = Field(default_factory=list)
+    # Rig v6 Phase 4 part A: absent means the group integrates exactly
+    # as before. Present appends the perturber and records escape
+    # truth (eccentricity series, live/cumulative escape counters).
+    perturber: PulsarPerturberSpec | None = None
 
 
 class ParticleSwarmActorSpec(BaseModel):
@@ -2348,6 +2484,9 @@ class ParticleSwarmActorSpec(BaseModel):
         "lagrange",
         "shell",
         "ring",
+        # Rig v6 Phase 4: debris stream along the parent body's
+        # orbit (Geminids/Perseids/Quadrantids seasonal template).
+        "meteor_stream",
     ] = "ring"
     inner_radius_units: float = Field(default=1.0, gt=0.0)
     outer_radius_units: float = Field(default=2.0, gt=0.0)
@@ -2370,6 +2509,25 @@ class ParticleSwarmActorSpec(BaseModel):
     substeps_per_interval: int = Field(default=8, ge=1, le=256)
     method: Literal["ias15", "dop853"] = "dop853"
     pos_dtype: Literal["float16", "float32"] = "float32"
+    # Rig v6 Phase 4 seasonal declaration. Required exactly when
+    # distribution is meteor_stream: the stream's published shower
+    # numbers travel with the actor, not in card text alone.
+    meteor_stream: MeteorStreamSpec | None = None
+
+    @model_validator(mode="after")
+    def check_meteor_stream_declaration(self) -> ParticleSwarmActorSpec:
+        if self.distribution == "meteor_stream" and self.meteor_stream is None:
+            raise ValueError(
+                f"particle_swarm[{self.id}] distribution meteor_stream "
+                "needs a meteor_stream declaration (shower, parent, "
+                "peak, ZHR, speed, radiant, citation)")
+        if self.meteor_stream is not None and \
+                self.distribution != "meteor_stream":
+            raise ValueError(
+                f"particle_swarm[{self.id}] declares meteor_stream "
+                f"but distribution is {self.distribution!r}; the "
+                "declaration and the drawn stream must agree")
+        return self
 
 
 class StarField6DActorSpec(BaseModel):
@@ -2467,6 +2625,12 @@ class PackagingSpec(BaseModel):
     hero_number: float | list[float] | None = None
     comparison: bool = False
     time_compression: dict[str, Any] = Field(default_factory=dict)
+    # Rig v6 Phase 4 hypothetical declaration. True means the film
+    # stages an invented encounter: Card 1 must carry the word
+    # "Hypothetical" (Gate A2 guard), and hypothetical_basis states
+    # in one place what is invented and what is typical/measured.
+    hypothetical: bool = False
+    hypothetical_basis: str = ""
 
 
 class HookOpeningSpec(BaseModel):
@@ -2713,6 +2877,51 @@ class FilmSpec(BaseModel):
                 raise ValueError(
                     f"{feature} needs a {kind} actor to draw it; "
                     f"this film has actor kinds {sorted(kinds)}")
+        return self
+
+    @model_validator(mode="after")
+    def check_phase4_declarations(self) -> FilmSpec:
+        # Rig v6 Phase 4: a hypothetical perturber forces the
+        # packaging declaration, a hypothetical film states its
+        # basis, and the opt-in look features need the body they
+        # draw on. Card 1 wording itself is Gate A2's guard
+        # (verify_claims.check_hypothetical_card1_guard), mirrored
+        # here only for the declaration chain.
+        body_names: set[str] = set()
+        for actor in self.actors:
+            for body in getattr(actor, "bodies", []) or []:
+                if isinstance(body, dict):
+                    if body.get("name"):
+                        body_names.add(str(body["name"]).strip().lower())
+                elif isinstance(body, str):
+                    body_names.add(body.strip().lower())
+            for eb in getattr(actor, "extra_bodies", []) or []:
+                if isinstance(eb, dict) and eb.get("name"):
+                    body_names.add(str(eb["name"]).strip().lower())
+            perturber = getattr(actor, "perturber", None)
+            if perturber is not None:
+                body_names.add(perturber.name.strip().lower())
+                if perturber.hypothetical and not self.packaging.hypothetical:
+                    raise ValueError(
+                        "perturber is hypothetical but "
+                        "packaging.hypothetical is not declared; a "
+                        "hypothetical encounter is declared in "
+                        "packaging and stated on Card 1")
+        if self.packaging.hypothetical and \
+                not self.packaging.hypothetical_basis.strip():
+            raise ValueError(
+                "packaging.hypothetical needs "
+                "packaging.hypothetical_basis stating what is "
+                "invented and what is typical or measured")
+        if self.look.earth_night_lights and "earth" not in body_names:
+            raise ValueError(
+                "look.earth_night_lights needs an Earth body to draw "
+                f"on; this film has bodies {sorted(body_names)}")
+        if self.look.pulsar_beams and not any(
+                "pulsar" in name for name in body_names):
+            raise ValueError(
+                "look.pulsar_beams needs a body named as a pulsar; "
+                f"this film has bodies {sorted(body_names)}")
         return self
 
     @model_validator(mode="after")

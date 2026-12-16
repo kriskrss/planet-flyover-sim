@@ -922,11 +922,91 @@ def _base_float(png: Path, width: int, height: int):
     return base_f.astype(_np.float32)
 
 
+
+_SPARKLINE_EXTRA_FIELDS = (
+    "unit", "value_unit", "threshold_unit", "fmt", "value_fmt",
+    "threshold", "escape_threshold", "threshold_value", "escape_speed",
+    "escape_speed_kms", "threshold_label", "escape_label",
+    "threshold_truth_key", "escape_truth_key", "threshold_key",
+    "escape_threshold_key", "show_axis", "axis", "show_ticks",
+    "vmin", "vmax", "ymin", "ymax", "min_value", "max_value",
+    "axis_min", "axis_max", "tick_count", "ticks",
+    "column_index", "value_index",
+)
+
+
+def _sparkline_config(spec: Any, truth_summary: dict | None = None,
+                      truth_arrays: dict | None = None,
+                      n_cards: int | None = None) -> dict | None:
+    """Normalised sparkline dict from the spec, validated up front.
+
+    Rig v6 Phase 4: accepts the schema model, a plain dict (hand-built
+    specs), and Phase 4 fields (unit, escape threshold scalar or
+    truth key, axis bounds) whether they arrive via model_dump or as
+    extra attributes, so the schema can grow them without a composite
+    change. A threshold_key naming a truth-summary scalar resolves to
+    that scalar; one naming a truth array stays a key for the layer.
+    Declared truth keys are checked here, before any frame renders,
+    instead of failing mid-film when the host card first appears.
+    """
+    spark = getattr(getattr(spec, "hud", None), "sparkline", None)
+    if spark is None:
+        return None
+    if isinstance(spark, dict):
+        cfg = dict(spark)
+    elif hasattr(spark, "model_dump"):
+        cfg = dict(spark.model_dump())
+        for name in _SPARKLINE_EXTRA_FIELDS:
+            if cfg.get(name) is None and getattr(spark, name, None) is not None:
+                cfg[name] = getattr(spark, name)
+    else:
+        cfg = {name: getattr(spark, name) for name in
+               ("truth_key", "card_index", "height_px")
+               + _SPARKLINE_EXTRA_FIELDS
+               if getattr(spark, name, None) is not None}
+    card_index = cfg.get("card_index")
+    if card_index is None or not 0 <= int(card_index) < (n_cards or 5):
+        raise ValueError(
+            f"sparkline card_index {card_index!r} outside 0..{(n_cards or 5) - 1}")
+    cfg["card_index"] = int(card_index)
+
+    def _known(key) -> bool:
+        if not truth_arrays:
+            return False
+        return key in truth_arrays or str(key).rsplit(".", 1)[-1] in truth_arrays
+
+    threshold_key = next(
+        (cfg[name] for name in ("threshold_truth_key", "escape_truth_key",
+                                "threshold_key", "escape_threshold_key")
+         if cfg.get(name)), None)
+    if threshold_key and truth_summary is not None:
+        summary_value = truth_summary.get(str(threshold_key))
+        if summary_value is None and "." in str(threshold_key):
+            summary_value = truth_summary.get(str(threshold_key).rsplit(".", 1)[-1])
+        if isinstance(summary_value, (int, float)) and not _known(threshold_key):
+            cfg.setdefault("threshold", float(summary_value))
+            for name in ("threshold_truth_key", "escape_truth_key",
+                         "threshold_key", "escape_threshold_key"):
+                cfg.pop(name, None)
+            threshold_key = None
+    if truth_arrays is not None:
+        if not _known(cfg.get("truth_key")):
+            raise ValueError(
+                f"sparkline truth key {cfg.get('truth_key')!r} "
+                "missing from truth arrays")
+        if threshold_key and cfg.get("threshold") is None                 and cfg.get("escape_threshold") is None                 and not _known(threshold_key):
+            raise ValueError(
+                f"sparkline threshold key {threshold_key!r} "
+                "missing from truth arrays")
+    return cfg
+
+
 def _composite_five_cards(args, spec) -> int:
     """Five-card sparse HUD path (Rig v3 Phase 1). Direct pipe, no PNGs."""
     from hud_overlay.five_cards import (
-        active_card, card_alpha, frame_truth, render_card_image,
-        render_labels_image, sparkline_layer, validate_card_truth,
+        active_card, card_alpha, card_box, frame_truth, render_card_image,
+        render_labels_image, sparkline_layer, sparkline_reserved_height,
+        validate_card_truth,
     )
 
     width, height = spec.resolution
@@ -945,6 +1025,9 @@ def _composite_five_cards(args, spec) -> int:
                 if _a.ndim >= 1 and _a.shape[0] > 1 and _a.dtype.kind in "fiu":
                     truth_arrays[_k] = _a
     validate_card_truth(cards, truth_summary, arrays=truth_arrays)
+    # Phase 4 sparkline: resolve/validate before rendering a frame.
+    spark_cfg = _sparkline_config(spec, truth_summary, truth_arrays,
+                                  n_cards=len(cards))
 
     # Tracked labels and home pin from screen anchors.
     anchors_frames = []
@@ -986,12 +1069,16 @@ def _composite_five_cards(args, spec) -> int:
         truth = frame_truth(truth_summary, truth_arrays, frame_idx, cards)
         layers = []
         card = active_card(cards, t_sec, spec.duration_sec)
+        card_idx = next((i for i, c in enumerate(cards) if c is card), None)
+        spark_h = (sparkline_reserved_height(spark_cfg, (width, height))
+                   if spark_cfg is not None and card_idx == spark_cfg["card_index"]
+                   else 0.0)
         if show_labels or home_pin.get("enabled"):
-            # Rig v6: pin placed first, dodging the active card box;
+            # Rig v6: pin placed first, dodging the active card box
+            # (grown for the in-card sparkline when this is its host);
             # labels then dodge the pin. Zero label/pin overlaps.
-            from hud_overlay.five_cards import card_box as _card_box
-
-            avoid = [_card_box(card, truth, size=(width, height))] \
+            avoid = [card_box(card, truth, size=(width, height),
+                              sparkline_height=spark_h)] \
                 if card is not None else None
             anchors_frame = anchors_frames[frame_idx] if frame_idx < len(anchors_frames) else None
             layers.append(render_labels_image(
@@ -999,19 +1086,22 @@ def _composite_five_cards(args, spec) -> int:
                 max_labels=max_labels if show_labels else 0,
                 home_pin=home_pin, avoid_boxes=avoid))
         if card is not None:
-            overlay = render_card_image(card, truth, size=(width, height))
+            overlay = render_card_image(card, truth, size=(width, height),
+                                        sparkline_height=spark_h)
             alpha = card_alpha(card, t_sec, spec.duration_sec)
-            if alpha < 1.0:
-                a = overlay.split()[3].point(lambda v: int(v * alpha))
-                overlay.putalpha(a)
-            layers.append(overlay)
-            spark = getattr(spec.hud, "sparkline", None)
-            if spark is not None and cards.index(card) == int(spark.card_index):
-                layers.append(sparkline_layer(
-                    card, spark.model_dump(), truth_arrays, frame_idx,
+            card_layers = [overlay]
+            if spark_h:
+                card_layers.append(sparkline_layer(
+                    card, spark_cfg, truth_arrays, frame_idx,
                     size=(width, height),
                     total_frames=int(round(float(spec.duration_sec)
-                                           * float(spec.fps)))))
+                                           * float(spec.fps))),
+                    truth=truth))
+            for layer in card_layers:
+                if alpha < 1.0:
+                    a = layer.split()[3].point(lambda v: int(v * alpha))
+                    layer.putalpha(a)
+                layers.append(layer)
         seg_layer = _mission_segment_layer(
             spec, truth_arrays, frame_idx, width, height)
         if seg_layer is not None:

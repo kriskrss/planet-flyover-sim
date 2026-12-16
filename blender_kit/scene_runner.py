@@ -141,6 +141,21 @@ _PHASE3_KWARG_ALIASES = {
 }
 
 
+# Rig v6 Phase 4 wiring (pulsar perturber + Geminids). Same pattern
+# as Phase 2/3: declarations ride the package look block, defaults
+# off so pre-Phase-4 packages render unchanged, and a declared
+# feature with no body to draw on raises instead of silently
+# dropping it. earth_night_lights is drawn by the Earth hero
+# material's night map (masked to the dark side); the runner's job
+# is to refuse a package where that map would not appear (no Earth
+# body, or schematic_matte, which builds Earth without night
+# lights). pulsar_beams draws the two emission cones here.
+PHASE4_BOOL_FEATURES = ("earth_night_lights", "pulsar_beams")
+PULSAR_BEAM_TILT_DEG = 35.0
+PULSAR_BEAM_LENGTH_RADII = 6.0
+PULSAR_BEAM_HALF_ANGLE_DEG = 12.0
+
+
 def _normalize_bh_name(name: Any) -> str:
     text = " ".join(str(name).strip().split())
     return _JET_NAME_ALIASES.get(text.lower(), text)
@@ -312,6 +327,29 @@ def _phase3_actor_features(kind: str, actor: dict[str, Any],
     gain = actor.get("dem_slope_gain", phase3_cfg.get("dem_slope_gain", 1.0))
     features["dem_slope_gain"] = float(gain)
     return features
+
+
+def _phase4_look_config(look_cfg: dict[str, Any]) -> dict[str, Any]:
+    """Validated Phase 4 declarations from the package look block.
+
+    Defaults off, so pre-Phase-4 packages render unchanged. Raises
+    ValueError on a non-boolean feature or pulsar beams declared
+    without their citation (D6).
+    """
+    cfg: dict[str, Any] = {}
+    for feature in PHASE4_BOOL_FEATURES:
+        value = look_cfg.get(feature, False)
+        if not isinstance(value, bool):
+            raise ValueError(
+                f"look.{feature} must be true or false, got {value!r}")
+        cfg[feature] = value
+    citation = str(look_cfg.get("pulsar_beams_citation") or "")
+    if cfg["pulsar_beams"] and not citation.strip():
+        raise ValueError(
+            "look.pulsar_beams needs look.pulsar_beams_citation: "
+            "beams are cited pulsar physics, not decoration (D6)")
+    cfg["pulsar_beams_citation"] = citation
+    return cfg
 
 
 def _build_milky_way_band(peak_luma: float, width_deg: float) -> Any:
@@ -625,6 +663,49 @@ def _make_translucent_emissive_material(name: str, color_hex: str, alpha: float 
     return mat
 
 
+def _build_pulsar_beams(body_obj: Any, radius: float, name: str) -> list[Any]:
+    """Two opposed emission cones parented to the pulsar body.
+
+    The magnetic axis is tilted PULSAR_BEAM_TILT_DEG from the spin
+    axis (the lighthouse geometry); cone length and half-angle are
+    schematic display values declared in the film's SCRIPT.md, the
+    existence and opposed-cone shape are the cited physics. Cones
+    are children of the body object, so the per-frame body track
+    carries them with no extra keyframing.
+    """
+    import bpy
+
+    length = float(radius) * PULSAR_BEAM_LENGTH_RADII
+    base_radius = length * math.tan(
+        math.radians(PULSAR_BEAM_HALF_ANGLE_DEG))
+    mat = _make_translucent_emissive_material(
+        f"Mat_{name}_Beam", "#A8E6CF", alpha=0.30, strength=1.6)
+    tilt = math.radians(PULSAR_BEAM_TILT_DEG)
+    beams = []
+    for sign, suffix in ((1.0, "BeamA"), (-1.0, "BeamB")):
+        bpy.ops.mesh.primitive_cone_add(
+            vertices=24,
+            radius1=base_radius,
+            radius2=0.0,
+            depth=length,
+            location=tuple(body_obj.location),
+        )
+        cone = bpy.context.active_object
+        cone.name = f"{name}_{suffix}"
+        cone.data.materials.append(mat)
+        # Cone apex (+Z end, radius2) sits at the star: flip the
+        # cone so it opens away from the body along the tilted
+        # magnetic axis, then parent with a local offset of half
+        # the length along that axis.
+        cone.parent = body_obj
+        axis = (0.0, -math.sin(tilt) * sign, math.cos(tilt) * sign)
+        cone.location = tuple(0.5 * length * a for a in axis)
+        cone.rotation_euler = (
+            math.pi + tilt if sign > 0 else tilt, 0.0, 0.0)
+        beams.append(cone)
+    return beams
+
+
 def _build_wire_sphere(name: str, radius: float, color_hex: str) -> Any:
     import bpy
 
@@ -683,6 +764,7 @@ def render_scene_package(
     # a guard violation fails the render instead of shipping.
     phase2_cfg = _phase2_look_config(look_cfg)
     phase3_cfg = _phase3_look_config(look_cfg)
+    phase4_cfg = _phase4_look_config(look_cfg)
     surface_style = str(look_cfg.get("surface_style", "observatory_physical"))
     tex_dir_str = pkg.get("textures_dir")
     tex_dir = Path(tex_dir_str) if tex_dir_str and Path(tex_dir_str).exists() else None
@@ -746,6 +828,7 @@ def render_scene_package(
     sun_body_obj = None
     bh_rungs_seen: set[str] = set()
     phase3_kinds_seen: set[str] = set()
+    phase4_bodies_seen: set[str] = set()
 
     import bpy
 
@@ -784,6 +867,13 @@ def render_scene_package(
                 quat_key = f"actor_{aid}_quat_wxyz_{b_name}"
                 quat_arr = truth_data[quat_key].astype(np.float64) if quat_key in truth_data else None
                 body_tracks.append({"name": b_name, "obj": obj, "pos": pos_arr[:, b_i, :], "radius": rad, "quat": quat_arr})
+                phase4_bodies_seen.add(b_name.strip().lower())
+                # Pulsar emission cones (Phase 4, cited in look):
+                # only on a body named as a pulsar, parented so the
+                # body track carries them through the flyby.
+                if phase4_cfg["pulsar_beams"] and \
+                        "pulsar" in b_name.strip().lower():
+                    _build_pulsar_beams(obj, rad, b_name)
 
                 if b_name.strip().lower() == "sun" and sun_body_obj is None:
                     sun_body_obj = obj
@@ -1227,6 +1317,26 @@ def render_scene_package(
             raise RuntimeError(
                 f"look.{_feature} is declared but no {_kind} actor "
                 "draws it in this package")
+
+    # A declared Phase 4 feature with no body to draw on would
+    # silently render nothing; fail loud instead. Night lights
+    # also need the physical surface style: schematic_matte builds
+    # Earth without the night map.
+    if phase4_cfg["earth_night_lights"]:
+        if "earth" not in phase4_bodies_seen:
+            raise RuntimeError(
+                "look.earth_night_lights is declared but no Earth "
+                "body was built in this package")
+        if surface_style != "observatory_physical":
+            raise RuntimeError(
+                "look.earth_night_lights needs surface_style "
+                "observatory_physical; schematic_matte builds Earth "
+                "without night lights")
+    if phase4_cfg["pulsar_beams"] and not any(
+            "pulsar" in name for name in phase4_bodies_seen):
+        raise RuntimeError(
+            "look.pulsar_beams is declared but no pulsar body was "
+            "built in this package")
 
     # SunLight always present, drawn Sun or not (Rig v6 Phase 1).
     sun_light_obj, sun_fill_obj = _ensure_sun_lights(

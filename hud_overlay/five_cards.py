@@ -279,7 +279,8 @@ def _wrap(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.ImageFont, max_w
     return lines or [str(text)]
 
 
-def _card_layout(card: dict, truth: dict, size: tuple[int, int] = (1080, 1920)) -> dict:
+def _card_layout(card: dict, truth: dict, size: tuple[int, int] = (1080, 1920),
+                 sparkline_height: float = 0.0) -> dict:
     """Shared five-card geometry. Render and Gate B2 both use this.
 
     Box width grows to fit the widest drawn line. Nothing is clamped
@@ -318,6 +319,7 @@ def _card_layout(card: dict, truth: dict, size: tuple[int, int] = (1080, 1920)) 
             box_h += 78 * scale
         if counter_label:
             box_h += 34 * scale
+        box_h += float(sparkline_height)
         return {"preset": preset, "x0": margin, "y0": 190 * scale, "box_w": box_w,
                 "box_h": box_h, "lines": lines, "counter": counter,
                 "counter_label": counter_label, "scale": scale, "font": font}
@@ -337,6 +339,7 @@ def _card_layout(card: dict, truth: dict, size: tuple[int, int] = (1080, 1920)) 
             box_w = max(box_w, needed_w(takeaway.upper(), 24, bold=True))
         row_h = 58 * scale
         box_h = 104 * scale + row_h * len(rows) + (52 * scale if takeaway else 24 * scale)
+        box_h += float(sparkline_height)
         return {"preset": preset, "x0": margin, "y0": height - 420 * scale - box_h,
                 "box_w": box_w, "box_h": box_h, "header": header, "rows": rows,
                 "takeaway": takeaway, "scale": scale, "font": font}
@@ -360,21 +363,33 @@ def _card_layout(card: dict, truth: dict, size: tuple[int, int] = (1080, 1920)) 
     for text, bold in lines:
         box_w = max(box_w, needed_w(text, 36 if bold else 34, bold=bold))
     line_h = 48 * scale
-    box_h = 44 * scale + line_h * max(1, len(lines))
+    box_h = 44 * scale + line_h * max(1, len(lines)) + float(sparkline_height)
     return {"preset": preset, "x0": margin, "y0": height - 520 * scale - box_h,
             "box_w": box_w, "box_h": box_h, "lines": lines, "scale": scale, "font": font}
 
 
-def card_box(card: dict, truth: dict, size: tuple[int, int] = (1080, 1920)) -> tuple[float, float, float, float]:
-    """True unclamped (x0, y0, x1, y1) box render_card_image will draw."""
-    lay = _card_layout(card, truth, size)
+def card_box(card: dict, truth: dict, size: tuple[int, int] = (1080, 1920),
+             sparkline_height: float = 0.0) -> tuple[float, float, float, float]:
+    """True unclamped (x0, y0, x1, y1) box render_card_image will draw.
+
+    sparkline_height reserves in-card room under the text for the
+    Phase 4 sparkline (see sparkline_reserved_height); the default
+    0 keeps every pre-Phase-4 box identical.
+    """
+    lay = _card_layout(card, truth, size, sparkline_height=sparkline_height)
     return (lay["x0"], lay["y0"], lay["x0"] + lay["box_w"], lay["y0"] + lay["box_h"])
 
 
-def render_card_image(card: dict, truth: dict, size: tuple[int, int] = (1080, 1920)) -> Image.Image:
-    """Render one sparse card on a transparent RGBA frame."""
+def render_card_image(card: dict, truth: dict, size: tuple[int, int] = (1080, 1920),
+                      sparkline_height: float = 0.0) -> Image.Image:
+    """Render one sparse card on a transparent RGBA frame.
+
+    With sparkline_height set the pill grows downward (beat and
+    reference cards grow upward from their anchored bottom) so the
+    sparkline sits inside the pill, clear of the text lines.
+    """
     width, height = int(size[0]), int(size[1])
-    lay = _card_layout(card, truth, size)
+    lay = _card_layout(card, truth, size, sparkline_height=sparkline_height)
     scale, font = lay["scale"], lay["font"]
     x0, y0, box_w, box_h = lay["x0"], lay["y0"], lay["box_w"], lay["box_h"]
     image = Image.new("RGBA", (width, height), (0, 0, 0, 0))
@@ -593,42 +608,148 @@ def label_and_pin_boxes(anchors_frame: dict | None,
                 avoid_boxes=avoid_boxes)]
 
 
+
+def _spark_option(sparkline: dict, *names, default=None):
+    for name in names:
+        if sparkline.get(name) is not None:
+            return sparkline[name]
+    return default
+
+
+def sparkline_axis_on(sparkline: dict) -> bool:
+    """Phase 4 in-card axis: on unless the spec turns it off."""
+    show = _spark_option(sparkline, "show_axis", "axis", "show_ticks")
+    return True if show is None else bool(show)
+
+
+def sparkline_height_px(sparkline: dict,
+                        size: tuple[int, int] = (1080, 1920)) -> int:
+    """Sparkline pixel height at frame size (height_px is at 1080 wide)."""
+    scale = int(size[0]) / 1080.0
+    default = 128 if sparkline_axis_on(sparkline) else 96
+    height_px = _spark_option(sparkline, "height_px", default=default)
+    if not _is_number(height_px) or float(height_px) <= 0:
+        raise ValueError(f"sparkline height_px must be positive, got {height_px!r}")
+    floor = 72 if sparkline_axis_on(sparkline) else 40
+    return max(floor, int(round(float(height_px) * scale)))
+
+
+def sparkline_reserved_height(sparkline: dict,
+                              size: tuple[int, int] = (1080, 1920)) -> float:
+    """Card growth that fits the sparkline plus its in-card padding."""
+    scale = int(size[0]) / 1080.0
+    return sparkline_height_px(sparkline, size) + 30 * scale
+
+
+def _array_for_key(arrays: dict, key: str):
+    values = (arrays or {}).get(key)
+    if values is None and "." in key:
+        values = (arrays or {}).get(key.rsplit(".", 1)[-1])
+    return values
+
+
 def sparkline_layer(card: dict, sparkline: dict, arrays: dict,
                     frame_idx: int, size: tuple[int, int] = (1080, 1920),
-                    total_frames: int | None = None) -> Image.Image:
+                    total_frames: int | None = None,
+                    truth: dict | None = None) -> Image.Image:
     """Full-frame layer with the sparkline inside the host card box.
 
     The trace comes from the truth array named by sparkline[truth_key].
     Per-frame arrays take the cursor at frame_idx; shorter traces
     (a ladder's rung sizes) map the frame onto the trace in order.
-    Raises when the key is missing so Gate A2 has something to check.
+    Rig v6 Phase 4: axis bounds with unit ticks and a live cursor
+    value are on by default (show_axis: false restores the bare
+    trace). Unit and format fall back to the host card's counter
+    unit/format. An escape threshold comes from a scalar
+    (threshold / escape_threshold) or a truth array
+    (threshold_truth_key / escape_truth_key, per-frame escape speed
+    resampled onto the trace when lengths differ), drawn dashed
+    and labelled ESCAPE unless threshold_label says otherwise.
+    Explicit axis bounds: vmin/vmax. The host card must be rendered
+    with sparkline_height=sparkline_reserved_height(...) so the
+    trace sits in reserved pill space, not over the text. Raises
+    when a declared key is missing so Gate A2 has something to check.
     """
     from hud_overlay.sparkline import render_sparkline
 
-    key = str(sparkline.get("truth_key") or "")
-    values = (arrays or {}).get(key)
-    if values is None and "." in key:
-        values = (arrays or {}).get(key.rsplit(".", 1)[-1])
-    if values is None:
-        raise ValueError(f"sparkline truth key {key!r} missing from truth arrays")
     import numpy as _np
 
+    key = str(sparkline.get("truth_key") or "")
+    values = _array_for_key(arrays, key)
+    if values is None:
+        raise ValueError(f"sparkline truth key {key!r} missing from truth arrays")
     vals = _np.asarray(values, dtype=float)
     if vals.ndim > 1:
-        vals = vals[:, 0]
+        col = int(_spark_option(sparkline, "column_index", "value_index",
+                                default=0))
+        if col < 0 or col >= vals.shape[1]:
+            raise ValueError(
+                f"sparkline column_index {col} out of range for {key!r}")
+        vals = vals[:, col]
+    vals = vals.reshape(-1)
     cursor = int(frame_idx)
     if total_frames and len(vals) != int(total_frames) and len(vals) > 1:
         cursor = int(round(int(frame_idx) / max(int(total_frames) - 1, 1)
                            * (len(vals) - 1)))
     cursor = min(max(cursor, 0), len(vals) - 1)
-    height_px = int(sparkline.get("height_px", 96))
-    box = card_box(card, {}, size=size)
-    width_px = max(120, int(box[2] - box[0] - 68 * (size[0] / 1080.0)))
-    spark = render_sparkline(vals, cursor, size=(width_px, height_px))
+
+    threshold = _spark_option(
+        sparkline, "threshold", "escape_threshold", "threshold_value",
+        "escape_speed", "escape_speed_kms")
+    escape_named = any(sparkline.get(name) is not None for name in
+                       ("escape_threshold", "escape_speed", "escape_speed_kms"))
+    threshold_key = _spark_option(
+        sparkline, "threshold_truth_key", "escape_truth_key",
+        "threshold_key", "escape_threshold_key")
+    if threshold is None and threshold_key:
+        escape_named = escape_named or "escape" in str(threshold_key)
+        raw = _array_for_key(arrays, str(threshold_key))
+        if raw is None:
+            raise ValueError(
+                f"sparkline threshold key {threshold_key!r} "
+                "missing from truth arrays")
+        arr = _np.asarray(raw, dtype=float)
+        if arr.ndim > 1:
+            arr = arr[:, 0]
+        arr = arr.reshape(-1)
+        if len(arr) == 1:
+            threshold = float(arr[0])
+        elif len(arr) != len(vals):
+            # Per-frame escape speed against a shorter/longer trace:
+            # resample in order so both share the cursor's clock.
+            threshold = _np.interp(
+                _np.linspace(0, len(arr) - 1, len(vals)),
+                _np.arange(len(arr)), arr)
+        else:
+            threshold = arr
+    threshold_label = _spark_option(
+        sparkline, "threshold_label", "escape_label",
+        default="ESCAPE" if escape_named else None)
+
+    unit = _spark_option(sparkline, "unit", "value_unit", "threshold_unit")
+    if not unit:
+        unit = card.get("counter_unit") or card.get("unit") or None
+    fmt = _spark_option(sparkline, "fmt", "value_fmt")
+    if not fmt and card.get("counter_fmt") not in (None, "", "{}"):
+        fmt = card["counter_fmt"]
+
+    scale = int(size[0]) / 1080.0
+    height_px = sparkline_height_px(sparkline, size)
+    box = card_box(card, truth or {}, size=size,
+                   sparkline_height=sparkline_reserved_height(sparkline, size))
+    width_px = max(120, int(box[2] - box[0] - 68 * scale))
+    spark = render_sparkline(
+        vals, cursor, size=(width_px, height_px), unit=unit, fmt=fmt,
+        threshold=threshold, threshold_label=threshold_label,
+        show_axis=sparkline_axis_on(sparkline),
+        vmin=_spark_option(sparkline, "vmin", "ymin", "min_value", "axis_min"),
+        vmax=_spark_option(sparkline, "vmax", "ymax", "max_value", "axis_max"),
+        tick_count=int(_spark_option(sparkline, "tick_count", "ticks",
+                                     default=3)))
     layer = Image.new("RGBA", (int(size[0]), int(size[1])), (0, 0, 0, 0))
-    x = int(box[0] + 34 * (size[0] / 1080.0))
-    y = int(box[3] - height_px - 18 * (size[0] / 1080.0))
-    layer.alpha_composite(spark, (x, max(int(box[1]) + 8, y)))
+    x = int(box[0] + 34 * scale)
+    y = int(box[3] - 18 * scale - height_px)
+    layer.alpha_composite(spark, (x, y))
     return layer
 
 

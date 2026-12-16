@@ -436,6 +436,9 @@ def bake_composable_film(
     anchor_map: dict[str, np.ndarray] = {"origin": np.zeros((n_frames, 3), dtype=np.float64)}
     vel_map: dict[str, np.ndarray] = {}
     phys_pos_map: dict[str, np.ndarray] = {}
+    # Frame of each phys_pos_map entry: DE ephemeris is ICRF equatorial,
+    # conic trajectory bodies are ecliptic. Sky-dome reads this.
+    phys_frame_map: dict[str, str] = {}
     phys_vel_map: dict[str, np.ndarray] = {}
     phys_mass_map: dict[str, float] = {}
     phys_physics_map: dict[str, PrimaryPhysics] = {}
@@ -486,6 +489,7 @@ def bake_composable_film(
             for b_idx, b_name in enumerate(b_names):
                 _register_body_anchor(anchor_map, vel_map, b_name, scene_xyz[:, b_idx, :])
                 phys_pos_map[b_name.lower()] = raw_pos_au[:, b_idx, :]
+                phys_frame_map[b_name.lower()] = "equatorial"
                 phys_vel_map[b_name.lower()] = raw_vel_au_yr[:, b_idx, :]
                 if b_name.strip().lower() in mass_lookup:
                     phys_mass_map[b_name.strip().lower()] = mass_lookup[b_name.strip().lower()]
@@ -661,6 +665,9 @@ def bake_composable_film(
             for idx, b_name in enumerate(k_names):
                 _register_body_anchor(anchor_map, vel_map, b_name, scene_xyz[:, idx, :])
                 phys_pos_map[b_name.lower()] = k_pos_au[:, idx, :]
+                # Kepler element frame depends on catalogue; untagged
+                # on purpose so sky_dome fails loud instead of guessing.
+                phys_frame_map.pop(b_name.lower(), None)
                 summary[f"{b_name.lower().replace(' ', '_')}_dist_au"] = float(
                     np.linalg.norm(k_pos_au[-1, idx]))
                 b_cfg = actor.bodies[idx]
@@ -861,6 +868,8 @@ def bake_composable_film(
             for idx, b_name in enumerate(b_names):
                 _register_body_anchor(anchor_map, vel_map, b_name, scene_xyz[:, idx, :])
                 phys_pos_map[b_name.lower()] = helio_au[:, idx, :]
+                # N-body seeds are ICRF equatorial (state_ssb).
+                phys_frame_map[b_name.lower()] = "equatorial"
                 phys_vel_map[b_name.lower()] = helio_vel[:, idx, :]
                 phys_mass_map[b_name.lower()] = float(masses_arr[idx])
                 if idx in physics_map:
@@ -1182,6 +1191,8 @@ def bake_composable_film(
                     _register_body_anchor(anchor_map, vel_map, b_query, 0.5 * (bin_scene[:, 0, :] + bin_scene[:, 1, :]))
                     phys_pos_map[b_names_pair[0].lower()] = pos_a_au
                     phys_pos_map[b_names_pair[1].lower()] = pos_b_au
+                    phys_frame_map.pop(b_names_pair[0].lower(), None)
+                    phys_frame_map.pop(b_names_pair[1].lower(), None)
                     actors_meta.append(
                         {
                             "id": f"{aid}_binary_{b_slug}",
@@ -1335,12 +1346,21 @@ def bake_composable_film(
             t_pos_au = np.zeros((n_frames, len(actor.bodies), 3), dtype=np.float64)
             t_radii: dict[str, float] = {}
             t_colors: dict[str, str] = {}
+            t_frames: dict[str, str] = {}
             mu_sun = 4.0 * np.pi ** 2  # AU^3 / yr^2
             for idx, b_cfg in enumerate(actor.bodies):
                 b_name = str(b_cfg.get("name", f"Body_{idx}"))
                 t_names.append(b_name)
                 if b_cfg.get("pinned_path"):
                     table = load_pinned_trajectory(resolved_data / str(b_cfg["pinned_path"]))
+                    meta_frame = str(table.get("meta", {}).get("frame", "") or "")
+                    spec_frame = str(b_cfg.get("pinned_frame", "") or "")
+                    if meta_frame and spec_frame and meta_frame != spec_frame:
+                        raise ValueError(
+                            f"pinned table frame {meta_frame!r} conflicts "
+                            f"with spec pinned_frame {spec_frame!r} for "
+                            f"{b_name}")
+                    t_frames[b_name] = spec_frame or meta_frame or "equatorial"
                     jd_arr = tc["jd"] if "jd" in tc else (
                         float(b_cfg.get("epoch_jd", 2451545.0)) + (t_yr - t_yr[0]) * DAYS_PER_JULIAN_YR)
                     from sim_core.constants import AU_TO_KM as _AU_KM
@@ -1364,7 +1384,55 @@ def bake_composable_film(
                         t_pos_au[f_idx, idx, :] = np.asarray(pos)
                 t_radii[b_name] = float(b_cfg.get("radius_units", 0.22))
                 t_colors[b_name] = str(b_cfg.get("color_hex", "#FFD27D"))
+            # Parent bodies (Rig v5 review fix): a body with `parent`
+            # names an earlier body in this actor; its conic is the
+            # offset from the parent (Cassini around Saturn, not a
+            # second heliocentric conic 11 AU from Saturn). Truth
+            # positions are parent plus offset. `display_orbit_units`
+            # redraws the scene offset at a declared display radius,
+            # because the log scale map crushes a real Saturn orbit
+            # to invisibility; direction stays the baked direction.
+            parent_offsets: dict[int, tuple[int, Any]] = {}
+            for idx, b_cfg in enumerate(actor.bodies):
+                parent_name = b_cfg.get("parent")
+                if not parent_name:
+                    continue
+                if str(parent_name) not in t_names:
+                    raise ValueError(
+                        f"trajectory body {t_names[idx]!r} parent "
+                        f"{parent_name!r} must be an earlier body in "
+                        f"the same actor; have {t_names}")
+                p_idx = t_names.index(str(parent_name))
+                if b_cfg.get("pinned_path"):
+                    raise ValueError(
+                        f"trajectory body {t_names[idx]!r} has parent and "
+                        "pinned_path; pinned positions are absolute, not "
+                        "parent offsets")
+                parent_cfg = actor.bodies[p_idx]
+                if parent_cfg.get("pinned_path") and t_frames.get(
+                        str(parent_name), "equatorial") != "ecliptic":
+                    raise ValueError(
+                        f"conic child {t_names[idx]!r} is ecliptic but "
+                        f"parent {parent_name!r} pinned frame is "
+                        f"{t_frames.get(str(parent_name))!r}; frames "
+                        "must match")
+                offset = t_pos_au[:, idx, :].copy()
+                parent_offsets[idx] = (p_idx, offset)
+                t_pos_au[:, idx, :] = t_pos_au[:, p_idx, :] + offset
+                dists = np.linalg.norm(offset, axis=-1)
+                key = t_names[idx].lower().replace(" ", "_")
+                summary[f"{key}_parent_dist_au"] = float(dists[-1])
+                summary[f"{key}_parent_dist_max_au"] = float(dists.max())
+                summary[f"{key}_parent"] = str(parent_name)
             scene_xyz = _map_positions(scheme, t_pos_au, scale_params)
+            for idx, (p_idx, offset) in parent_offsets.items():
+                disp = actor.bodies[idx].get("display_orbit_units")
+                if disp:
+                    norms = np.maximum(
+                        np.linalg.norm(offset, axis=-1, keepdims=True), 1e-12)
+                    scene_xyz[:, idx, :] = (
+                        scene_xyz[:, p_idx, :]
+                        + offset / norms * float(disp))
             npz_payload[f"{prefix}_names"] = np.asarray(t_names)
             npz_payload[f"{prefix}_pos_au"] = t_pos_au
             npz_payload[f"{prefix}_scene_xyz"] = scene_xyz
@@ -1372,6 +1440,9 @@ def bake_composable_film(
             for idx, b_name in enumerate(t_names):
                 _register_body_anchor(anchor_map, vel_map, b_name, scene_xyz[:, idx, :])
                 phys_pos_map[b_name.lower()] = t_pos_au[:, idx, :]
+                phys_frame_map[b_name.lower()] = (
+                    t_frames.get(b_name, "equatorial")
+                    if actor.bodies[idx].get("pinned_path") else "ecliptic")
                 summary[f"{b_name.lower().replace(' ', '_')}_dist_au"] = float(
                     np.linalg.norm(t_pos_au[-1, idx]))
                 # Probes proof: conic perihelion/speed truth keys so cards
@@ -1383,8 +1454,14 @@ def bake_composable_film(
                     ecc = float(b_cfg.get("eccentricity", 0.0))
                     peri_au = a_au * (1.0 - ecc)
                     key = b_name.lower().replace(' ', '_')
-                    summary[f"{key}_perihelion_au"] = float(peri_au)
-                    summary[f"{key}_aphelion_au"] = float(a_au * (1.0 + ecc))
+                    if b_cfg.get("parent"):
+                        summary[f"{key}_periapsis_parent_au"] = float(peri_au)
+                        summary[f"{key}_apoapsis_parent_au"] = float(
+                            a_au * (1.0 + ecc))
+                    else:
+                        summary[f"{key}_perihelion_au"] = float(peri_au)
+                        summary[f"{key}_aphelion_au"] = float(
+                            a_au * (1.0 + ecc))
                     if "parker" in key:
                         summary["parker_perihelion_above_surface_km"] = float(
                             peri_au * _AU_KM2 - 695700.0)
@@ -1532,11 +1609,15 @@ def bake_composable_film(
                 shadow_diam = 2.0 * (3.0 * float(np.sqrt(3.0)) / 2.0) * rs_km_per_msun
                 summary["black_holes_first_shadow_diameter_km"] = float(shadow_diam * sizes[0])
                 summary["black_holes_last_shadow_diameter_km"] = float(shadow_diam * sizes[-1])
+            from sim_core.scale_maps import scale_journey_radii as _radii_fn
+
             actors_meta.append({
                 "id": aid, "kind": "scale_journey", "ladder": actor.ladder,
                 "names": names, "names_key": f"{prefix}_names",
                 "pos_key": f"{prefix}_scene_xyz",
                 "sizes": [float(v) for v in sizes],
+                # Single source: radii computed here, runner reads data.
+                "radii": [float(v) for v in _radii_fn(sizes)],
                 "sizes_key": f"{prefix}_sizes",
                 "morphology": [str(r.get("morphology", "")) for r in rungs],
                 "teff_k": [float(r.get("teff_k", 0.0) or 0.0) for r in rungs],
@@ -1545,7 +1626,170 @@ def bake_composable_film(
                 "home_reference": actor.home_reference,
                 "trails": False,
             })
+        elif actor.kind == "interior":
+            from sim_core.interior import get_model
 
+            model = get_model(actor.body)
+            fracs = model.fractions()
+            summary[f"interior_{aid}_layer_count"] = len(model.layers)
+            summary[f"interior_{aid}_body_radius_km"] = float(model.radius_km)
+            for layer, frac in zip(model.layers, fracs):
+                key = layer.kind.replace(" ", "_")
+                summary[f"interior_{aid}_{key}_r_km"] = float(layer.r_outer_km)
+                summary[f"interior_{aid}_{key}_frac"] = float(frac)
+            summary.setdefault("disclosures", []).append(
+                {"actor": aid, "structure": "interior",
+                 "text": model.disclosure()})
+            actors_meta.append({
+                "id": aid, "kind": "interior", "body": actor.body,
+                "wedge_deg": float(actor.wedge_deg),
+                "radius_units": float(actor.radius_units),
+                "layers": [{"name": l.name, "kind": l.kind,
+                            "r_outer_km": float(l.r_outer_km)}
+                           for l in model.layers],
+                "body_radius_km": float(model.radius_km),
+            })
+        elif actor.kind == "eclipse":
+            from sim_core.eclipse import disclosure as _ec_dis
+            from sim_core.eclipse import earth_eclipse, ground_track_width_km
+
+            cone = earth_eclipse(float(actor.moon_distance_km),
+                                 float(actor.sun_distance_km))
+            summary[f"eclipse_{aid}_umbra_radius_km"] = float(cone.umbra_radius_km)
+            summary[f"eclipse_{aid}_penumbra_radius_km"] = float(cone.penumbra_radius_km)
+            summary[f"eclipse_{aid}_path_width_km"] = float(
+                ground_track_width_km(cone))
+            summary[f"eclipse_{aid}_total"] = bool(cone.total)
+            summary.setdefault("disclosures", []).append(
+                {"actor": aid, "structure": "eclipse", "text": _ec_dis()})
+            # Scene anchors so the runner draws the cone from the
+            # Moon toward Earth, not at the origin (Rig v5 review).
+            moon_scene = anchor_map.get("moon")
+            earth_scene = anchor_map.get("earth")
+            # Log scale crushes Moon-Earth scene separation to about
+            # 0.004 units. Display Moon sits at a declared distance
+            # along the true baked Moon direction from Earth.
+            moon_display = None
+            if moon_scene is not None and earth_scene is not None:
+                _dir = moon_scene[0] - earth_scene[0]
+                _n = float(np.linalg.norm(_dir))
+                if _n > 1e-12:
+                    moon_display = earth_scene[0] + _dir / _n * 2.2
+            actors_meta.append({
+                "id": aid, "kind": "eclipse",
+                "moon_distance_km": float(actor.moon_distance_km),
+                "umbra_radius_km": float(cone.umbra_radius_km),
+                "penumbra_radius_km": float(cone.penumbra_radius_km),
+                "moon_scene_xyz": ([float(v) for v in moon_scene[0]]
+                                   if moon_scene is not None else None),
+                "earth_scene_xyz": ([float(v) for v in earth_scene[0]]
+                                    if earth_scene is not None else None),
+                "moon_display_xyz": ([float(v) for v in moon_display]
+                                     if moon_display is not None else None),
+                "display_moon_distance_units": 2.2,
+                "display_umbra_units": 0.16,
+                "display_penumbra_units": 0.42,
+            })
+        elif actor.kind == "magnetosphere":
+            from sim_core.magnetosphere import (
+                auroral_oval_latitude_deg, dynamic_pressure_npa, shue98)
+
+            p_dyn = dynamic_pressure_npa(float(actor.density_cm3),
+                                         float(actor.speed_km_s))
+            r0, alpha = shue98(p_dyn, float(actor.bz_nt))
+            summary[f"magnetosphere_{aid}_p_dyn_npa"] = float(p_dyn)
+            summary[f"magnetosphere_{aid}_r0_re"] = float(r0)
+            summary[f"magnetosphere_{aid}_alpha"] = float(alpha)
+            summary[f"magnetosphere_{aid}_oval_lat_deg"] = float(
+                auroral_oval_latitude_deg(p_dyn, float(actor.bz_nt)))
+            summary.setdefault("disclosures", []).append(
+                {"actor": aid, "structure": "magnetosphere",
+                 "text": "Magnetopause from Shue et al. 1998 for the "
+                         "stated solar-wind pressure and IMF Bz. "
+                         "Auroral oval latitude is a declared empirical "
+                         "approximation."})
+            actors_meta.append({
+                "id": aid, "kind": "magnetosphere",
+                "p_dyn_npa": float(p_dyn), "r0_re": float(r0),
+                "alpha": float(alpha), "bz_nt": float(actor.bz_nt),
+            })
+
+
+    # Sky-dome readout (Rig v5): observer alt-az truth from baked
+    # heliocentric positions. Cards and claims read these arrays.
+    if getattr(spec, "sky_dome", None) is not None:
+        from datetime import datetime, timezone
+
+        from sim_core.sky_dome import heliocentric_to_alt_az
+
+        sd = spec.sky_dome
+        target_pos = phys_pos_map.get(sd.target.lower())
+        earth_pos = phys_pos_map.get("earth")
+        if target_pos is None or earth_pos is None:
+            raise ValueError(
+                f"sky_dome target {sd.target!r} needs baked positions for "
+                f"{sd.target!r} and 'Earth'; have {sorted(phys_pos_map)}")
+        def _sky_frame(name: str) -> str:
+            frame = phys_frame_map.get(name.lower())
+            if frame is None:
+                raise ValueError(
+                    f"sky_dome body {name!r} has no tagged position "
+                    "frame (kepler/binary sources are untagged); "
+                    "refusing to guess ecliptic and rotate wrongly")
+            return frame
+
+        jd_arr = tc["jd"] if "jd" in tc else None
+        alt = np.zeros(n_frames)
+        az = np.zeros(n_frames)
+        ra = np.zeros(n_frames)
+        dec = np.zeros(n_frames)
+        for i in range(n_frames):
+            if jd_arr is not None:
+                when = datetime.fromtimestamp(
+                    (float(jd_arr[i]) - 2440587.5) * 86400.0, tz=timezone.utc)
+            else:
+                when = datetime.fromtimestamp(
+                    float(t_sec[i]), tz=timezone.utc)
+            got = heliocentric_to_alt_az(
+                np.asarray(target_pos[i], dtype=float),
+                np.asarray(earth_pos[i], dtype=float),
+                float(sd.lat_deg), float(sd.lon_deg), when,
+                target_frame=_sky_frame(sd.target),
+                earth_frame=_sky_frame("Earth"))
+            alt[i], az[i] = got["alt_deg"], got["az_deg"]
+            ra[i], dec[i] = got["ra_deg"], got["dec_deg"]
+        npz_payload["sky_alt_deg"] = alt
+        npz_payload["sky_az_deg"] = az
+        npz_payload["sky_ra_deg"] = ra
+        npz_payload["sky_dec_deg"] = dec
+        summary["sky_alt_first_deg"] = float(alt[0])
+        summary["sky_alt_last_deg"] = float(alt[-1])
+        summary["sky_target"] = sd.target
+
+    # Mission segment timing (Rig v5): validated segments drive the
+    # per-frame segment truth array the runner and cards read.
+    if getattr(spec, "mission_segments", None):
+        from sim_core.mission_segments import MissionSegment, validate_segments
+
+        segs = validate_segments(
+            [MissionSegment(label=s.label, color_hex=s.color_hex,
+                            t_end_sec=s.t_end_sec)
+             for s in spec.mission_segments],
+            duration_sec=float(spec.duration_sec))
+        idx = np.zeros(n_frames, dtype=np.int64)
+        for i, t in enumerate(t_sec):
+            for j, seg in enumerate(segs):
+                if seg.t_end_sec is not None and float(t) <= seg.t_end_sec:
+                    idx[i] = j
+                    break
+            else:
+                idx[i] = len(segs) - 1
+        npz_payload["mission_segment_index"] = idx
+        npz_payload["mission_segment_labels"] = np.asarray(
+            [s.label for s in segs])
+        summary["mission_segment_count"] = len(segs)
+        summary["mission_first_segment"] = segs[0].label
+        summary["mission_last_segment"] = segs[-1].label
 
     # Apply co-rotating frame transform when requested on v2 spec (A4 hooks in here)
     if spec.frame.kind == "corotating":

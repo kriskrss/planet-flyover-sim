@@ -11,6 +11,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from blender_kit.compat_53 import camera_angular_velocity_deg_s
+from tests.blender_env import require_blender_ok
 from hud_overlay.composite import encode_ig_mp4, encode_master_mp4
 from hud_overlay.draw_hud import composite_hud_over_3d, read_png_float
 from verify.verify_film import check_moov_before_mdat, probe_media
@@ -80,7 +81,7 @@ for dual, out_p in ((False, {str(single_png)!r}), (True, {str(dual_png)!r})):
         text=True,
         check=False,
     )
-    assert proc.returncode == 0, f"Blender C6 check failed:\n{proc.stdout}\n{proc.stderr}"
+    require_blender_ok(proc, "Blender C6 check")
 
     assert _png_bit_depth(single_png) == 16
     assert _png_bit_depth(dual_png) == 16

@@ -73,6 +73,10 @@ camera:
     azim_deg: 40.0
 hud:
   format: five_cards_v1
+  sparkline:
+    truth_key: actor_ladder_sizes
+    card_index: 3
+    height_px: 96
   max_visible_labels: 4
   min_card_gap_sec: 1.8
   home_pin:
@@ -127,6 +131,12 @@ hud:
 score:
   style: pedal_drone_swell
   loop_turnaround: true
+  swell:
+    texture: cathedral_swell_pad
+    cutoff_start_hz: 420.0
+    cutoff_peak_hz: 3800.0
+    reverb_decay_sec: 3.0
+    peak_u: 0.82
 look:
   surface_style: observatory_physical
   bg_hex: '#05070B'

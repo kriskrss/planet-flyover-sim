@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from tests.blender_env import require_blender_ok
 from blender_kit.truth_keys import (
     DENSE_ORBITING_BODY_KEYS,
     ORBITING_BODY_KEYS,
@@ -195,5 +196,5 @@ print("KEPLER_DRY_RUN_OK")
         text=True,
         check=False,
     )
-    assert proc.returncode == 0, f"Blender 5.3 kepler_orbit dry-run failed:\n{proc.stdout}\n{proc.stderr}"
+    require_blender_ok(proc, "Blender 5.3 kepler_orbit dry-run")
     assert "KEPLER_DRY_RUN_OK" in proc.stdout

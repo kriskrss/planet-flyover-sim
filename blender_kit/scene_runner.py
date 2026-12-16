@@ -425,17 +425,18 @@ def render_scene_package(
                     is_home = actor.get("is_home", [])
                     ladder = str(actor.get("ladder", "galaxies"))
                     n_rungs = max(len(names), 1)
-                    log_sizes = [math.log10(v) if v > 0 else 0.0 for v in sizes]
-                    lo = min(log_sizes) if log_sizes else 0.0
-                    hi = max(log_sizes) if log_sizes else 1.0
+                    # Single source for rung radii (Rig v5): the bake
+                    # computes them with scale_maps.scale_journey_radii
+                    # and ships them in the actor record. The runner
+                    # stays zero-dependency and only reads data. Old
+                    # packages without radii fall back to even spacing.
+                    baked_radii = actor.get("radii", [])
                     for r_i, r_name in enumerate(names):
-                        # Log-normalized scene radius from true size, not
-                        # rung index: equal log steps, honest ordering.
-                        if log_sizes and hi > lo:
-                            frac = (log_sizes[r_i] - lo) / (hi - lo)
+                        if r_i < len(baked_radii):
+                            radius = float(baked_radii[r_i])
                         else:
                             frac = r_i / max(n_rungs - 1, 1)
-                        radius = 1.5 + 9.5 * frac
+                            radius = 1.5 + 9.5 * frac
                         if ladder == "black_holes":
                             # Dormant Gaia holes have no bright disc.
                             dormant = str(r_name).startswith("Gaia BH")
@@ -490,6 +491,59 @@ def render_scene_package(
                             obj.hide_render = start_f > 0
             except Exception as exc:
                 raise RuntimeError(f"v3 actor {aid} ({kind}) build failed: {exc}") from exc
+
+        elif kind in ("interior", "eclipse", "magnetosphere"):
+            try:
+                from blender_kit import v4_builders as _v4
+
+                if kind == "interior":
+                    from types import SimpleNamespace as _SN
+
+                    layers = tuple(
+                        _SN(name=l.get("name", ""), r_outer_km=float(l["r_outer_km"]),
+                            kind=l.get("kind", ""), note="")
+                        for l in actor.get("layers", []))
+                    model = _SN(body=str(actor.get("body", "europa")),
+                                radius_km=float(actor.get("body_radius_km", 1560.8)),
+                                layers=layers)
+                    _v4.build_interior_cutaway(
+                        model, radius_units=float(actor.get("radius_units", 6.0)),
+                        wedge_deg=float(actor.get("wedge_deg", 105.0)),
+                        name=f"{aid}_Interior")
+                elif kind == "eclipse":
+                    moon_xyz = actor.get("moon_display_xyz") or actor.get("moon_scene_xyz")
+                    earth_xyz = actor.get("earth_scene_xyz")
+                    if not moon_xyz or not earth_xyz:
+                        raise RuntimeError(
+                            f"eclipse actor {aid} needs baked Moon/Earth "
+                            "scene anchors; re-bake with an ephemeris "
+                            "actor listing Earth and Moon before it")
+                    _v4.build_eclipse_cone_between(
+                        moon_xyz, earth_xyz,
+                        umbra_units=float(actor.get("display_umbra_units", 0.16)),
+                        penumbra_units=float(
+                            actor.get("display_penumbra_units", 0.42)),
+                        name=f"{aid}_Eclipse")
+                else:
+                    _v4.build_magnetosphere_shell(
+                        float(actor.get("r0_re", 10.0)),
+                        float(actor.get("alpha", 0.5)),
+                        name=f"{aid}_Magnetosphere")
+                # Anchor radius is the drawn subject size, not a
+                # blanket 6.0: a 6-unit eclipse anchor put its label
+                # outside the safe zone in Gate B2 (Rig v5 previews).
+                _anchor_name, _anchor_radius = {
+                    "interior": (str(actor.get("body") or aid),
+                                 float(actor.get("radius_units", 6.0))),
+                    "eclipse": ("Moon shadow", 0.5),
+                    "magnetosphere": ("Earth shield",
+                                      float(actor.get("r0_re", 10.0)) * 0.8),
+                }.get(kind, (aid, 6.0))
+                static_anchors.append({
+                    "name": _anchor_name, "radius": _anchor_radius,
+                    "start_f": 0, "end_f": n_frames - 1})
+            except Exception as exc:
+                raise RuntimeError(f"v5 actor {aid} ({kind}) build failed: {exc}") from exc
 
         elif kind == "particle_swarm":
             p_file = actor.get("particles_file")
@@ -760,6 +814,20 @@ def render_scene_package(
             scene.render.filepath = str(out_png)
             bpy.ops.render.render(write_still=True)
 
+    if preview:
+        # Stamp the preview with the bake it rendered from (Rig v5):
+        # the composite refuses frames whose stamp no longer matches.
+        import hashlib as _hl
+
+        _h = _hl.sha256()
+        with open(truth_path, "rb") as _fh:
+            for _chunk in iter(lambda: _fh.read(1 << 20), b""):
+                _h.update(_chunk)
+        (png_dir / "bake_hash.json").write_text(json.dumps({
+            "truth_frames_sha256": _h.hexdigest(),
+            "num_frames": n_frames,
+            "preview_frames": len(render_set),
+        }, indent=2) + "\n", encoding="utf-8")
     anchors_target = Path(anchors_out) if anchors_out is not None else (out_dir / "screen_anchors.json")
     return write_screen_anchors(anchors_target, width, height, fps, anchors_frames)
 

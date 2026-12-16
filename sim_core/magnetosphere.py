@@ -53,6 +53,24 @@ def magnetopause_shell(r0: float, alpha: float, n_theta: int = 25,
                         r * math.sin(theta) * math.sin(phi)))
     return np.array(pts)
 
+def magnetopause_shell_faces(n_theta: int = 25,
+                             n_phi: int = 49) -> list[tuple[int, int, int, int]]:
+    """Quad faces for magnetopause_shell points (theta-major grid).
+
+    The shell points alone render as nothing; the Rig v5 review found
+    the Blender builder shipped vertices with no faces. Phi wraps by
+    the duplicated seam column, so faces stop at n_phi - 1.
+    """
+    faces = []
+    for i in range(n_theta - 1):
+        for j in range(n_phi - 1):
+            a = i * n_phi + j
+            b = a + 1
+            c = a + n_phi
+            d = c + 1
+            faces.append((a, b, d, c))
+    return faces
+
 
 def dipole_field_line(l_shell: float, n: int = 101) -> np.ndarray:
     """Dipole field line r = L cos^2(lat), points in Earth radii.

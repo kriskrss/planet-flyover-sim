@@ -419,6 +419,111 @@ def render_card_image(card: dict, truth: dict, size: tuple[int, int] = (1080, 19
     return image
 
 
+def label_and_pin_boxes(anchors_frame: dict | None,
+                        size: tuple[int, int] = (1080, 1920),
+                        max_labels: int = 5,
+                        home_pin: dict | None = None) -> list[tuple]:
+    """(x0, y0, x1, y1, kind, label) boxes the label layer will draw.
+
+    Mirrors render_labels_image placement exactly, so Gate B2 measures
+    the boxes that actually land on screen: tracked label pills plus
+    the home-pin pill. kind is "label" or "pin".
+    """
+    width, height = int(size[0]), int(size[1])
+    scale = width / 1080.0
+    anchors = dict((anchors_frame or {}).get("anchors") or {})
+    scratch = ImageDraw.Draw(Image.new("RGBA", (8, 8)))
+    font = _load_font(max(10, int(round(30 * scale))), bold=True)
+    placed: list[tuple] = []
+    boxes: list[tuple] = []
+
+    pin_on = bool(home_pin and home_pin.get("enabled"))
+    home = find_home_anchor(anchors, home_pin) if pin_on else None
+    home_name = home[0] if home else None
+
+    candidates = [
+        (name, entry) for name, entry in anchors.items()
+        if name != home_name and _visible_anchor(entry, width, height)
+    ]
+    candidates.sort(key=lambda kv: (-float(kv[1].get("r_px", 0.0)), kv[0].lower()))
+    limit = max(0, min(int(max_labels), MAX_FIVE_CARD_LABELS))
+    drawn = 0
+    for name, entry in candidates:
+        if drawn >= limit:
+            break
+        u, v = _anchor_xy(entry)
+        r = min(max(float(entry.get("r_px", 10.0)), 6.0), 90.0) * scale
+        label = str(name).strip()
+        if not label:
+            continue
+        tw = scratch.textlength(label, font=font)
+        pw, ph = tw + 36 * scale, 52 * scale
+        x = u + r + 14 * scale
+        if x + pw > 1016 * scale:
+            x = u - r - 14 * scale - pw
+        y = v - ph - 10 * scale
+        x, y = _safe_clamp(x, y, pw, ph, width, height)
+        box = (x, y, x + pw, y + ph)
+        if any(_overlaps(box, other) for other in placed):
+            continue
+        placed.append(box)
+        boxes.append((*box, "label", label))
+        drawn += 1
+
+    if pin_on and home and _visible_anchor(home[1], width, height):
+        label = str(home_pin.get("label") or "YOU ARE HERE").upper()
+        u, v = _anchor_xy(home[1])
+        ring = 26 * scale
+        tw = scratch.textlength(label, font=font)
+        pw, ph = tw + 36 * scale, 52 * scale
+        x = u + ring + 14 * scale
+        if x + pw > 1016 * scale:
+            x = u - ring - 14 * scale - pw
+        y = v - ph / 2
+        x, y = _safe_clamp(x, y, pw, ph, width, height)
+        boxes.append((x, y, x + pw, y + ph, "pin", label))
+    return boxes
+
+
+def sparkline_layer(card: dict, sparkline: dict, arrays: dict,
+                    frame_idx: int, size: tuple[int, int] = (1080, 1920),
+                    total_frames: int | None = None) -> Image.Image:
+    """Full-frame layer with the sparkline inside the host card box.
+
+    The trace comes from the truth array named by sparkline[truth_key].
+    Per-frame arrays take the cursor at frame_idx; shorter traces
+    (a ladder's rung sizes) map the frame onto the trace in order.
+    Raises when the key is missing so Gate A2 has something to check.
+    """
+    from hud_overlay.sparkline import render_sparkline
+
+    key = str(sparkline.get("truth_key") or "")
+    values = (arrays or {}).get(key)
+    if values is None and "." in key:
+        values = (arrays or {}).get(key.rsplit(".", 1)[-1])
+    if values is None:
+        raise ValueError(f"sparkline truth key {key!r} missing from truth arrays")
+    import numpy as _np
+
+    vals = _np.asarray(values, dtype=float)
+    if vals.ndim > 1:
+        vals = vals[:, 0]
+    cursor = int(frame_idx)
+    if total_frames and len(vals) != int(total_frames) and len(vals) > 1:
+        cursor = int(round(int(frame_idx) / max(int(total_frames) - 1, 1)
+                           * (len(vals) - 1)))
+    cursor = min(max(cursor, 0), len(vals) - 1)
+    height_px = int(sparkline.get("height_px", 96))
+    box = card_box(card, {}, size=size)
+    width_px = max(120, int(box[2] - box[0] - 68 * (size[0] / 1080.0)))
+    spark = render_sparkline(vals, cursor, size=(width_px, height_px))
+    layer = Image.new("RGBA", (int(size[0]), int(size[1])), (0, 0, 0, 0))
+    x = int(box[0] + 34 * (size[0] / 1080.0))
+    y = int(box[3] - height_px - 18 * (size[0] / 1080.0))
+    layer.alpha_composite(spark, (x, max(int(box[1]) + 8, y)))
+    return layer
+
+
 # --- Tracked labels, home pin, live counters (production craft) ---
 
 MAX_FIVE_CARD_LABELS = 5
@@ -532,7 +637,11 @@ def _safe_clamp(x: float, y: float, w: float, h: float, width: int, height: int)
     """Clamp a pill box into the Shorts/Reels safe zone."""
     sx, sy = width / 1080.0, height / 1920.0
     left, top, bottom = 64 * sx, 180 * sy, 1540 * sy
-    right = (890 if y > 920 * sy else 1016) * sx
+    # Gate B2 applies the 890 right edge to any box overlapping the
+    # lower zone, so clamp on box bottom, not box top: a pill at
+    # y=898..950 was clamped to 1016 and failed the gate (Rig v5
+    # proof previews, ladder and eclipse labels).
+    right = (890 if y + h > 920 * sy else 1016) * sx
     x = min(max(x, left), max(left, right - w))
     y = min(max(y, top), max(top, bottom - h))
     return x, y

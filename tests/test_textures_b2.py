@@ -10,6 +10,7 @@ import numpy as np
 from PIL import Image
 
 from blender_kit.materials import PLANET_AUX_TEXTURES, PLANET_TEXTURES
+from tests.blender_env import require_blender_ok
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = REPO_ROOT / "data"
@@ -157,7 +158,7 @@ bpy.ops.render.render(write_still=True)
         text=True,
         check=False,
     )
-    assert proc.returncode == 0, f"Blender B2 check failed:\n{proc.stdout}\n{proc.stderr}"
+    require_blender_ok(proc, "Blender B2 check")
     assert out_png.exists()
 
     img = np.asarray(Image.open(out_png).convert("RGB"), dtype=np.float32)

@@ -12,6 +12,7 @@ import numpy as np
 import yaml
 
 from sim_core.bake import bake_film
+from tests.blender_env import require_blender_ok
 from sim_core.spec_schema import FilmSpec, load_spec
 from verify.verify_spec import verify_spec
 from verify.verify_truth import verify_truth
@@ -163,7 +164,7 @@ def test_v2_composable_bake_gates_and_blender_scene_runner(tmp_path: Path) -> No
         text=True,
         check=False,
     )
-    assert proc.returncode == 0, f"scene_runner failed:\n{proc.stderr}\n{proc.stdout}"
+    require_blender_ok(proc, "scene_runner")
     pngs = sorted((out_dir / "preview_3d").glob("frame_*.png"))
     assert len(pngs) >= 2
     assert (out_dir / "screen_anchors.json").exists()
@@ -185,7 +186,7 @@ def test_v2_composable_bake_gates_and_blender_scene_runner(tmp_path: Path) -> No
         text=True,
         check=False,
     )
-    assert proc_sh.returncode == 0, f"scene_runner shard failed:\n{proc_sh.stderr}"
+    require_blender_ok(proc_sh, "scene_runner shard")
     sh_data = json.loads(shard_anchors.read_text(encoding="utf-8"))
     assert len(sh_data["frames"]) == 2
 

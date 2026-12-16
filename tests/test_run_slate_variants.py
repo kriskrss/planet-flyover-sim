@@ -123,12 +123,14 @@ def _runner_failing_on(target: str, slug: str):
     return runner
 
 
-def test_failure_stops_slate_by_default() -> None:
+def test_failure_isolated_per_film_by_default(tmp_path: Path) -> None:
+    # Rig v5 Phase 4: one failing film never stops the slate.
     plan = plan_slate(SLATE[:2], jobs=3)
     report = run_slate(
         plan,
         runner=_runner_failing_on("bake", "voyager-light-day-v3"),
         telemetry=lambda row: "stub",
+        repo_root=_fake_masters(tmp_path, SLATE[:2]),
     )
     assert report["ok"] is False
     first, second = report["films"]
@@ -137,9 +139,9 @@ def test_failure_stops_slate_by_default() -> None:
     statuses = [s["status"] for s in first["steps"]]
     assert statuses[:2] == ["passed", "failed"]
     assert set(statuses[2:]) == {"skipped"}
-    # The rest of the slate never starts.
-    assert second["status"] == "skipped"
-    assert second["steps"] == []
+    # The next film still runs to completion.
+    assert second["status"] == "passed"
+    assert second["steps"] != []
 
 
 def _fake_masters(root: Path, slate) -> Path:

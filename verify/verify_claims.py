@@ -102,6 +102,16 @@ def check_packaging(packaging: dict, truth_summary: dict) -> tuple[list[str], li
                 errors.append(
                     f"{label}: truth is a range {low:g} to {high:g}, claim text needs range wording (about or to)"
                 )
+            # Hard fail (Rig v5, JARVIS D7): the exact midpoint of a
+            # range asserted as the value, without naming it as the
+            # midpoint, claims a precision the range does not support.
+            midpoint = (low + high) / 2.0
+            if abs(expected - midpoint) <= max(1e-9, abs(midpoint) * 1e-9) \
+                    and "midpoint" not in text.lower():
+                errors.append(
+                    f"{label}: expected {expected:g} is the exact midpoint "
+                    f"of range {low:g} to {high:g}; state the range or "
+                    "label the value as the midpoint")
             if expected < low - tol or expected > high + tol:
                 errors.append(
                     f"{label}: expected {expected:g} is outside the truth range {low:g} to {high:g} (tol {tol:g})"

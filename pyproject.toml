@@ -16,6 +16,8 @@ dependencies = [
   "pyyaml",
   "pydantic",
   "pytest",
+  "uharfbuzz>=0.57.0",
+  "fonttools>=4.69.1",
 ]
 
 [tool.uv]

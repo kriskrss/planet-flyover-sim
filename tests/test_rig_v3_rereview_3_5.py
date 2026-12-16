@@ -59,7 +59,11 @@ def test_scale_journey_radii_match_runner_formula():
     assert radii[-1] / radii[0] == pytest.approx(11.0 / 1.5)
     runner = (REPO / "blender_kit" / "scene_runner.py").read_text(
         encoding="utf-8")
-    assert "radius = 1.5 + 9.5 * frac" in runner
+    # Rig v5 single source: the bake ships scale_journey_radii output
+    # in the actor record; the runner reads it, no inline size formula.
+    assert 'actor.get("radii"' in runner
+    bake = (REPO / "sim_core" / "composable_bake.py").read_text(encoding="utf-8")
+    assert "scale_journey_radii" in bake
 
 
 def test_scale_journey_radii_reject_bad_sizes():

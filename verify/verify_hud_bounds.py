@@ -117,6 +117,7 @@ def verify_hud_bounds(
         )
 
     overlap_count = 0
+    label_pin_boxes_total = 0
     safe_zone_violations = 0
     behind_cam_labels = 0
     max_observed_slew = 0.0
@@ -156,9 +157,24 @@ def verify_hud_bounds(
                 getattr(spec.hud, "mode", "full") == "none"
                 or getattr(spec.hud, "format", "legacy") == "five_cards_v1"
             ):
-                # Five-card films draw no legacy hook/clock/labels; only
-                # the composited card box is on screen.
-                all_boxes = active_card_boxes
+                # Five-card films draw no legacy hook/clock. Gate B2
+                # measures the card box plus the tracked label boxes
+                # and the home-pin box (Rig v5 Phase 2).
+                all_boxes = list(active_card_boxes)
+                if getattr(spec.hud, "format", "legacy") == "five_cards_v1":
+                    from hud_overlay.five_cards import label_and_pin_boxes
+                    from hud_overlay.safe_zones import BBox
+
+                    extra = label_and_pin_boxes(
+                        {"anchors": anchor_map}, size=(width, height),
+                        max_labels=min(5, int(getattr(
+                            spec.hud, "max_visible_labels", 5))),
+                        home_pin=dict(getattr(spec.hud, "home_pin", {}) or {}))
+                    for (x0, y0, x1, y1, kind, label) in extra:
+                        all_boxes.append(BBox(
+                            float(x0), float(y0), float(x1), float(y1),
+                            kind=kind, label_id=f"{kind}:{label}"))
+                    label_pin_boxes_total += len(extra)
             else:
                 all_boxes = [layout.hook_box, layout.clock_box] + [lbl.box for lbl in layout.labels] + active_card_boxes
             for box in all_boxes:
@@ -228,6 +244,7 @@ def verify_hud_bounds(
         min_observed_gap = 0.0
 
     metrics = {
+        "label_pin_boxes": label_pin_boxes_total,
         "frames_checked": len(solved_layouts),
         "overlap_count": overlap_count,
         "safe_zone_violations": safe_zone_violations,

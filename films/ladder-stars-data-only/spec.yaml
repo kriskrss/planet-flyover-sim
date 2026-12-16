@@ -1,0 +1,117 @@
+schema_version: 3
+slug: ladder-stars-data-only
+template: composable
+mode: silent_sim
+duration_sec: 45.0
+fps: 30
+resolution:
+- 1080
+- 1920
+packaging:
+  title: Every Star Here Dwarfs the Last One
+  topic_class: data_only_archetype
+  is_news_peg: false
+  series_id: scale_journey
+  claims:
+  - label: Star ladder rungs
+    truth_key: stars_rung_count
+    expected: 12.0
+    tol: 0.0
+hook_opening:
+  mode: payoff_frame_zero
+  trail_preroll_yr: 1.0
+loop:
+  seamless: false
+series_id: scale_journey
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+  - t_sec: 0.0
+    rate_yr_per_sec: 0.05
+    label: SIM TIME
+  - t_sec: 45.0
+    rate_yr_per_sec: 0.05
+    label: SIM TIME
+actors:
+- id: ladder
+  kind: scale_journey
+  ladder: stars
+  home_reference: Sun
+scale_map:
+  scheme: scale_journey_v1
+  inner_scale: 3.0
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  keyframes:
+  - t_sec: 0.0
+    target: origin
+    dist: 38.0
+    elev_deg: 20.0
+    azim_deg: -40.0
+  - t_sec: 22.5
+    target: origin
+    dist: 44.0
+    elev_deg: 14.0
+    azim_deg: 0.0
+  - t_sec: 45.0
+    target: origin
+    dist: 40.0
+    elev_deg: 24.0
+    azim_deg: 40.0
+hud:
+  format: five_cards_v1
+  max_visible_labels: 4
+  min_card_gap_sec: 1.8
+  cards:
+  - id: c1_hook
+    preset: hook_payoff_card
+    u_start: 0.0
+    u_end: 0.16
+    headline:
+    - The smallest star here fits
+    - inside a city on Earth
+  - id: c2_beat
+    preset: beat_card
+    u_start: 0.21
+    u_end: 0.36
+    header: FIRST
+    rows:
+    - label: First km
+      truth_key: stars_first_rung_size
+      fmt: '{:,.0f}'
+  - id: c3_beat
+    preset: beat_card
+    u_start: 0.41
+    u_end: 0.56
+    header: SUN
+    rows:
+    - label: Rungs
+      truth_key: stars_rung_count
+      fmt: '{:.0f}'
+  - id: c4_beat
+    preset: beat_card
+    u_start: 0.61
+    u_end: 0.76
+    header: LAST
+    rows:
+    - label: Last km
+      truth_key: stars_last_rung_size
+      fmt: '{:,.0f}'
+  - id: c5_ref
+    preset: reference_end_card
+    u_start: 0.82
+    u_end: 0.98
+    header: STAR LADDER
+    rows:
+    - label: Ratio
+      truth_key: stars_size_ratio
+      fmt: '{:,.0f}'
+    takeaway: 'DATA ONLY: LADDER TABLE PLUS SPEC'
+score:
+  style: pedal_drone_swell
+  loop_turnaround: true
+look:
+  surface_style: observatory_physical
+  bg_hex: '#05070B'

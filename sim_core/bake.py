@@ -552,12 +552,18 @@ def bake_film(
 
 
 def main() -> int:
+    import time as _time
+
     parser = argparse.ArgumentParser(description="Bake Pass 1 physics truth for a film spec.")
     parser.add_argument("spec", type=Path, help="Path to spec.yaml")
     parser.add_argument("--out", type=Path, required=True, help="Output directory for truth files")
     parser.add_argument("--data-dir", type=Path, default=None, help="Override data directory")
     args = parser.parse_args()
+    started = _time.perf_counter()
     summary = bake_film(args.spec, args.out, data_dir=args.data_dir)
+    wall = _time.perf_counter() - started
+    frames = summary.get("num_frames", "?")
+    print(f"BAKE slug={summary.get('slug', '?')} frames={frames} wall_sec={wall:.2f}")
     print(json.dumps(summary, indent=2))
     return 0
 

@@ -25,6 +25,8 @@
     {
       "name": "Fornax dwarf spheroidal",
       "kind": "galaxy",
+      "definition": "diameter from half-light radius about 710 pc (McConnachie 2012)",
+      "rejected_value": {"diameter_ly": 6000.0, "source": "cosmic_structures_pinned.json pre-v5 rounded value; inconsistent with its own half-light note"},
       "diameter_ly": 4600.0,
       "size_ly": 4600.0,
       "morphology": "dwarf_spheroidal",
@@ -35,11 +37,13 @@
     {
       "name": "Small Magellanic Cloud",
       "kind": "galaxy",
-      "diameter_ly": 7000.0,
-      "size_ly": 7000.0,
+      "diameter_ly": 18900.0,
+      "size_ly": 18900.0,
       "morphology": "irregular_magellanic",
       "citation": "McConnachie 2012, AJ 144, 4; NED",
-      "display_range_text": "about 7,000 ly across",
+      "display_range_text": "about 18,900 ly across",
+      "definition": "stellar diameter, McConnachie 2012 nearby-galaxy catalogue extent",
+      "rejected_value": {"diameter_ly": 7000.0, "source": "pre-v5 ladder value, undocumented extent; superseded by the catalogue diameter"},
       "is_home": false
     },
     {
@@ -85,11 +89,13 @@
     {
       "name": "M87",
       "kind": "galaxy",
-      "diameter_ly": 240000.0,
-      "size_ly": 240000.0,
+      "diameter_ly": 132000.0,
+      "size_ly": 132000.0,
       "morphology": "giant_elliptical_cd",
       "citation": "Janowiecki et al. 2010, ApJ 715, 972; NED",
-      "display_range_text": "about 240,000 ly across",
+      "display_range_text": "about 132,000 ly across",
+      "definition": "stellar diameter, NED isophotal extent",
+      "rejected_value": {"diameter_ly": 240000.0, "source": "pre-v5 halo-inclusive extent; halo reaches farther, stellar diameter is the shared quantity"},
       "is_home": false
     },
     {

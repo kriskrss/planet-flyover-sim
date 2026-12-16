@@ -24,3 +24,6 @@ films/**/out*/
 *.wav
 data/horizons_pinned/
 data/experiment_ledger.jsonl
+data/dem/
+data/moons/
+data/pinned/

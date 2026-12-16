@@ -55,15 +55,33 @@ def alt_az_deg(ra_deg: float, dec_deg: float, lat_deg: float,
     return math.degrees(alt), math.degrees(az) % 360.0
 
 
+def _to_equatorial(vec_au: np.ndarray, frame: str) -> np.ndarray:
+    if frame == "equatorial":
+        return np.asarray(vec_au, dtype=float)
+    if frame == "ecliptic":
+        return ecliptic_to_equatorial(vec_au)
+    raise ValueError(f"unknown position frame {frame!r}")
+
+
 def heliocentric_to_alt_az(target_au: np.ndarray, earth_au: np.ndarray,
                            lat_deg: float, lon_deg: float,
-                           when: datetime) -> dict:
-    """Geocentric direction of a heliocentric target, as observer alt-az."""
-    geo_ecl = np.asarray(target_au, dtype=float) - np.asarray(earth_au, dtype=float)
-    ra, dec = ra_dec_deg(ecliptic_to_equatorial(geo_ecl))
+                           when: datetime,
+                           target_frame: str = "ecliptic",
+                           earth_frame: str = "ecliptic") -> dict:
+    """Geocentric direction of a heliocentric target, as observer alt-az.
+
+    Frames name the input coordinates: conic trajectory bodies are
+    ecliptic, DE ephemeris positions are ICRF equatorial. Rotating an
+    equatorial vector again was the Rig v5 sky proof bug (Moon altitude
+    off by 7.2 degrees), so the caller states each frame and only
+    ecliptic inputs get the obliquity rotation.
+    """
+    geo_eq = (_to_equatorial(target_au, target_frame)
+              - _to_equatorial(earth_au, earth_frame))
+    ra, dec = ra_dec_deg(geo_eq)
     alt, az = alt_az_deg(ra, dec, lat_deg, lon_deg, when)
     return {"ra_deg": ra, "dec_deg": dec, "alt_deg": alt, "az_deg": az,
-            "distance_au": float(np.linalg.norm(geo_ecl))}
+            "distance_au": float(np.linalg.norm(geo_eq))}
 
 
 def angular_separation_deg(a: tuple[float, float],

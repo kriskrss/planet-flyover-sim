@@ -10,6 +10,7 @@ import numpy as np
 from PIL import Image
 
 from blender_kit.camera_rigs import CameraWaypoint, ContinuousOrbitRig
+from tests.blender_env import require_blender_ok
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -107,7 +108,7 @@ bpy.ops.render.render(write_still=True)
         text=True,
         check=False,
     )
-    assert proc.returncode == 0, f"Blender failed:\n{proc.stdout}\n{proc.stderr}"
+    require_blender_ok(proc, "Blender")
     assert png_path.exists()
     assert anchors_path.exists()
 

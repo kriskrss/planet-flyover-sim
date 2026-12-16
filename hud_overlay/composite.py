@@ -432,6 +432,7 @@ def _composite_no_hud(args: argparse.Namespace, spec: Any) -> int:
             raise RuntimeError(f"Gate B2 card bounds check failed: {gate.errors[:10]}")
 
     if args.preview:
+        assert_preview_fresh(args.out, Path(args.truth))
         prev_3d_dir = args.out / "preview_3d"
         prev_comp_dir = args.out / "preview_comp"
         prev_comp_dir.mkdir(parents=True, exist_ok=True)
@@ -567,11 +568,164 @@ def encode_master_pipe(frame_images, audio_wav, out_mp4, fps=30, width=1080, hei
     return out_path
 
 
+def preview_stale_reason(out_dir: Path, truth_path: Path) -> str | None:
+    """Why preview_3d is stale against the current bake, or None.
+
+    The runner stamps preview_3d/bake_hash.json with the truth hash
+    and frame count it rendered from. A hash or count mismatch means
+    the frames underneath have changed since the render. Without a
+    stamp (older renders), frame mtimes older than the truth file
+    count as stale. Re-bake plus re-render clears the flag.
+    """
+    import hashlib
+
+    prev = Path(out_dir) / "preview_3d"
+    if not prev.is_dir() or not any(prev.glob("frame_*.png")):
+        return None
+    truth = Path(truth_path)
+    if not truth.exists():
+        return "truth file missing beside preview"
+    stamp_path = prev / "bake_hash.json"
+    if stamp_path.exists():
+        try:
+            stamp = json.loads(stamp_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return "preview bake stamp unreadable"
+        h = hashlib.sha256()
+        with truth.open("rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                h.update(chunk)
+        if stamp.get("truth_frames_sha256") != h.hexdigest():
+            return "bake hash changed since preview render"
+        return None
+    truth_mtime = truth.stat().st_mtime
+    newest = max(p.stat().st_mtime for p in prev.glob("frame_*.png"))
+    if newest < truth_mtime:
+        return "preview frames older than the bake (no bake stamp)"
+    return None
+
+
+def assert_preview_fresh(out_dir: Path, truth_path: Path) -> None:
+    """Refuse to present a stale preview as current (Rig v5)."""
+    reason = preview_stale_reason(out_dir, truth_path)
+    report_dir = Path(out_dir) / "preview_comp"
+    report_dir.mkdir(parents=True, exist_ok=True)
+    (report_dir / "preview_report.json").write_text(json.dumps({
+        "stale": reason is not None,
+        "reason": reason,
+        "truth": str(truth_path),
+    }, indent=2) + "\n", encoding="utf-8")
+    if reason is not None:
+        raise RuntimeError(
+            f"stale preview: {reason}; re-render the preview before "
+            "compositing (make preview re-bakes and re-renders)")
+
+
+_PHRASE_CACHE: dict[str, list] = {}
+
+
+def _load_phrases_for(spec: Any, args: Any) -> list:
+    """Phrase sidecar for a narrated film: captions.json beside the spec."""
+    spec_path = getattr(args, "spec", None)
+    key = str(spec_path) if spec_path else getattr(spec, "slug", "?")
+    if key in _PHRASE_CACHE:
+        return _PHRASE_CACHE[key]
+    phrases: list = []
+    candidates = []
+    if spec_path:
+        candidates.append(Path(spec_path).parent / "captions.json")
+    out_dir = getattr(args, "out", None)
+    if out_dir:
+        candidates.append(Path(out_dir) / "captions.json")
+    for cand in candidates:
+        if cand.exists():
+            from hud_overlay.phrase_captions import load_phrases, validate_mode
+
+            validate_mode(str(getattr(spec, "mode", "silent_sim")))
+            phrases = load_phrases(cand)
+            break
+    _PHRASE_CACHE[key] = phrases
+    return phrases
+
+
+def _phrase_caption_layers(phrases: list, spec: Any, cards: list, t_sec: float,
+                           frame_idx: int, width: int, height: int) -> list:
+    """Draw the active phrase pill, collision-solved against cards.
+
+    Returns [] when no phrase is active or no clear slot exists (the
+    phrase is dropped, never drawn over a card).
+    """
+    from hud_overlay.five_cards import active_card, card_box
+    from hud_overlay.phrase_captions import active_phrase, place_caption
+
+    if not phrases:
+        return []
+    active = active_phrase(phrases, float(t_sec))
+    if active is None:
+        return []
+    boxes = []
+    card = active_card(cards, float(t_sec), float(spec.duration_sec))
+    if card is not None:
+        boxes.append(card_box(card, {}, size=(width, height)))
+    placed = place_caption(boxes, width=width, height=height)
+    if placed is None:
+        return []
+    from PIL import ImageDraw
+
+    from hud_overlay.five_cards import _load_font
+
+    layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(layer)
+    x0, y0, x1, y1 = placed
+    draw.rounded_rectangle([x0, y0, x1, y1], radius=16,
+                           fill=(8, 12, 20, 200), outline=(76, 201, 240, 140), width=2)
+    font = _load_font(30)
+    tw = draw.textlength(active["text"], font=font)
+    draw.text((x0 + (x1 - x0 - tw) / 2, y0 + (y1 - y0) / 2 - 16),
+              active["text"], font=font, fill=(244, 247, 250, 255))
+    return [layer]
+
+
+def _mission_segment_layer(spec: Any, truth_arrays: dict, frame_idx: int,
+                           width: int, height: int):
+    """Active mission segment pill (Rig v5): the bake segment index
+    drives this overlay, so mission_segments has a render consumer
+    and the segment on screen cannot drift from the bake truth."""
+    segs = list(getattr(spec, "mission_segments", []) or [])
+    idx_arr = truth_arrays.get("mission_segment_index")
+    if not segs or idx_arr is None or frame_idx >= len(idx_arr):
+        return None
+    seg = segs[min(int(idx_arr[frame_idx]), len(segs) - 1)]
+    label = str(getattr(seg, "label", "") or "")
+    if not label:
+        return None
+    from PIL import ImageDraw
+
+    from hud_overlay.five_cards import _load_font
+
+    scale = width / 1080.0
+    layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(layer)
+    font = _load_font(int(26 * scale), bold=True)
+    tw = draw.textlength(label, font=font)
+    x0, y0 = 34 * scale, 34 * scale
+    x1, y1 = x0 + tw + 36 * scale, y0 + 52 * scale
+    hexcol = str(getattr(seg, "color_hex", "#4CC9F0") or "#4CC9F0").lstrip("#")
+    try:
+        rgb = tuple(int(hexcol[i:i + 2], 16) for i in (0, 2, 4))
+    except ValueError:
+        rgb = (76, 201, 240)
+    draw.rounded_rectangle([x0, y0, x1, y1], radius=16 * scale,
+                           fill=(8, 12, 20, 200), outline=(*rgb, 220), width=2)
+    draw.text((x0 + 18 * scale, y0 + 10 * scale), label, font=font,
+              fill=(*rgb, 255))
+    return layer
+
 def _composite_five_cards(args, spec) -> int:
     """Five-card sparse HUD path (Rig v3 Phase 1). Direct pipe, no PNGs."""
     from hud_overlay.five_cards import (
         active_card, card_alpha, frame_truth, render_card_image,
-        render_labels_image, validate_card_truth,
+        render_labels_image, sparkline_layer, validate_card_truth,
     )
 
     width, height = spec.resolution
@@ -599,6 +753,8 @@ def _composite_five_cards(args, spec) -> int:
         anchors_path = fallback if fallback.exists() else None
     if anchors_path is not None and Path(anchors_path).exists():
         anchors_frames = load_screen_anchors(anchors_path).get("frames", [])
+    phrases = (_load_phrases_for(spec, args)
+               if getattr(spec, "mode", "silent_sim") == "narrated_sim" else [])
     home_pin = dict(getattr(spec.hud, "home_pin", {}) or {})
     show_labels = bool(getattr(spec.hud, "show_labels", True))
     max_labels = min(5, int(getattr(spec.hud, "max_visible_labels", 5)))
@@ -620,9 +776,26 @@ def _composite_five_cards(args, spec) -> int:
                 a = overlay.split()[3].point(lambda v: int(v * alpha))
                 overlay.putalpha(a)
             layers.append(overlay)
+            spark = getattr(spec.hud, "sparkline", None)
+            if spark is not None and cards.index(card) == int(spark.card_index):
+                layers.append(sparkline_layer(
+                    card, spark.model_dump(), truth_arrays, frame_idx,
+                    size=(width, height),
+                    total_frames=int(round(float(spec.duration_sec)
+                                           * float(spec.fps)))))
+        seg_layer = _mission_segment_layer(
+            spec, truth_arrays, frame_idx, width, height)
+        if seg_layer is not None:
+            layers.append(seg_layer)
+        # Phrase captions: narrated exceptions only (Rig v5). Silent
+        # films never reach this branch.
+        if phrases:
+            layers.extend(_phrase_caption_layers(phrases, spec, cards, t_sec,
+                                                 frame_idx, width, height))
         return layers
 
     if args.preview:
+        assert_preview_fresh(args.out, Path(args.truth))
         src_dir = args.out / "preview_3d"
         dst_dir = args.out / "preview_comp"
         dst_dir.mkdir(parents=True, exist_ok=True)
@@ -682,6 +855,10 @@ def _composite_five_cards(args, spec) -> int:
     else:
         encode_ig_mp4(master_mp4=master_mp4, out_ig_mp4=ig_mp4,
                       duration_sec=spec.duration_sec)
+    if phrases:
+        from hud_overlay.phrase_captions import to_srt
+
+        (args.out / "captions.srt").write_text(to_srt(phrases), encoding="utf-8")
     print(f"Encoded {master_mp4} and {ig_mp4}")
     return 0
 
@@ -755,6 +932,7 @@ def main() -> int:
     print("Gate B2 HUD bounds:", json.dumps(gate.metrics))
 
     if args.preview:
+        assert_preview_fresh(args.out, Path(args.truth))
         prev_3d_dir = args.out / "preview_3d"
         prev_comp_dir = args.out / "preview_comp"
         prev_comp_dir.mkdir(parents=True, exist_ok=True)

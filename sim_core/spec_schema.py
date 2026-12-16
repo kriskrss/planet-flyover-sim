@@ -1763,7 +1763,14 @@ class SubjectsSpec(BaseModel):
 
 
 class ScaleMapSpec(BaseModel):
-    """Declared 3D display scale mapping parameters."""
+    """Declared 3D display scale mapping parameters.
+
+    Reader trace (Rig v5 Phase 2): inner_scale is read, not dead.
+    sim_core/scale_maps.py solar_system_log_v1 and gravity_sheet_v1
+    consume it, sim_core/gravity_sheet.py forwards spec inner_scale,
+    and live specs (star-types-ladder, voyager-light-day-v3, and
+    others) set it to 3.0. It stays in the schema.
+    """
 
     model_config = ConfigDict(extra="allow")
 
@@ -1898,6 +1905,18 @@ class HudCardSpec(BaseModel):
     u_end: float | None = Field(default=None, ge=0.0, le=1.0)
 
 
+class SparklineSpec(BaseModel):
+    """Optional sparkline block inside a five-card film (Rig v5).
+
+    Lives inside an existing beat card, not as a sixth card. The truth
+    key names a per-frame truth array; card_index picks the host card.
+    """
+
+    truth_key: str = Field(min_length=1)
+    card_index: int = Field(ge=0, le=4)
+    height_px: int = Field(default=96, ge=32, le=240)
+
+
 class HudSpec(BaseModel):
     """2D vector HUD layout and numeric display configuration."""
 
@@ -1913,6 +1932,24 @@ class HudSpec(BaseModel):
     min_card_gap_sec: float = Field(default=1.8, ge=0.0, le=10.0)
     home_pin: dict[str, Any] = Field(default_factory=dict)
     show_labels: bool = True
+    sparkline: SparklineSpec | None = None
+
+
+class SwellSpec(BaseModel):
+    """Slow-swell score parameters (Rig v4 F2.2, wired in Rig v5).
+
+    Absent means the film keeps the current score behaviour exactly.
+    Present means score_gen applies the envelope, filter sweep, and
+    loop-tail fold from audio_kit/slow_swell.py.
+    """
+
+    texture: Literal["cathedral_swell_pad", "glass_choir_drone"] = "cathedral_swell_pad"
+    pulse_tick: bool = False
+    cutoff_start_hz: float = Field(default=420.0, gt=0.0)
+    cutoff_peak_hz: float = Field(default=3800.0, gt=0.0)
+    reverb_decay_sec: float = Field(default=3.0, gt=0.0)
+    target_lufs: float = -16.0
+    peak_u: float = Field(default=0.82, gt=0.0, lt=1.0)
 
 
 class ScoreSpec(BaseModel):
@@ -1946,6 +1983,7 @@ class ScoreSpec(BaseModel):
     reverb: bool = False
     warmth: bool = False
     loop_turnaround: bool = False
+    swell: SwellSpec | None = None
 
 
 class LookSpec(BaseModel):
@@ -2258,6 +2296,55 @@ class ScaleJourneyActorSpec(BaseModel):
     home_reference: str = ""
 
 
+class SkyDomeSpec(BaseModel):
+    """Observer sky-dome readout (Rig v4 F5.1, wired in Rig v5).
+
+    The bake converts the target's heliocentric position to observer
+    alt-az truth arrays that cards and claims read.
+    """
+
+    target: str = Field(min_length=1)
+    lat_deg: float = Field(ge=-90.0, le=90.0)
+    lon_deg: float = Field(ge=-180.0, le=180.0)
+
+
+class MissionSegmentSpec(BaseModel):
+    """One mission trajectory segment (Rig v4 F3.3, wired in Rig v5)."""
+
+    label: str = Field(min_length=1)
+    color_hex: str = "#4CC9F0"
+    t_end_sec: float | None = Field(default=None, gt=0.0)
+
+
+
+class InteriorActorSpec(BaseModel):
+    """Planetary interior cutaway (Rig v5 Phase 3)."""
+
+    kind: Literal["interior"]
+    id: str = Field(min_length=1)
+    body: Literal["europa", "earth"] = "europa"
+    wedge_deg: float = Field(default=105.0, ge=0.0, le=180.0)
+    radius_units: float = Field(default=6.0, gt=0.0)
+
+
+class EclipseActorSpec(BaseModel):
+    """Analytic eclipse shadow cone (Rig v5 Phase 3)."""
+
+    kind: Literal["eclipse"]
+    id: str = Field(min_length=1)
+    moon_distance_km: float = Field(default=384400.0, gt=0.0)
+    sun_distance_km: float = Field(default=149597870.7, gt=0.0)
+
+
+class MagnetosphereActorSpec(BaseModel):
+    """Shue 1998 magnetosphere (Rig v5 Phase 3)."""
+
+    kind: Literal["magnetosphere"]
+    id: str = Field(min_length=1)
+    density_cm3: float = Field(default=5.0, ge=0.0)
+    speed_km_s: float = Field(default=400.0, ge=0.0)
+    bz_nt: float = 0.0
+
 
 ActorSpec = Annotated[
     Union[
@@ -2274,6 +2361,9 @@ ActorSpec = Annotated[
         FovFrameActorSpec,
         CosmicStructureActorSpec,
         ScaleJourneyActorSpec,
+        InteriorActorSpec,
+        EclipseActorSpec,
+        MagnetosphereActorSpec,
     ],
     Field(discriminator="kind"),
 ]
@@ -2308,6 +2398,8 @@ class FilmSpec(BaseModel):
     hook_opening: HookOpeningSpec = Field(default_factory=HookOpeningSpec)
     loop: LoopSpec = Field(default_factory=LoopSpec)
     series_id: str = ''
+    sky_dome: SkyDomeSpec | None = None
+    mission_segments: list[MissionSegmentSpec] = Field(default_factory=list)
 
     @field_validator("resolution")
     @classmethod

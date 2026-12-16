@@ -6,6 +6,7 @@ import subprocess
 from pathlib import Path
 
 from blender_kit.materials import blackbody_rgb
+from tests.blender_env import require_blender_ok
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -64,7 +65,7 @@ with open({str(out_txt)!r}, "w") as fh:
         text=True,
         check=False,
     )
-    assert proc.returncode == 0, f"Blender C2 check failed:\n{proc.stdout}\n{proc.stderr}"
+    require_blender_ok(proc, "Blender C2 check")
     assert out_txt.read_text() == "1,1,1,1"
 
 
@@ -190,7 +191,7 @@ with open({str(out_json)!r}, "w") as fh:
         text=True,
         check=False,
     )
-    assert proc.returncode == 0, f"Blender C2 render failed:\n{proc.stdout}\n{proc.stderr}"
+    require_blender_ok(proc, "Blender C2 render")
 
     def _load(name: str) -> np.ndarray:
         return np.asarray(Image.open(tmp_path / name).convert("RGB"), dtype=np.float64) / 255.0

@@ -964,7 +964,8 @@ def _load_phrases_for(spec: Any, args: Any) -> list:
 def _phrase_caption_layers(phrases: list, spec: Any, cards: list, t_sec: float,
                            frame_idx: int, width: int, height: int,
                            sparkline: Any = None,
-                           truth: dict | None = None) -> list:
+                           truth: dict | None = None,
+                           placed_box=None) -> list:
     """Draw the active phrase pill, collision-solved against cards.
 
     Returns [] when no phrase is active or no clear slot exists (the
@@ -990,7 +991,8 @@ def _phrase_caption_layers(phrases: list, spec: Any, cards: list, t_sec: float,
     boxes.extend(
         b for k, b in resolve_frame_hud_boxes(
             spec, size=(width, height)).items() if k != "card")
-    placed = place_caption(boxes, width=width, height=height)
+    placed = placed_box if placed_box is not None else \
+        place_caption(boxes, width=width, height=height)
     if placed is None:
         return []
     from PIL import ImageDraw
@@ -1304,6 +1306,11 @@ def _localized_card_layer(card: dict, truth: dict, locale: str,
             raw.append(([(label, muted, False, "left"),
                          (value, gold, True, "right")],
                         34 * scale, 58 * scale))
+        for note in card.get("notes") or []:
+            for wrapped in _wrap_line(str(note), locale,
+                                      26 * scale, max_text_w, muted):
+                raw.append(([(wrapped, muted, False, "left")],
+                            26 * scale, 36 * scale))
         if card.get("takeaway"):
             raw.append(([(str(card["takeaway"]), cyan, True, "left")],
                         24 * scale, 52 * scale))
@@ -1505,6 +1512,25 @@ def _composite_five_cards(args, spec) -> int:
         card_idx = next((i for i, c in enumerate(cards) if c is card), None)
         spark_h = sparkline_height_for_card(
             spark_cfg, card_idx, (width, height))
+        # Phrase caption box first (card + static HUD avoided), so
+        # labels/pin dodge the exact pill composite draws.
+        phrase_box = None
+        if phrases:
+            from hud_overlay.phrase_captions import active_phrase
+            if active_phrase(phrases, float(t_sec)) is not None:
+                from hud_overlay.hud_boxes import (
+                    phrase_caption_box, resolve_frame_hud_boxes)
+                _avoid_p = []
+                if card is not None:
+                    _avoid_p.append(resolved_card_box(
+                        card, truth, size=(width, height),
+                        sparkline=spark_cfg, card_index=card_idx))
+                _avoid_p.extend(
+                    b for k, b in resolve_frame_hud_boxes(
+                        spec, size=(width, height)).items()
+                    if k != "phrase_caption")
+                phrase_box = phrase_caption_box(
+                    size=(width, height), avoid_boxes=_avoid_p)
         if show_labels or home_pin.get("enabled"):
             # Rig v6: pin placed first, dodging the active card box
             # (grown for the in-card sparkline when this is its host);
@@ -1530,6 +1556,8 @@ def _composite_five_cards(args, spec) -> int:
                 b for k, b in resolve_frame_hud_boxes(
                     spec, size=(width, height)).items()
                 if k == "mission_segment")
+            if phrase_box is not None:
+                avoid.append(phrase_box)
             avoid = avoid or None
             anchors_frame = anchors_frames[frame_idx] if frame_idx < len(anchors_frames) else None
             layers.append(render_labels_image(
@@ -1572,7 +1600,8 @@ def _composite_five_cards(args, spec) -> int:
         if phrases:
             layers.extend(_phrase_caption_layers(
                 phrases, spec, cards, t_sec, frame_idx, width, height,
-                sparkline=spark_cfg, truth=truth))
+                sparkline=spark_cfg, truth=truth,
+                placed_box=phrase_box))
         return layers
 
     if args.preview:

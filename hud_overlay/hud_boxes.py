@@ -52,10 +52,24 @@ def lissajous_box(spec: Any,
     return lissajous_panel_box(len(actor.lissajous_pairs), size=size)
 
 
+def phrase_caption_box(size: tuple[int, int] = (1080, 1920),
+                       avoid_boxes=()) -> Box | None:
+    """Phrase-caption pill box avoiding the given boxes, or None
+    when no slot fits (composite drops the phrase then). Canonical
+    geometry: composite, Gate B2 and the pixel/visual exclusions
+    all measure this box, never a re-derived band."""
+    from hud_overlay.phrase_captions import place_caption
+
+    placed = place_caption(list(avoid_boxes), width=int(size[0]),
+                           height=int(size[1]))
+    return tuple(float(v) for v in placed) if placed else None
+
+
 def resolve_frame_hud_boxes(spec: Any,
                             size: tuple[int, int] = (1080, 1920),
                             card_box: Box | None = None,
                             mission_label: str | None = None,
+                            phrase_active: bool = False,
                             ) -> dict[str, Box]:
     """All static HUD boxes for a frame, keyed by element name."""
     boxes: dict[str, Box] = {}
@@ -71,4 +85,12 @@ def resolve_frame_hud_boxes(spec: Any,
     if label:
         boxes["mission_segment"] = mission_segment_box_for_label(
             label, size=size)
+    # Narrated exceptions draw phrase captions in the reserved
+    # band; pixel/visual gates exclude that band even when the
+    # caller does not know the active phrase timing.
+    if phrase_active or str(getattr(spec, "mode", "")) == "narrated_sim":
+        avoid = [b for k, b in boxes.items()]
+        pbox = phrase_caption_box(size=size, avoid_boxes=avoid)
+        if pbox is not None:
+            boxes["phrase_caption"] = pbox
     return boxes

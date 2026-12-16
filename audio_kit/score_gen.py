@@ -843,17 +843,41 @@ def swell_params_from_spec(spec: Any) -> tuple[Any, float] | None:
     return params, float(swell.peak_u) * float(spec.duration_sec)
 
 
-def _read_truth_events(spec_path: Path | str) -> list[float]:
+def _summary_candidates(spec_path, summary_path=None, out_dir=None):
+    """Summary lookup order: explicit --summary, variant out dir,
+    then the legacy out/ beside the spec. An explicit path that is
+    missing fails loud in the caller, never silently falls back to
+    a stale default-out summary (VARIANT builds)."""
+    cands = []
+    if summary_path is not None:
+        cands.append(Path(summary_path))
+    if out_dir is not None:
+        cands.append(Path(out_dir) / "truth_summary.json")
+    base = Path(spec_path).parent
+    cands += [base / "out" / "truth_summary.json",
+              base / "truth_summary.json"]
+    return cands
+
+
+def _read_truth_events(spec_path: Path | str,
+                       summary_path: Path | str | None = None,
+                       out_dir: Path | str | None = None) -> list[float]:
     """Read physical event timestamps (seconds) from truth_summary.json.
 
-    Looks in the film's out/ folder next to the spec, then beside the
-    spec itself. Events may be plain numbers or objects with a t_sec
-    field. Returns an empty list when no summary or events exist.
+    Explicit summary_path / out_dir win over the legacy out/ folder
+    beside the spec, so a VARIANT build never syncs to the default
+    cut's events. Events may be plain numbers or objects with a
+    t_sec field. Returns an empty list when no summary or events
+    exist; an explicit summary_path that is missing raises.
     """
     import json
 
-    base = Path(spec_path).parent
-    for candidate in (base / "out" / "truth_summary.json", base / "truth_summary.json"):
+    if summary_path is not None and not Path(summary_path).exists():
+        raise FileNotFoundError(
+            f"--summary {summary_path} does not exist; run make bake "
+            "for this variant first")
+    for candidate in _summary_candidates(spec_path, summary_path,
+                                         out_dir):
         if candidate.exists():
             data = json.loads(candidate.read_text(encoding="utf-8"))
             events = data.get("events", [])
@@ -868,11 +892,14 @@ def _read_truth_events(spec_path: Path | str) -> list[float]:
 
 
 def _orbit_event_stem_from_spec(spec: Any, spec_path: Path | str,
-                                out_wav: Path | str) -> Any:
+                                out_wav: Path | str,
+                                summary_path: Path | str | None = None,
+                                out_dir: Path | str | None = None) -> Any:
     """Build the orbit-event drum-pitch stem for a loaded spec.
 
-    Events come from the bake's truth_summary.json (out/ beside
-    the spec); bodies and tempo come from the spec actor. The two
+    Events come from the bake's truth_summary.json (the explicit
+    --summary / variant out dir when given, else out/ beside the
+    spec); bodies and tempo come from the spec actor. The two
     must agree on body names or the score fails loud instead of
     stamping drums for a stale bake. The solo stem is written
     beside the score as sonification_stem.wav.
@@ -889,10 +916,13 @@ def _orbit_event_stem_from_spec(spec: Any, spec_path: Path | str,
         raise ValueError(
             "score.sonification orbit_event_drum_pitch needs an "
             "orbit_event_trigger actor")
-    base = Path(spec_path).parent
+    if summary_path is not None and not Path(summary_path).exists():
+        raise FileNotFoundError(
+            f"--summary {summary_path} does not exist; run make bake "
+            "for this variant first")
     summary = None
-    for candidate in (base / "out" / "truth_summary.json",
-                      base / "truth_summary.json"):
+    for candidate in _summary_candidates(spec_path, summary_path,
+                                         out_dir):
         if candidate.exists():
             summary = json.loads(
                 candidate.read_text(encoding="utf-8"))
@@ -1050,7 +1080,8 @@ def generate_score_from_spec(
         segment_times = bounds
     raw_sync: list[float] = []
     if spec.score.sync_events:
-        raw_sync.extend(_read_truth_events(spec_path))
+        raw_sync.extend(_read_truth_events(spec_path, summary_path,
+                                           out_dir))
     if spec.score.event_times_sec:
         raw_sync.extend(float(t) for t in spec.score.event_times_sec)
     sync_list: list[float] | None = None
@@ -1065,7 +1096,8 @@ def generate_score_from_spec(
     son_gain_db = 8.0
     son = getattr(spec.score, "sonification", None)
     if son is not None and son.mode == "orbit_event_drum_pitch":
-        stem = _orbit_event_stem_from_spec(spec, spec_path, out_wav)
+        stem = _orbit_event_stem_from_spec(
+            spec, spec_path, out_wav, summary_path, out_dir)
         son_stem = stem.samples
         son_gain_db = float(son.gain_db_below_score)
     elif son is not None and son.mode in (

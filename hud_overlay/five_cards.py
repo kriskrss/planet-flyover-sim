@@ -328,6 +328,11 @@ def _card_layout(card: dict, truth: dict, size: tuple[int, int] = (1080, 1920),
         header = str(card.get("header") or card.get("title") or "")
         rows = [row_text(row, truth) for row in (card.get("rows") or [])[:MAX_REFERENCE_ROWS]]
         takeaway = str(card.get("takeaway") or "")
+        notes = [str(n) for n in (card.get("notes") or [])]
+        note_lines: list[str] = []
+        for note in notes:
+            note_lines.extend(_wrap(scratch, note, font(26),
+                                    base_w - 68 * scale))
         box_w = base_w
         if header:
             box_w = max(box_w, needed_w(header.upper(), 30, bold=True))
@@ -337,11 +342,16 @@ def _card_layout(card: dict, truth: dict, size: tuple[int, int] = (1080, 1920),
             box_w = max(box_w, pair)
         if takeaway:
             box_w = max(box_w, needed_w(takeaway.upper(), 24, bold=True))
+        for line in note_lines:
+            box_w = max(box_w, needed_w(line, 26))
         row_h = 58 * scale
-        box_h = 104 * scale + row_h * len(rows) + (52 * scale if takeaway else 24 * scale)
+        box_h = (104 * scale + row_h * len(rows)
+                 + 36 * scale * len(note_lines)
+                 + (52 * scale if takeaway else 24 * scale))
         box_h += float(sparkline_height)
         return {"preset": preset, "x0": margin, "y0": height - 420 * scale - box_h,
                 "box_w": box_w, "box_h": box_h, "header": header, "rows": rows,
+                "notes": note_lines,
                 "takeaway": takeaway, "scale": scale, "font": font}
 
     header = str(card.get("header") or card.get("title") or "")
@@ -422,6 +432,10 @@ def render_card_image(card: dict, truth: dict, size: tuple[int, int] = (1080, 19
             value_w = draw.textlength(value, font=value_font)
             draw.text((x0 + box_w - 34 * scale - value_w, y - 3 * scale), value, font=value_font, fill=_GOLD)
             y += 58 * scale
+        for line in lay.get("notes") or []:
+            draw.text((x0 + 34 * scale, y), line, font=font(26),
+                      fill=_MUTED)
+            y += 36 * scale
         if lay["takeaway"]:
             draw.text((x0 + 34 * scale, y + 6 * scale), lay["takeaway"].upper(), font=font(24, bold=True), fill=_CYAN)
         return image

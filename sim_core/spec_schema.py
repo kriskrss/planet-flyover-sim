@@ -2636,10 +2636,15 @@ class LookSpec(BaseModel):
             raise ValueError("look bloom halo strength above house 0.35")
         # Phantom fields: validated-but-unwired declarations fail
         # loud instead of silently doing nothing (ARCH-06).
-        if self.phase6_field_width_start_rs is not None:
+        if self.phase6_field_width_start_rs is not None or \
+                self.phase6_field_width_end_rs is not None:
             raise ValueError(
                 "look.phase6_field_width_* has no camera consumer; "
                 "declare the shot zoom instead")
+        if self.phase6_builder is not None:
+            raise ValueError(
+                "look.phase6_builder has no runner consumer; the "
+                "actor kind selects the builder, remove it")
         if self.phase6_wiring_status is not None or \
                 self.phase6_drawn_by_current_actor is not None:
             raise ValueError(

@@ -183,21 +183,31 @@ def build_hook_report(spec_path: Path, out_dir: Path,
             uv = np.array([[v["u"], v["v"]] for v in pts.values()], dtype=np.float64)
             group_span = _span_frac(uv, width, height)
             # Motion: max anchor displacement over the first second.
-            later = None
-            for entry in anchor_frames:
-                if float(entry.get("t_sec", 0.0)) >= 1.0:
-                    later = entry
-                    break
-            if later is not None:
-                dt = max(float(later.get("t_sec", 1.0)), 1e-9)
-                speeds = []
-                for name, v0 in pts.items():
-                    v1 = (later.get("anchors") or {}).get(name)
-                    if v1:
+            # Interpolate anchor positions at t=1.0 s between the
+            # bracketing frames: sparse preview anchors (first entry
+            # past 1 s at t=15 s) must not turn the first-second
+            # hook motion into a 15-second average.
+            speeds = []
+            for name, v0 in pts.items():
+                series = [
+                    (float(e.get("t_sec", 0.0)),
+                     (e.get("anchors") or {}).get(name))
+                    for e in anchor_frames]
+                series = [(t, v) for t, v in series if v]
+                if len(series) < 2 or series[-1][0] < 1.0:
+                    continue
+                for (ta, va), (tb, vb) in zip(series, series[1:]):
+                    if ta <= 1.0 <= tb:
+                        f = (1.0 - ta) / max(tb - ta, 1e-9)
+                        u1 = float(va["u"]) + f * (
+                            float(vb["u"]) - float(va["u"]))
+                        v1 = float(va["v"]) + f * (
+                            float(vb["v"]) - float(va["v"]))
                         speeds.append(math.hypot(
-                            float(v1["u"]) - float(v0["u"]),
-                            float(v1["v"]) - float(v0["v"])) / dt)
-                motion = max(speeds) if speeds else None
+                            u1 - float(v0["u"]),
+                            v1 - float(v0["v"])) / 1.0)
+                        break
+            motion = max(speeds) if speeds else None
 
     truth_path = out_dir / "truth_frames.npz"
     if truth_path.exists() and poses:

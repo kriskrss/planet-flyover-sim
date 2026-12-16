@@ -170,7 +170,6 @@ look:
   phase6_lensing_halo: true
   phase6_geodesic_orders: [0, 1, 2, 3]
   phase6_subring_orders_declared: 6
-  phase6_builder: morphology.build_black_hole
   bg_hex: '#05070B'
   # Dark halo gradient banded at house +-4 white dither
   # (Mach 0.0326 vs 0.02 ceiling, Dec 16, 2026 Mac rebuild).

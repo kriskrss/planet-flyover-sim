@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Sequence
@@ -207,6 +208,28 @@ def verify_hud_bounds(
                             all_boxes.append(BBox(
                                 *_box, kind=_kind,
                                 label_id="mission_segment"))
+                    # Phrase caption pill (narrated exceptions):
+                    # exact box composite draws, labels dodge it.
+                    _phrases = []
+                    if isinstance(spec_or_path, (Path, str)):
+                        _cap = Path(spec_or_path).parent / "captions.json"
+                        if _cap.exists():
+                            from hud_overlay.phrase_captions import (
+                                active_phrase, load_phrases)
+                            _phrases = load_phrases(_cap)
+                            _t = layout.frame / float(
+                                getattr(spec, "fps", 30) or 30)
+                            if active_phrase(_phrases, _t) is not None:
+                                from hud_overlay.hud_boxes import (
+                                    phrase_caption_box)
+                                _pbox = phrase_caption_box(
+                                    size=(width, height),
+                                    avoid_boxes=avoid_boxes)
+                                if _pbox is not None:
+                                    avoid_boxes.append(_pbox)
+                                    all_boxes.append(BBox(
+                                        *_pbox, kind="phrase_caption",
+                                        label_id="phrase_caption"))
                     placement = label_and_pin_placement(
                         {"anchors": anchor_map}, size=(width, height),
                         max_labels=(min(5, int(getattr(
@@ -231,19 +254,26 @@ def verify_hud_bounds(
                                 f"Frame {layout.frame} placed "
                                 f"{item['kind']} '{_name}' while "
                                 "z_cam <= 0")
+                        _cx = (float(item["box"][0])
+                               + float(item["box"][2])) / 2.0
                         _cy = (float(item["box"][1])
                                + float(item["box"][3])) / 2.0
                         _key = f"placed:{item['kind']}:{_name}"
                         if _key in prev_centers:
-                            _dy = abs(_cy - prev_centers[_key][1])
+                            # Euclidean slew: the stateless dodge
+                            # teleports horizontally too; a dy-only
+                            # check missed >100 px side flips.
+                            _jump = math.hypot(
+                                _cx - prev_centers[_key][0],
+                                _cy - prev_centers[_key][1])
                             max_observed_slew = max(
-                                max_observed_slew, _dy)
-                            if _dy > max_slew_px + 1e-6:
+                                max_observed_slew, _jump)
+                            if _jump > max_slew_px + 1e-6:
                                 errors.append(
                                     f"Frame {layout.frame} placed "
                                     f"{item['kind']} '{_name}' jumped "
-                                    f"{_dy:.2f} px > {max_slew_px} px")
-                        prev_centers[_key] = (0.0, _cy)
+                                    f"{_jump:.2f} px > {max_slew_px} px")
+                        prev_centers[_key] = (_cx, _cy)
                     dropped_pin = placement["dropped_pin"]
                     if dropped_pin is not None:
                         # Render drops the pin rather than draw it
@@ -292,6 +322,10 @@ def verify_hud_bounds(
                 cx, cy = lbl.box.center
                 cur_centers[lbl.name] = (cx, cy)
                 if lbl.name in prev_centers:
+                    # Legacy solver labels ride their anchors
+                    # horizontally; the slew contract there is the
+                    # vertical jump (five_cards placed labels above
+                    # get the Euclidean check, ARCH-05 N3).
                     dy = abs(cy - prev_centers[lbl.name][1])
                     max_observed_slew = max(max_observed_slew, dy)
                     if dy > max_slew_px + 1e-6:
@@ -346,7 +380,7 @@ def main() -> int:
     parser.add_argument("--spec", type=Path, default=None, help="Optional spec.yaml")
     parser.add_argument("--truth", type=Path, default=None, help="Optional truth_frames.npz")
     parser.add_argument("--min-margin", type=float, default=6.0, help="Minimum gap between boxes (px)")
-    parser.add_argument("--max-slew", type=float, default=15.0, help="Maximum vertical jump per frame (px)")
+    parser.add_argument("--max-slew", type=float, default=15.0, help="Maximum label jump per frame, Euclidean (px)")
     args = parser.parse_args()
 
     result = verify_hud_bounds(

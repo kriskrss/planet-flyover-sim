@@ -184,7 +184,7 @@ def verdicts(joined: list[dict]) -> dict[str, dict[str, Any]]:
                     if r.get("stayed_to_watch_pct") is not None)),
         "E2": v("news pegs >= 3x", None if not pegs else peg_hits >= 2,
                 f"{peg_hits}/{len(pegs)}", ">= 2 of 4 pegs >= 3x",
-                max(len(pegs), MIN_COHORT) if pegs else 0),
+                len(pegs)),
         "E3": v("45-60s beats 30s",
                 None if (long_best is None or short is None) else long_best > short,
                 {"30s": short, "45s+": long_best}, "45s+ median > 30s median",

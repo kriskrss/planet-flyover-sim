@@ -1277,7 +1277,10 @@ def render_scene_package(
             pos_key = actor.get("pos_key")
             names_key = actor.get("names_key")
             if not pos_key or pos_key not in truth_data:
-                continue
+                raise RuntimeError(
+                    f"actor {aid} ({kind}) pos_key {pos_key!r} "
+                    "missing from truth; re-bake, never drop a "
+                    "declared actor silently")
             pos_arr = truth_data[pos_key].astype(np.float64)
             if pos_arr.ndim == 2:
                 pos_arr = pos_arr[:, None, :]
@@ -1579,6 +1582,11 @@ def render_scene_package(
                             name=f"{aid}_LocalGroup")
                     elif structure == "cosmic_web_filament":
                         _cb.build_cosmic_web_filament(radius, name=f"{aid}_CosmicWeb")
+                    else:
+                        raise RuntimeError(
+                            f"cosmic_structure actor {aid} unknown "
+                            f"structure {structure!r}; no builder, "
+                            "never drop silently")
                     anchor_name = {
                         "heliosphere_shell": "Sun",
                         "galactic_structure": "Milky Way",
@@ -2004,7 +2012,18 @@ def render_scene_package(
                     continue
             off_key = actor.get("offsets_key")
             par_key = actor.get("parent_key")
-            if off_key in truth_data and par_key in truth_data:
+            if p_file:
+                raise RuntimeError(
+                    f"particle_swarm actor {aid} particles_file "
+                    f"{p_file!r} not found beside truth or out; "
+                    "re-bake, never drop a declared swarm silently")
+            if off_key not in truth_data or par_key not in truth_data:
+                raise RuntimeError(
+                    f"particle_swarm actor {aid} has no particles "
+                    "file and offsets/parent keys "
+                    f"{off_key!r}/{par_key!r} missing from truth; "
+                    "re-bake")
+            if True:
                 offsets = truth_data[off_key].astype(np.float32)
                 parents = truth_data[par_key].astype(np.float32)
                 cnt = len(offsets)
@@ -2037,7 +2056,9 @@ def render_scene_package(
             gtype = actor.get("geom_type", "circle")
             c_key = actor.get("center_key")
             if c_key not in truth_data:
-                continue
+                raise RuntimeError(
+                    f"reference_geometry actor {aid} center_key "
+                    f"{c_key!r} missing from truth; re-bake")
             c_pos = truth_data[c_key].astype(np.float64)
             t_key = actor.get("target_key")
             t_pos = truth_data[t_key].astype(np.float64) if (t_key and t_key in truth_data) else None
@@ -2125,7 +2146,11 @@ def render_scene_package(
         elif kind == "body_vectors":
             okey = actor.get("origin_key")
             dkey = actor.get("dir_key")
-            if okey in truth_data and dkey in truth_data:
+            if okey not in truth_data or dkey not in truth_data:
+                raise RuntimeError(
+                    f"body_vectors actor {aid} origin/dir keys "
+                    f"{okey!r}/{dkey!r} missing from truth; re-bake")
+            if True:
                 vmat = make_emissive_material(f"Mat_{aid}_Vector", str(actor.get("color_hex", "#4CC9F0")), strength=2.2)
                 orig_arr = truth_data[okey].astype(np.float64)
                 dir_arr = truth_data[dkey].astype(np.float64)
@@ -2137,6 +2162,12 @@ def render_scene_package(
                     material=vmat,
                 )
                 vector_tracks.append({"obj": aobj, "origin": orig_arr, "dir": dir_arr})
+
+        else:
+            raise RuntimeError(
+                f"unknown actor kind {kind!r} (actor {aid}); the "
+                "runner has no builder for it and a declared actor "
+                "never drops silently")
 
     # Declared jets/dust for a rung this film never draws would
     # silently render nothing; fail loud instead.

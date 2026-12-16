@@ -42,7 +42,10 @@ def isco_rg(a_star: float, prograde: bool = True) -> float:
     a* = 0 gives 6 r_g (3 r_s); prograde a* = 0.6 gives 3.829 r_g;
     extremal prograde gives 1 r_g, extremal retrograde 9 r_g.
     """
-    a = _check_spin(a_star)
+    # Prograde follows the spin sign: a negative a* flips the spin
+    # axis, so the prograde ISCO magnitude uses |a*| (a*=-0.6
+    # prograde is 3.829 r_g, not the 7.851 r_g retrograde value).
+    a = abs(_check_spin(a_star))
     if not prograde:
         a = -a
     z1 = 1.0 + (1.0 - a * a) ** (1.0 / 3.0) * (
@@ -63,7 +66,7 @@ def photon_orbit_rg(a_star: float, prograde: bool = True) -> float:
     r_ph = 2 (1 + cos(2/3 arccos(-/+ a*))): 3 r_g at a* = 0,
     1 r_g extremal prograde, 4 r_g extremal retrograde.
     """
-    a = _check_spin(a_star)
+    a = abs(_check_spin(a_star))
     sign = -1.0 if prograde else 1.0
     return 2.0 * (1.0 + math.cos(
         (2.0 / 3.0) * math.acos(max(-1.0, min(1.0, sign * a)))))
@@ -77,11 +80,14 @@ def critical_impact_rg(a_star: float, prograde: bool = True) -> float:
     (2.598 r_s, the shadow radius); extremal gives +2 and -7 r_g,
     the Bardeen critical curve endpoints.
     """
-    a = _check_spin(a_star)
+    # Signed b_c in the spin-axis frame: prograde magnitude uses
+    # |a*|; the sign flips with the spin axis for negative a*.
+    raw = _check_spin(a_star)
+    a = abs(raw)
     r_ph = photon_orbit_rg(a, prograde=prograde)
     if prograde:
-        return r_ph ** 1.5 + a
-    return -(r_ph ** 1.5 - a)
+        return math.copysign(r_ph ** 1.5 + a, raw or 1.0)
+    return -math.copysign(r_ph ** 1.5 - a, raw or 1.0)
 
 
 def omega_coord(r_rg: float, a_star: float) -> float:

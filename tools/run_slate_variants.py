@@ -23,14 +23,18 @@ Usage:
 Writes slate_report.json (per-film status, per-step command, return
 code, and duration) next to the slate file unless --report says
 otherwise. Each passing variant appends one telemetry row through
-tools.ledger with its real duration and master sha256 when the
-master exists. A ledger failure fails the film.
+tools.ledger with its real duration and master sha256. A missing
+master, an undeterminable base duration, duplicate variants, or a
+ledger failure fails the film; nothing passes with a null sha or a
+null duration.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import math
+import re
 import shlex
 import subprocess
 import sys
@@ -53,19 +57,34 @@ def _normalise_slate(raw: Any) -> list[dict[str, Any]]:
     if not isinstance(raw, list) or not raw:
         raise ValueError("slate must be a non-empty list of films")
     films: list[dict[str, Any]] = []
+    seen: set[tuple[str, float | None]] = set()
     for i, entry in enumerate(raw):
         if isinstance(entry, str):
             entry = {"slug": entry}
         if not isinstance(entry, dict) or not entry.get("slug"):
             raise ValueError(f"slate entry {i} has no slug: {entry!r}")
+        slug = str(entry["slug"])
         variants = entry.get("variants") or []
+        if not isinstance(variants, (list, tuple)):
+            raise ValueError(f"slate entry {i} variants must be a list: {variants!r}")
         clean: list[float] = []
         for v in variants:
-            dur = float(v)
-            if dur <= 0:
+            try:
+                dur = float(v)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"slate entry {i} has bad variant {v!r}") from exc
+            if not math.isfinite(dur) or dur <= 0:
                 raise ValueError(f"slate entry {i} has bad variant {v!r}")
             clean.append(dur)
-        films.append({"slug": str(entry["slug"]), "variants": clean})
+        if len(set(clean)) != len(clean):
+            raise ValueError(f"slate entry {i} ({slug}) has duplicate variants {clean}")
+        # Same slug+variant twice in one slate would build the same
+        # cut twice and append duplicate telemetry rows.
+        for dur in clean or [None]:
+            if (slug, dur) in seen:
+                raise ValueError(f"slate repeats {slug} variant {dur}")
+            seen.add((slug, dur))
+        films.append({"slug": slug, "variants": clean})
     return films
 
 
@@ -160,6 +179,25 @@ def _append_telemetry(row: dict[str, Any]) -> str:
     raise RuntimeError("ledger module has no append function")
 
 
+def _base_duration_sec(repo_root: Path, slug: str) -> float:
+    """Duration of a no-variant build, from the film spec.
+
+    Telemetry must never carry a null duration, so an unreadable or
+    duration-less spec is an error, not a None.
+    """
+    spec_path = repo_root / "films" / slug / "spec.yaml"
+    if not spec_path.exists():
+        raise RuntimeError(f"no spec at {spec_path}; base duration unknown")
+    text = spec_path.read_text(encoding="utf-8")
+    match = re.search(r"^duration_sec:\s*([0-9]+(?:\.[0-9]+)?)\s*$", text, re.M)
+    if not match:
+        raise RuntimeError(f"{spec_path} declares no duration_sec")
+    dur = float(match.group(1))
+    if not math.isfinite(dur) or dur <= 0:
+        raise RuntimeError(f"{spec_path} has bad duration_sec {dur}")
+    return dur
+
+
 def run_slate(
     plan: Sequence[dict[str, Any]],
     dry_run: bool = False,
@@ -167,6 +205,7 @@ def run_slate(
     runner: Callable[..., Any] = subprocess.run,
     cwd: str | Path | None = None,
     telemetry: Callable[[dict[str, Any]], str] | None = None,
+    repo_root: str | Path | None = None,
 ) -> dict[str, Any]:
     """Execute a plan from plan_slate and return the report dict.
 
@@ -232,21 +271,31 @@ def run_slate(
             try:
                 import hashlib
 
+                root = Path(repo_root) if repo_root is not None else REPO_ROOT
+                # Validate every variant before appending any row: a
+                # missing master or unknown base duration fails the
+                # film outright instead of passing with a null
+                # master_sha256 / duration_sec in the ledger.
+                rows = []
                 for dur in film["variants"] or [None]:
                     master = (
-                        REPO_ROOT / "films" / film["slug"] / "out"
+                        root / "films" / film["slug"] / "out"
                         / (f"{_fmt_variant(dur)}s/master.mp4" if dur is not None else "master.mp4")
                     )
-                    row = {
+                    if not master.exists():
+                        raise RuntimeError(
+                            f"master missing after build: {master}")
+                    rows.append({
                         "slug": film["slug"],
                         "variant_id": f"{film['slug']}-{_fmt_variant(dur)}s" if dur is not None else film["slug"],
-                        "duration_sec": float(dur) if dur is not None else None,
-                        "master_sha256": (
-                            hashlib.sha256(master.read_bytes()).hexdigest()
-                            if master.exists() else None
-                        ),
+                        "duration_sec": (
+                            float(dur) if dur is not None
+                            else _base_duration_sec(root, film["slug"])),
+                        "master_sha256": hashlib.sha256(
+                            master.read_bytes()).hexdigest(),
                         "source": "run_slate_variants",
-                    }
+                    })
+                for row in rows:
                     telemetry_rows.append(append(row))
             except Exception as exc:
                 film_row["status"] = "failed"

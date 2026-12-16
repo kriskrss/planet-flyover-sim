@@ -117,6 +117,11 @@ hud:
     headline:
     - Parker dives closer to the Sun
     - than any machine in history
+    counter_key: actor_probes_dist_au
+    counter_index: 1
+    counter_label: Parker distance from Sun
+    counter_unit: AU
+    counter_fmt: '{:.3f}'
   - id: c2_beat
     preset: beat_card
     u_start: 0.21

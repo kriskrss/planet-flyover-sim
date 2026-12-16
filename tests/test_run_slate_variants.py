@@ -142,7 +142,27 @@ def test_failure_stops_slate_by_default() -> None:
     assert second["steps"] == []
 
 
-def test_keep_going_runs_later_films_and_records_telemetry() -> None:
+def _fake_masters(root: Path, slate) -> Path:
+    """Masters + spec durations under a fake repo root.
+
+    A passing film with no master on disk now fails (no null-sha
+    telemetry), so stub-runner tests must plant the files a real
+    build would have written.
+    """
+    for film in slate:
+        film_dir = root / "films" / film["slug"]
+        (film_dir / "out").mkdir(parents=True, exist_ok=True)
+        (film_dir / "spec.yaml").write_text(
+            f"slug: {film['slug']}\nduration_sec: 45\n", encoding="utf-8")
+        for dur in film.get("variants") or [None]:
+            master = film_dir / "out" / (
+                f"{int(dur)}s/master.mp4" if dur else "master.mp4")
+            master.parent.mkdir(parents=True, exist_ok=True)
+            master.write_bytes(b"fake-master")
+    return root
+
+
+def test_keep_going_runs_later_films_and_records_telemetry(tmp_path: Path) -> None:
     plan = plan_slate(SLATE[:2], jobs=3)
     rows: list[dict] = []
 
@@ -155,6 +175,7 @@ def test_keep_going_runs_later_films_and_records_telemetry() -> None:
         keep_going=True,
         runner=_runner_failing_on("bake", "voyager-light-day-v3"),
         telemetry=telemetry,
+        repo_root=_fake_masters(tmp_path, SLATE[:2]),
     )
     assert report["ok"] is False
     assert [f["status"] for f in report["films"]] == ["failed", "passed"]
@@ -166,11 +187,12 @@ def test_keep_going_runs_later_films_and_records_telemetry() -> None:
     )
 
 
-def test_all_pass_report_ok() -> None:
+def test_all_pass_report_ok(tmp_path: Path) -> None:
     plan = plan_slate(SLATE, jobs=3)
     report = run_slate(
         plan, runner=lambda command, cwd=None: _Result(0),
         telemetry=lambda row: "stub",
+        repo_root=_fake_masters(tmp_path, SLATE),
     )
     assert report["ok"] is True
     assert [f["status"] for f in report["films"]] == ["passed"] * 3

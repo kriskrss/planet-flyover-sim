@@ -39,9 +39,9 @@ def test_home_pin_on_earth_and_fallback():
     # Gold ring near Earth anchor (300,800): gold-ish pixel on ring.
     ring = [img.getpixel((300 + dx, 800)) for dx in range(20, 34)]
     assert any(p[0] > 200 and p[1] > 170 and p[3] > 0 for p in ring)
-    # No anchors: pin still drawn lower third.
+    # No anchors: no fake fallback pin claiming YOU ARE HERE.
     img2 = render_labels_image(None, home_pin=pin)
-    assert _ink(img2) > 2000
+    assert _ink(img2) == 0
     # Disabled: no pin ink beyond labels.
     off = render_labels_image(None, home_pin={"enabled": False})
     assert _ink(off) == 0

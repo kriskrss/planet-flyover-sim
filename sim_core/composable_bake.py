@@ -1435,24 +1435,43 @@ def bake_composable_film(
             disclosure = actor.disclosure or disclosure_text(actor.structure)
             summary.setdefault("disclosures", []).append(
                 {"actor": aid, "structure": actor.structure, "text": disclosure})
+
+            def _pinned_required(structure: str, key: str) -> float:
+                # No invented fallbacks: a missing pinned value is a
+                # data defect and the bake fails naming the key,
+                # instead of summary truth quietly asserting a
+                # hard-coded 25000/50000/121 the catalogue never said.
+                try:
+                    return float(pinned["structures"][structure][key])
+                except (KeyError, TypeError, ValueError) as exc:
+                    raise ValueError(
+                        f"pinned cosmic data missing structures.{structure}.{key}"
+                    ) from exc
+
             if actor.structure == "galactic_structure":
-                fb = pinned.get("structures", {}).get("fermi_bubbles", {})
-                summary["fermi_lobe_height_ly"] = float(fb.get("lobe_height_ly", 25000.0))
-                summary["fermi_total_span_ly"] = float(fb.get("total_span_ly", 50000.0))
-                er = pinned.get("structures", {}).get("erosita_bubbles", {})
-                summary["erosita_lobe_height_ly"] = float(er.get("lobe_height_ly", 45000.0))
-                summary["erosita_total_span_ly"] = float(er.get("total_span_ly", 90000.0))
+                summary["fermi_lobe_height_ly"] = _pinned_required(
+                    "fermi_bubbles", "lobe_height_ly")
+                summary["fermi_total_span_ly"] = _pinned_required(
+                    "fermi_bubbles", "total_span_ly")
+                summary["erosita_lobe_height_ly"] = _pinned_required(
+                    "erosita_bubbles", "lobe_height_ly")
+                summary["erosita_total_span_ly"] = _pinned_required(
+                    "erosita_bubbles", "total_span_ly")
             if actor.structure == "heliosphere_shell":
-                hp = pinned.get("structures", {}).get("heliosphere", {})
-                summary["heliopause_au"] = float(hp.get("heliopause_au", 121.0))
+                summary["heliopause_au"] = _pinned_required(
+                    "heliosphere", "heliopause_au")
             member_names: list[str] = []
             if actor.structure == "local_group_field":
                 # True members only: nearby groups (Centaurus A, M81, M87)
                 # stay in the pinned catalogue but out of the field.
-                member_names = [
-                    str(g["name"]) for g in pinned.get("local_group", [])
-                    if float(g.get("distance_ly", 0.0)) <= 5_000_000.0
-                ]
+                # A catalogue row without name/distance fails loud;
+                # a default distance of 0 would silently admit it.
+                for g in pinned.get("local_group", []):
+                    if "name" not in g or "distance_ly" not in g:
+                        raise ValueError(
+                            f"pinned local_group row missing name/distance_ly: {g!r}")
+                    if float(g["distance_ly"]) <= 5_000_000.0:
+                        member_names.append(str(g["name"]))
                 summary["local_group_member_count"] = len(member_names)
                 summary["local_group_members"] = member_names
             summary.setdefault("cosmic_scene_radii", {})[aid] = float(actor.scene_radius)
@@ -1471,7 +1490,15 @@ def bake_composable_film(
             rungs = ladder_rungs(actor.ladder)
             if actor.rungs:
                 by_name = {r["name"]: r for r in rungs}
-                rungs = [by_name[n] for n in actor.rungs if n in by_name]
+                unknown = [n for n in actor.rungs if n not in by_name]
+                if unknown:
+                    raise ValueError(
+                        f"scale_journey {aid}: unknown {actor.ladder} "
+                        f"rung(s) {unknown}; available: {sorted(by_name)}")
+                if len(set(actor.rungs)) != len(actor.rungs):
+                    raise ValueError(
+                        f"scale_journey {aid}: duplicate rung(s) in {actor.rungs}")
+                rungs = [by_name[n] for n in actor.rungs]
             names = [r["name"] for r in rungs]
             # rung_size knows each ladder's native unit: galaxies size_ly,
             # black holes mass_msun (proportional to shadow width), stars
@@ -1487,6 +1514,13 @@ def bake_composable_film(
             npz_payload[f"{prefix}_sizes"] = sizes
             summary[f"{actor.ladder}_rung_count"] = len(rungs)
             summary[f"{actor.ladder}_size_ratio"] = float(sizes.max() / sizes.min())
+            # Drawn radii are log-compressed (scale_maps band 1.5-11);
+            # the true ratio above is readout truth, not drawn size.
+            from sim_core.scale_maps import SCALE_JOURNEY_DISCLOSURE
+
+            summary.setdefault("disclosures", []).append(
+                {"actor": aid, "structure": "scale_journey",
+                 "text": SCALE_JOURNEY_DISCLOSURE})
             summary[f"{actor.ladder}_first_rung_size"] = float(sizes[0])
             summary[f"{actor.ladder}_last_rung_size"] = float(sizes[-1])
             summary[f"{actor.ladder}_first_rung_name"] = names[0]

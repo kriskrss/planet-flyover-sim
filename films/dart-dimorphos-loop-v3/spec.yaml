@@ -118,6 +118,11 @@ hud:
     headline:
     - NASA hit this moon in 2022
     - Its lap got 33 minutes shorter
+    counter_key: actor_main_dist_au
+    counter_index: 2
+    counter_label: Dimorphos after distance
+    counter_unit: AU
+    counter_fmt: '{:.3f}'
   - id: c2_beat
     preset: beat_card
     u_start: 0.21

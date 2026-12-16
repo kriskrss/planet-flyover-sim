@@ -561,8 +561,9 @@ def render_labels_image(anchors_frame: dict | None, size: tuple[int, int] = (108
     {u, v, z_cam, in_frame, r_px}}}. Declutter keeps at most
     max_labels (hard cap 5), largest on-screen radius first, no
     overlapping pills, behind-camera anchors skipped. The home pin
-    draws when home_pin.enabled, on its target anchor when present,
-    else fixed in the lower third.
+    draws only when home_pin.enabled and its target anchor resolves
+    and is visible. No anchor, no pin: a fixed fallback point would
+    claim YOU ARE HERE about empty space.
     """
     width, height = int(size[0]), int(size[1])
     scale = width / 1080.0
@@ -608,16 +609,9 @@ def render_labels_image(anchors_frame: dict | None, size: tuple[int, int] = (108
         placed.append(_draw_pill(draw, x, y, label, font, scale))
         drawn += 1
 
-    if pin_on:
+    if pin_on and home and _visible_anchor(home[1], width, height):
         label = str(home_pin.get("label") or "YOU ARE HERE").upper()
-        if home and _visible_anchor(home[1], width, height):
-            u, v = _anchor_xy(home[1])
-        elif home:
-            u, v = _anchor_xy(home[1]) or (width / 2, height * 0.58)
-            u = min(max(u, 80 * scale), width - 80 * scale)
-            v = min(max(v, 220 * scale), 1500 * scale)
-        else:
-            u, v = 150 * scale, height * 0.58
+        u, v = _anchor_xy(home[1])
         ring = 26 * scale
         draw.ellipse([u - ring, v - ring, u + ring, v + ring],
                      outline=_GOLD, width=max(2, int(4 * scale)))

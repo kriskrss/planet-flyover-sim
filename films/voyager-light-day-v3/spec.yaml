@@ -108,6 +108,11 @@ hud:
     headline:
     - A radio signal at light speed now takes
     - 24 hours to reach Voyager 1
+    counter_key: actor_main_dist_au
+    counter_index: 2
+    counter_label: Voyager 1 distance
+    counter_unit: AU
+    counter_fmt: '{:.1f}'
   - id: c2_beat
     preset: beat_card
     u_start: 0.21

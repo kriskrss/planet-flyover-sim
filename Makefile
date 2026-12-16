@@ -25,7 +25,7 @@ help:
 	@echo "  make score SLUG=<slug>        Generate and loudness-normalize original score"
 	@echo "  make preview SLUG=<slug>      Run Gates A/B and keyframe-smart look preview"
 	@echo "  make build SLUG=<slug> [JOBS=1] [VARIANT=<sec>]  Render 3D, HUD, audio, MP4 (VARIANT builds that cut into out/<sec>s/)"
-	@echo "  make verify SLUG=<slug>       Run Gate C/D verification on out/master.mp4"
+	@echo "  make verify SLUG=<slug>       Run Gate C/D + B3 verification on out/master.mp4"
 	@echo "  make verify-hook SLUG=<slug>  Gate B3 hook/loop (v3 hook films; legacy skips)"
 	@echo "  make verify-bh SLUG=<slug>    BH shadow verifier (black-hole ladder specs; others skip)"
 	@echo "  make sync SLUG=<slug>         Sync verified deliverables to Muse VM"
@@ -73,12 +73,14 @@ build: verify-spec verify-data bake score
 	@FRAMES_FLAG=""; \
 	if [ -d "$(OUT_DIR)/frames_comp" ]; then FRAMES_FLAG="--frames-dir $(OUT_DIR)/frames_comp"; fi; \
 	$(UV) run python -m verify.verify_film $(OUT_DIR)/master.mp4 --spec $(SPEC) $$FRAMES_FLAG --ig-mp4 $(OUT_DIR)/ig.mp4 --extract-dir $(OUT_DIR)/gate_frames
+	@$(MAKE) --no-print-directory verify-hook SLUG=$(SLUG) $(if $(VARIANT),VARIANT=$(VARIANT),)
 
 verify:
 	@IG_FLAG=""; FRAMES_FLAG=""; \
 	if [ -f "$(OUT_DIR)/ig.mp4" ]; then IG_FLAG="--ig-mp4 $(OUT_DIR)/ig.mp4"; fi; \
 	if [ -d "$(OUT_DIR)/frames_comp" ]; then FRAMES_FLAG="--frames-dir $(OUT_DIR)/frames_comp"; fi; \
 	$(UV) run python -m verify.verify_film $(OUT_DIR)/master.mp4 --spec $(SPEC) $$IG_FLAG $$FRAMES_FLAG --extract-dir $(OUT_DIR)/gate_frames
+	@$(MAKE) --no-print-directory verify-hook SLUG=$(SLUG) $(if $(VARIANT),VARIANT=$(VARIANT),)
 
 sync:
 	./scripts/sync_to_channel.sh $(SLUG)

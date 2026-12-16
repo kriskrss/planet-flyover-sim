@@ -253,6 +253,10 @@ def render_scene_package(
     ref_tracks: list[dict[str, Any]] = []
     swarm_tracks: list[dict[str, Any]] = []
     sheet_actors: list[dict[str, Any]] = []
+    # Static origin anchors for v3 actors (scale journey rungs, cosmic
+    # structures): labels and the home pin need a real anchor, not a
+    # fallback point. start_f/end_f bound rung segment visibility.
+    static_anchors: list[dict[str, Any]] = []
     sun_light_added = False
 
     import bpy
@@ -391,6 +395,16 @@ def render_scene_package(
                             name=f"{aid}_LocalGroup")
                     elif structure == "cosmic_web_filament":
                         _cb.build_cosmic_web_filament(radius, name=f"{aid}_CosmicWeb")
+                    anchor_name = {
+                        "heliosphere_shell": "Sun",
+                        "galactic_structure": "Milky Way",
+                        "local_group_field": "Milky Way",
+                        "cosmic_web_filament": "Local Group",
+                    }.get(structure)
+                    if anchor_name:
+                        static_anchors.append({
+                            "name": anchor_name, "radius": max(radius * 0.2, 0.3),
+                            "start_f": 0, "end_f": n_frames - 1})
                 elif kind == "curve_cloud":
                     from blender_kit.curve_cloud_builder import build_curve_cloud, curve_cloud_polylines
                     build_curve_cloud(aid, curve_cloud_polylines(actor.get("curves", [])))
@@ -436,14 +450,24 @@ def render_scene_package(
                             _morph.build_galaxy(morph, name=f"{aid}_{r_name}", radius=radius)
                         # Sequence visibility: each rung owns its segment
                         # plus the next (handoff coexistence, smaller
-                        # inside larger). The home rung stays on from its
-                        # segment to the end as the reference ghost.
-                        start_f = int(r_i * n_frames / n_rungs)
-                        if r_i < len(is_home) and is_home[r_i]:
-                            end_f = n_frames - 1
+                        # inside larger). First, home, and last rungs
+                        # stay visible all film as the ghost frame, so
+                        # cards naming them never name an invisible rung.
+                        # Sagittarius A* is the black-hole ladder's home
+                        # reference (our galaxy's centre); pinned data
+                        # carries is_home only for Milky Way and Sun.
+                        ghost = (r_i == 0 or r_i == n_rungs - 1
+                                 or str(r_name) in ("Sagittarius A*", "Sgr A*")
+                                 or (r_i < len(is_home) and bool(is_home[r_i])))
+                        if ghost:
+                            start_f, end_f = 0, n_frames - 1
                         else:
+                            start_f = int(r_i * n_frames / n_rungs)
                             end_f = min(n_frames - 1,
                                         int((r_i + 2) * n_frames / n_rungs) - 1)
+                        static_anchors.append({
+                            "name": str(r_name), "radius": radius,
+                            "start_f": start_f, "end_f": end_f})
                         prefix = f"{aid}_{r_name}"
                         for obj in _bpy.data.objects:
                             if obj.name != prefix and not obj.name.startswith(prefix + "_"):
@@ -693,6 +717,11 @@ def render_scene_package(
                 r_val = float(truth_data[w["rcut_key"]][f_idx]) if w.get("rcut_key") in truth_data else float(w["r_cut"])
                 wells_f.append({"x": float(w["x"]), "y": float(w["y"]), "W": w_val, "eps": e_val, "r_cut": r_val})
             update_sheet(sa["obj"], sa["uv"], (0.0, 0.0), sa["half_extent"], wells_f, None)
+
+        for sa in static_anchors:
+            if sa["start_f"] <= f_idx <= sa["end_f"] and sa["name"] not in pts_map:
+                pts_map[sa["name"]] = np.zeros(3)
+                rad_map[sa["name"]] = float(sa["radius"])
 
         apply_camera_pose(cam, m_frame["cam_pos"], m_frame["cam_target"], up_vec=m_frame.get("cam_up"))
         update_motion_blur_for_frame(scene, manifest.get("camera"), frames_meta, f_idx, fps)

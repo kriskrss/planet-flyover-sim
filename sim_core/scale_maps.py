@@ -155,21 +155,73 @@ def cosmic_zoom_v1(
     return {"scene_xyz": unit_dir * r_scene, "metadata": meta}
 
 
+# Ladder rung scene radii: log-compressed into this band. A galaxy
+# ladder spans 18,750x in true width and a black-hole ladder about
+# 6e9x in shadow width, so true relative radii cannot share a frame.
+# Ordering and equal log steps are honest; exact sizes and ratios
+# stay in the readouts and summary truth, never in the drawn radius.
+SCALE_JOURNEY_R_MIN = 1.5
+SCALE_JOURNEY_R_MAX = 11.0
+SCALE_JOURNEY_DISCLOSURE = (
+    "Rung radii are log-compressed for visibility. "
+    "Readouts show true sizes and ratios."
+)
+
+
+def scale_journey_radii(
+    sizes: Any,
+    r_min: float = SCALE_JOURNEY_R_MIN,
+    r_max: float = SCALE_JOURNEY_R_MAX,
+) -> np.ndarray:
+    """Scene radius per ladder rung, log-normalized from true size.
+
+    radius = r_min + (r_max - r_min) * (log10(size) - log10(min)) /
+    (log10(max) - log10(min)). The smallest rung draws at r_min and
+    the largest at r_max whatever the true ratio is. Equal sizes
+    fall back to even index spacing across the band. This is the
+    formula the Blender runner applies per rung
+    (``1.5 + 9.5 * frac``); a test pins the two together.
+    """
+    arr = np.asarray(sizes, dtype=np.float64)
+    if arr.ndim != 1 or arr.size == 0:
+        raise ValueError("scale_journey_radii needs a non-empty 1D size list")
+    if not np.all(np.isfinite(arr)) or np.any(arr <= 0.0):
+        raise ValueError(f"rung sizes must be positive and finite: {arr.tolist()}")
+    lo_r, hi_r = float(r_min), float(r_max)
+    if not hi_r > lo_r > 0.0:
+        raise ValueError(f"bad radius band r_min={lo_r} r_max={hi_r}")
+    log_sizes = np.log10(arr)
+    lo, hi = float(log_sizes.min()), float(log_sizes.max())
+    if hi > lo:
+        frac = (log_sizes - lo) / (hi - lo)
+    elif arr.size > 1:
+        frac = np.arange(arr.size, dtype=np.float64) / (arr.size - 1)
+    else:
+        frac = np.zeros(1, dtype=np.float64)
+    return lo_r + (hi_r - lo_r) * frac
+
+
 def scale_journey_v1(
     pos: np.ndarray,
     units_per_phys: float = 1.0,
     **_: Any,
 ) -> dict[str, Any]:
-    """True local relative scale for ladder rungs (Rig v3 Phase 4).
+    """Scale-journey display map (Rig v3 Phase 4).
 
-    Linear on purpose: adjacent rungs keep exact size ratios. The
-    journey moves the camera, not the scale.
+    Rung radii are log-compressed into the 1.5 to 11 scene-unit band
+    by :func:`scale_journey_radii`; they are not true relative size.
+    Readouts and summary truth carry the true sizes and ratios.
+    Positions passed through this map scale linearly by
+    ``units_per_phys``; ladder rungs sit concentric at the origin, so
+    the radius band, not position, carries the journey.
     """
     out = linear_v1(pos, units_per_phys=units_per_phys)
     out["metadata"] = {
         "scheme": "scale_journey_v1",
         "units_per_phys": float(units_per_phys),
-        "disclosure": "Rungs shown in true relative size. Camera distance changes per rung.",
+        "rung_radius_band": [SCALE_JOURNEY_R_MIN, SCALE_JOURNEY_R_MAX],
+        "rung_radius_scale": "log10-normalized from true rung size",
+        "disclosure": SCALE_JOURNEY_DISCLOSURE,
     }
     return out
 

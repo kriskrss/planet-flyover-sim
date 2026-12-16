@@ -95,8 +95,13 @@ def test_retime_spec_scales_times_and_keeps_u():
     assert all(g >= 1.8 - 1e-9 for g in gaps)
 
 
-def test_slate_telemetry_failure_fails_film():
+def test_slate_telemetry_failure_fails_film(tmp_path):
     plan = plan_slate([{"slug": "dart-dimorphos-loop-v3", "variants": [30, 45]}], jobs=1)
+    for dur in (30, 45):
+        master = (tmp_path / "films/dart-dimorphos-loop-v3/out"
+                  / f"{dur}s/master.mp4")
+        master.parent.mkdir(parents=True, exist_ok=True)
+        master.write_bytes(b"fake-master")
 
     def boom(row):
         raise RuntimeError("ledger down")
@@ -105,23 +110,32 @@ def test_slate_telemetry_failure_fails_film():
         plan,
         runner=lambda command, cwd=None: argparse.Namespace(returncode=0),
         telemetry=boom,
+        repo_root=tmp_path,
     )
     assert report["ok"] is False
     assert report["films"][0]["status"] == "failed"
     assert "ledger down" in report["films"][0]["telemetry"]
 
 
-def test_slate_telemetry_per_variant_duration():
+def test_slate_telemetry_per_variant_duration(tmp_path):
     plan = plan_slate([{"slug": "dart-dimorphos-loop-v3", "variants": [30, 45]}], jobs=1)
+    # Passing variants need masters on disk; a missing master fails
+    # the film instead of logging a null sha.
+    for dur in (30, 45):
+        master = (tmp_path / "films/dart-dimorphos-loop-v3/out"
+                  / f"{dur}s/master.mp4")
+        master.parent.mkdir(parents=True, exist_ok=True)
+        master.write_bytes(b"fake-master")
     rows = []
     report = run_slate(
         plan,
         runner=lambda command, cwd=None: argparse.Namespace(returncode=0),
         telemetry=lambda row: rows.append(row) or "ok",
+        repo_root=tmp_path,
     )
     assert report["ok"] is True
     assert [r["duration_sec"] for r in rows] == [30.0, 45.0]
-    assert all("master_sha256" in r for r in rows)
+    assert all(r["master_sha256"] for r in rows)
 
 
 def test_composite_frame_count_mismatch_raises(tmp_path):
@@ -134,6 +148,9 @@ def test_composite_frame_count_mismatch_raises(tmp_path):
     for i in range(2):
         Image.new("RGB", (64, 64)).save(frames / f"frame_{i:04d}.png")
     (tmp_path / "truth_summary.json").write_text(json.dumps({"voyager_1_dist_au": 173.14}))
+    import numpy as np
+    np.savez(tmp_path / "truth_frames.npz",
+             actor_main_dist_au=np.full((2, 3), 173.14))
     args = argparse.Namespace(out=tmp_path, preview=False, audio=None, force=False)
     with pytest.raises(ValueError, match="frame count mismatch"):
         _composite_five_cards(args, spec)

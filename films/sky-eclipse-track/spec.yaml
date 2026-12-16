@@ -41,6 +41,10 @@ actors:
   - Earth
   - Moon
   kernel: de421
+  radii_units:
+    Sun: 0.35
+    Earth: 0.3
+    Moon: 0.12
 - id: cone
   kind: eclipse
   moon_distance_km: 356500.0

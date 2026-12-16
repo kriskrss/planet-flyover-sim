@@ -291,7 +291,16 @@ def build_hook_report(spec_path: Path, out_dir: Path,
             counter_declared = bool(
                 cards[0].get("counter_key") or cards[0].get("truth_key"))
             if counter_declared:
-                counter_text = _counter(cards[0], summary) or None
+                truth0 = dict(summary)
+                key = cards[0].get("counter_key")
+                npz = out_dir / "truth_frames.npz"
+                if key and key not in truth0 and npz.exists():
+                    with np.load(npz) as z:
+                        if key in z.files:
+                            arr = z[key]
+                            idx = cards[0].get("counter_index")
+                            truth0[key] = float(arr[0, idx] if arr.ndim > 1 and idx is not None else arr[0])
+                counter_text = _counter(cards[0], truth0) or None
         else:
             card1_alpha = 1.0 if float(cards[0].get("t_start_sec", 0.0)) == 0.0 else 0.0
 

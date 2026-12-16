@@ -12,11 +12,14 @@ film (two for comparison films). Time-compression factor declared
 in the spec and disclosed in SCRIPT.md.
 
 Migration rule, so existing films do not all fail at once: the
-contract hard-fails only when the spec opts in with
-packaging.script_contract: v6. Existing schema-v3 five-card specs
-without the opt-in get the same findings as warnings, which is the
-migration debt list; a film opts in when its cards are re-cut to
-the contract. Legacy non-five-card specs skip the contract.
+contract hard-fails when the spec opts in with
+packaging.script_contract: v6, and also for any schema_version>=3
+five-card film that carries camera.shot (a v6 re-shot film), even
+without the opt-in; opting out is no escape for new shot films.
+Legacy raw schema-v3 five-card specs without camera.shot and
+without the opt-in get the same findings as warnings, which is
+the migration debt list; a film opts in when its cards are re-cut
+to the contract. Legacy non-five-card specs skip the contract.
 Opt-in declaration shape (raw spec keys; the pydantic schema
 ignores them today and formalizes them in a later schema pass):
 
@@ -26,8 +29,8 @@ ignores them today and formalizes them in a later schema pass):
       hero_number: 24            # or [100000, 1000000] if comparison
       comparison: false
       time_compression:
-        factor: 1578000          # sim seconds per real second, or 1
-        disclosure: "Time runs about 1,578,000 times faster..."
+        factor: 1577880          # sim seconds per real second, or 1
+        disclosure: "Time runs 1,577,880 times faster than real time."
 """
 
 from __future__ import annotations
@@ -249,9 +252,11 @@ def check_script_contract(spec: dict,
                           ) -> tuple[list[str], list[str]]:
     """Return (errors, warnings) for the v6 script contract.
 
-    Hard errors only when packaging.script_contract == "v6".
-    Existing v3 five-card specs get warnings (migration debt).
-    Legacy specs without five cards skip clean.
+    Hard errors when packaging.script_contract == "v6", and also
+    for schema_version>=3 five-card films carrying camera.shot
+    (v6 re-shot films) even without the opt-in. Legacy raw v3
+    five-card specs without camera.shot get warnings (migration
+    debt). Legacy specs without five cards skip clean.
     """
     spec = spec or {}
     packaging = spec.get("packaging") or {}
@@ -260,6 +265,16 @@ def check_script_contract(spec: dict,
     if hud.get("format") != "five_cards_v1" or len(cards) != 5:
         return [], []
     opted_in = str(packaging.get("script_contract") or "").lower() == "v6"
+    try:
+        schema_version = int(spec.get("schema_version", 1) or 1)
+    except (TypeError, ValueError):
+        schema_version = 1
+    camera = spec.get("camera") or {}
+    has_shot = isinstance(camera, dict) and bool(camera.get("shot"))
+    # A re-shot (camera.shot) v3+ film is new v6 work: the contract
+    # is mandatory there, opt-in or not. Only legacy raw five-card
+    # films stay warn-only.
+    hard = opted_in or (schema_version >= 3 and has_shot)
     findings: list[str] = []
 
     card1 = cards[0]
@@ -312,7 +327,7 @@ def check_script_contract(spec: dict,
             or any(len(tok) > 2 and tok.lower() in headline_text.lower()
                    for tok in re.split(r"[^A-Za-z0-9]+", name))
             for name in names)
-        if opted_in:
+        if hard:
             findings.append(
                 "packaging.hero_object is not declared; the contract "
                 "needs the named object stated so Card 1 can be "
@@ -371,10 +386,11 @@ def check_script_contract(spec: dict,
                 f"time-compression factor {float(factor):g} "
                 "(state it as a number, e.g. 'N times faster')")
 
-    if opted_in:
+    if hard:
         return findings, []
-    return [], [f"script contract v6 (warn-only until "
-                f"packaging.script_contract: v6): {f}" for f in findings]
+    return [], [f"script contract v6 (warn-only legacy migration "
+                f"until packaging.script_contract: v6): {f}"
+                for f in findings]
 
 
 def _load_spec(path: Path) -> dict:

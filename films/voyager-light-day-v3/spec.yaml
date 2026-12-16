@@ -16,6 +16,13 @@ packaging:
   topic_class: superlative_scale
   is_news_peg: false
   series_id: ''
+  script_contract: v6
+  hero_object: Voyager 1
+  hero_number: 24
+  comparison: false
+  time_compression:
+    factor: 1577880
+    disclosure: Time runs 1,577,880 times faster than real time.
   claims:
   - label: Voyager distance AU
     truth_key: voyager_1_dist_au
@@ -90,6 +97,7 @@ camera:
     elev_end_deg: 34.0
     azim_start_deg: -115.0
     orbit_deg: 80.0
+    foreground_element: Earth trail ring
 hud:
   format: five_cards_v1
   max_visible_labels: 4
@@ -104,8 +112,8 @@ hud:
     u_start: 0.0
     u_end: 0.16
     headline:
-    - A radio signal at light speed now takes
-    - 24 hours to reach Voyager 1
+    - Voyager 1 is
+    - 24 light-hours away
     counter_key: actor_main_dist_au
     counter_index: 2
     counter_label: Voyager 1 distance

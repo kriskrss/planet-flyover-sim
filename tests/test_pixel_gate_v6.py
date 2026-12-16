@@ -224,3 +224,164 @@ def test_golden_frames_readme_present():
     readme = REPO / "tests/golden_frames/README.md"
     assert readme.is_file()
     assert "update-golden" in readme.read_text()
+
+
+def _hero_frame():
+    hero = np.full((H, W), 5, np.uint8)
+    yy, xx = np.mgrid[0:H, 0:W]
+    hero[(xx - 540) ** 2 + (yy - 960) ** 2 < 330 ** 2] = 120
+    return hero
+
+
+def test_thumbnail_hero_disc_passes_speck_and_flat_fail():
+    from verify.verify_visual_craft import check_visual_craft
+
+    hero = _hero_frame()
+    report = check_visual_craft(hero, hero)
+    assert report["passed"], report
+    thumb = report["metrics"]["thumbnail"]
+    assert thumb["size"] == [270, 480]
+    assert 0.045 <= thumb["occupancy"] <= 0.58
+    assert thumb["contrast_p98_p50"] >= 0.15
+
+    speck = np.full((H, W), 5, np.uint8)
+    speck[950:970, 530:550] = 200
+    report = check_visual_craft(speck, hero)
+    assert not report["passed"]
+    assert any("thumbnail occupancy" in e for e in report["errors"])
+    assert any("thumbnail contrast" in e for e in report["errors"])
+    assert report["metrics"]["thumbnail"]["contrast_p98_p50"] < 0.15
+
+    flat = np.full((H, W), 90, np.uint8)
+    report = check_visual_craft(flat, hero)
+    assert not report["passed"]
+    assert any("thumbnail contrast" in e for e in report["errors"])
+    assert report["metrics"]["thumbnail"]["contrast_p98_p50"] == 0.0
+
+
+def test_thumbnail_excludes_card1_box():
+    from verify.verify_visual_craft import check_visual_craft, thumbnail_metrics
+
+    hero = _hero_frame()
+    card_box = (64, 190, 1016, 460)
+    framed = hero.copy()
+    framed[190:460, 64:1016] = 255  # bright card 1 over dark space
+    plain = thumbnail_metrics(hero)
+    excluded = thumbnail_metrics(framed, exclude_boxes=[card_box])
+    assert abs(excluded["occupancy"] - plain["occupancy"]) < 0.03
+    assert excluded["contrast_p98_p50"] >= 0.15
+    # A bright card alone must not fake a readable hero thumbnail.
+    card_only = np.full((H, W), 5, np.uint8)
+    card_only[190:460, 64:1016] = 255
+    got = thumbnail_metrics(card_only, exclude_boxes=[card_box])
+    assert got["occupancy"] == 0.0 and got["contrast_p98_p50"] == 0.0
+    report = check_visual_craft(framed, hero, exclude_boxes_0=[card_box])
+    assert report["passed"], report
+
+
+def _synthetic_spec(tmp_path: Path, duration=10.0, fps=10):
+    import yaml
+
+    cards = [
+        {"id": "c1_hook", "preset": "hook_payoff_card",
+         "u_start": 0.0, "u_end": 0.16,
+         "headline": ["A signal takes a day"],
+         "counter_key": "dist_au", "counter_label": "Distance",
+         "counter_unit": "AU", "counter_fmt": "{:.1f}"},
+        {"id": "c3_beat", "preset": "beat_card",
+         "u_start": 0.4, "u_end": 0.6, "header": "1. THE MOON",
+         "rows": [{"label": "Signal time", "value": "1.3 seconds"}]},
+    ]
+    spec = {"slug": "synthetic-visual-craft", "duration_sec": duration,
+            "fps": fps, "resolution": [W, H],
+            "hud": {"format": "five_cards_v1", "cards": cards}}
+    spec_path = tmp_path / "spec.yaml"
+    spec_path.write_text(yaml.safe_dump(spec), encoding="utf-8")
+    return spec_path, cards
+
+
+def _paint_card(frame, card, truth):
+    from hud_overlay.five_cards import card_box
+
+    box = card_box(card, truth, size=(W, H))
+    out = frame.copy()
+    out[int(box[1]):int(box[3]), int(box[0]):int(box[2])] = 255
+    return out
+
+
+def test_visual_craft_cli_out_dir_preview_comp(tmp_path: Path, capsys):
+    """--out-dir/--spec: preview_comp nearest 0/mid, cards excluded."""
+    import json
+
+    from verify.verify_visual_craft import main
+
+    spec_path, cards = _synthetic_spec(tmp_path)
+    truth = {"dist_au": 173.14}
+    out_dir = tmp_path / "out"
+    comp = out_dir / "preview_comp"
+    comp.mkdir(parents=True)
+    (out_dir / "truth_summary.json").write_text(json.dumps(truth))
+    hero = _hero_frame()
+    speck = np.full((H, W), 5, np.uint8)
+    speck[950:970, 530:550] = 200
+    # Mid target is frame 50 (10s at 10fps): 49 is the hero, 99 a speck.
+    Image.fromarray(_paint_card(hero, cards[0], truth)).save(
+        comp / "frame_0000.png")
+    Image.fromarray(_paint_card(hero, cards[1], truth)).save(
+        comp / "frame_0049.png")
+    Image.fromarray(speck).save(comp / "frame_0099.png")
+
+    rc = main(["--out-dir", str(out_dir), "--spec", str(spec_path),
+               "--golden-root", str(tmp_path / "goldens")])
+    report = json.loads(capsys.readouterr().out)
+    assert rc == 0 and report["passed"], report
+    assert report["source"]["mode"] == "preview_comp"
+    assert report["source"]["slug"] == "synthetic-visual-craft"
+    assert report["source"]["frame_mid"].endswith("frame_0049.png")
+    # Missing goldens warn; occupancy + thumbnail still hard-gated.
+    assert any("golden" in w for w in report["warnings"])
+    assert report["metrics"]["thumbnail"]["contrast_p98_p50"] >= 0.15
+    # Bright painted cards excluded: occupancy stays hero-only.
+    for name in ("frame_0000", "frame_mid"):
+        assert report["metrics"]["frames"][name]["occupancy"] < 0.25, report
+    assert report["metrics"]["thumbnail"]["occupancy"] < 0.25
+
+
+def test_visual_craft_cli_master_and_out_dir_fallback(tmp_path: Path, capsys):
+    """--master extracts 0/mid; --out-dir alone falls back to master."""
+    import json
+
+    from verify.verify_visual_craft import main
+
+    spec_path, cards = _synthetic_spec(tmp_path, duration=2.0, fps=10)
+    truth = {"dist_au": 173.14}
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    (out_dir / "truth_summary.json").write_text(json.dumps(truth))
+    frames_dir = tmp_path / "frames"
+    frames_dir.mkdir()
+    hero = _hero_frame()
+    for idx in range(20):
+        card = cards[0] if idx < 3 else cards[1] if 8 <= idx < 12 else None
+        frame = _paint_card(hero, card, truth) if card else hero
+        Image.fromarray(frame).save(frames_dir / f"frame_{idx:04d}.png")
+    master = out_dir / "master.mp4"
+    subprocess.run(
+        ["ffmpeg", "-y", "-v", "error", "-framerate", "10",
+         "-i", str(frames_dir / "frame_%04d.png"),
+         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "16",
+         "-preset", "ultrafast", str(master)],
+        check=True, timeout=300)
+
+    for argv in (
+            ["--out-dir", str(out_dir), "--spec", str(spec_path),
+             "--master", str(master)],
+            ["--out-dir", str(out_dir), "--spec", str(spec_path),
+             "--master"],
+            ["--out-dir", str(out_dir), "--spec", str(spec_path)]):
+        rc = main(argv + ["--golden-root", str(tmp_path / "goldens")])
+        report = json.loads(capsys.readouterr().out)
+        assert rc == 0 and report["passed"], (argv, report)
+        assert report["source"]["mode"] == "master"
+        assert report["source"]["t_mid"] == 1.0
+        assert report["metrics"]["thumbnail"]["contrast_p98_p50"] >= 0.15

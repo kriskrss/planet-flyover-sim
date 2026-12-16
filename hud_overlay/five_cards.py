@@ -462,8 +462,8 @@ def _pick_dodge(u, v, pw, ph, ring, scale, width, height, placed, avoid):
     return best
 
 
-def _place_labels_and_pin(anchors_frame, size, max_labels, home_pin,
-                          avoid_boxes=None):
+def _placement_report(anchors_frame, size, max_labels, home_pin,
+                      avoid_boxes=None):
     """Shared label/pin placement for render and Gate B2 measurement.
 
     The home pin is placed FIRST (Rig v6 Phase 1) with a 4-direction
@@ -471,8 +471,16 @@ def _place_labels_and_pin(anchors_frame, size, max_labels, home_pin,
     box when the caller knows it). Tracked labels are then placed
     largest-first, each dodging in four directions; a label with no
     clean candidate is dropped, never drawn over the pin or another
-    label. Returns a list of dicts: box, kind ("pin"/"label"), label,
-    anchor (u, v), r_px. Pin entry comes first when present.
+    label. The pin follows the same rule (Spark finding 5): a pin
+    whose least-overlap candidate still overlaps an avoid box (or
+    covers its own anchor) is dropped, not drawn overlapping, and
+    reported under "dropped_pin" with its overlap area so Gate B2
+    can fail the frame instead of measuring a pin that is not there
+    (or missing one that is). Returns {"placed": [...],
+    "dropped_pin": dict | None, "pin_dropped_overlap": 0 | 1};
+    placed dicts carry box, kind ("pin"/"label"), label, anchor
+    (u, v), r_px, overlap (0.0 for every drawn entry) and drawn.
+    Pin entry comes first in placed when present.
     """
     width, height = int(size[0]), int(size[1])
     scale = width / 1080.0
@@ -481,6 +489,7 @@ def _place_labels_and_pin(anchors_frame, size, max_labels, home_pin,
     font = _load_font(max(10, int(round(30 * scale))), bold=True)
     placed: list[tuple] = []
     out: list[dict] = []
+    dropped_pin: dict | None = None
 
     pin_on = bool(home_pin and home_pin.get("enabled"))
     home = find_home_anchor(anchors, home_pin) if pin_on else None
@@ -492,11 +501,18 @@ def _place_labels_and_pin(anchors_frame, size, max_labels, home_pin,
         ring = 26 * scale
         pw = scratch.textlength(label, font=font) + 36 * scale
         ph = 52 * scale
-        box, _overlap = _pick_dodge(u, v, pw, ph, ring, scale,
-                                    width, height, placed, avoid_boxes)
-        placed.append(box)
-        out.append({"box": box, "kind": "pin", "label": label,
-                    "anchor": (u, v), "r_px": ring})
+        box, overlap = _pick_dodge(u, v, pw, ph, ring, scale,
+                                   width, height, placed, avoid_boxes)
+        entry = {"box": box, "kind": "pin", "label": label,
+                 "anchor": (u, v), "r_px": ring, "overlap": overlap,
+                 "drawn": overlap == 0.0}
+        if overlap > 0.0:
+            # No clean slot: drop like a label. Labels below do not
+            # dodge the dropped box, since it is never drawn.
+            dropped_pin = entry
+        else:
+            placed.append(box)
+            out.append(entry)
 
     candidates = [
         (name, entry) for name, entry in anchors.items()
@@ -523,9 +539,38 @@ def _place_labels_and_pin(anchors_frame, size, max_labels, home_pin,
             continue  # no clean slot: drop, never overlap the pin
         placed.append(box)
         out.append({"box": box, "kind": "label", "label": label,
-                    "anchor": (u, v), "r_px": r})
+                    "anchor": (u, v), "r_px": r, "overlap": overlap,
+                    "drawn": True})
         drawn += 1
-    return out
+    return {"placed": out, "dropped_pin": dropped_pin,
+            "pin_dropped_overlap": 1 if dropped_pin is not None else 0}
+
+
+def _place_labels_and_pin(anchors_frame, size, max_labels, home_pin,
+                          avoid_boxes=None):
+    """Drawn label/pin entries only; see _placement_report."""
+    return _placement_report(anchors_frame, size, max_labels, home_pin,
+                             avoid_boxes=avoid_boxes)["placed"]
+
+
+def label_and_pin_placement(anchors_frame: dict | None,
+                            size: tuple[int, int] = (1080, 1920),
+                            max_labels: int = 5,
+                            home_pin: dict | None = None,
+                            avoid_boxes=None) -> dict:
+    """Placement report render_labels_image will draw from.
+
+    {"placed": [entry, ...], "dropped_pin": entry | None,
+    "pin_dropped_overlap": 0 | 1}. Each entry is a dict with box,
+    kind, label, anchor, r_px, overlap and drawn. Every placed
+    entry has overlap 0.0; a home pin with no clean candidate is
+    absent from placed and reported as dropped_pin with overlap
+    > 0, so Gate B2 can error on it. Callers must pass the same
+    avoid_boxes the composite render passes (the active card box),
+    or they measure a different placement than the one drawn.
+    """
+    return _placement_report(anchors_frame, size, max_labels, home_pin,
+                             avoid_boxes=avoid_boxes)
 
 
 def label_and_pin_boxes(anchors_frame: dict | None,
@@ -536,9 +581,11 @@ def label_and_pin_boxes(anchors_frame: dict | None,
     """(x0, y0, x1, y1, kind, label) boxes the label layer will draw.
 
     Mirrors render_labels_image placement exactly (shared
-    _place_labels_and_pin), so Gate B2 measures the boxes that
+    _placement_report), so Gate B2 measures the boxes that
     actually land on screen: home-pin pill first, then tracked label
-    pills, zero overlaps among them. kind is "label" or "pin".
+    pills, zero overlaps among them and against avoid_boxes. A pin
+    with no clean candidate is dropped and absent here; use
+    label_and_pin_placement to see it. kind is "label" or "pin".
     """
     return [(*item["box"], item["kind"], item["label"])
             for item in _place_labels_and_pin(
@@ -744,9 +791,13 @@ def render_labels_image(anchors_frame: dict | None, size: tuple[int, int] = (108
     labels (hard cap 5, largest on-screen radius first) dodge the
     pin and each other; a label with no clean slot is dropped, so
     the drawn set has zero overlaps. Behind-camera anchors are
-    skipped. The home pin draws only when home_pin.enabled and its
-    target anchor resolves and is visible. No anchor, no pin: a
-    fixed fallback point would claim YOU ARE HERE about empty space.
+    skipped. The home pin draws only when home_pin.enabled, its
+    target anchor resolves and is visible, and a candidate pill
+    placement is clear of avoid_boxes; with no clean slot the whole
+    pin (ring, dot and pill) is dropped rather than drawn over the
+    card, and Gate B2 errors on the dropped pin via
+    label_and_pin_placement. No anchor, no pin: a fixed fallback
+    point would claim YOU ARE HERE about empty space.
     """
     width, height = int(size[0]), int(size[1])
     scale = width / 1080.0

@@ -1850,6 +1850,15 @@ class ShotSpec(BaseModel):
     periapsis_u: float = Field(default=0.08, gt=0.0, lt=0.5)
     dwell_sec: float = Field(default=2.0, ge=1.5, le=2.5)
     top_down_reason: str | None = None
+    # Foreground edge rule (Rig v6): hero/awe presets
+    # (periapsis_skim_to_system_reveal, home_anchor_horizon_widening,
+    # observer_sky_to_space_handoff) must declare the foreground element
+    # that crosses the frame edge, or state why there is none. Enforced
+    # in sim_core.shot_design.compile_shot and Gate B0 check_shot_spec,
+    # not here, so a tampered spec still loads far enough for the gate
+    # to report the missing declaration.
+    foreground_element: str | None = None
+    foreground_none_reason: str | None = None
     duration_sec: float | None = Field(default=None, gt=0.0)
 
 
@@ -1873,6 +1882,13 @@ class CameraSpec(BaseModel):
     rig: str = Field(min_length=1)
     keyframes: list[CameraKeyframe] = Field(default_factory=list)
     shot: ShotSpec | None = None
+    # Explicit waiver for the Gate B0 generic raw-keyframe floors on
+    # schema >= 3 films with no shot block (zoom, elevation, dex and
+    # angular caps in verify.verify_visibility.check_shot_spec). When
+    # set, the floors are reported as metrics with raw_waiver_count=1
+    # instead of errors. Legacy v3 raw films carry this until re-shot
+    # as named shots; new raw films must not use it to skip the floors.
+    raw_keyframe_waiver_reason: str | None = None
     dist_interp: Literal["linear", "log"] = "linear"
     sensor_fit: Literal["HORIZONTAL", "VERTICAL", "AUTO"] = "HORIZONTAL"
     fov_x_deg: float | None = Field(default=None, gt=5.0, lt=140.0)
@@ -2330,10 +2346,11 @@ class PackagingSpec(BaseModel):
     peg_lag_hours: float | None = None
     series_id: str = ""
     claims: list[ClaimSpec] = Field(default_factory=list)
-    # Rig v6 Phase 1 script contract (opt-in hard gate in verify_claims).
+    # Rig v6 Phase 1 script contract (hard gate in verify_claims
+    # for opted-in and camera.shot films).
     script_contract: Literal["", "v6"] = ""
     hero_object: str = ""
-    hero_number: str = ""
+    hero_number: float | list[float] | None = None
     comparison: bool = False
     time_compression: dict[str, Any] = Field(default_factory=dict)
 

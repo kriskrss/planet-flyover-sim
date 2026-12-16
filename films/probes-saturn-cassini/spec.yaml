@@ -12,6 +12,13 @@ packaging:
   topic_class: franchise_episode
   is_news_peg: false
   series_id: planet_probes
+  script_contract: v6
+  hero_object: Cassini
+  hero_number: 3
+  comparison: false
+  time_compression:
+    factor: 63115.2
+    disclosure: Time runs 63,115.2 times faster than real time.
   claims:
   - label: Mission segments in this cut
     truth_key: mission_segment_count
@@ -77,6 +84,7 @@ camera:
     elev_end_deg: 32.0
     azim_start_deg: -45.0
     orbit_deg: 90.0
+    foreground_element: Saturn ring plane edge
 hud:
   format: five_cards_v1
   max_visible_labels: 4
@@ -87,8 +95,8 @@ hud:
     u_start: 0.0
     u_end: 0.16
     headline:
-    - A spacecraft ends by diving
-    - through the rings it mapped
+    - Cassini flew 3 mission
+    - segments at Saturn
   - id: c2_beat
     preset: beat_card
     u_start: 0.21

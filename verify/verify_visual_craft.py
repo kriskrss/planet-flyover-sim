@@ -1,32 +1,55 @@
 """Frame-0 / mid-film visual craft gate + golden stills (Rig v6 Phase 1).
 
-Carbon plan 2.4 item 3. Two checks that need no bake truth:
+Carbon plan 2.4 item 3. Three checks that need no bake truth:
 
 1. Scene occupancy: share of non-HUD pixels with luma > 10/255 at
    frame 0 and mid-film must sit inside 4.5%..58%. Below the floor
    is the empty-speck render (99% black space proofs); above the
-   ceiling is an opaque-shell blowout. HUD card boxes are excluded
-   when the caller passes them.
-2. Golden reference stills: approved 270x480 frame_0000 / frame_mid
+   ceiling is an opaque-shell blowout. The active five-card box is
+   excluded when the spec carries cards (see CLI modes below).
+2. Frame-0 thumbnail legibility: frame 0 downscaled to 270x480
+   (card 1 box excluded) must hold occupancy inside the same
+   bounds and luma contrast p98-p50 >= 0.15. A hero disc passes;
+   an empty speck or a flat field fails. This is the size a viewer
+   first sees in a feed, so a frame that only reads at full res
+   does not pass.
+3. Golden reference stills: approved 270x480 frame_0000 / frame_mid
    PNGs under tests/golden_frames/<slug>/ plus metrics.json. A later
    preview or master frame, downscaled to 270x480 gray, must hold
    SSIM >= 0.88 against its golden. Goldens are created on the Mac
    from approved masters (--update-golden) and reviewed in git;
-   this module never writes a golden unless asked. Missing goldens
-   report as a warning, not a failure: infra lands before the Mac
-   proof stills exist.
+   this module never writes a golden unless asked.
+
+Wiring has landed: make preview runs this gate after the composite
+preview (--out-dir/--spec, frames resolved from preview_comp), and
+make build / make verify run it on the master (--master, frames
+ffmpeg-extracted at 0 and duration/2). Occupancy and thumbnail are
+hard failures in every mode. Missing goldens stay a warning, not a
+failure and not a silent pass: the Mac proof stills are still
+pending creation, and metrics report golden_status per frame until
+they land. SSIM is a hard failure whenever a golden exists.
+
+CLI modes: two positional frame paths, or --out-dir with --spec
+(preview_comp/frame_*.png nearest frame 0 / mid-film, falling back
+to ffmpeg extraction from <out-dir>/master.mp4), or --master
+[PATH] with --spec (always extract from the master; PATH defaults
+to <out-dir>/master.mp4). Slug, duration, fps and five-card boxes
+come from the spec; card text geometry uses truth_summary.json
+from the out dir when present.
 
 Shading/bloom richness helpers (surface std inside a hero disc,
 halo excess just outside it) are pure functions for callers that
 have anchor geometry; they are not gated here because this module
-has no anchor input. Wiring into make preview / make verify is a
-follow-up once Mac proof goldens exist, so existing masters do not
-all fail occupancy before the Phase 1 re-shoots land.
+has no anchor input.
 """
 from __future__ import annotations
 
 import argparse
 import json
+import re
+import shutil
+import subprocess
+import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -41,6 +64,8 @@ GOLDEN_MAX_BYTES_EACH = 30 * 1024
 GOLDEN_MAX_BYTES_TOTAL = 900 * 1024
 GOLDEN_NAMES = ("frame_0000", "frame_mid")
 DEFAULT_GOLDEN_ROOT = Path(__file__).resolve().parent.parent / "tests" / "golden_frames"
+THUMBNAIL_SIZE = GOLDEN_SIZE  # 270x480 feed-thumbnail legibility size
+THUMBNAIL_CONTRAST_MIN = 0.15  # luma (p98 - p50) / 255 floor at thumbnail size
 
 
 def _as_luma(frame) -> np.ndarray:
@@ -65,16 +90,22 @@ def _as_luma(frame) -> np.ndarray:
     return arr
 
 
-def scene_occupancy(frame, exclude_boxes=()) -> float:
-    """Share of non-excluded pixels with luma > 10/255."""
-    luma = _as_luma(frame)
-    keep = np.ones(luma.shape, dtype=bool)
-    h, w = luma.shape
+def _keep_mask(shape, exclude_boxes=()) -> np.ndarray:
+    """True where a pixel counts, False inside any exclude box."""
+    keep = np.ones(shape, dtype=bool)
+    h, w = shape
     for box in exclude_boxes or ():
         x0, y0 = int(max(0, box[0])), int(max(0, box[1]))
         x1, y1 = int(min(w, box[2])), int(min(h, box[3]))
         if x1 > x0 and y1 > y0:
             keep[y0:y1, x0:x1] = False
+    return keep
+
+
+def scene_occupancy(frame, exclude_boxes=()) -> float:
+    """Share of non-excluded pixels with luma > 10/255."""
+    luma = _as_luma(frame)
+    keep = _keep_mask(luma.shape, exclude_boxes)
     if not keep.any():
         return 0.0
     return float((luma[keep] > OCCUPANCY_LUMA).mean())
@@ -120,6 +151,39 @@ def golden_still(frame) -> Image.Image:
     if img.size != GOLDEN_SIZE:
         img = img.resize(GOLDEN_SIZE, Image.Resampling.LANCZOS)
     return img
+
+
+def thumbnail_metrics(frame, exclude_boxes=()) -> dict:
+    """270x480 thumbnail occupancy + contrast for one frame.
+
+    Exclude boxes are in the source frame's pixel coordinates (the
+    card 1 box at native res) and are scaled into thumbnail space.
+    Contrast is (p98 - p50) / 255 over non-excluded thumbnail
+    pixels: a hero disc on dark space scores ~0.45, an empty speck
+    or flat field scores ~0.
+    """
+    luma = _as_luma(frame)
+    src_h, src_w = luma.shape
+    thumb = np.asarray(golden_still(luma), dtype=np.uint8)
+    dst_w, dst_h = THUMBNAIL_SIZE
+    # Pad 1 thumbnail px: Lanczos downscale bleeds a bright card
+    # edge just outside its scaled box, and that bleed is HUD, not
+    # scene.
+    scaled = [
+        (box[0] * dst_w / src_w - 1, box[1] * dst_h / src_h - 1,
+         box[2] * dst_w / src_w + 1, box[3] * dst_h / src_h + 1)
+        for box in (exclude_boxes or ())
+    ]
+    keep = _keep_mask(thumb.shape, scaled)
+    if not keep.any():
+        return {"size": list(THUMBNAIL_SIZE), "occupancy": 0.0,
+                "contrast_p98_p50": 0.0}
+    vals = thumb[keep].astype(float)
+    contrast = (float(np.percentile(vals, 98))
+                - float(np.percentile(vals, 50))) / 255.0
+    return {"size": list(THUMBNAIL_SIZE),
+            "occupancy": round(float((vals > OCCUPANCY_LUMA).mean()), 4),
+            "contrast_p98_p50": round(contrast, 4)}
 
 
 def ssim_gray(a, b) -> float:
@@ -178,13 +242,17 @@ def check_visual_craft(frame_0, frame_mid, slug: str | None = None,
                        golden_root: Path | str | None = None,
                        exclude_boxes_0=(), exclude_boxes_mid=(),
                        occupancy_bounds=(OCCUPANCY_MIN, OCCUPANCY_MAX),
-                       ssim_min: float = GOLDEN_SSIM_MIN) -> dict:
-    """Occupancy + golden SSIM report for frame 0 and mid-film.
+                       ssim_min: float = GOLDEN_SSIM_MIN,
+                       thumbnail_contrast_min: float = THUMBNAIL_CONTRAST_MIN) -> dict:
+    """Occupancy + thumbnail + golden SSIM report, frame 0 and mid.
 
     Returns {passed, errors, warnings, metrics}. Occupancy outside
-    bounds and golden SSIM below floor are errors. Missing goldens
-    are a warning (Mac proof stills not created yet), never a
-    silent pass: metrics say golden_status per frame.
+    bounds, a frame-0 thumbnail outside the occupancy bounds or
+    below the contrast floor, and golden SSIM below floor are
+    errors. Missing goldens are a warning (Mac proof stills not
+    created yet), never a silent pass: metrics say golden_status
+    per frame. metrics["thumbnail"] carries the 270x480 frame-0
+    occupancy and contrast_p98_p50, card 1 box excluded.
     """
     errors: list[str] = []
     warnings: list[str] = []
@@ -217,33 +285,296 @@ def check_visual_craft(frame_0, frame_mid, slug: str | None = None,
                     "it on the Mac from an approved master with "
                     "--update-golden and review it in git")
         metrics["frames"][name] = row
+    thumb = thumbnail_metrics(frame_0, exclude_boxes_0)
+    metrics["thumbnail"] = thumb
+    if not (lo <= thumb["occupancy"] <= hi):
+        errors.append(
+            f"frame_0000 thumbnail occupancy {thumb['occupancy']:.1%} "
+            f"outside {lo:.1%}..{hi:.0%} at "
+            f"{THUMBNAIL_SIZE[0]}x{THUMBNAIL_SIZE[1]} "
+            "(empty speck or opaque blowout at feed size)")
+    if thumb["contrast_p98_p50"] < thumbnail_contrast_min:
+        errors.append(
+            f"frame_0000 thumbnail contrast p98-p50 "
+            f"{thumb['contrast_p98_p50']:.3f} below "
+            f"{thumbnail_contrast_min} at "
+            f"{THUMBNAIL_SIZE[0]}x{THUMBNAIL_SIZE[1]} "
+            "(hero does not read at feed size)")
     return {"passed": not errors, "errors": errors,
             "warnings": warnings, "metrics": metrics}
 
 
+# --- CLI frame resolution (make preview / build / verify wiring) ---
+
+_MASTER_SENTINEL = "__out_dir_master__"
+
+
+def _load_spec_raw(spec_path: Path | None) -> dict:
+    """Raw spec.yaml dict (no schema validation; gate reads 4 fields)."""
+    if spec_path is None:
+        return {}
+    import yaml
+
+    raw = yaml.safe_load(Path(spec_path).read_text(encoding="utf-8")) or {}
+    if not isinstance(raw, dict):
+        raise ValueError(f"spec {spec_path} is not a mapping")
+    return raw
+
+
+def _spec_cards(raw: dict) -> list[dict]:
+    hud = raw.get("hud") or {}
+    cards = hud.get("cards") or []
+    if hud.get("format") not in (None, "five_cards_v1"):
+        return []
+    return [c for c in cards if isinstance(c, dict)]
+
+
+def _truth_summary(dirs) -> dict:
+    """First truth_summary.json found in dirs, {} when absent."""
+    seen = set()
+    for d in dirs:
+        if d is None:
+            continue
+        path = Path(d) / "truth_summary.json"
+        if path in seen:
+            continue
+        seen.add(path)
+        if path.is_file():
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                return {}
+            if isinstance(data, dict):
+                inner = data.get("truth_summary")
+                return inner if isinstance(inner, dict) else data
+            return {}
+    return {}
+
+
+def _active_card_boxes(cards, truth, t_sec, duration_sec, size) -> list:
+    """Exclude box for the five-card on screen at t_sec, [] if none."""
+    if not cards:
+        return []
+    from hud_overlay.five_cards import active_card, card_box
+
+    card = None
+    if duration_sec:
+        card = active_card(cards, t_sec, duration_sec)
+    else:
+        # No duration known: plain window containment in u space.
+        u = 0.0 if t_sec == 0 else 0.5
+        for cand in cards:
+            if float(cand.get("u_start", 0.0)) <= u < float(
+                    cand.get("u_end", 0.0)):
+                card = cand
+                break
+    if card is None:
+        return []
+    return [card_box(card, truth or {}, size=size)]
+
+
+def _preview_frames(out_dir: Path):
+    """[(frame_idx, path)] from preview_comp/frame_*.png, sorted."""
+    comp = Path(out_dir) / "preview_comp"
+    found = []
+    if comp.is_dir():
+        for png in sorted(comp.glob("frame_*.png")):
+            m = re.fullmatch(r"frame_(\d+)", png.stem)
+            if m:
+                found.append((int(m.group(1)), png))
+    return sorted(found)
+
+
+def _extract_master_frame(master: Path, t_sec: float, dest: Path) -> Path:
+    if not Path(master).is_file():
+        raise FileNotFoundError(
+            f"no preview_comp frames and no master at {master}; "
+            "run make preview or make build first")
+    if not shutil.which("ffmpeg"):
+        raise RuntimeError("ffmpeg not found; cannot extract master frames")
+    out = subprocess.run(
+        ["ffmpeg", "-v", "error", "-ss", f"{t_sec:.3f}",
+         "-i", str(master), "-frames:v", "1", "-y", str(dest)],
+        capture_output=True, text=True, timeout=120)
+    if out.returncode != 0 or not dest.is_file() or dest.stat().st_size == 0:
+        tail = (out.stderr or "").strip().splitlines()[-3:]
+        raise RuntimeError(
+            f"ffmpeg frame extract failed at {t_sec:.3f}s from "
+            f"{master}: {' | '.join(tail) or 'no frame written'}")
+    return dest
+
+
+def _probe_duration(master: Path) -> float | None:
+    if not shutil.which("ffprobe") or not Path(master).is_file():
+        return None
+    out = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+         "-of", "csv=p=0", str(master)],
+        capture_output=True, text=True, timeout=60)
+    try:
+        return float(out.stdout.strip()) or None
+    except ValueError:
+        return None
+
+
+def _frame_size(path: Path) -> tuple[int, int]:
+    with Image.open(path) as img:
+        return img.size
+
+
+def resolve_frames(frame_0=None, frame_mid=None, out_dir=None,
+                   spec_path=None, master=None, slug=None,
+                   tmp_dir=None) -> dict:
+    """Resolve frame 0 / mid-film paths plus card exclude boxes.
+
+    Modes: explicit frame paths; --master (extract at 0 and
+    duration/2, duration from the spec, ffprobe fallback);
+    --out-dir (preview_comp frames nearest 0 / mid, else extract
+    from <out-dir>/master.mp4). Returns mode, slug (spec slug
+    unless overridden), times, paths and exclude boxes per frame.
+    Extracted frames land in tmp_dir, which the caller owns.
+    """
+    raw = _load_spec_raw(spec_path)
+    duration = float(raw["duration_sec"]) if raw.get("duration_sec") else None
+    fps = float(raw["fps"]) if raw.get("fps") else None
+    cards = _spec_cards(raw)
+    out_dir = Path(out_dir) if out_dir else None
+
+    if master is not None and str(master) == _MASTER_SENTINEL:
+        if out_dir is None:
+            raise ValueError("--master without a path needs --out-dir")
+        master = out_dir / "master.mp4"
+    master = Path(master) if master else None
+
+    mode = None
+    t_0, t_mid = 0.0, (duration / 2.0 if duration else None)
+    if frame_0 is not None and frame_mid is not None:
+        mode = "frames"
+        frame_0, frame_mid = Path(frame_0), Path(frame_mid)
+    elif master is not None or out_dir is not None:
+        preview = _preview_frames(out_dir) if (
+            out_dir is not None and master is None) else []
+        if preview:
+            mode = "preview_comp"
+            mid_target = (duration * fps / 2.0 if duration and fps
+                          else preview[-1][0] / 2.0)
+            idx_0, frame_0 = min(preview, key=lambda p: abs(p[0] - 0))
+            idx_mid, frame_mid = min(
+                preview, key=lambda p: abs(p[0] - mid_target))
+            if fps:
+                t_0, t_mid = idx_0 / fps, idx_mid / fps
+        else:
+            mode = "master"
+            master = master or (out_dir / "master.mp4")
+            if duration is None:
+                duration = _probe_duration(master)
+            if not duration:
+                raise ValueError(
+                    f"no duration_sec in spec and ffprobe found none "
+                    f"for {master}; pass --spec with duration_sec")
+            t_0, t_mid = 0.0, duration / 2.0
+            if tmp_dir is None:
+                raise ValueError("master mode needs a tmp_dir for extracts")
+            tmp_dir = Path(tmp_dir)
+            tmp_dir.mkdir(parents=True, exist_ok=True)
+            frame_0 = _extract_master_frame(
+                master, t_0, tmp_dir / "visual_craft_frame_0000.png")
+            frame_mid = _extract_master_frame(
+                master, t_mid, tmp_dir / "visual_craft_frame_mid.png")
+    else:
+        raise ValueError(
+            "give two frame paths, --out-dir, or --master")
+
+    for path in (frame_0, frame_mid):
+        if not Path(path).is_file():
+            raise FileNotFoundError(f"frame not found: {path}")
+    if t_mid is None:
+        t_mid = duration / 2.0 if duration else 0.5
+
+    truth = _truth_summary([
+        out_dir,
+        master.parent if master else None,
+        Path(frame_0).parent, Path(frame_0).parent.parent,
+    ])
+    return {
+        "mode": mode,
+        "slug": slug or raw.get("slug"),
+        "duration_sec": duration,
+        "frame_0": Path(frame_0), "frame_mid": Path(frame_mid),
+        "t_0": t_0, "t_mid": t_mid,
+        "exclude_boxes_0": _active_card_boxes(
+            cards, truth, t_0, duration, _frame_size(frame_0)),
+        "exclude_boxes_mid": _active_card_boxes(
+            cards, truth, t_mid, duration, _frame_size(frame_mid)),
+    }
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("frame_0", type=Path, help="frame 0 image (preview_comp or extracted master frame)")
-    ap.add_argument("frame_mid", type=Path, help="mid-film image")
-    ap.add_argument("--slug", default=None, help="film slug for golden stills")
+    ap.add_argument("frame_0", nargs="?", type=Path, default=None,
+                    help="frame 0 image (preview_comp or extracted master frame)")
+    ap.add_argument("frame_mid", nargs="?", type=Path, default=None,
+                    help="mid-film image")
+    ap.add_argument("--out-dir", type=Path, default=None,
+                    help="film out dir: preview_comp frames nearest 0/mid, "
+                         "else extract from <out-dir>/master.mp4")
+    ap.add_argument("--spec", type=Path, default=None,
+                    help="spec.yaml for slug, duration_sec, fps and card boxes")
+    ap.add_argument("--master", nargs="?", const=_MASTER_SENTINEL,
+                    default=None, type=Path,
+                    help="extract frames from this master mp4 at 0 and "
+                         "duration/2 (default path: <out-dir>/master.mp4)")
+    ap.add_argument("--slug", default=None,
+                    help="film slug for golden stills (default: spec slug)")
     ap.add_argument("--golden-root", type=Path, default=None)
     ap.add_argument("--update-golden", action="store_true",
-                    help="write golden stills from these frames (Mac, approved look only)")
+                    help="write golden stills from the resolved frames "
+                         "(Mac, approved look only)")
     args = ap.parse_args(argv)
-    if args.update_golden:
-        if not args.slug:
-            ap.error("--update-golden needs --slug")
-        metrics = update_golden(args.slug, args.frame_0, args.frame_mid,
-                                root=args.golden_root)
-        print(json.dumps({"updated_golden": metrics,
-                          "budget": golden_budget(args.golden_root)},
-                         indent=2))
-        return 0
-    report = check_visual_craft(args.frame_0, args.frame_mid,
-                                slug=args.slug,
-                                golden_root=args.golden_root)
-    print(json.dumps(report, indent=2))
-    return 0 if report["passed"] else 1
+    if (args.frame_0 is None) != (args.frame_mid is None):
+        ap.error("frame_0 and frame_mid come as a pair")
+    if args.frame_0 is None and args.out_dir is None and args.master is None:
+        ap.error("give two frame paths, --out-dir, or --master")
+    if args.frame_0 is not None and args.master is not None:
+        ap.error("positional frames and --master are mutually exclusive")
+
+    with tempfile.TemporaryDirectory(prefix="visual-craft-") as tmp:
+        try:
+            resolved = resolve_frames(
+                frame_0=args.frame_0, frame_mid=args.frame_mid,
+                out_dir=args.out_dir, spec_path=args.spec,
+                master=args.master, slug=args.slug, tmp_dir=tmp)
+        except Exception as exc:  # gate failure, not a traceback
+            print(json.dumps(
+                {"passed": False,
+                 "errors": [f"visual craft frame resolution failed: "
+                            f"{type(exc).__name__}: {exc}"],
+                 "warnings": [], "metrics": {}}, indent=2))
+            return 1
+        source = {"mode": resolved["mode"], "slug": resolved["slug"],
+                  "frame_0": str(resolved["frame_0"]),
+                  "frame_mid": str(resolved["frame_mid"]),
+                  "t_0": resolved["t_0"], "t_mid": resolved["t_mid"]}
+        if args.update_golden:
+            if not resolved["slug"]:
+                ap.error("--update-golden needs --slug or a spec slug")
+            metrics = update_golden(
+                resolved["slug"], resolved["frame_0"],
+                resolved["frame_mid"], root=args.golden_root,
+                exclude_boxes_0=resolved["exclude_boxes_0"],
+                exclude_boxes_mid=resolved["exclude_boxes_mid"])
+            print(json.dumps({"updated_golden": metrics,
+                              "budget": golden_budget(args.golden_root),
+                              "source": source}, indent=2))
+            return 0
+        report = check_visual_craft(
+            resolved["frame_0"], resolved["frame_mid"],
+            slug=resolved["slug"], golden_root=args.golden_root,
+            exclude_boxes_0=resolved["exclude_boxes_0"],
+            exclude_boxes_mid=resolved["exclude_boxes_mid"])
+        report["source"] = source
+        print(json.dumps(report, indent=2))
+        return 0 if report["passed"] else 1
 
 
 if __name__ == "__main__":

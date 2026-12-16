@@ -23,9 +23,9 @@ help:
 	@echo "  make verify-visibility SLUG=<slug>  Run Gate B0 NumPy visibility check"
 	@echo "  make bake SLUG=<slug>         Run Pass 1 physics truth bake + Gates B1/B0"
 	@echo "  make score SLUG=<slug>        Generate and loudness-normalize original score"
-	@echo "  make preview SLUG=<slug>      Run Gates A/B and keyframe-smart look preview"
+	@echo "  make preview SLUG=<slug>      Run Gates A/B, keyframe-smart look preview, visual craft gate"
 	@echo "  make build SLUG=<slug> [JOBS=1] [VARIANT=<sec>]  Render 3D, HUD, audio, MP4 (VARIANT builds that cut into out/<sec>s/)"
-	@echo "  make verify SLUG=<slug>       Run Gate C/D + B3 verification on out/master.mp4"
+	@echo "  make verify SLUG=<slug>       Run Gate C/D + B3 + visual craft verification on out/master.mp4"
 	@echo "  make verify-hook SLUG=<slug>  Gate B3 hook/loop (v3 hook films; legacy skips)"
 	@echo "  make verify-bh SLUG=<slug>    BH shadow verifier (black-hole ladder specs; others skip)"
 	@echo "  make sync SLUG=<slug>         Sync verified deliverables to Muse VM"
@@ -63,6 +63,7 @@ preview: verify-spec verify-data bake
 	PYTHONPATH=. $(BLENDER) -b --python-use-system-env --python $${RUNNER} -- --spec $(SPEC) --truth $(OUT_DIR)/truth_frames.npz --out $(OUT_DIR) --preview --force
 	$(UV) run python -m verify.verify_hud_bounds $(OUT_DIR)/screen_anchors.json --spec $(SPEC) --truth $(OUT_DIR)/truth_frames.npz
 	$(UV) run python -m hud_overlay.composite --spec $(SPEC) --truth $(OUT_DIR)/truth_frames.npz --anchors $(OUT_DIR)/screen_anchors.json --out $(OUT_DIR) --preview --force
+	$(UV) run python -m verify.verify_visual_craft --out-dir $(OUT_DIR) --spec $(SPEC)
 	@$(MAKE) --no-print-directory verify-hook SLUG=$(SLUG) $(if $(VARIANT),VARIANT=$(VARIANT),)
 
 build: verify-spec verify-data bake score
@@ -74,6 +75,7 @@ build: verify-spec verify-data bake score
 	if [ -d "$(OUT_DIR)/frames_comp" ]; then FRAMES_FLAG="--frames-dir $(OUT_DIR)/frames_comp"; fi; \
 	$(UV) run python -m verify.verify_film $(OUT_DIR)/master.mp4 --spec $(SPEC) $$FRAMES_FLAG --ig-mp4 $(OUT_DIR)/ig.mp4 --extract-dir $(OUT_DIR)/gate_frames
 	$(UV) run python -m verify.verify_pixel_gate $(OUT_DIR)/master.mp4 --spec $(SPEC)
+	$(UV) run python -m verify.verify_visual_craft --out-dir $(OUT_DIR) --spec $(SPEC) --master $(OUT_DIR)/master.mp4
 	@$(MAKE) --no-print-directory verify-hook SLUG=$(SLUG) $(if $(VARIANT),VARIANT=$(VARIANT),)
 	$(UV) run python -m tools.scratch_gc --slug $(SLUG) --apply
 
@@ -83,6 +85,7 @@ verify:
 	if [ -d "$(OUT_DIR)/frames_comp" ]; then FRAMES_FLAG="--frames-dir $(OUT_DIR)/frames_comp"; fi; \
 	$(UV) run python -m verify.verify_film $(OUT_DIR)/master.mp4 --spec $(SPEC) $$IG_FLAG $$FRAMES_FLAG --extract-dir $(OUT_DIR)/gate_frames
 	$(UV) run python -m verify.verify_pixel_gate $(OUT_DIR)/master.mp4 --spec $(SPEC)
+	$(UV) run python -m verify.verify_visual_craft --out-dir $(OUT_DIR) --spec $(SPEC) --master $(OUT_DIR)/master.mp4
 	@$(MAKE) --no-print-directory verify-hook SLUG=$(SLUG) $(if $(VARIANT),VARIANT=$(VARIANT),)
 
 sync:

@@ -23,11 +23,23 @@ from sim_core.shot_design import (
     ANGULAR_CAP_DEG_S,
     CARD_DEX_CAP,
     CRUISE_DEX_CAP,
+    FOREGROUND_REQUIRED_PRESETS,
     SHOT_PRESETS,
     check_shot_keyframes,
     shot_metrics,
 )
 from sim_core.spec_schema import load_spec
+
+# Generic floors for schema >= 3 raw-keyframe films (no shot block).
+# Raw keyframes used to get no gate floors at all, so a 1.2x drift at
+# any elevation passed B0. The floors are deliberately generic (the
+# weakest named-shot discipline): a real zoom, no top-down elevation,
+# and the same dex/angular caps named shots obey. The only exemption
+# is an explicit camera.raw_keyframe_waiver_reason, counted in metrics.
+RAW_KEYFRAME_ZOOM_FLOOR = 2.0
+RAW_KEYFRAME_ELEV_MAX_DEG = 60.0
+RAW_KEYFRAME_DEX_CAP = CRUISE_DEX_CAP
+RAW_KEYFRAME_ANGULAR_CAP_DEG_S = ANGULAR_CAP_DEG_S
 
 
 @dataclass
@@ -693,11 +705,116 @@ def _sheet_occludes(spec: Any, scene_package: dict[str, Any] | None = None) -> b
     return palette != "neon"
 
 
-def check_shot_spec(spec: Any) -> tuple[list[str], dict[str, Any]]:
-    """Gate B0 named-shot contract (Rig v6 Phase 1), spec only, no bake.
+def _check_raw_keyframe_spec(spec: Any, cam: Any) -> tuple[list[str], dict[str, Any]]:
+    """Generic Gate B0 floors for schema >= 3 raw-keyframe films.
 
-    Raw-keyframe specs return no errors and no metrics. The shot floors
-    bind shot specs only, so legacy raw specs keep passing B0 as before.
+    Floors: zoom max/min >= 2.0x, elevation <= 60 deg, segment dex
+    <= 0.55 dex/s, segment angular rate <= 12 deg/s. An explicit
+    camera.raw_keyframe_waiver_reason turns the floors into metrics
+    (raw_waiver_count=1 plus the reason) with no floor errors; there
+    is no other exemption. Schema < 3 raw specs keep the legacy pass.
+    """
+    if int(getattr(spec, "schema_version", 1)) < 3:
+        return [], {}
+    keyframes = list(getattr(cam, "keyframes", []) or [])
+    waiver = getattr(cam, "raw_keyframe_waiver_reason", None)
+    waiver = waiver.strip() if isinstance(waiver, str) and waiver.strip() else None
+    errors: list[str] = []
+    if len(keyframes) < 2:
+        return (
+            ["raw keyframe camera on a schema v3 film has fewer than 2 keyframes"],
+            {"raw_keyframe_count": len(keyframes), "raw_waiver_count": 1 if waiver else 0},
+        )
+    dists = [float(kf.dist) for kf in keyframes]
+    zoom = max(dists) / min(dists)
+    max_elev = max(float(kf.elev_deg) for kf in keyframes)
+    max_dex = 0.0
+    max_ang = 0.0
+    for idx, (a, b) in enumerate(zip(keyframes, keyframes[1:])):
+        dt = float(b.t_sec) - float(a.t_sec)
+        if dt <= 0.0:
+            # Structural, not a floor: a waiver does not cover it.
+            errors.append(f"raw keyframe times not strictly ascending at index {idx}")
+            continue
+        dex = abs(math.log10(float(b.dist) / float(a.dist))) / dt
+        ang = math.hypot(float(b.azim_deg) - float(a.azim_deg),
+                         float(b.elev_deg) - float(a.elev_deg)) / dt
+        max_dex = max(max_dex, dex)
+        max_ang = max(max_ang, ang)
+        if not waiver and dex > RAW_KEYFRAME_DEX_CAP:
+            errors.append(
+                f"raw keyframe zoom rate {dex:.3f} dex/s in segment {idx} "
+                f"over cap {RAW_KEYFRAME_DEX_CAP} dex/s"
+            )
+        if not waiver and ang > RAW_KEYFRAME_ANGULAR_CAP_DEG_S:
+            errors.append(
+                f"raw keyframe angular rate {ang:.1f} deg/s in segment {idx} "
+                f"over cap {RAW_KEYFRAME_ANGULAR_CAP_DEG_S} deg/s"
+            )
+    if not waiver and zoom < RAW_KEYFRAME_ZOOM_FLOOR - 1e-9:
+        errors.append(
+            f"raw keyframe zoom {zoom:.2f}x under floor {RAW_KEYFRAME_ZOOM_FLOOR:.2f}x "
+            "(name a shot, or declare camera.raw_keyframe_waiver_reason)"
+        )
+    if not waiver and max_elev > RAW_KEYFRAME_ELEV_MAX_DEG + 1e-9:
+        errors.append(
+            f"raw keyframe elevation {max_elev:.1f} deg over "
+            f"{RAW_KEYFRAME_ELEV_MAX_DEG:.0f} deg with no waiver"
+        )
+    metrics: dict[str, Any] = {
+        "raw_keyframe_count": len(keyframes),
+        "raw_zoom_ratio": round(zoom, 4),
+        "raw_max_elev_deg": round(max_elev, 4),
+        "raw_max_dex_per_sec": round(max_dex, 5),
+        "raw_max_angular_deg_per_sec": round(max_ang, 4),
+        "raw_waiver_count": 1 if waiver else 0,
+    }
+    if waiver:
+        metrics["raw_waiver_reason"] = waiver
+    return errors, metrics
+
+
+def _shot_anchor_resolution(
+    shot: Any, positions: dict[str, Any]
+) -> tuple[bool, list[str]]:
+    """Hero/secondary anchor resolution against extracted body positions.
+
+    The hero name must resolve in positions. The one exception is an
+    origin hero (home-anchor widening orbits the origin, not a body):
+    it resolves only via a secondary that itself resolves. A declared
+    secondary must always resolve. Without this, the shot_featured
+    diameter/clipping filter could silently check nothing when a hero
+    or secondary name matched no baked body.
+    """
+    errors: list[str] = []
+    hero_key = str(getattr(shot, "hero", "")).lower()
+    secondary = getattr(shot, "secondary", None)
+    secondary_key = str(secondary).lower() if secondary else None
+    secondary_resolved = secondary_key is None or secondary_key in positions
+    if secondary_key is not None and not secondary_resolved:
+        errors.append(
+            f"shot secondary '{secondary}' does not resolve in baked body positions"
+        )
+    hero_resolved = hero_key in positions or (
+        hero_key in ("origin", "centre", "center")
+        and secondary_key is not None
+        and secondary_key in positions
+    )
+    if not hero_resolved:
+        errors.append(
+            f"shot hero '{getattr(shot, 'hero', '')}' does not resolve in baked "
+            "body positions (an origin hero resolves only via a resolved secondary)"
+        )
+    return bool(hero_resolved and secondary_resolved), errors
+
+
+def check_shot_spec(spec: Any) -> tuple[list[str], dict[str, Any]]:
+    """Gate B0 camera contract (Rig v6), spec only, no bake.
+
+    Named-shot specs get the full shot contract. Schema >= 3
+    raw-keyframe specs get the generic raw floors in
+    _check_raw_keyframe_spec, waivable only by an explicit
+    camera.raw_keyframe_waiver_reason counted in metrics.
     Segment checks run in sim_core.shot_design. This layer adds sampled
     rates through the real ContinuousOrbitRig spline, so a PCHIP peak
     between keyframes cannot hide over the caps.
@@ -705,7 +822,7 @@ def check_shot_spec(spec: Any) -> tuple[list[str], dict[str, Any]]:
     cam = getattr(spec, "camera", None)
     shot = getattr(cam, "shot", None)
     if shot is None:
-        return [], {}
+        return _check_raw_keyframe_spec(spec, cam)
     width, height = int(spec.resolution[0]), int(spec.resolution[1])
     eff_lens = resolve_effective_lens_mm(
         float(cam.lens_mm),
@@ -723,8 +840,19 @@ def check_shot_spec(spec: Any) -> tuple[list[str], dict[str, Any]]:
     hero_radius = shot.hero_radius_units
     if hero_radius is None and shot.rung_radii:
         hero_radius = float(shot.rung_radii[0])
+    foreground_element = getattr(shot, "foreground_element", None)
+    foreground_none_reason = getattr(shot, "foreground_none_reason", None)
     if hero_radius is None:
-        return [f"shot {shot.preset} has no hero_radius_units for Gate B0"], {}
+        errors = [f"shot {shot.preset} has no hero_radius_units for Gate B0"]
+        if shot.preset in FOREGROUND_REQUIRED_PRESETS and not (
+            (isinstance(foreground_element, str) and foreground_element.strip())
+            or (isinstance(foreground_none_reason, str) and foreground_none_reason.strip())
+        ):
+            errors.append(
+                f"shot {shot.preset} requires foreground_element or "
+                "foreground_none_reason (foreground edge rule)"
+            )
+        return errors, {}
     keyframes = [kf.model_dump() for kf in cam.keyframes]
     duration = float(spec.duration_sec)
     errors = check_shot_keyframes(
@@ -737,11 +865,15 @@ def check_shot_spec(spec: Any) -> tuple[list[str], dict[str, Any]]:
         top_down_reason=shot.top_down_reason,
         resolution=(width, height),
         zoom_curve=shot.zoom_curve,
+        foreground_element=foreground_element,
+        foreground_none_reason=foreground_none_reason,
     )
     metrics = shot_metrics(keyframes, duration, float(hero_radius), fov_x_deg)
     metrics = {f"shot_{k}": v for k, v in metrics.items()}
     metrics["shot_preset"] = shot.preset
     metrics["shot_lens_mm"] = round(eff_lens, 3)
+    metrics["shot_foreground_element"] = foreground_element
+    metrics["shot_foreground_none_reason"] = foreground_none_reason
 
     rig = ContinuousOrbitRig.from_spec_camera(cam, width=width, height=height)
     n = max(90, int(duration * 10))
@@ -859,10 +991,17 @@ def verify_visibility(
 
     errors: list[str] = []
     warnings: list[str] = []
-    # Rig v6 Phase 1: named-shot contract. A reveal shot starts tight on
-    # the hero, so bodies outside hero and secondary are allowed off
-    # frame until the pullback brings them in. Only hero and secondary
-    # get the diameter and clipping checks below.
+    # Rig v6 named-shot contract. A reveal shot starts tight on the
+    # hero, so bodies outside hero and secondary are allowed off frame
+    # until the pullback brings them in: the shot_featured filter keeps
+    # the diameter and clipping checks on hero and secondary only (the
+    # secondary diameter check is what holds the home anchor readable).
+    # The filter must not become a silent pass, so below the hero and
+    # secondary anchors are checked against the baked positions
+    # (_shot_anchor_resolution, metric shot_anchor_resolved) and the
+    # zero-featured error applies to shot films too. Non-hero alias
+    # members get no finite/behind-camera check here; reveal framing
+    # legitimately starts them off frame.
     shot_errors, shot_metrics_out = check_shot_spec(spec)
     errors.extend(shot_errors)
     shot = getattr(cam_spec, "shot", None)
@@ -888,6 +1027,10 @@ def verify_visibility(
         positions, radii, min_px_override, aliases, presence = _extract_hero_targets(
             spec, truth, summary, scene_package=scene_package
         )
+        if shot is not None:
+            anchor_resolved, anchor_errors = _shot_anchor_resolution(shot, positions)
+            shot_metrics_out["shot_anchor_resolved"] = anchor_resolved
+            errors.extend(anchor_errors)
         truth_view = _TruthView({k: truth[k] for k in truth.files})
 
         # Ring extent per hero, when the bake states what it draws:
@@ -1105,11 +1248,9 @@ def verify_visibility(
                             f"Frame {f_idx} ({t_s:.2f}s): funnel rim occludes '{tgt_key}' by {-float(mc):.3f} scene units"
                         )
 
-    if (
-        int(getattr(spec, "schema_version", 1)) >= 3
-        and len(feat_indices) == 0
-        and shot is None
-    ):
+    # No shot exemption: a named-shot film that features zero frames
+    # checked nothing, whatever its shot contract says.
+    if int(getattr(spec, "schema_version", 1)) >= 3 and len(feat_indices) == 0:
         errors.append(
             "Gate B0 checked zero featured frames for a schema v3 film; "
             "no hero targets resolved from spec actors"

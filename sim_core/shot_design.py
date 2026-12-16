@@ -50,7 +50,40 @@ DWELL_MAX_SEC = 2.5
 TOP_DOWN_DEG = 60.0
 
 CARD_BOUNDARY_U = (0.0, 0.16, 0.21, 0.36, 0.41, 0.56, 0.61, 0.76, 0.82, 0.98, 1.0)
+# Five-card read windows in u (fraction of duration). The card-read dex
+# cap binds every keyframe segment that overlaps one of these windows,
+# not only the hook/Card 5 dwell segments: a cruise segment runs under
+# Cards 2 to 4 while the viewer is reading them. Segments that sit
+# wholly in a card gap (for example the compiled u 0.76 to 0.82 knot
+# segment) keep the cruise cap.
+CARD_WINDOWS_U = ((0.0, 0.16), (0.21, 0.36), (0.41, 0.56), (0.61, 0.76), (0.82, 0.98))
 KNOT_U = (0.0, None, 0.36, 0.56, 0.76, 0.82, 1.0)  # None is the dwell end
+
+# Foreground edge rule: these hero/awe presets must declare a
+# foreground_element (the ring edge, horizon, trail or other element
+# crossing the frame edge) or a foreground_none_reason. A bare hero on
+# empty space is the flat look the rule exists to stop.
+FOREGROUND_REQUIRED_PRESETS = frozenset(
+    {
+        "periapsis_skim_to_system_reveal",
+        "home_anchor_horizon_widening",
+        "observer_sky_to_space_handoff",
+    }
+)
+
+
+def _declared(value: Any) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def segment_overlaps_card_window(u_start: float, u_end: float) -> bool:
+    """True when the u segment [u_start, u_end] overlaps a card window.
+
+    Touching a boundary does not count: the compiled u 0.76 to 0.82
+    segment sits in the Card 4 to Card 5 gap and stays cruise-capped.
+    """
+    eps = 1e-9
+    return any(u_start < w_end - eps and u_end > w_start + eps for w_start, w_end in CARD_WINDOWS_U)
 
 
 @dataclass(frozen=True)
@@ -352,6 +385,8 @@ def _resolved(shot: Mapping[str, Any], duration_sec: float) -> dict[str, Any]:
         "dwell_sec": dwell,
         "periapsis_u": float(shot.get("periapsis_u") or 0.08),
         "top_down_reason": shot.get("top_down_reason"),
+        "foreground_element": shot.get("foreground_element"),
+        "foreground_none_reason": shot.get("foreground_none_reason"),
     }
 
 
@@ -366,13 +401,23 @@ def compile_shot(
 
     Raises ValueError on any contract break: zoom under the preset floor,
     hero fill outside its band, elevation outside its band, zoom or
-    angular rate over cap, dwell outside 1.5 to 2.5 s, lens outside the
-    preset band. The gate re-checks the same contract on the keyframes.
+    angular rate over cap (card-read cap on segments overlapping a card
+    window), dwell outside 1.5 to 2.5 s, lens outside the preset band,
+    or a foreground-required preset with neither foreground_element nor
+    foreground_none_reason declared. The gate re-checks the same
+    contract on the keyframes.
     """
     if str(shot.get("preset")) not in SHOT_PRESETS:
         raise ValueError(f"unknown camera shot preset {shot.get('preset')!r}, want one of {SHOT_NAMES}")
     r = _resolved(shot, duration_sec)
     preset: ShotPreset = r["preset"]
+    if preset.name in FOREGROUND_REQUIRED_PRESETS and not (
+        _declared(r["foreground_element"]) or _declared(r["foreground_none_reason"])
+    ):
+        raise ValueError(
+            f"shot {preset.name} requires foreground_element or "
+            "foreground_none_reason (foreground edge rule)"
+        )
     if r["zoom_curve"] not in ZOOM_CURVES:
         raise ValueError(f"unknown zoom_curve {r['zoom_curve']!r}, want one of {ZOOM_CURVES}")
     if not DWELL_MIN_SEC <= r["dwell_sec"] <= DWELL_MAX_SEC:
@@ -475,6 +520,8 @@ def compile_shot(
         top_down_reason=r["top_down_reason"],
         resolution=resolution,
         zoom_curve=r["zoom_curve"],
+        foreground_element=r["foreground_element"],
+        foreground_none_reason=r["foreground_none_reason"],
     )
     if errors:
         raise ValueError("shot compile failed: " + "; ".join(errors))
@@ -487,6 +534,8 @@ def compile_shot(
             "fill_frac_frame0": round(fill_frac_at(hero_radius, dists[0], fov_x), 4),
             "dist_start": round(dists[0], 4),
             "dist_end": round(dists[-1], 4),
+            "foreground_element": r["foreground_element"],
+            "foreground_none_reason": r["foreground_none_reason"],
         }
     )
     return CompiledShot(
@@ -540,10 +589,19 @@ def check_shot_keyframes(
     top_down_reason: str | None = None,
     resolution: tuple[int, int] = (1080, 1920),
     zoom_curve: str | None = None,
+    foreground_element: str | None = None,
+    foreground_none_reason: str | None = None,
 ) -> list[str]:
     """Gate B0 shot contract on compiled keyframes. Returns error strings."""
     preset = SHOT_PRESETS[preset_name]
     errors: list[str] = []
+    if preset_name in FOREGROUND_REQUIRED_PRESETS and not (
+        _declared(foreground_element) or _declared(foreground_none_reason)
+    ):
+        errors.append(
+            f"shot {preset_name} requires foreground_element or "
+            "foreground_none_reason (foreground edge rule)"
+        )
     if len(keyframes) < 5:
         errors.append(f"shot {preset_name} compiled to {len(keyframes)} keyframes, want at least 5")
         return errors
@@ -651,9 +709,17 @@ def check_shot_keyframes(
                 f"zoom rate {dex:.3f} dex/s in segment {idx} over cap {CRUISE_DEX_CAP} dex/s"
             )
         is_dwell = idx == 0 or idx == len(keyframes) - 2 or abs(float(b["dist"]) - float(a["dist"])) < 1e-9
-        if is_dwell and dex > CARD_DEX_CAP:
+        # Card-read cap: dwell segments and every segment overlapping a
+        # five-card window. Cruise segments run under Cards 2 to 4, so
+        # dwell-only enforcement let fast zoom run while cards are read.
+        u_start = float(a["t_sec"]) / float(duration_sec)
+        u_end = float(b["t_sec"]) / float(duration_sec)
+        overlaps_card = segment_overlaps_card_window(u_start, u_end)
+        if dex > CARD_DEX_CAP and (is_dwell or overlaps_card):
+            where = "dwell" if is_dwell and not overlaps_card else "card window"
             errors.append(
-                f"zoom rate {dex:.3f} dex/s during dwell segment {idx} "
+                f"zoom rate {dex:.3f} dex/s during {where} segment {idx} "
+                f"(u {u_start:.3f} to {u_end:.3f}) "
                 f"over card read cap {CARD_DEX_CAP} dex/s"
             )
         az_rate = abs(float(b["azim_deg"]) - float(a["azim_deg"])) / dt

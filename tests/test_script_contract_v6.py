@@ -1,4 +1,9 @@
-"""Rig v6 Phase 1: Gate A2 script contract, opt-in hard fail."""
+"""Rig v6 Phase 1: Gate A2 script contract.
+
+Hard fail on opt-in (packaging.script_contract: v6) and on any
+schema-v3 five-card film carrying camera.shot; legacy raw
+five-card films without a shot stay warn-only migration debt.
+"""
 from __future__ import annotations
 
 import copy
@@ -100,8 +105,91 @@ def test_time_compression_must_be_disclosed_in_script():
     assert errors == []
 
 
-def test_existing_five_card_specs_warn_only_never_fail():
-    """Migration rule: all 14 current v3 five-card specs stay green."""
+PROOF_SPECS = {
+    "films/probes-saturn-cassini/spec.yaml": {
+        "hero_object": "Cassini", "hero_number": 3,
+        "factor": 63115.2,
+        "headline": "Cassini flew 3 mission segments at Saturn",
+        "foreground_element": "Saturn ring plane edge",
+    },
+    "films/voyager-light-day-v3/spec.yaml": {
+        "hero_object": "Voyager 1", "hero_number": 24,
+        "factor": 1577880,
+        "headline": "Voyager 1 is 24 light-hours away",
+        "foreground_element": "Earth trail ring",
+    },
+}
+
+
+def test_both_proof_specs_pass_contract_hard():
+    """Both v6 proof films opt in and pass with no errors/warnings."""
+    from verify.verify_claims import check_script_contract
+
+    for rel, want in PROOF_SPECS.items():
+        spec_path = REPO / rel
+        spec = yaml.safe_load(spec_path.read_text()) or {}
+        packaging = spec.get("packaging") or {}
+        assert packaging.get("script_contract") == "v6", rel
+        assert packaging.get("hero_object") == want["hero_object"], rel
+        assert packaging.get("hero_number") == want["hero_number"], rel
+        compression = packaging.get("time_compression") or {}
+        assert compression.get("factor") == want["factor"], rel
+        assert "times faster" in str(compression.get("disclosure")), rel
+        shot = (spec.get("camera") or {}).get("shot") or {}
+        assert shot.get("foreground_element") == \
+            want["foreground_element"], rel
+        headline = spec["hud"]["cards"][0]["headline"]
+        assert isinstance(headline, list), rel
+        assert " ".join(headline) == want["headline"], rel
+        assert len(want["headline"].split()) < 8, rel
+        script_text = (spec_path.parent / "SCRIPT.md").read_text()
+        assert "times faster" in script_text, rel
+        errors, warnings = check_script_contract(spec, script_text)
+        assert errors == [] and warnings == [], (rel, errors, warnings)
+
+
+def test_shot_film_without_opt_in_hard_fails():
+    """camera.shot on a v3 five-card film: no opt-in escape."""
+    from verify.verify_claims import check_script_contract
+
+    # Clean Card 1 shape but no hero/factor declarations at all.
+    spec = _spec()
+    spec["camera"] = {"shot": {"preset": "home_anchor_horizon_widening"}}
+    assert "script_contract" not in spec["packaging"]
+    errors, warnings = check_script_contract(spec, SCRIPT)
+    assert warnings == []
+    joined = " ".join(errors)
+    assert "hero_object" in joined
+    assert "hero_number" in joined
+    assert "time_compression.factor" in joined
+
+    # A violating Card 1 on a shot film is an error, not a warning.
+    spec = _spec(
+        "A radio signal at light speed now takes 24 hours "
+        "to reach Voyager 1")
+    spec["camera"] = {"shot": {"preset": "periapsis_skim_to_system_reveal"}}
+    errors, warnings = check_script_contract(spec, SCRIPT)
+    assert warnings == []
+    assert any("under 8" in e for e in errors), errors
+
+
+def test_legacy_raw_five_card_warns_only():
+    """No camera.shot and no opt-in: warn-only migration debt."""
+    from verify.verify_claims import check_script_contract
+
+    spec = _spec(
+        "A radio signal at light speed now takes 24 hours "
+        "to reach Voyager 1")
+    assert "camera" not in spec
+    assert "script_contract" not in spec["packaging"]
+    errors, warnings = check_script_contract(spec, SCRIPT)
+    assert errors == []
+    assert warnings and all("warn-only" in w for w in warnings)
+    assert any("under 8" in w for w in warnings)
+
+
+def test_existing_five_card_specs_stay_green():
+    """All 14 v3 five-card specs pass; only legacy raw ones warn."""
     from verify.verify_claims import check_script_contract
 
     checked = 0

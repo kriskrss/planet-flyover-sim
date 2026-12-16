@@ -72,17 +72,19 @@ def _sample_luma(path: Path, at_sec: float) -> tuple[float, float] | None:
 
 # Rig v6 Phase 1 depth floors (Carbon plan 2.4).
 MIN_CARD_CONTRAST = 4.5   # WCAG AA, inside each active card box
-MAX_BANDING = 0.02        # iso-terrace target share, native res
-# Decoded-master hard ceiling, provisional. Measured Dec 16, 2026:
-# libx264 crf 16 erases +-1 LSB dither on smooth dark glow and the
-# decoded frame re-terraces (score 0.58 pure glow, 0.72 realistic
-# halo+stars), while a true pre-encode staircase scores 0.55..0.92
-# and dithered pre-encode frames score under 0.001. A 0.02 hard
-# fail on decoded masters would fail every smooth-glow film before
-# the Mac proofs exist to calibrate against, so above-target
-# banding warns loud and only staircase-level scores hard-fail.
-# Tighten HARD_BANDING from Cassini/Voyager Mac master scores.
-HARD_BANDING = 0.60
+MAX_BANDING = 0.02        # iso-terrace ceiling share, native res
+# The ceiling is a hard gate, not a target (Spark review Dec 16,
+# 2026: a provisional 0.60 hard ceiling passed a 0.55 staircase).
+# Calibration measured Dec 16, 2026 on synthetic radial glows,
+# encoded libx264 crf 16 aq-mode=3:aq-strength=0.90 preset medium
+# (the master encode contract) and decoded native-res: quantized
+# staircase 0.78..0.81, TPDF-dithered glow 0.000..0.002, dithered
+# glow plus planet disc and 1,600 stars 0.000..0.002. The detector
+# separates the failure it exists to catch from the dithered dark
+# space the composite produces, with two orders of magnitude of
+# headroom under the 0.02 ceiling. A caller passing a stricter
+# max_banding gets that stricter value enforced as an error.
+HARD_BANDING = MAX_BANDING
 MIN_SSIM = 0.85
 
 
@@ -117,21 +119,37 @@ def _apply_pixel_depth(path, duration, samples, metrics, errors, warnings,
                     f"card {row['card']} contrast {row['contrast']:.2f} "
                     f"below WCAG floor {mc} at {row['at_sec']:.2f}s")
         if not depth.get("card_contrast"):
-            warnings.append(
-                "card contrast not run: no decoded card-midpoint frames")
+            errors.append(
+                "card contrast unmeasurable: no decoded "
+                "card-midpoint frames (ffmpeg missing or master "
+                "unreadable); the gate does not pass what it "
+                "cannot measure")
     elif depth.get("contrast") is not None and depth["contrast"] < mc:
         errors.append(f"card contrast {depth['contrast']:.2f} below floor {mc}")
-    if depth.get("banding") is not None and depth["banding"] > HARD_BANDING:
-        errors.append(
-            f"Mach banding {depth['banding']:.4f} above hard ceiling "
-            f"{HARD_BANDING} (native-res iso-terrace share at "
-            "staircase level; check float32 dither before rgb24)")
-    elif depth.get("banding") is not None and depth["banding"] > mb:
+    elif depth.get("contrast") is None:
         warnings.append(
-            f"Mach banding {depth['banding']:.4f} above target {mb} "
-            "on decoded master (encoder re-terracing; provisional "
-            "hard ceiling "
-            f"{HARD_BANDING} pending Mac proof calibration)")
+            "legacy contrast unmeasurable: no card ink in the "
+            "top band of the decoded mid frame")
+    # Banding: hard ceiling, caller-stricter value enforced,
+    # unmeasurable states named instead of passed silently.
+    ceiling = min(mb, HARD_BANDING)
+    band_frames = depth.get("banding_frames") or []
+    if depth.get("banding") is not None:
+        if depth["banding"] > ceiling:
+            errors.append(
+                f"Mach banding {depth['banding']:.4f} above hard "
+                f"ceiling {ceiling} (native-res iso-terrace share; "
+                "check float32 dither before rgb24 and the crf 16 "
+                "aq encode contract)")
+    elif not band_frames:
+        errors.append(
+            "Mach banding unmeasurable: no decoded frames to "
+            "measure (ffmpeg missing or master unreadable)")
+    else:
+        warnings.append(
+            "Mach banding not scored: decoded frames carry no "
+            "qualifying dark-gradient tiles (flat field or "
+            "texture); nothing smooth to terrace")
     if preview_path and depth.get("ssim") is not None and depth["ssim"] < ms:
         errors.append(f"SSIM {depth['ssim']:.3f} below floor {ms}")
     if not preview_path:

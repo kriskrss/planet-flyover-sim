@@ -73,6 +73,7 @@ def verify_hud_bounds(
                 "overlap_count": 0,
                 "safe_zone_violations": 0,
                 "behind_cam_labels": 0,
+                "pin_dropped_overlap": 0,
                 "min_box_gap_px": 0.0,
                 "max_slew_px": 0.0,
                 "hud_mode": "none",
@@ -118,6 +119,7 @@ def verify_hud_bounds(
 
     overlap_count = 0
     label_pin_boxes_total = 0
+    pin_dropped_overlap = 0
     safe_zone_violations = 0
     behind_cam_labels = 0
     max_observed_slew = 0.0
@@ -162,19 +164,47 @@ def verify_hud_bounds(
                 # and the home-pin box (Rig v5 Phase 2).
                 all_boxes = list(active_card_boxes)
                 if getattr(spec.hud, "format", "legacy") == "five_cards_v1":
-                    from hud_overlay.five_cards import label_and_pin_boxes
+                    from hud_overlay.five_cards import label_and_pin_placement
                     from hud_overlay.safe_zones import BBox
 
-                    extra = label_and_pin_boxes(
+                    # Measure the placement composite actually draws:
+                    # it passes the active card's card_box as
+                    # avoid_boxes, and the layout cards carry that
+                    # same five_cards.card_box geometry (hud_overlay
+                    # .cards resolve path), so pass them as tuples.
+                    # Without this B2 placed the pin card-blind and
+                    # could pass a frame whose drawn pin overlapped
+                    # the card (Spark finding 5).
+                    avoid_boxes = [
+                        (float(b.x0), float(b.y0), float(b.x1), float(b.y1))
+                        for b in active_card_boxes
+                    ]
+                    placement = label_and_pin_placement(
                         {"anchors": anchor_map}, size=(width, height),
                         max_labels=min(5, int(getattr(
                             spec.hud, "max_visible_labels", 5))),
-                        home_pin=dict(getattr(spec.hud, "home_pin", {}) or {}))
-                    for (x0, y0, x1, y1, kind, label) in extra:
+                        home_pin=dict(getattr(spec.hud, "home_pin", {}) or {}),
+                        avoid_boxes=avoid_boxes or None)
+                    for item in placement["placed"]:
+                        x0, y0, x1, y1 = item["box"]
                         all_boxes.append(BBox(
                             float(x0), float(y0), float(x1), float(y1),
-                            kind=kind, label_id=f"{kind}:{label}"))
-                    label_pin_boxes_total += len(extra)
+                            kind=item["kind"],
+                            label_id=f"{item['kind']}:{item['label']}"))
+                    label_pin_boxes_total += len(placement["placed"])
+                    dropped_pin = placement["dropped_pin"]
+                    if dropped_pin is not None:
+                        # Render drops the pin rather than draw it
+                        # over the card; that is an honest gate
+                        # failure, not a silent pass: an enabled,
+                        # visible home pin must place clean.
+                        pin_dropped_overlap += 1
+                        if len(errors) < 25:
+                            errors.append(
+                                f"Frame {layout.frame} home pin has no "
+                                f"clean placement overlap "
+                                f"{float(dropped_pin['overlap']):.0f}"
+                            )
             else:
                 all_boxes = [layout.hook_box, layout.clock_box] + [lbl.box for lbl in layout.labels] + active_card_boxes
             for box in all_boxes:
@@ -245,6 +275,7 @@ def verify_hud_bounds(
 
     metrics = {
         "label_pin_boxes": label_pin_boxes_total,
+        "pin_dropped_overlap": pin_dropped_overlap,
         "frames_checked": len(solved_layouts),
         "overlap_count": overlap_count,
         "safe_zone_violations": safe_zone_violations,

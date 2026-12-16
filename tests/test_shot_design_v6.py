@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+from types import SimpleNamespace
 from pathlib import Path
 
 import numpy as np
@@ -14,7 +15,9 @@ from pydantic import ValidationError
 from sim_core.shot_design import (
     ANGULAR_CAP_DEG_S,
     CARD_DEX_CAP,
+    CARD_WINDOWS_U,
     CRUISE_DEX_CAP,
+    FOREGROUND_REQUIRED_PRESETS,
     SHOT_NAMES,
     SHOT_PRESETS,
     ZOOM_CURVES,
@@ -25,19 +28,28 @@ from sim_core.shot_design import (
     fov_x_deg_from_lens,
     log_exp_cruise_g,
     periapsis_hyperbolic_dist,
+    segment_overlaps_card_window,
     solve_distance,
     stepped_rung_distances,
 )
 from sim_core.spec_schema import CameraSpec, FilmSpec, ShotSpec, load_spec
-from verify.verify_visibility import check_shot_spec, verify_visibility
+from verify.verify_visibility import _shot_anchor_resolution, check_shot_spec, verify_visibility
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 def _default_shot(name: str) -> dict:
-    shot = {"preset": name, "hero": "origin", "hero_radius_units": 2.6}
+    shot = {
+        "preset": name,
+        "hero": "origin",
+        "hero_radius_units": 2.6,
+        "foreground_element": "test foreground edge",
+    }
     if name == "scale_engulf_pullback":
-        shot["rung_radii"] = [0.5, 2.0, 8.0, 32.0]
+        # Rung ratio 2 per jump: segment dex 0.067 at 45 s, inside the
+        # card-read cap. Ratio 4 jumps (dex 0.134) now fail that cap;
+        # see test_card_window_dex_cap.
+        shot["rung_radii"] = [0.5, 1.0, 2.0, 4.0]
     return shot
 
 
@@ -77,6 +89,7 @@ def test_each_preset_compiles_inside_contract(name: str) -> None:
     errors = check_shot_keyframes(
         name, kfs, duration_sec=45.0, hero_radius_units=2.6 if name != "scale_engulf_pullback" else 0.5,
         fov_x_deg=compiled.fov_x_deg, lens_mm=compiled.lens_mm,
+        foreground_element="test foreground edge",
     )
     assert errors == []
 
@@ -145,14 +158,19 @@ def test_card_aware_screen_uv() -> None:
     "shot,match",
     [
         ({"preset": "home_anchor_horizon_widening", "hero": "origin",
+          "foreground_element": "Earth trail ring",
           "hero_radius_units": 2.6, "zoom_ratio": 2.0}, "under floor"),
         ({"preset": "home_anchor_horizon_widening", "hero": "origin",
+          "foreground_element": "Earth trail ring",
           "hero_radius_units": 2.6, "fill_frac": 0.30}, "fill"),
         ({"preset": "home_anchor_horizon_widening", "hero": "origin",
+          "foreground_element": "Earth trail ring",
           "hero_radius_units": 2.6, "elev_start_deg": 65.0}, "top-down"),
         ({"preset": "home_anchor_horizon_widening", "hero": "origin",
+          "foreground_element": "Earth trail ring",
           "hero_radius_units": 2.6, "dwell_sec": 4.0}, "dwell"),
-        ({"preset": "home_anchor_horizon_widening", "hero": "origin"}, "hero_radius_units"),
+        ({"preset": "home_anchor_horizon_widening", "hero": "origin",
+          "foreground_element": "Earth trail ring"}, "hero_radius_units"),
         ({"preset": "oblique_cutaway_orbit", "hero": "origin",
           "hero_radius_units": 2.6, "azim_start_deg": 5.0}, "bisector"),
         ({"preset": "oblique_cutaway_orbit", "hero": "origin",
@@ -193,7 +211,8 @@ def test_raw_keyframes_stay_valid_and_shot_wins() -> None:
             {"t_sec": 45.0, "dist": 15.0, "elev_deg": 24.0, "azim_deg": 40.0, "target": "Saturn"},
         ],
         shot={"preset": "periapsis_skim_to_system_reveal", "hero": "Saturn",
-              "hero_radius_units": 2.82, "zoom_ratio": 4.8, "duration_sec": 45.0},
+              "hero_radius_units": 2.82, "zoom_ratio": 4.8, "duration_sec": 45.0,
+              "foreground_element": "Saturn ring plane edge"},
     )
     assert len(both.keyframes) == 7
     assert both.keyframes[-1].dist / both.keyframes[0].dist == pytest.approx(4.8)
@@ -276,6 +295,7 @@ def test_gate_b0_shot_spec_features_hero_and_secondary_only(tmp_path: Path) -> N
     res = verify_visibility(tmp_path, spec)
     assert res.passed, res.errors
     assert res.metrics["shot_preset"] == "home_anchor_horizon_widening"
+    assert res.metrics["shot_anchor_resolved"] is True
     assert res.metrics["frames_checked"] == 3
 
 
@@ -289,3 +309,246 @@ def test_variant_retime_recompiles_shot() -> None:
     assert errors == []
     assert metrics["shot_zoom_ratio_end_start"] == pytest.approx(4.2)
     assert math.isclose(retimed.camera.lens_mm, 28.0)
+
+
+def _raw_spec(keyframes: list[dict], waiver: str | None = None, schema_version: int = 3):
+    cam = CameraSpec(
+        rig="continuous_orbit",
+        keyframes=keyframes,
+        raw_keyframe_waiver_reason=waiver,
+    )
+    return SimpleNamespace(
+        schema_version=schema_version,
+        camera=cam,
+        duration_sec=45.0,
+        resolution=(1080, 1920),
+    )
+
+
+def _kf(t: float, dist: float, elev: float = 20.0, azim: float = 0.0) -> dict:
+    return {"t_sec": t, "dist": dist, "elev_deg": elev, "azim_deg": azim, "target": "origin"}
+
+
+def test_raw_keyframe_generic_floors() -> None:
+    # Zoom under 2.0x.
+    errors, metrics = check_shot_spec(_raw_spec([_kf(0.0, 10.0, azim=-40.0), _kf(45.0, 12.0, azim=40.0)]))
+    assert any("raw keyframe zoom 1.20x under floor" in e for e in errors)
+    assert metrics["raw_zoom_ratio"] == pytest.approx(1.2)
+    assert metrics["raw_waiver_count"] == 0
+    # Elevation over 60 deg (zoom itself is fine).
+    errors, _ = check_shot_spec(_raw_spec([_kf(0.0, 10.0, elev=70.0), _kf(45.0, 30.0, elev=20.0)]))
+    assert any("raw keyframe elevation 70.0 deg over 60 deg" in e for e in errors)
+    # Segment dex over 0.55 dex/s.
+    errors, _ = check_shot_spec(_raw_spec([_kf(0.0, 10.0), _kf(1.0, 40.0), _kf(45.0, 40.0)]))
+    assert any("raw keyframe zoom rate" in e and "dex/s" in e for e in errors)
+    # Segment angular rate over 12 deg/s.
+    errors, _ = check_shot_spec(
+        _raw_spec([_kf(0.0, 10.0, azim=0.0), _kf(1.0, 10.0, azim=30.0), _kf(45.0, 30.0, azim=40.0)])
+    )
+    assert any("raw keyframe angular rate 30.0 deg/s" in e for e in errors)
+    # A raw film inside every floor passes with metrics and no waiver.
+    errors, metrics = check_shot_spec(_raw_spec([_kf(0.0, 10.0, azim=-40.0), _kf(45.0, 30.0, azim=40.0)]))
+    assert errors == []
+    assert metrics["raw_zoom_ratio"] == pytest.approx(3.0)
+    assert metrics["raw_waiver_count"] == 0
+    # Schema < 3 raw specs keep the legacy pass, no metrics.
+    errors, metrics = check_shot_spec(
+        _raw_spec([_kf(0.0, 10.0), _kf(45.0, 12.0)], schema_version=2)
+    )
+    assert errors == [] and metrics == {}
+
+
+def test_raw_keyframe_waiver_is_counted_not_silent() -> None:
+    reason = "legacy v3 raw keyframes zoom 1.20x, re-shot in Rig v6 Phase 2/3"
+    spec = _raw_spec(
+        [_kf(0.0, 10.0, elev=70.0), _kf(45.0, 12.0, elev=20.0)], waiver=reason
+    )
+    errors, metrics = check_shot_spec(spec)
+    assert errors == []
+    assert metrics["raw_waiver_count"] == 1
+    assert metrics["raw_waiver_reason"] == reason
+    assert metrics["raw_zoom_ratio"] == pytest.approx(1.2)
+    assert metrics["raw_max_elev_deg"] == pytest.approx(70.0)
+    # An empty waiver string is no waiver.
+    errors, metrics = check_shot_spec(
+        _raw_spec([_kf(0.0, 10.0), _kf(45.0, 12.0)], waiver="  ")
+    )
+    assert any("under floor" in e for e in errors)
+    assert metrics["raw_waiver_count"] == 0
+
+
+RAW_WAIVED_FILMS = [
+    "black-holes-bh1-to-ton618",
+    "dart-dimorphos-loop-v3",
+    "earth-in-the-cosmic-web",
+    "g5-solar-storm",
+    "galaxy-sizes-segue2-to-ic1101",
+    "inside-europa-ocean",
+    "ladder-stars-data-only",
+    "our-cosmic-address-fermi-bubbles",
+    "peg-visitor-data-only",
+    "probes-mercury-parker-messenger",
+    "sky-eclipse-track",
+    "star-types-ladder",
+]
+
+
+@pytest.mark.parametrize("film", RAW_WAIVED_FILMS)
+def test_legacy_raw_v3_specs_carry_counted_waiver(film: str) -> None:
+    spec = load_spec(REPO_ROOT / f"films/{film}/spec.yaml")
+    assert spec.camera.shot is None
+    assert spec.camera.raw_keyframe_waiver_reason
+    errors, metrics = check_shot_spec(spec)
+    assert errors == []
+    assert metrics["raw_waiver_count"] == 1
+    assert "re-shot in Rig v6 Phase 2/3" in metrics["raw_waiver_reason"]
+    assert metrics["raw_zoom_ratio"] < 2.0
+
+
+@pytest.mark.parametrize("preset", sorted(FOREGROUND_REQUIRED_PRESETS))
+def test_foreground_required_for_hero_awe_presets(preset: str) -> None:
+    shot = {"preset": preset, "hero": "origin", "hero_radius_units": 2.6}
+    with pytest.raises(ValueError, match="foreground_element or foreground_none_reason"):
+        compile_shot(shot, duration_sec=45.0)
+    shot["foreground_none_reason"] = "empty interstellar space, no edge element exists"
+    compiled = compile_shot(shot, duration_sec=45.0)
+    assert compiled.metrics["foreground_none_reason"].startswith("empty interstellar")
+    shot["foreground_element"] = "ring plane edge"
+    del shot["foreground_none_reason"]
+    assert compile_shot(shot, duration_sec=45.0).metrics["foreground_element"] == "ring plane edge"
+
+
+def test_foreground_not_required_for_other_presets_and_gate_errors() -> None:
+    # Oblique cutaway declares no foreground and still compiles.
+    compiled = compile_shot(
+        {"preset": "oblique_cutaway_orbit", "hero": "origin", "hero_radius_units": 2.6},
+        duration_sec=45.0,
+    )
+    assert compiled.metrics["foreground_element"] is None
+    # Gate layer: a shot spec with the declaration cleared errors in
+    # check_shot_spec, not only at compile time.
+    cam = CameraSpec(
+        rig="continuous_orbit",
+        shot={
+            "preset": "home_anchor_horizon_widening",
+            "hero": "origin",
+            "secondary": "Earth",
+            "hero_radius_units": 2.6,
+            "duration_sec": 45.0,
+            "foreground_element": "Earth trail ring",
+        },
+    )
+    spec = SimpleNamespace(
+        schema_version=3, camera=cam, duration_sec=45.0, resolution=(1080, 1920)
+    )
+    errors, metrics = check_shot_spec(spec)
+    assert errors == []
+    assert metrics["shot_foreground_element"] == "Earth trail ring"
+    cam.shot.foreground_element = None
+    errors, _ = check_shot_spec(spec)
+    assert any("foreground_element or foreground_none_reason" in e for e in errors)
+
+
+def test_card_window_dex_cap() -> None:
+    assert CARD_WINDOWS_U == ((0.0, 0.16), (0.21, 0.36), (0.41, 0.56), (0.61, 0.76), (0.82, 0.98))
+    # The compiled u 0.76 to 0.82 segment sits in the card gap.
+    assert not segment_overlaps_card_window(0.76, 0.82)
+    assert segment_overlaps_card_window(0.75, 0.82)
+    assert segment_overlaps_card_window(0.82, 1.0)
+    assert segment_overlaps_card_window(0.044, 0.36)
+    # Short home-anchor cruise: segment dex about 0.088 dex/s under
+    # Cards 2 to 4. Dwell-only enforcement passed this; the card-window
+    # cap rejects it (still under the 0.55 cruise cap).
+    shot = _default_shot("home_anchor_horizon_widening")
+    with pytest.raises(ValueError, match="card read cap"):
+        compile_shot(shot, duration_sec=12.0)
+    # Stepped rung jumps of ratio 4 run 0.134 dex/s across card windows
+    # at 45 s and fail; ratio 2 jumps pass (the default fixture).
+    with pytest.raises(ValueError, match="card read cap"):
+        compile_shot(
+            {
+                "preset": "scale_engulf_pullback",
+                "hero": "origin",
+                "hero_radius_units": 0.5,
+                "rung_radii": [0.5, 2.0, 8.0, 32.0],
+            },
+            duration_sec=45.0,
+        )
+    # Proof-film rates sit far inside the cap (computed from the
+    # compiled shots): Cassini max card segment 0.02145 dex/s,
+    # Voyager 0.01786 dex/s, cap 0.08 dex/s.
+    for film in ("probes-saturn-cassini", "voyager-light-day-v3"):
+        raw = yaml.safe_load((REPO_ROOT / f"films/{film}/spec.yaml").read_text(encoding="utf-8"))
+        duration = float(raw["duration_sec"])
+        compiled = compile_shot(raw["camera"]["shot"], duration_sec=duration)
+        card_dex = [
+            abs(math.log10(b["dist"] / a["dist"])) / (b["t_sec"] - a["t_sec"])
+            for a, b in zip(compiled.keyframes, compiled.keyframes[1:])
+            if segment_overlaps_card_window(a["t_sec"] / duration, b["t_sec"] / duration)
+        ]
+        assert max(card_dex) <= CARD_DEX_CAP
+
+
+def test_shot_anchor_resolution() -> None:
+    resolved, errors = _shot_anchor_resolution(
+        SimpleNamespace(hero="Saturn", secondary="Cassini"),
+        {"saturn": object(), "cassini": object()},
+    )
+    assert resolved and errors == []
+    # Origin hero resolves via its secondary.
+    resolved, errors = _shot_anchor_resolution(
+        SimpleNamespace(hero="origin", secondary="Earth"), {"earth": object()}
+    )
+    assert resolved and errors == []
+    # Origin with no secondary does not resolve.
+    resolved, errors = _shot_anchor_resolution(
+        SimpleNamespace(hero="origin", secondary=None), {"earth": object()}
+    )
+    assert not resolved and any("shot hero 'origin'" in e for e in errors)
+    # Missing secondary fails even when the hero resolves.
+    resolved, errors = _shot_anchor_resolution(
+        SimpleNamespace(hero="Saturn", secondary="Cassini"), {"saturn": object()}
+    )
+    assert not resolved and any("shot secondary 'Cassini'" in e for e in errors)
+    # Unknown hero fails even when the secondary resolves.
+    resolved, errors = _shot_anchor_resolution(
+        SimpleNamespace(hero="Nope", secondary="Earth"), {"earth": object()}
+    )
+    assert not resolved and any("shot hero 'Nope'" in e for e in errors)
+
+
+def test_gate_b0_shot_film_zero_featured_is_an_error(tmp_path: Path) -> None:
+    """No shot exemption: unresolved anchors feature zero frames and fail."""
+    from blender_kit.camera_rigs import ContinuousOrbitRig
+
+    spec = load_spec(REPO_ROOT / "films/voyager-light-day-v3/spec.yaml")
+    rig = ContinuousOrbitRig.from_spec_camera(spec.camera, width=1080, height=1920)
+    frames = []
+    for t in (0.0, 22.5, 45.0):
+        cam_pos, aim, *_ = rig.evaluate_full(t, {"origin": np.zeros(3)})
+        dist, _, _ = rig.evaluate_spherical(t)
+        frames.append({
+            "t_sec": t,
+            "cam_pos": cam_pos.tolist(),
+            "cam_target": aim.tolist(),
+            "cam_dist": dist,
+        })
+    (tmp_path / "frame_manifest.json").write_text(
+        json.dumps({"width": 1080, "height": 1920, "fps": 30, "frames": frames}),
+        encoding="utf-8",
+    )
+    (tmp_path / "truth_summary.json").write_text("{}", encoding="utf-8")
+    xyz = np.zeros((3, 2, 3))
+    xyz[:, 0] = [10.3, 0.0, 0.0]   # Neptune; Earth (secondary) is absent
+    xyz[:, 1] = [-15.5, 0.0, 0.0]  # Voyager 1
+    np.savez(
+        tmp_path / "truth_frames.npz",
+        actor_main_scene_xyz=xyz,
+        actor_main_names=np.array(["Neptune", "Voyager 1"]),
+    )
+    res = verify_visibility(tmp_path, spec)
+    assert not res.passed
+    assert res.metrics["frames_checked"] == 0
+    assert res.metrics["shot_anchor_resolved"] is False
+    assert any("zero featured frames" in e for e in res.errors)
+    assert any("shot secondary 'Earth'" in e for e in res.errors)

@@ -54,6 +54,7 @@ scale_map:
 camera:
   rig: continuous_orbit
   dist_interp: log
+  raw_keyframe_waiver_reason: "legacy v3 raw keyframes zoom 1.17x, re-shot in Rig v6 Phase 2/3"
   keyframes:
   - t_sec: 0.0
     target: Earth

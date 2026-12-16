@@ -58,9 +58,11 @@ def test_pin_dodges_active_card_box_four_directions():
 
 def test_pin_zero_overlaps_sweep():
     """Random crowded frames: drawn label/pin set never overlaps."""
-    from hud_overlay.five_cards import label_and_pin_boxes
+    from hud_overlay.five_cards import (
+        label_and_pin_boxes, label_and_pin_placement)
 
     rng = np.random.default_rng(3)
+    dropped = 0
     for trial in range(60):
         anchors = {"anchors": {
             "Earth": {"u": float(rng.uniform(100, 980)),
@@ -77,11 +79,26 @@ def test_pin_zero_overlaps_sweep():
         boxes = label_and_pin_boxes(anchors, max_labels=5,
                                     home_pin=PIN, avoid_boxes=[card])
         _assert_zero_overlaps(boxes)
-        pin = next(b for b in boxes if b[4] == "pin")
-        # Pin dodges the card whenever a clean direction exists;
-        # with a full-width bottom card that is not always possible,
-        # so only assert the label/pin invariant here.
-        assert pin is not None
+        for box in boxes:
+            assert not _overlaps(box[:4], card), (box, card)
+        placement = label_and_pin_placement(
+            anchors, max_labels=5, home_pin=PIN, avoid_boxes=[card])
+        assert all(item["overlap"] == 0.0
+                   for item in placement["placed"])
+        pins = [b for b in boxes if b[4] == "pin"]
+        if placement["dropped_pin"] is None:
+            # Clean slot existed: pin drawn, overlap 0.
+            assert len(pins) == 1
+            assert placement["pin_dropped_overlap"] == 0
+        else:
+            # No clean slot against the full-width bottom card:
+            # pin dropped, never drawn overlapping (finding 5).
+            dropped += 1
+            assert pins == []
+            assert placement["dropped_pin"]["overlap"] > 0
+            assert placement["dropped_pin"]["drawn"] is False
+            assert placement["pin_dropped_overlap"] == 1
+    assert dropped > 0  # sweep really exercises the drop path
 
 
 def test_render_matches_measured_boxes():
@@ -98,6 +115,115 @@ def test_render_matches_measured_boxes():
     for x0, y0, x1, y1, kind, _label in boxes:
         crop = img.crop((int(x0), int(y0), int(x1), int(y1)))
         assert np.asarray(crop.split()[3]).max() > 0, (kind, x0, y0)
+
+
+def test_pin_full_frame_avoid_dropped_not_drawn():
+    """Finding 5: no clean candidate means no pin, with overlap kept."""
+    from hud_overlay.five_cards import (
+        label_and_pin_boxes, label_and_pin_placement,
+        render_labels_image)
+
+    anchors = {"anchors": {
+        "Earth": {"u": 540, "v": 960, "z_cam": 10, "in_frame": True,
+                  "r_px": 40},
+        "Moon": {"u": 760, "v": 600, "z_cam": 10, "in_frame": True,
+                 "r_px": 20},
+    }}
+    full_frame = [(0, 0, 1080, 1920)]
+    placement = label_and_pin_placement(anchors, home_pin=PIN,
+                                        avoid_boxes=full_frame)
+    assert placement["dropped_pin"] is not None
+    assert placement["dropped_pin"]["kind"] == "pin"
+    assert placement["dropped_pin"]["overlap"] > 0
+    assert placement["dropped_pin"]["drawn"] is False
+    assert placement["pin_dropped_overlap"] == 1
+    assert [i for i in placement["placed"] if i["kind"] == "pin"] == []
+    boxes = label_and_pin_boxes(anchors, home_pin=PIN,
+                                avoid_boxes=full_frame)
+    assert [b for b in boxes if b[4] == "pin"] == []
+    # Nothing drawn at all: pin (ring/dot/pill) and label all drop.
+    img = render_labels_image(anchors, home_pin=PIN,
+                              avoid_boxes=full_frame)
+    assert np.asarray(img.split()[3]).max() == 0
+
+
+def test_pin_clean_placement_overlap_zero():
+    from hud_overlay.five_cards import label_and_pin_placement
+
+    anchors = {"anchors": {
+        "Earth": {"u": 300, "v": 800, "z_cam": 10, "in_frame": True,
+                  "r_px": 40},
+    }}
+    placement = label_and_pin_placement(anchors, home_pin=PIN)
+    assert placement["dropped_pin"] is None
+    assert placement["pin_dropped_overlap"] == 0
+    pin = placement["placed"][0]
+    assert pin["kind"] == "pin" and pin["overlap"] == 0.0
+    assert pin["drawn"] is True
+
+
+def test_avoid_boxes_change_placement_b2_style():
+    """The call B2 now makes (active card as avoid) vs card-blind."""
+    from hud_overlay.five_cards import (
+        label_and_pin_boxes, label_and_pin_placement)
+
+    card1 = (64, 190, 1016, 460)
+    anchors = {"anchors": {
+        "Earth": {"u": 540, "v": 420, "z_cam": 10, "in_frame": True,
+                  "r_px": 30},
+    }}
+    blind = label_and_pin_boxes(anchors, home_pin=PIN)
+    aware = label_and_pin_boxes(anchors, home_pin=PIN,
+                                avoid_boxes=[card1])
+    assert blind != aware
+    assert _overlaps(blind[0][:4], card1)  # card-blind pin hits card
+    assert not _overlaps(aware[0][:4], card1)
+    placement = label_and_pin_placement(anchors, home_pin=PIN,
+                                        avoid_boxes=[card1])
+    assert placement["placed"][0]["overlap"] == 0.0
+    assert placement["dropped_pin"] is None
+
+
+def _b2_result(card_box, earth_uv):
+    from types import SimpleNamespace as NS
+
+    from hud_overlay.safe_zones import BBox
+    from verify.verify_hud_bounds import verify_hud_bounds
+
+    spec = NS(
+        hud=NS(cards=[{}], name_cards=False, mode="full",
+               format="five_cards_v1", home_pin=dict(PIN),
+               max_visible_labels=5, distance_decimals=1,
+               distance_unit="ly"),
+        frame=NS(kind="inertial"), hook=None)
+    layout = NS(frame=0, labels=[], t_yr=0.0,
+                cards=[NS(box=BBox(*card_box, kind="card",
+                                   label_id="card1"), alpha=1.0)])
+    anchors = {"width": 1080, "height": 1920, "frames": [{"anchors": {
+        "Earth": {"u": earth_uv[0], "v": earth_uv[1], "z_cam": 10,
+                  "in_frame": True, "r_px": 30}}}]}
+    return verify_hud_bounds(anchors_or_path=anchors,
+                             solved_layouts=[layout],
+                             spec_or_path=spec)
+
+
+def test_b2_passes_active_card_as_avoid_and_pin_dodges():
+    # Card-blind placement would put the pin on the card; B2 passing
+    # the active card box makes it measure the dodged placement.
+    result = _b2_result((64, 190, 890, 460), (540, 420))
+    assert result.passed, result.errors
+    assert result.metrics["pin_dropped_overlap"] == 0
+    assert result.metrics["label_pin_boxes"] == 1
+
+
+def test_b2_errors_when_pin_has_no_clean_placement():
+    # Card covers all four pin candidates around Earth.
+    result = _b2_result((64, 700, 890, 1300), (540, 960))
+    assert not result.passed
+    assert result.metrics["pin_dropped_overlap"] == 1
+    assert result.metrics["label_pin_boxes"] == 0
+    assert any("home pin has no clean placement overlap" in e
+               for e in result.errors), result.errors
 
 
 def test_tpdf_dither_breaks_terraces_and_is_deterministic():

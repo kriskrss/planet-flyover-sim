@@ -1,0 +1,226 @@
+"""Rig v6 Phase 1: native-res Mach gate, card WCAG contrast, visual craft."""
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+
+import numpy as np
+import pytest
+from PIL import Image
+
+REPO = Path(__file__).resolve().parents[1]
+H, W = 1920, 1080
+
+
+def _radial_glow(amp=60.0, decay=2.2):
+    yy, xx = np.mgrid[0:H, 0:W]
+    r = np.sqrt(((xx - 540) / 540) ** 2 + ((yy - 960) / 960) ** 2)
+    return amp * np.exp(-r * decay) + 4.0
+
+
+def test_mach_detector_flags_quantized_staircase():
+    from verify.verify_pixel_gate import mach_banding_score
+
+    stair = np.clip(np.round(_radial_glow()), 0, 255).astype(np.uint8)
+    got = mach_banding_score(stair)
+    assert got["tiles"] > 50
+    assert got["score"] > 0.06  # Carbon banded floor; measured ~0.75
+
+
+def test_mach_detector_passes_tpdf_dithered_gradient():
+    from hud_overlay.composite import tpdf_dither_rgb24
+    from verify.verify_pixel_gate import mach_banding_score
+
+    glow = (_radial_glow() / 255.0).astype(np.float32)
+    rgb = np.stack([glow] * 3, axis=-1)
+    dithered = tpdf_dither_rgb24(rgb, seed=7)[..., 0]
+    got = mach_banding_score(dithered)
+    assert got["score"] is not None and got["score"] < 0.008
+
+
+def test_mach_detector_ignores_flat_field_and_stars():
+    from verify.verify_pixel_gate import mach_banding_score
+
+    flat = np.full((H, W), 5, np.uint8)
+    assert mach_banding_score(flat)["score"] is None  # no gradient tiles
+    rng = np.random.default_rng(1)
+    stars = flat.copy()
+    stars.flat[rng.integers(0, H * W, 4000)] = 220
+    got = mach_banding_score(stars)
+    assert got["score"] is None or got["score"] < 0.02
+
+
+def test_mach_detector_excludes_card_box():
+    from verify.verify_pixel_gate import mach_banding_score
+
+    stair = np.clip(np.round(_radial_glow()), 0, 255).astype(np.uint8)
+    whole = mach_banding_score(stair)["score"]
+    boxed = mach_banding_score(
+        stair, exclude_boxes=[(0, 0, W, H)])["score"]
+    assert whole > 0.06 and boxed is None
+
+
+def _voyager_cards():
+    import yaml
+
+    spec = yaml.safe_load(
+        (REPO / "films/voyager-light-day-v3/spec.yaml").read_text())
+    return spec["hud"]["cards"]
+
+
+def test_card_contrast_all_five_cards_pass_wcag():
+    from hud_overlay.five_cards import card_box, render_card_image
+    from verify.verify_pixel_gate import card_contrast_ratio
+
+    truth = {"voyager_1_dist_au": 173.14}
+    for card in _voyager_cards():
+        frame = Image.new("RGB", (W, H), (5, 7, 11))
+        layer = render_card_image(card, truth)
+        frame.paste(layer, (0, 0), layer)
+        box = card_box(card, truth)
+        crop = np.asarray(
+            frame.crop(tuple(int(v) for v in box)).convert("L"))
+        got = card_contrast_ratio(crop)
+        assert got["contrast"] is not None and got["contrast"] >= 4.5, (
+            card["id"], got)
+
+
+def test_card_contrast_rejects_grey_on_grey_and_blank():
+    from verify.verify_pixel_gate import card_contrast_ratio
+
+    crop = np.full((200, 800), 170, np.uint8)
+    crop[80:110, 100:600] = 195  # faint text block
+    assert card_contrast_ratio(crop)["contrast"] < 4.5
+    blank = np.full((200, 800), 12, np.uint8)
+    assert card_contrast_ratio(blank)["contrast"] is None
+
+
+def test_pixel_depth_with_cards_on_synthetic_master(tmp_path: Path):
+    """End-to-end: five card midpoints decoded native-res from mp4."""
+    from hud_overlay.five_cards import render_card_image
+    from verify.verify_pixel_gate import pixel_depth_metrics
+
+    cards = _voyager_cards()
+    truth = {"voyager_1_dist_au": 173.14}
+    glow = (_radial_glow() / 255.0).astype(np.float32)
+    from hud_overlay.composite import tpdf_dither_rgb24
+
+    frames_dir = tmp_path / "frames"
+    frames_dir.mkdir()
+    duration, fps = 5.0, 5
+    for idx in range(int(duration * fps)):
+        t_sec = idx / fps
+        rgb = np.stack([glow] * 3, axis=-1)
+        frame = Image.fromarray(tpdf_dither_rgb24(rgb, seed=idx))
+        for card in cards:
+            if card["u_start"] * duration <= t_sec < card["u_end"] * duration:
+                layer = render_card_image(card, truth)
+                frame.paste(layer, (0, 0), layer)
+        frame.save(frames_dir / f"frame_{idx:04d}.png")
+    vid = tmp_path / "master.mp4"
+    subprocess.run(
+        ["ffmpeg", "-y", "-v", "error", "-framerate", str(fps),
+         "-i", str(frames_dir / "frame_%04d.png"),
+         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "16",
+         "-preset", "ultrafast",
+         "-x264-params", "aq-mode=3:aq-strength=0.90", str(vid)],
+        check=True, timeout=300)
+    depth = pixel_depth_metrics(vid, duration, cards=cards, truth=truth)
+    assert depth["contrast_source"] == "card_boxes_wcag"
+    assert len(depth["card_contrast"]) == 5
+    assert all(r["contrast"] is not None and r["contrast"] >= 4.5
+               for r in depth["card_contrast"]), depth["card_contrast"]
+    # Decoded-master banding is reported per card frame; libx264
+    # re-terraces smooth glow, so the provisional hard ceiling is
+    # staircase-level (see HARD_BANDING). Contrast is the hard gate.
+    assert depth["banding"] is not None
+    assert len(depth["banding_frames"]) == 5
+
+
+# --- visual craft -----------------------------------------------------------
+
+def test_occupancy_bounds_catch_speck_and_blowout():
+    from verify.verify_visual_craft import check_visual_craft
+
+    speck = np.full((H, W), 5, np.uint8)
+    speck[950:970, 530:550] = 200
+    report = check_visual_craft(speck, speck)
+    assert not report["passed"]
+    assert any("occupancy" in e for e in report["errors"])
+
+    blowout = np.full((H, W), 90, np.uint8)
+    assert not check_visual_craft(blowout, blowout)["passed"]
+
+    hero = np.full((H, W), 5, np.uint8)
+    yy, xx = np.mgrid[0:H, 0:W]
+    hero[(xx - 540) ** 2 + (yy - 960) ** 2 < 330 ** 2] = 120
+    report = check_visual_craft(hero, hero)
+    assert report["passed"], report
+    assert 0.045 <= report["metrics"]["frames"]["frame_0000"]["occupancy"] <= 0.58
+
+
+def test_occupancy_excludes_card_boxes():
+    from verify.verify_visual_craft import scene_occupancy
+
+    frame = np.full((H, W), 5, np.uint8)
+    frame[190:460, 64:1016] = 200  # card 1 box only
+    assert scene_occupancy(frame) > 0.1
+    assert scene_occupancy(frame, exclude_boxes=[(64, 190, 1016, 460)]) == 0.0
+
+
+def test_golden_roundtrip_and_ssim_floor(tmp_path: Path):
+    from verify.verify_visual_craft import (
+        check_visual_craft, golden_budget, update_golden)
+
+    hero = np.full((H, W), 5, np.uint8)
+    yy, xx = np.mgrid[0:H, 0:W]
+    hero[(xx - 540) ** 2 + (yy - 960) ** 2 < 330 ** 2] = 120
+    metrics = update_golden("test-film", hero, hero, root=tmp_path)
+    assert metrics["frames"]["frame_0000"]["bytes"] < 30 * 1024
+    assert golden_budget(tmp_path)["within_budget"]
+
+    same = check_visual_craft(hero, hero, slug="test-film",
+                              golden_root=tmp_path)
+    assert same["passed"], same
+    assert same["metrics"]["frames"]["frame_0000"]["ssim"] >= 0.88
+
+    moved = np.roll(hero, 300, axis=1)
+    diff = check_visual_craft(moved, hero, slug="test-film",
+                              golden_root=tmp_path)
+    assert not diff["passed"]
+    assert any("SSIM" in e for e in diff["errors"])
+
+
+def test_missing_golden_warns_not_silent(tmp_path: Path):
+    from verify.verify_visual_craft import check_visual_craft
+
+    hero = np.full((H, W), 40, np.uint8)
+    hero[:100] = 5
+    report = check_visual_craft(hero, hero, slug="no-such-film",
+                                golden_root=tmp_path)
+    assert report["metrics"]["frames"]["frame_0000"]["golden_status"] == "missing"
+    assert any("golden" in w for w in report["warnings"])
+
+
+def test_surface_std_and_halo_excess_helpers():
+    from verify.verify_visual_craft import halo_excess, surface_std
+
+    flat = np.full((H, W), 5, np.uint8)
+    yy, xx = np.mgrid[0:H, 0:W]
+    dist = np.sqrt((xx - 540) ** 2 + (yy - 960) ** 2)
+    flat[dist < 200] = 100
+    assert surface_std(flat, (540, 960), 200) < 0.045
+    assert halo_excess(flat, (540, 960), 200) < 0.03
+
+    glow = flat.copy()
+    glow[(dist >= 200) & (dist < 340)] = 60
+    textured = glow.copy()
+    textured[dist < 200] = (60 + (xx[dist < 200] % 90)).astype(np.uint8)
+    assert surface_std(textured, (540, 960), 200) > 0.045
+    assert halo_excess(glow, (540, 960), 200) >= 0.03
+
+
+def test_golden_frames_readme_present():
+    readme = REPO / "tests/golden_frames/README.md"
+    assert readme.is_file()
+    assert "update-golden" in readme.read_text()

@@ -297,6 +297,144 @@ def _register_body_anchor(
         vel_map[name.lower()] = vel_xyz
 
 
+# Declared display fallback when no heliocentric geometry is baked
+# (interior cutaway, magnetosphere, scale ladder): sunlight comes from
+# +X in scene space. Declared in the summary and scene package, never
+# silent, so a fallback terminator is never read as a true one.
+SUN_FALLBACK_DIRECTION = (1.0, 0.0, 0.0)
+BG_STARS_RADIUS_UNITS = 900.0
+BG_STARS_DEFAULT_COUNT = 1600
+
+
+def _unit_rows(vec: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Row-normalize an (n, 3) array; return (unit, valid_mask)."""
+    v = np.asarray(vec, dtype=np.float64)
+    norms = np.linalg.norm(v, axis=-1)
+    valid = norms > 1e-9
+    unit = np.zeros_like(v)
+    unit[valid] = v[valid] / norms[valid, None]
+    return unit, valid
+
+
+def _sun_dir_scene(
+    n_frames: int,
+    anchor_map: dict[str, np.ndarray],
+    phys_pos_map: dict[str, np.ndarray],
+    sun_scene_xyz: np.ndarray,
+    preferred: list[str],
+) -> tuple[np.ndarray, str]:
+    """Per-frame unit vector toward the Sun in scene space (Rig v6 P1).
+
+    ``sun_dir_scene[f]`` points from the subject toward the Sun, the
+    same convention as ``materials`` ``sun_direction`` (NdotL > 0 is
+    day). Sources, in order: scene-space Sun anchor minus the subject
+    anchor (true heliocentric geometry, Sun drawn or not: ephemeris /
+    Kepler / trajectory / n-body subjects sit at heliocentric scene
+    positions with the Sun at the origin); the subject's heliocentric
+    physical position negated (radial scale maps preserve direction);
+    the declared +X fallback. The source string is recorded in the
+    summary and scene package.
+    """
+    fallback = np.tile(np.asarray(SUN_FALLBACK_DIRECTION, dtype=np.float64), (n_frames, 1))
+    sun_scene = np.asarray(sun_scene_xyz, dtype=np.float64)
+    if sun_scene.shape != (n_frames, 3):
+        sun_scene = np.zeros((n_frames, 3), dtype=np.float64)
+
+    candidates: list[str] = []
+    for name in preferred:
+        key = str(name).strip().lower()
+        if key and key != "sun" and key not in candidates:
+            candidates.append(key)
+    for key in ("earth", "saturn", "jupiter", "mars", "venus", "mercury",
+                "uranus", "neptune", "moon", "europa", "titan"):
+        if key not in candidates:
+            candidates.append(key)
+    candidates.extend(k for k in sorted(phys_pos_map) if k != "sun" and k not in candidates)
+
+    for key in candidates:
+        anchor = anchor_map.get(key)
+        if anchor is not None:
+            anchor = np.asarray(anchor, dtype=np.float64)
+            if anchor.shape == (n_frames, 3):
+                unit, valid = _unit_rows(sun_scene - anchor)
+                if bool(np.all(valid)):
+                    return unit, f"scene_anchor:{key}"
+        phys = phys_pos_map.get(key)
+        if phys is not None:
+            phys = np.asarray(phys, dtype=np.float64)
+            if phys.shape == (n_frames, 3):
+                # Heliocentric physical position: Sun is at the origin.
+                unit, valid = _unit_rows(-phys)
+                if bool(np.all(valid)):
+                    return unit, f"heliocentric_phys:{key}"
+    return fallback, "fallback_declared"
+
+
+def _starfield_enabled(spec: FilmSpec) -> tuple[bool, str]:
+    """HYG starfield default-on for space films (Rig v6 Phase 1).
+
+    Auto-disabled only for a matte-grey potential sheet, where stars
+    would fight the sheet read. ``look.starfield: false`` always wins.
+    """
+    if not bool(getattr(spec.look, "starfield", True)):
+        return False, "look.starfield=false"
+    for actor in spec.actors:
+        if actor.kind == "potential_sheet" and getattr(actor, "palette", "") == "matte_grey":
+            return False, "matte_grey_potential_sheet"
+    return True, "default_on"
+
+
+def _write_default_bg_stars(
+    spec: FilmSpec,
+    out_path: Path,
+    resolved_data: Path,
+    summary: dict[str, Any],
+) -> None:
+    """Emit bg_stars_hyg.npz on a far celestial sphere by default.
+
+    A star_field_6d actor that already wrote the file keeps its own
+    slice. Otherwise HYG directions are placed at R=900 scene units
+    (inside the runner camera clip_end) with catalogue mag / B-V.
+    """
+    bg_path = out_path / "bg_stars_hyg.npz"
+    enabled, reason = _starfield_enabled(spec)
+    summary["starfield_enabled"] = bool(enabled)
+    summary["starfield_reason"] = reason
+    if bg_path.exists():
+        summary["bg_stars_source"] = "star_field_6d" if enabled else "star_field_6d_disabled_by_look"
+        return
+    if not enabled:
+        summary["bg_stars_source"] = "none"
+        return
+    hyg_path = resolved_data / "hyg_v44.csv.gz"
+    if not hyg_path.exists():
+        raise FileNotFoundError(
+            f"look.starfield is on but HYG catalogue is missing: {hyg_path}; "
+            "bootstrap data or set look.starfield: false")
+    hyg_slice = load_hyg_slice(
+        HYGCatalogue(hyg_path), max_dist_ly=2000.0, max_absmag=1.5,
+        max_stars=BG_STARS_DEFAULT_COUNT)
+    pos_pc = np.asarray(hyg_slice["pos_pc"], dtype=np.float64)
+    unit, valid = _unit_rows(pos_pc)
+    keep = valid & np.isfinite(np.asarray(hyg_slice["mag"], dtype=np.float64))
+    if not bool(np.any(keep)):
+        raise ValueError("HYG slice returned no usable background stars")
+    out_path.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(
+        bg_path,
+        hyg_id=np.asarray(hyg_slice["hyg_id"])[keep],
+        scene_xyz=(unit[keep] * BG_STARS_RADIUS_UNITS).astype(np.float32),
+        dist_ly=np.asarray(hyg_slice["dist_ly"], dtype=np.float32)[keep],
+        mag=np.asarray(hyg_slice["mag"], dtype=np.float32)[keep],
+        absmag=np.asarray(hyg_slice["absmag"], dtype=np.float32)[keep],
+        ci=np.asarray(hyg_slice["ci"], dtype=np.float32)[keep],
+    )
+    summary["bg_stars_source"] = "hyg_default"
+    summary["bg_stars_count"] = int(np.count_nonzero(keep))
+    summary["bg_stars_radius_units"] = BG_STARS_RADIUS_UNITS
+    if "Star data: HYG Database (Astronexus), CC BY-SA 4.0." not in summary["credits"]:
+        summary["credits"].append("Star data: HYG Database (Astronexus), CC BY-SA 4.0.")
+
 
 TRAIL_PREROLL_CAP_FRAMES = 1800
 TRAIL_PREROLL_DEFAULT_SEC = 3.0
@@ -2102,6 +2240,30 @@ def bake_composable_film(
         summary["trail_preroll_frames"] = n_pre
         summary["trail_preroll"] = {**plan, "methods": methods}
 
+    # Rig v6 Phase 1 lighting truth: per-frame unit vector toward the
+    # Sun in scene space, exported even when the Sun is not a drawn
+    # body so scene_runner always lights the scene from the true
+    # heliocentric direction (declared +X fallback otherwise).
+    _preferred_subjects: list[str] = []
+    for _kf in getattr(spec.camera, "keyframes", []) or []:
+        _target = getattr(_kf, "target", None)
+        if _target:
+            _preferred_subjects.append(str(_target))
+    _shot = getattr(spec.camera, "shot", None)
+    if _shot is not None:
+        _preferred_subjects.extend(
+            [str(getattr(_shot, "hero", "")), str(getattr(_shot, "secondary", "") or "")])
+    _preferred_subjects.extend([str(spec.frame.secondary), str(spec.frame.primary)])
+    sun_dir_scene, sun_dir_source = _sun_dir_scene(
+        n_frames, anchor_map, phys_pos_map, sun_scene_xyz, _preferred_subjects)
+    npz_payload["sun_dir_scene"] = sun_dir_scene
+    summary["sun_dir_source"] = sun_dir_source
+    summary["sun_dir_fallback"] = sun_dir_source == "fallback_declared"
+    summary["sun_fallback_direction"] = list(SUN_FALLBACK_DIRECTION)
+
+    # Default HYG starfield (before packaging so bg_stars_file is set).
+    _write_default_bg_stars(spec, out_path, resolved_data, summary)
+
     # Evaluate camera rig
     cam_interp = CameraAnchorInterpolator.from_camera_spec(
         spec.camera, width=spec.resolution[0], height=spec.resolution[1]
@@ -2161,6 +2323,16 @@ def bake_composable_film(
         actors_meta=actors_meta,
         camera_settings=cam_settings,
     )
+    # Lighting contract for scene_runner (Rig v6 Phase 1): SunLight is
+    # always present, oriented from sun_dir_scene; the fallback is
+    # declared here so a fallback terminator is never read as true.
+    pkg["lighting"] = {
+        "sun_dir_key": "sun_dir_scene",
+        "sun_dir_source": sun_dir_source,
+        "sun_fallback_direction": list(SUN_FALLBACK_DIRECTION),
+        "starfield": bool(summary.get("starfield_enabled", True)),
+        "bg_stars_source": summary.get("bg_stars_source", "none"),
+    }
     pkg_path = write_scene_package(pkg, out_path / "scene_package.json")
     summary["scene_package_path"] = str(pkg_path)
 

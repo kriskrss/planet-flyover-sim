@@ -239,8 +239,16 @@ def build_galaxy(morphology: str, name: str | None = None, radius: float = 1.0,
     return builder(name=name or morphology, radius=radius, **kwargs)
 
 
-def build_star_material(teff_k: float, name: str = "star"):
-    """Emissive limb-darkened material colored by blackbody T_eff."""
+def build_star_material(teff_k: float, name: str = "star", strength: float = 6.5):
+    """Emissive limb-darkened material colored by blackbody T_eff.
+
+    Rig v6 Phase 1 defect fix: the old graph linked a 0.25..1.0
+    greyscale ramp into Emission Strength, overwriting the authored
+    strength and tone-mapping ladder stars (the Sun included) to dull
+    grey with no bloom. LayerWeight.Facing is 1 - |N.V| (0 at disc
+    centre, 1 at the limb), so strength = S * (1 - 0.66 * Facing):
+    full HDR strength at centre, limb-darkened to 0.34 * S at the edge.
+    """
     bpy = _bpy()
     mat = bpy.data.materials.new(name + "_mat")
     mat.use_nodes = True
@@ -249,15 +257,15 @@ def build_star_material(teff_k: float, name: str = "star"):
     out = nodes.new("ShaderNodeOutputMaterial")
     emit = nodes.new("ShaderNodeEmission")
     emit.inputs["Color"].default_value = (*blackbody_rgb(teff_k), 1.0)
-    emit.inputs["Strength"].default_value = 3.0
     layer = nodes.new("ShaderNodeLayerWeight")
-    ramp = nodes.new("ShaderNodeValToRGB")
-    ramp.color_ramp.elements[0].position = 0.0
-    ramp.color_ramp.elements[0].color = (0.25, 0.25, 0.25, 1.0)
-    ramp.color_ramp.elements[1].position = 1.0
-    ramp.color_ramp.elements[1].color = (1.0, 1.0, 1.0, 1.0)
-    mat.node_tree.links.new(layer.outputs["Facing"], ramp.inputs["Fac"])
-    mat.node_tree.links.new(ramp.outputs["Color"], emit.inputs["Strength"])
+    layer.inputs["Blend"].default_value = 0.5
+    limb = nodes.new("ShaderNodeMath")
+    limb.operation = "MULTIPLY_ADD"
+    limb.use_clamp = True
+    limb.inputs[1].default_value = -0.66 * float(strength)
+    limb.inputs[2].default_value = float(strength)
+    mat.node_tree.links.new(layer.outputs["Facing"], limb.inputs[0])
+    mat.node_tree.links.new(limb.outputs["Value"], emit.inputs["Strength"])
     mat.node_tree.links.new(emit.outputs["Emission"], out.inputs["Surface"])
     return mat
 
@@ -267,6 +275,9 @@ def build_star(teff_k: float, name: str = "star", radius: float = 1.0):
     bpy.ops.mesh.primitive_uv_sphere_add(radius=radius, segments=64, ring_count=32)
     obj = bpy.context.active_object
     obj.name = name
+    # Smooth shading: flat facets made the ladder Sun a golf ball.
+    for poly in obj.data.polygons:
+        poly.use_smooth = True
     obj.data.materials.append(build_star_material(teff_k, name))
     return obj
 

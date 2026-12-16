@@ -267,7 +267,7 @@ def make_planet_pbr_material(
     planet_name: str,
     textures_dir: Path | str | None = None,
     roughness: float = 0.88,
-    ambient_emission: float = 0.05,
+    ambient_emission: float = 0.01,
     sun_emission_strength: float = 6.5,
     use_normal_map: bool = True,
     normal_strength: float = 0.35,
@@ -399,6 +399,7 @@ def make_planet_pbr_material(
             sun_vec = tuple(v / norm for v in sun_vec)
             geo = nt.nodes.new("ShaderNodeNewGeometry")
             sun_xyz = nt.nodes.new("ShaderNodeCombineXYZ")
+            sun_xyz.name = "SunDirection"
             sun_xyz.inputs["X"].default_value = sun_vec[0]
             sun_xyz.inputs["Y"].default_value = sun_vec[1]
             sun_xyz.inputs["Z"].default_value = sun_vec[2]
@@ -435,7 +436,8 @@ def make_planet_pbr_material(
 def _build_ring_material(
     mat_name: str,
     tex_path: Path,
-    ambient_emission: float = 0.04,
+    ambient_emission: float = 0.01,
+    backscatter_emission: float = 0.12,
     sun_direction: tuple[float, float, float] | None = None,
     planet_radius: float | None = None,
     umbra_min_factor: float = 0.04,
@@ -449,7 +451,7 @@ def _build_ring_material(
 
     out = nt.nodes.new("ShaderNodeOutputMaterial")
     bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
-    bsdf.inputs["Roughness"].default_value = 0.90
+    bsdf.inputs["Roughness"].default_value = 0.65
 
     tex_node = nt.nodes.new("ShaderNodeTexImage")
     tex_node.image = b.data.images.load(str(tex_path), check_existing=True)
@@ -532,18 +534,20 @@ def _build_ring_material(
 
         emit_mul = nt.nodes.new("ShaderNodeMath")
         emit_mul.operation = "MULTIPLY"
-        emit_mul.inputs[1].default_value = float(ambient_emission)
+        # Ambient (<=0.01) plus declared ring backscatter, both umbra-cut.
+        emit_mul.inputs[1].default_value = float(ambient_emission) + float(backscatter_emission)
         nt.links.new(lit_fac.outputs["Result"], emit_mul.inputs[0])
         emit_strength_socket = emit_mul.outputs["Value"]
 
     nt.links.new(color_socket, bsdf.inputs["Base Color"])
     nt.links.new(tex_node.outputs["Alpha"], bsdf.inputs["Alpha"])
-    if ambient_emission > 0.0:
+    ring_emission = float(ambient_emission) + float(backscatter_emission)
+    if ring_emission > 0.0:
         nt.links.new(color_socket, bsdf.inputs["Emission Color"])
         if emit_strength_socket is not None:
             nt.links.new(emit_strength_socket, bsdf.inputs["Emission Strength"])
         else:
-            bsdf.inputs["Emission Strength"].default_value = float(ambient_emission)
+            bsdf.inputs["Emission Strength"].default_value = ring_emission
     nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
     set_material_render_method(mat, "DITHERED")
     return mat
@@ -551,7 +555,8 @@ def _build_ring_material(
 
 def make_saturn_ring_material(
     textures_dir: Path | str | None = None,
-    ambient_emission: float = 0.04,
+    ambient_emission: float = 0.01,
+    backscatter_emission: float = 0.12,
     sun_direction: tuple[float, float, float] | None = None,
     planet_radius: float | None = None,
 ) -> Any:
@@ -563,6 +568,7 @@ def make_saturn_ring_material(
         "Mat_SaturnRing",
         tex_path,
         ambient_emission=ambient_emission,
+        backscatter_emission=backscatter_emission,
         sun_direction=sun_direction,
         planet_radius=planet_radius,
     )
@@ -570,7 +576,8 @@ def make_saturn_ring_material(
 
 def make_uranus_ring_material(
     textures_dir: Path | str | None = None,
-    ambient_emission: float = 0.03,
+    ambient_emission: float = 0.01,
+    backscatter_emission: float = 0.06,
     sun_direction: tuple[float, float, float] | None = None,
     planet_radius: float | None = None,
 ) -> Any:
@@ -580,6 +587,7 @@ def make_uranus_ring_material(
         "Mat_UranusRing",
         tex_root / "2k_uranus_ring_radial.png",
         ambient_emission=ambient_emission,
+        backscatter_emission=backscatter_emission,
         sun_direction=sun_direction,
         planet_radius=planet_radius,
     )
@@ -660,8 +668,15 @@ def make_hero_planet(
     surface_style: str | None = None,
     insolation_factor: float = 1.0,
     sun_direction: tuple[float, float, float] | None = None,
+    ambient_emission: float = 0.01,
 ) -> Any:
-    """Build a 2K-textured smooth UV sphere planet/moon with real axial tilt and optional rings."""
+    """Build a 2K-textured smooth UV sphere planet/moon with real axial tilt and optional rings.
+
+    ``sun_direction`` is the unit vector toward the Sun in scene space
+    (bake ``sun_dir_scene``); the declared fallback is +X. It drives the
+    atmosphere-rim NdotL mask, the ring umbra, and Earth's night mask,
+    and scene_runner rewrites every ``SunDirection`` node per frame.
+    """
     b = _require_bpy()
     b.ops.mesh.primitive_uv_sphere_add(
         segments=int(segments),
@@ -680,6 +695,8 @@ def make_hero_planet(
 
     tex_root = Path(textures_dir) if textures_dir is not None else default_textures_dir()
     aux = PLANET_AUX_TEXTURES.get(canonical, {})
+    eff_sun_dir = sun_direction if sun_direction is not None else (
+        (1.0, 0.0, 0.0) if surface_style == "observatory_physical" else None)
 
     if surface_style == "observatory_physical":
         if canonical == "Sun":
@@ -692,20 +709,22 @@ def make_hero_planet(
                 albedo_path=tex_file if tex_file.exists() else None,
                 normal_path=norm_file if (norm_file is not None and norm_file.exists()) else None,
                 insolation_factor=insolation_factor,
+                ambient_emission=ambient_emission,
             )
         else:
             mat = make_planet_pbr_material(
                 canonical,
                 textures_dir=textures_dir,
-                sun_direction=sun_direction,
+                sun_direction=eff_sun_dir,
                 insolation_factor=insolation_factor,
+                ambient_emission=ambient_emission,
             )
     elif surface_style == "schematic_matte":
         mat = make_planet_pbr_material(
             canonical,
             textures_dir=textures_dir,
             roughness=0.96,
-            ambient_emission=0.18,
+            ambient_emission=ambient_emission,
             use_normal_map=False,
             use_night_lights=False,
             insolation_factor=insolation_factor,
@@ -714,7 +733,9 @@ def make_hero_planet(
         mat = make_planet_pbr_material(
             canonical,
             textures_dir=textures_dir,
+            sun_direction=eff_sun_dir,
             insolation_factor=insolation_factor,
+            ambient_emission=ambient_emission,
         )
     obj.data.materials.append(mat)
 
@@ -739,15 +760,11 @@ def make_hero_planet(
                 color_hex=ATMOSPHERE_RIM_COLORS[canonical],
                 power=3.0,
                 strength=1.2,
+                sun_direction=eff_sun_dir,
             )
         )
         rim_obj.parent = obj
         rim_obj.location = (0.0, 0.0, 0.0)
-
-    ring_sun_dir = sun_direction if (sun_direction is not None or surface_style == "observatory_physical") else None
-    if ring_sun_dir is None and surface_style == "observatory_physical":
-        ring_sun_dir = (1.0, 0.0, 0.0)
-    eff_sun_dir = sun_direction if sun_direction is not None else ((1.0, 0.0, 0.0) if surface_style == "observatory_physical" else None)
 
     if canonical == "Saturn" and add_saturn_ring:
         ring_obj = _build_saturn_ring_object(
@@ -1351,7 +1368,7 @@ def make_black_hole_throat_material() -> Any:
 def make_moon_material(
     moon_name: str,
     textures_dir: Path | str | None = None,
-    ambient_emission: float = 0.04,
+    ambient_emission: float = 0.01,
 ) -> Any:
     """Textured NASA/USGS PBR material for hero moons, with albedo fallback for unmapped bodies."""
     b = _require_bpy()
@@ -1509,7 +1526,7 @@ def make_regolith_material(
     albedo_path: Path | str | None = None,
     normal_path: Path | str | None = None,
     normal_strength: float = 0.35,
-    ambient_emission: float = 0.03,
+    ambient_emission: float = 0.01,
     insolation_factor: float = 1.0,
 ) -> Any:
     """Airless-body surface: Oren-Nayar diffuse (Blender's Diffuse BSDF) at full roughness.
@@ -1568,12 +1585,22 @@ def make_regolith_material(
     return mat
 
 
-def make_atmosphere_rim_material(name: str, color_hex: str = "#4CC9F0", power: float = 3.0, strength: float = 2.0) -> Any:
+def make_atmosphere_rim_material(
+    name: str,
+    color_hex: str = "#4CC9F0",
+    power: float = 3.0,
+    strength: float = 2.0,
+    sun_direction: tuple[float, float, float] | None = None,
+) -> Any:
     """Fresnel/LayerWeight rim shell material for atmosphere-bearing worlds.
 
     Apply to a sphere scaled ~1.025x the body. Emission strength is
-    LayerWeight.Facing raised to ``power`` over transparency with BLENDED
-    surface alpha so the center stays 0.0 and only the limb glows.
+    LayerWeight.Facing raised to ``power``, masked by sun incidence
+    NdotL (smooth day/terminator band, Rig v6 Phase 1) so the crescent
+    glows on the sunlit limb only, never as a fake 360-degree ring
+    around the night side. ``sun_direction`` is the unit vector toward
+    the Sun; the CombineXYZ node is named ``SunDirection`` so
+    scene_runner can rewrite it per frame from ``sun_dir_scene``.
     """
     b = _require_bpy()
     mat = b.data.materials.new(name)
@@ -1589,12 +1616,40 @@ def make_atmosphere_rim_material(name: str, color_hex: str = "#4CC9F0", power: f
     pow_node.operation = "POWER"
     pow_node.inputs[1].default_value = float(power)
     nt.links.new(layer.outputs["Facing"], pow_node.inputs[0])
+
+    # Sun-incidence mask: NdotL mapped through a smooth terminator band
+    # (full day at NdotL >= 0.35, zero on the night side below -0.15).
+    sun_vec = tuple(float(v) for v in sun_direction) if sun_direction is not None else (1.0, 0.0, 0.0)
+    sun_len = math.sqrt(sum(v * v for v in sun_vec)) or 1.0
+    sun_vec = tuple(v / sun_len for v in sun_vec)
+    geo = nt.nodes.new("ShaderNodeNewGeometry")
+    sun_xyz = nt.nodes.new("ShaderNodeCombineXYZ")
+    sun_xyz.name = "SunDirection"
+    sun_xyz.inputs["X"].default_value = sun_vec[0]
+    sun_xyz.inputs["Y"].default_value = sun_vec[1]
+    sun_xyz.inputs["Z"].default_value = sun_vec[2]
+    ndotl = nt.nodes.new("ShaderNodeVectorMath")
+    ndotl.operation = "DOT_PRODUCT"
+    nt.links.new(geo.outputs["Normal"], ndotl.inputs[0])
+    nt.links.new(sun_xyz.outputs["Vector"], ndotl.inputs[1])
+    day_mask = nt.nodes.new("ShaderNodeMapRange")
+    day_mask.clamp = True
+    day_mask.inputs["From Min"].default_value = -0.15
+    day_mask.inputs["From Max"].default_value = 0.35
+    day_mask.inputs["To Min"].default_value = 0.0
+    day_mask.inputs["To Max"].default_value = 1.0
+    nt.links.new(ndotl.outputs["Value"], day_mask.inputs["Value"])
+    rim_masked = nt.nodes.new("ShaderNodeMath")
+    rim_masked.operation = "MULTIPLY"
+    nt.links.new(pow_node.outputs["Value"], rim_masked.inputs[0])
+    nt.links.new(day_mask.outputs["Result"], rim_masked.inputs[1])
+
     emit = nt.nodes.new("ShaderNodeEmission")
     emit.inputs["Color"].default_value = hex_to_linear_rgba(color_hex, alpha=1.0)
     strg = nt.nodes.new("ShaderNodeMath")
     strg.operation = "MULTIPLY"
     strg.inputs[1].default_value = float(strength)
-    nt.links.new(pow_node.outputs["Value"], strg.inputs[0])
+    nt.links.new(rim_masked.outputs["Value"], strg.inputs[0])
     nt.links.new(strg.outputs["Value"], emit.inputs["Strength"])
     transparent = nt.nodes.new("ShaderNodeBsdfTransparent")
     add = nt.nodes.new("ShaderNodeAddShader")

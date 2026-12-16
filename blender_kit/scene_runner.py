@@ -22,7 +22,6 @@ from blender_kit.compat_53 import (
     hex_to_linear_rgba,
     reset_scene,
     set_material_render_method,
-    setup_fog_glow_compositor,
     setup_observatory_world,
     update_motion_blur_for_frame,
     update_scene_frame,
@@ -69,6 +68,168 @@ _TRAIL_PALETTE = [
     "#A8E6CF",
 ]
 
+# Rig v6 Phase 1 lighting contract. sun_dir_scene points toward the
+# Sun; the declared fallback (+X) is used only when the bake had no
+# heliocentric geometry, and is recorded in the scene package.
+SUN_FALLBACK_DIRECTION = (1.0, 0.0, 0.0)
+SUN_LIGHT_ENERGY = 3.0        # directional SUN, matches template lamps
+SUN_POINT_ENERGY = 2500.0     # point light at a drawn Sun body
+SUN_FILL_ENERGY = 0.06        # cold bounce fill, terminator stays dark
+
+
+def _setup_look_compositor(scene: Any, look_cfg: dict[str, Any]) -> None:
+    """Two-tier Fog Glow bloom plus vignette (Rig v6 Phase 1).
+
+    Tight core tier (default threshold 0.7, strength 0.5) for the Sun /
+    bright cores; wide halo tier (0.9 / 0.35) for atmosphere limbs.
+    Legacy ``bloom_threshold`` / ``bloom_strength`` in old packages map
+    to the core tier. Vignette strength 0.15 darkens corners only and
+    preserves alpha.
+    """
+    import bpy
+
+    core_threshold = float(look_cfg.get(
+        "bloom_core_threshold", look_cfg.get("bloom_threshold", 0.7)))
+    core_strength = float(look_cfg.get(
+        "bloom_core_strength", look_cfg.get("bloom_strength", 0.5)))
+    halo_threshold = float(look_cfg.get("bloom_halo_threshold", 0.9))
+    halo_strength = float(look_cfg.get("bloom_halo_strength", 0.35))
+    vignette_strength = float(look_cfg.get("vignette_strength", 0.15))
+
+    scene.render.use_compositing = True
+    scene.render.compositor_device = "GPU"
+    nt = bpy.data.node_groups.new("LookCompositorV6", "CompositorNodeTree")
+    nt.interface.new_socket(name="Image", in_out="OUTPUT", socket_type="NodeSocketColor")
+    scene.compositing_node_group = nt
+
+    rl = nt.nodes.new("CompositorNodeRLayers")
+    out = nt.nodes.new("NodeGroupOutput")
+
+    glare_core = nt.nodes.new("CompositorNodeGlare")
+    glare_core.name = "BloomCore"
+    glare_core.inputs["Type"].default_value = "Fog Glow"
+    glare_core.inputs["Quality"].default_value = "High"
+    glare_core.inputs["Threshold"].default_value = core_threshold
+    glare_core.inputs["Strength"].default_value = core_strength
+    glare_core.inputs["Size"].default_value = 0.35
+    nt.links.new(rl.outputs["Image"], glare_core.inputs["Image"])
+
+    glare_halo = nt.nodes.new("CompositorNodeGlare")
+    glare_halo.name = "BloomHalo"
+    glare_halo.inputs["Type"].default_value = "Fog Glow"
+    glare_halo.inputs["Quality"].default_value = "Medium"
+    glare_halo.inputs["Threshold"].default_value = halo_threshold
+    glare_halo.inputs["Strength"].default_value = halo_strength
+    glare_halo.inputs["Size"].default_value = 0.80
+    nt.links.new(rl.outputs["Image"], glare_halo.inputs["Image"])
+
+    # Core image (base + tight glow) plus halo-only glare, so base
+    # pixels are never double-brightened.
+    mix_add = nt.nodes.new("ShaderNodeMix")
+    mix_add.data_type = "RGBA"
+    mix_add.blend_type = "ADD"
+    mix_add.inputs[0].default_value = 1.0
+    nt.links.new(glare_core.outputs["Image"], mix_add.inputs[6])
+    nt.links.new(glare_halo.outputs["Glare"], mix_add.inputs[7])
+    image_socket = mix_add.outputs[2]
+
+    if vignette_strength > 0.0:
+        ellipse = nt.nodes.new("CompositorNodeEllipseMask")
+        ellipse.name = "VignetteMask"
+        ellipse.inputs["Position"].default_value = (0.5, 0.5)
+        ellipse.inputs["Size"].default_value = (1.35, 1.35)
+        ellipse.inputs["Value"].default_value = 1.0
+        blur = nt.nodes.new("CompositorNodeBlur")
+        blur.inputs["Size"].default_value = (240.0, 240.0)
+        nt.links.new(ellipse.outputs["Mask"], blur.inputs["Image"])
+        # factor = (1 - strength) + strength * mask
+        factor = nt.nodes.new("ShaderNodeMath")
+        factor.operation = "MULTIPLY_ADD"
+        factor.inputs[1].default_value = vignette_strength
+        factor.inputs[2].default_value = 1.0 - vignette_strength
+        nt.links.new(blur.outputs["Image"], factor.inputs[0])
+        sep = nt.nodes.new("CompositorNodeSeparateColor")
+        nt.links.new(image_socket, sep.inputs["Image"])
+        combine = nt.nodes.new("CompositorNodeCombineColor")
+        for channel in ("Red", "Green", "Blue"):
+            mul = nt.nodes.new("ShaderNodeMath")
+            mul.operation = "MULTIPLY"
+            nt.links.new(sep.outputs[channel], mul.inputs[0])
+            nt.links.new(factor.outputs["Value"], mul.inputs[1])
+            nt.links.new(mul.outputs["Value"], combine.inputs[channel])
+        nt.links.new(sep.outputs["Alpha"], combine.inputs["Alpha"])
+        image_socket = combine.outputs["Image"]
+
+    nt.links.new(image_socket, out.inputs["Image"])
+
+
+def _sun_dir_array(
+    truth_data: dict[str, np.ndarray], pkg: dict[str, Any], n_frames: int,
+) -> np.ndarray:
+    """Per-frame unit vectors toward the Sun, declared fallback if absent."""
+    lighting = pkg.get("lighting", {}) if isinstance(pkg.get("lighting"), dict) else {}
+    key = str(lighting.get("sun_dir_key", "sun_dir_scene"))
+    fallback = np.asarray(
+        lighting.get("sun_fallback_direction", SUN_FALLBACK_DIRECTION), dtype=np.float64)
+    if fallback.shape != (3,) or float(np.linalg.norm(fallback)) < 1e-9:
+        fallback = np.asarray(SUN_FALLBACK_DIRECTION, dtype=np.float64)
+    fallback = fallback / float(np.linalg.norm(fallback))
+    arr = truth_data.get(key)
+    if arr is None:
+        return np.tile(fallback, (n_frames, 1))
+    arr = np.asarray(arr, dtype=np.float64)
+    if arr.shape != (n_frames, 3):
+        return np.tile(fallback, (n_frames, 1))
+    norms = np.linalg.norm(arr, axis=-1, keepdims=True)
+    bad = (norms[:, 0] < 1e-9) | ~np.isfinite(arr).all(axis=-1)
+    unit = np.where(bad[:, None], fallback[None, :], arr / np.maximum(norms, 1e-12))
+    return unit
+
+
+def _orient_directional_light(light_obj: Any, sun_dir: np.ndarray) -> None:
+    """Point a SUN light's -Z emission axis away from the Sun direction."""
+    from mathutils import Vector
+
+    light_dir = Vector(tuple(float(-v) for v in sun_dir)).normalized()
+    light_obj.rotation_mode = "QUATERNION"
+    light_obj.rotation_quaternion = Vector((0.0, 0.0, -1.0)).rotation_difference(light_dir)
+
+
+def _ensure_sun_lights(
+    scene: Any, sun_dir0: np.ndarray, sun_obj: Any | None,
+) -> tuple[Any, Any]:
+    """Always create SunLight plus a cold fill (Rig v6 Phase 1).
+
+    With a drawn Sun body the key light is a point light parented to
+    it, so every body gets its true heliocentric direction. Without
+    one it is a directional SUN oriented from the baked
+    ``sun_dir_scene`` (declared fallback when the bake had none) --
+    Saturn, Europa, and Earth are never left unlit again.
+    """
+    import bpy
+
+    if sun_obj is not None:
+        ldata = bpy.data.lights.new(name="SunLight", type="POINT")
+        ldata.energy = SUN_POINT_ENERGY
+        sun_light = bpy.data.objects.new(name="SunLight", object_data=ldata)
+        scene.collection.objects.link(sun_light)
+        sun_light.parent = sun_obj
+        sun_light.location = (0.0, 0.0, 0.0)
+    else:
+        ldata = bpy.data.lights.new(name="SunLight", type="SUN")
+        ldata.energy = SUN_LIGHT_ENERGY
+        sun_light = bpy.data.objects.new(name="SunLight", object_data=ldata)
+        scene.collection.objects.link(sun_light)
+        _orient_directional_light(sun_light, sun_dir0)
+
+    fill_data = bpy.data.lights.new(name="SunFill", type="SUN")
+    fill_data.energy = SUN_FILL_ENERGY
+    fill_data.color = (0.65, 0.78, 1.0)
+    fill = bpy.data.objects.new(name="SunFill", object_data=fill_data)
+    scene.collection.objects.link(fill)
+    _orient_directional_light(fill, -np.asarray(sun_dir0, dtype=np.float64))
+    return sun_light, fill
+
 
 def _build_body_object(
     name: str,
@@ -78,6 +239,8 @@ def _build_body_object(
     surface_style: str = "observatory_physical",
     textures_dir: Path | None = None,
     actor_kind: str = "",
+    sun_direction: tuple[float, float, float] | None = None,
+    ambient_emission: float = 0.01,
 ) -> Any:
     import bpy
 
@@ -92,7 +255,8 @@ def _build_body_object(
             segments=40,
             rings=24,
             surface_style=surface_style,
-            sun_direction=(1.0, 0.0, 0.0) if surface_style == "observatory_physical" else None,
+            sun_direction=sun_direction if surface_style == "observatory_physical" else None,
+            ambient_emission=float(ambient_emission),
         )
 
     if surface_style == "observatory_physical" and low in ("black hole", "sgr a*", "sagittarius a*", "m87*", "bh"):
@@ -120,7 +284,9 @@ def _build_body_object(
     if surface_style == "observatory_physical" and actor_kind == "star_field_6d":
         obj.data.materials.append(make_star_surface_material(f"Mat_{name}_Star", teff_k=5778.0, strength=5.0))
     elif surface_style == "observatory_physical":
-        obj.data.materials.append(make_regolith_material(f"Mat_{name}_Regolith", color_hex=color_hex or "#8A8378"))
+        obj.data.materials.append(make_regolith_material(
+            f"Mat_{name}_Regolith", color_hex=color_hex or "#8A8378",
+            ambient_emission=float(ambient_emission)))
     else:
         obj.data.materials.append(
             make_emissive_material(f"Mat_{name}", color_hex or PALETTE_HEX["core_gold"], strength=3.5)
@@ -207,17 +373,22 @@ def render_scene_package(
     tex_dir_str = pkg.get("textures_dir")
     tex_dir = Path(tex_dir_str) if tex_dir_str and Path(tex_dir_str).exists() else None
 
+    truth_data: dict[str, np.ndarray] = {}
+    with np.load(truth_path, allow_pickle=False) as tr:
+        for k in tr.files:
+            truth_data[k] = tr[k]
+    sun_dir_arr = _sun_dir_array(truth_data, pkg, n_frames)
+    sun_dir0 = tuple(float(v) for v in sun_dir_arr[0]) if n_frames else SUN_FALLBACK_DIRECTION
+    ambient_emission = float(look_cfg.get("ambient_emission", 0.01))
+
     scene = reset_scene()
     configure_eevee_render(scene, width=width, height=height, samples=int(samples), fps=fps)
     setup_observatory_world(scene, bg_hex=str(look_cfg.get("bg_hex", PALETTE_HEX["space_bg"])))
-    setup_fog_glow_compositor(
-        scene,
-        threshold=float(look_cfg.get("bloom_threshold", 0.85)),
-        strength=float(look_cfg.get("bloom_strength", 0.65)),
-        size=0.68,
-    )
+    _setup_look_compositor(scene, look_cfg)
 
-    bg_file = pkg.get("bg_stars_file")
+    # HYG starfield default on for space films; look.starfield=false
+    # in the package disables it even when a bg file was baked.
+    bg_file = pkg.get("bg_stars_file") if bool(look_cfg.get("starfield", True)) else None
     if bg_file:
         bg_path = truth_path.parent / str(bg_file)
         if not bg_path.exists():
@@ -238,11 +409,6 @@ def render_scene_package(
                     subdivisions=1,
                 )
 
-    truth_data: dict[str, np.ndarray] = {}
-    with np.load(truth_path, allow_pickle=False) as tr:
-        for k in tr.files:
-            truth_data[k] = tr[k]
-
     cam_settings = camera_settings_from_manifest(manifest, lens_mm)
     cam = create_camera(scene, clip_start=0.05, clip_end=2500.0, **cam_settings)
     fov_x_deg = float(cam_settings.get("fov_x_deg") or math.degrees(cam.data.angle_x))
@@ -257,7 +423,7 @@ def render_scene_package(
     # structures): labels and the home pin need a real anchor, not a
     # fallback point. start_f/end_f bound rung segment visibility.
     static_anchors: list[dict[str, Any]] = []
-    sun_light_added = False
+    sun_body_obj = None
 
     import bpy
 
@@ -289,19 +455,15 @@ def render_scene_package(
                     surface_style=surface_style,
                     textures_dir=tex_dir,
                     actor_kind=str(kind),
+                    sun_direction=sun_dir0,
+                    ambient_emission=ambient_emission,
                 )
                 quat_key = f"actor_{aid}_quat_wxyz_{b_name}"
                 quat_arr = truth_data[quat_key].astype(np.float64) if quat_key in truth_data else None
                 body_tracks.append({"name": b_name, "obj": obj, "pos": pos_arr[:, b_i, :], "radius": rad, "quat": quat_arr})
 
-                if b_name.strip().lower() == "sun" and not sun_light_added:
-                    ldata = bpy.data.lights.new(name="SunLight", type="POINT")
-                    ldata.energy = 2500.0
-                    lobj = bpy.data.objects.new(name="SunLight", object_data=ldata)
-                    scene.collection.objects.link(lobj)
-                    lobj.parent = obj
-                    lobj.location = (0.0, 0.0, 0.0)
-                    sun_light_added = True
+                if b_name.strip().lower() == "sun" and sun_body_obj is None:
+                    sun_body_obj = obj
 
                 if b_name in ell_keys and ell_keys[b_name] in truth_data:
                     ell_pts = truth_data[ell_keys[b_name]].astype(np.float64)
@@ -700,6 +862,12 @@ def render_scene_package(
                 )
                 vector_tracks.append({"obj": aobj, "origin": orig_arr, "dir": dir_arr})
 
+    # SunLight always present, drawn Sun or not (Rig v6 Phase 1).
+    sun_light_obj, sun_fill_obj = _ensure_sun_lights(
+        scene, sun_dir_arr[0] if n_frames else np.asarray(SUN_FALLBACK_DIRECTION),
+        sun_body_obj)
+    sun_light_is_directional = sun_body_obj is None
+
     if preview:
         render_set = set(select_preview_frames(manifest))
         png_dir = out_dir / "preview_3d"
@@ -721,6 +889,10 @@ def render_scene_package(
             if bt["name"].strip().lower() == "sun":
                 sun_pos_f = bt["pos"][f_idx]
                 break
+        sun_dir_f = sun_dir_arr[f_idx] if f_idx < len(sun_dir_arr) else np.asarray(SUN_FALLBACK_DIRECTION)
+        if sun_light_is_directional:
+            _orient_directional_light(sun_light_obj, sun_dir_f)
+        _orient_directional_light(sun_fill_obj, -sun_dir_f)
 
         for bt in body_tracks:
             p = bt["pos"][f_idx]
@@ -729,18 +901,22 @@ def render_scene_package(
                 q = bt["quat"][f_idx]
                 bt["obj"].rotation_mode = "QUATERNION"
                 bt["obj"].rotation_quaternion = Quaternion((float(q[0]), float(q[1]), float(q[2]), float(q[3])))
-            if sun_pos_f is not None and bt["name"].strip().lower() != "sun":
-                for child in bt["obj"].children:
-                    for mat in getattr(child.data, "materials", []):
+            if bt["name"].strip().lower() != "sun":
+                # True per-body direction when the Sun is drawn, else
+                # the baked heliocentric sun_dir_scene for this frame.
+                if sun_pos_f is not None:
+                    s_vec = np.asarray(sun_pos_f, dtype=np.float64) - np.asarray(p, dtype=np.float64)
+                    s_n = float(np.linalg.norm(s_vec))
+                    s_u = s_vec / s_n if s_n > 1e-9 else sun_dir_f
+                else:
+                    s_u = sun_dir_f
+                for holder in (bt["obj"], *bt["obj"].children):
+                    for mat in getattr(holder.data, "materials", []):
                         if mat and mat.use_nodes and "SunDirection" in mat.node_tree.nodes:
-                            s_vec = sun_pos_f - p
-                            s_n = float(np.linalg.norm(s_vec))
-                            if s_n > 1e-9:
-                                s_u = s_vec / s_n
-                                sd = mat.node_tree.nodes["SunDirection"]
-                                sd.inputs["X"].default_value = float(s_u[0])
-                                sd.inputs["Y"].default_value = float(s_u[1])
-                                sd.inputs["Z"].default_value = float(s_u[2])
+                            sd = mat.node_tree.nodes["SunDirection"]
+                            sd.inputs["X"].default_value = float(s_u[0])
+                            sd.inputs["Y"].default_value = float(s_u[1])
+                            sd.inputs["Z"].default_value = float(s_u[2])
             pts_map[bt["name"]] = p
             rad_map[bt["name"]] = bt["radius"]
 

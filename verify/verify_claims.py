@@ -1,9 +1,33 @@
-"""Gate A2: packaging claims checked against baked truth (Rig v3, F1.3).
+"""Gate A2: packaging claims and script contract (Rig v6 Phase 1).
 
 Title rules from D10: hard fail over 55 chars or with a colon subtitle.
 Warn when the title sits outside the 31 to 45 char band. Every numeric
 claim must match truth_summary within its tolerance. A range truth value
 needs range wording, about or to, in the claim text.
+
+Script contract (script brainstorm + synthesis Phase 1): Card 1
+states the end result, names the object, carries one number, stays
+under 8 words, no question, no "Did you know". One hero number per
+film (two for comparison films). Time-compression factor declared
+in the spec and disclosed in SCRIPT.md.
+
+Migration rule, so existing films do not all fail at once: the
+contract hard-fails only when the spec opts in with
+packaging.script_contract: v6. Existing schema-v3 five-card specs
+without the opt-in get the same findings as warnings, which is the
+migration debt list; a film opts in when its cards are re-cut to
+the contract. Legacy non-five-card specs skip the contract.
+Opt-in declaration shape (raw spec keys; the pydantic schema
+ignores them today and formalizes them in a later schema pass):
+
+    packaging:
+      script_contract: v6
+      hero_object: Voyager 1
+      hero_number: 24            # or [100000, 1000000] if comparison
+      comparison: false
+      time_compression:
+        factor: 1578000          # sim seconds per real second, or 1
+        disclosure: "Time runs about 1,578,000 times faster..."
 """
 
 from __future__ import annotations
@@ -128,6 +152,231 @@ def check_packaging(packaging: dict, truth_summary: dict) -> tuple[list[str], li
     return errors, warnings
 
 
+
+# --- Rig v6 script contract -------------------------------------------------
+#
+# Form checks only. Whether Card 1 truly states the end result (and
+# not a setup dressed as one) stays a human review call; the gate
+# checks the measurable shape: named object present, one number,
+# under 8 words, no question, no "Did you know", hero number
+# declared and on Card 1 or 5, time-compression factor declared in
+# spec and disclosed in SCRIPT.md.
+
+_NUMBER_RE = re.compile(r"\d[\d,]*\.?\d*")
+_WORD_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9'.,-]*")
+_SETUP_OPENERS = ("did you know", "this is", "meet ", "welcome",
+                  "in this video", "have you ever")
+
+
+def _card_text(card: dict) -> str:
+    parts = []
+    headline = card.get("headline")
+    if isinstance(headline, (list, tuple)):
+        parts.extend(str(x) for x in headline)
+    elif headline:
+        parts.append(str(headline))
+    for key in ("header", "title", "takeaway"):
+        if card.get(key):
+            parts.append(str(card[key]))
+    for row in card.get("rows") or []:
+        if isinstance(row, dict):
+            parts.extend(str(row[k]) for k in ("label", "value", "unit")
+                         if row.get(k) is not None)
+    return " ".join(parts)
+
+
+def _numbers_in(text: str) -> list[float]:
+    out = []
+    for token in _NUMBER_RE.findall(text or ""):
+        try:
+            out.append(float(token.replace(",", "")))
+        except ValueError:
+            pass
+    return out
+
+
+def _actor_object_names(spec: dict) -> list[str]:
+    names = []
+    for actor in spec.get("actors") or []:
+        if not isinstance(actor, dict):
+            continue
+        for body in actor.get("bodies") or []:
+            if isinstance(body, dict) and body.get("name"):
+                names.append(str(body["name"]))
+            elif isinstance(body, str):
+                names.append(body)
+        for rung in actor.get("rungs") or []:
+            names.append(str(rung))
+        if actor.get("home_reference"):
+            names.append(str(actor["home_reference"]))
+    return names
+
+
+def _suggested_time_factor(spec: dict) -> float | None:
+    """Sim-seconds-per-real-second from the clock schedule, if any."""
+    rates = []
+    for block_name in ("timeline", "epoch"):
+        block = spec.get(block_name) or {}
+        for knot in block.get("clock_schedule") or []:
+            if isinstance(knot, dict) and _is_number(knot.get("rate_yr_per_sec")):
+                rates.append(abs(float(knot["rate_yr_per_sec"])))
+    if not rates or max(rates) == 0:
+        return None
+    return max(rates) * 365.25 * 24 * 3600
+
+
+def _factor_in_script(factor: float, script_text: str) -> bool:
+    text = (script_text or "").lower()
+    if not text:
+        return False
+    forms = {f"{factor:g}", f"{factor:,.0f}", f"{factor:,.2f}",
+             f"{factor:.2e}", f"{factor:.1e}"}
+    if any(form.lower() in text for form in forms):
+        return True
+    for match in re.finditer(
+            r"([\d][\d,]*\.?\d*)\s*(?:x|times)\s+faster", text):
+        try:
+            got = float(match.group(1).replace(",", ""))
+        except ValueError:
+            continue
+        if factor and abs(got - factor) / factor < 0.05:
+            return True
+    return False
+
+
+def check_script_contract(spec: dict,
+                          script_text: str | None = None
+                          ) -> tuple[list[str], list[str]]:
+    """Return (errors, warnings) for the v6 script contract.
+
+    Hard errors only when packaging.script_contract == "v6".
+    Existing v3 five-card specs get warnings (migration debt).
+    Legacy specs without five cards skip clean.
+    """
+    spec = spec or {}
+    packaging = spec.get("packaging") or {}
+    hud = spec.get("hud") or {}
+    cards = hud.get("cards") or []
+    if hud.get("format") != "five_cards_v1" or len(cards) != 5:
+        return [], []
+    opted_in = str(packaging.get("script_contract") or "").lower() == "v6"
+    findings: list[str] = []
+
+    card1 = cards[0]
+    headline = card1.get("headline") or card1.get("header") or ""
+    headline_text = " ".join(str(x) for x in headline) \
+        if isinstance(headline, (list, tuple)) else str(headline)
+    words = _WORD_RE.findall(headline_text)
+    if len(words) >= 8:
+        findings.append(
+            f"Card 1 headline has {len(words)} words, contract is "
+            f"under 8: {headline_text!r}")
+    if "?" in headline_text:
+        findings.append(
+            f"Card 1 is a question, contract is a concrete claim: "
+            f"{headline_text!r}")
+    low = headline_text.strip().lower()
+    for opener in _SETUP_OPENERS:
+        if low.startswith(opener):
+            findings.append(
+                f"Card 1 opens with setup wording {opener!r}, "
+                "contract states the end result first")
+            break
+    if "did you know" in low:
+        findings.append("Card 1 says 'Did you know', banned by the contract")
+
+    hero_object = str(packaging.get("hero_object") or "").strip()
+    # The object name may itself carry a number (Voyager 1); that is
+    # the name, not a second hero number.
+    countable = headline_text
+    for name in [hero_object] + _actor_object_names(spec):
+        if name and name.lower() in countable.lower():
+            countable = re.sub(re.escape(name), " ", countable,
+                               flags=re.IGNORECASE)
+            break
+    numbers = _numbers_in(countable)
+    if len(numbers) != 1:
+        findings.append(
+            f"Card 1 headline carries {len(numbers)} numbers, "
+            "contract is exactly one (counter readout does not count)")
+
+    if hero_object:
+        if hero_object.lower() not in headline_text.lower():
+            findings.append(
+                f"Card 1 does not name the declared hero object "
+                f"{hero_object!r}: {headline_text!r}")
+    else:
+        names = _actor_object_names(spec)
+        named = any(
+            name.lower() in headline_text.lower()
+            or any(len(tok) > 2 and tok.lower() in headline_text.lower()
+                   for tok in re.split(r"[^A-Za-z0-9]+", name))
+            for name in names)
+        if opted_in:
+            findings.append(
+                "packaging.hero_object is not declared; the contract "
+                "needs the named object stated so Card 1 can be "
+                "checked against it")
+        elif names and not named:
+            findings.append(
+                "Card 1 names no actor object "
+                f"({', '.join(names[:4])}); contract names the object")
+
+    # One hero number per film, two for comparison films.
+    hero = packaging.get("hero_number")
+    comparison = bool(packaging.get("comparison"))
+    hero_values: list[float] = []
+    if isinstance(hero, (list, tuple)):
+        hero_values = [float(v) for v in hero if _is_number(v)]
+    elif _is_number(hero):
+        hero_values = [float(hero)]
+    want = 2 if comparison else 1
+    if not hero_values:
+        findings.append(
+            "packaging.hero_number is not declared; contract is one "
+            "hero number per film (two for comparison films)")
+    elif len(hero_values) != want:
+        findings.append(
+            f"packaging.hero_number declares {len(hero_values)} "
+            f"values, contract is {want} "
+            f"({'comparison' if comparison else 'single-hero'} film)")
+    else:
+        on_card = _numbers_in(_card_text(cards[0])) \
+            + _numbers_in(_card_text(cards[4]))
+        for value in hero_values:
+            if not any(abs(got - value) <= max(1e-9, abs(value) * 0.01)
+                       for got in on_card):
+                findings.append(
+                    f"hero number {value:g} appears on neither "
+                    "Card 1 nor Card 5")
+
+    # Time-compression disclosure: factor in spec, disclosed in SCRIPT.
+    compression = packaging.get("time_compression") or {}
+    factor = compression.get("factor") if isinstance(compression, dict) else None
+    if not _is_number(factor) or float(factor) <= 0:
+        suggested = _suggested_time_factor(spec)
+        hint = (f" (clock schedule implies about {suggested:,.0f}x)"
+                if suggested else "")
+        findings.append(
+            "packaging.time_compression.factor is not declared; "
+            f"contract requires the factor in spec and SCRIPT.md{hint}")
+    elif float(factor) != 1.0:
+        if script_text is None:
+            findings.append(
+                "SCRIPT.md not available to check the "
+                f"time-compression disclosure (factor {float(factor):g})")
+        elif not _factor_in_script(float(factor), script_text):
+            findings.append(
+                f"SCRIPT.md does not disclose the declared "
+                f"time-compression factor {float(factor):g} "
+                "(state it as a number, e.g. 'N times faster')")
+
+    if opted_in:
+        return findings, []
+    return [], [f"script contract v6 (warn-only until "
+                f"packaging.script_contract: v6): {f}" for f in findings]
+
+
 def _load_spec(path: Path) -> dict:
     text = path.read_text(encoding="utf-8")
     if path.suffix.lower() == ".json":
@@ -151,6 +400,13 @@ def main(argv: list[str] | None = None) -> int:
         truth = truth["truth_summary"]
 
     errors, warnings = check_packaging(packaging, truth)
+    script_path = Path(args.spec_yaml).parent / "SCRIPT.md"
+    script_text = script_path.read_text(encoding="utf-8") \
+        if script_path.exists() else None
+    contract_errors, contract_warnings = check_script_contract(
+        spec, script_text=script_text)
+    errors.extend(contract_errors)
+    warnings.extend(contract_warnings)
     if int(spec.get("schema_version", 1) or 1) >= 3 and not (packaging.get("claims") or []):
         errors.append("schema v3 film declares no packaging claims; Gate A2 has nothing to check")
     for warning in warnings:

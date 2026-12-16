@@ -419,15 +419,60 @@ def render_card_image(card: dict, truth: dict, size: tuple[int, int] = (1080, 19
     return image
 
 
-def label_and_pin_boxes(anchors_frame: dict | None,
-                        size: tuple[int, int] = (1080, 1920),
-                        max_labels: int = 5,
-                        home_pin: dict | None = None) -> list[tuple]:
-    """(x0, y0, x1, y1, kind, label) boxes the label layer will draw.
+def _dodge_candidates(u, v, pw, ph, ring, scale):
+    """Four pill positions around an anchor, right/left/above/below.
 
-    Mirrors render_labels_image placement exactly, so Gate B2 measures
-    the boxes that actually land on screen: tracked label pills plus
-    the home-pin pill. kind is "label" or "pin".
+    Rig v6 Phase 1: the home pin is placed first and dodges in four
+    directions; tracked labels then dodge the pin (and each other)
+    with the same candidate set, so the drawn label/pin set has zero
+    overlaps by construction instead of by luck.
+    """
+    gap = 22 * scale  # clears the 8px overlap margin B2 applies
+    return [
+        (u + ring + gap, v - ph / 2),          # right
+        (u - ring - gap - pw, v - ph / 2),     # left
+        (u - pw / 2, v - ring - gap - ph),     # above
+        (u - pw / 2, v + ring + gap),          # below
+    ]
+
+
+def _pick_dodge(u, v, pw, ph, ring, scale, width, height, placed, avoid):
+    """First candidate clear of placed/avoid boxes, else least overlap.
+
+    Candidates are safe-zone clamped before scoring. A candidate that
+    covers its own anchor point is penalised so the pill stays beside
+    the body it names. Returns (box, overlap_area); overlap_area is
+    0.0 for a clean placement.
+    """
+    best = None
+    for cx, cy in _dodge_candidates(u, v, pw, ph, ring, scale):
+        x, y = _safe_clamp(cx, cy, pw, ph, width, height)
+        box = (x, y, x + pw, y + ph)
+        overlap = 0.0
+        for other in list(placed) + list(avoid or []):
+            ox = max(0.0, min(box[2], other[2] + 8.0) - max(box[0], other[0] - 8.0))
+            oy = max(0.0, min(box[3], other[3] + 8.0) - max(box[1], other[1] - 8.0))
+            overlap += ox * oy
+        if box[0] <= u <= box[2] and box[1] <= v <= box[3]:
+            overlap += pw * ph  # never sit on the anchor itself
+        if overlap == 0.0:
+            return box, 0.0
+        if best is None or overlap < best[1]:
+            best = (box, overlap)
+    return best
+
+
+def _place_labels_and_pin(anchors_frame, size, max_labels, home_pin,
+                          avoid_boxes=None):
+    """Shared label/pin placement for render and Gate B2 measurement.
+
+    The home pin is placed FIRST (Rig v6 Phase 1) with a 4-direction
+    dodge around its anchor, avoiding avoid_boxes (the active card
+    box when the caller knows it). Tracked labels are then placed
+    largest-first, each dodging in four directions; a label with no
+    clean candidate is dropped, never drawn over the pin or another
+    label. Returns a list of dicts: box, kind ("pin"/"label"), label,
+    anchor (u, v), r_px. Pin entry comes first when present.
     """
     width, height = int(size[0]), int(size[1])
     scale = width / 1080.0
@@ -435,11 +480,23 @@ def label_and_pin_boxes(anchors_frame: dict | None,
     scratch = ImageDraw.Draw(Image.new("RGBA", (8, 8)))
     font = _load_font(max(10, int(round(30 * scale))), bold=True)
     placed: list[tuple] = []
-    boxes: list[tuple] = []
+    out: list[dict] = []
 
     pin_on = bool(home_pin and home_pin.get("enabled"))
     home = find_home_anchor(anchors, home_pin) if pin_on else None
     home_name = home[0] if home else None
+
+    if pin_on and home and _visible_anchor(home[1], width, height):
+        label = str(home_pin.get("label") or "YOU ARE HERE").upper()
+        u, v = _anchor_px(home[1], width, height)
+        ring = 26 * scale
+        pw = scratch.textlength(label, font=font) + 36 * scale
+        ph = 52 * scale
+        box, _overlap = _pick_dodge(u, v, pw, ph, ring, scale,
+                                    width, height, placed, avoid_boxes)
+        placed.append(box)
+        out.append({"box": box, "kind": "pin", "label": label,
+                    "anchor": (u, v), "r_px": ring})
 
     candidates = [
         (name, entry) for name, entry in anchors.items()
@@ -451,38 +508,42 @@ def label_and_pin_boxes(anchors_frame: dict | None,
     for name, entry in candidates:
         if drawn >= limit:
             break
-        u, v = _anchor_xy(entry)
-        r = min(max(float(entry.get("r_px", 10.0)), 6.0), 90.0) * scale
         label = str(name).strip()
         if not label:
             continue
-        tw = scratch.textlength(label, font=font)
-        pw, ph = tw + 36 * scale, 52 * scale
-        x = u + r + 14 * scale
-        if x + pw > 1016 * scale:
-            x = u - r - 14 * scale - pw
-        y = v - ph - 10 * scale
-        x, y = _safe_clamp(x, y, pw, ph, width, height)
-        box = (x, y, x + pw, y + ph)
-        if any(_overlaps(box, other) for other in placed):
-            continue
+        u, v = _anchor_px(entry, width, height)
+        r = min(max(float(entry.get("r_px", 10.0)), 6.0), 90.0) * scale
+        pw = scratch.textlength(label, font=font) + 36 * scale
+        ph = 52 * scale
+        # Label dodge ring sits just outside the body disc; the
+        # above/below candidates centre the pill over the anchor.
+        box, overlap = _pick_dodge(u, v, pw, ph, r, scale,
+                                   width, height, placed, avoid_boxes)
+        if overlap > 0.0:
+            continue  # no clean slot: drop, never overlap the pin
         placed.append(box)
-        boxes.append((*box, "label", label))
+        out.append({"box": box, "kind": "label", "label": label,
+                    "anchor": (u, v), "r_px": r})
         drawn += 1
+    return out
 
-    if pin_on and home and _visible_anchor(home[1], width, height):
-        label = str(home_pin.get("label") or "YOU ARE HERE").upper()
-        u, v = _anchor_xy(home[1])
-        ring = 26 * scale
-        tw = scratch.textlength(label, font=font)
-        pw, ph = tw + 36 * scale, 52 * scale
-        x = u + ring + 14 * scale
-        if x + pw > 1016 * scale:
-            x = u - ring - 14 * scale - pw
-        y = v - ph / 2
-        x, y = _safe_clamp(x, y, pw, ph, width, height)
-        boxes.append((x, y, x + pw, y + ph, "pin", label))
-    return boxes
+
+def label_and_pin_boxes(anchors_frame: dict | None,
+                        size: tuple[int, int] = (1080, 1920),
+                        max_labels: int = 5,
+                        home_pin: dict | None = None,
+                        avoid_boxes=None) -> list[tuple]:
+    """(x0, y0, x1, y1, kind, label) boxes the label layer will draw.
+
+    Mirrors render_labels_image placement exactly (shared
+    _place_labels_and_pin), so Gate B2 measures the boxes that
+    actually land on screen: home-pin pill first, then tracked label
+    pills, zero overlaps among them. kind is "label" or "pin".
+    """
+    return [(*item["box"], item["kind"], item["label"])
+            for item in _place_labels_and_pin(
+                anchors_frame, size, max_labels, home_pin,
+                avoid_boxes=avoid_boxes)]
 
 
 def sparkline_layer(card: dict, sparkline: dict, arrays: dict,
@@ -607,6 +668,14 @@ def _anchor_xy(entry: dict) -> tuple[float, float] | None:
         return None
 
 
+def _anchor_px(entry: dict, width: int, height: int) -> tuple[float, float]:
+    """Anchor in pixels; normalized u/v in [0,1] scale to frame size."""
+    u, v = _anchor_xy(entry)
+    if -0.5 <= u <= 1.5 and -0.5 <= v <= 1.5:
+        return u * width, v * height
+    return u, v
+
+
 def _visible_anchor(entry: dict, width: int, height: int) -> bool:
     if float(entry.get("z_cam", 1.0)) <= 0.0:
         return False
@@ -663,75 +732,46 @@ def _overlaps(a, b, margin=8.0):
 
 def render_labels_image(anchors_frame: dict | None, size: tuple[int, int] = (1080, 1920),
                         max_labels: int = MAX_FIVE_CARD_LABELS,
-                        home_pin: dict | None = None) -> Image.Image:
+                        home_pin: dict | None = None,
+                        avoid_boxes=None) -> Image.Image:
     """Tracked body labels plus home pin on a transparent frame.
 
     anchors_frame is one screen_anchors frame: {"anchors": {name:
-    {u, v, z_cam, in_frame, r_px}}}. Declutter keeps at most
-    max_labels (hard cap 5), largest on-screen radius first, no
-    overlapping pills, behind-camera anchors skipped. The home pin
-    draws only when home_pin.enabled and its target anchor resolves
-    and is visible. No anchor, no pin: a fixed fallback point would
-    claim YOU ARE HERE about empty space.
+    {u, v, z_cam, in_frame, r_px}}}. Placement is shared with
+    label_and_pin_boxes via _place_labels_and_pin: the home pin is
+    placed first with a 4-direction dodge (avoiding avoid_boxes, the
+    active card box when known), then at most max_labels tracked
+    labels (hard cap 5, largest on-screen radius first) dodge the
+    pin and each other; a label with no clean slot is dropped, so
+    the drawn set has zero overlaps. Behind-camera anchors are
+    skipped. The home pin draws only when home_pin.enabled and its
+    target anchor resolves and is visible. No anchor, no pin: a
+    fixed fallback point would claim YOU ARE HERE about empty space.
     """
     width, height = int(size[0]), int(size[1])
     scale = width / 1080.0
     image = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     draw = ImageDraw.Draw(image)
-    anchors = dict((anchors_frame or {}).get("anchors") or {})
     font = _load_font(max(10, int(round(30 * scale))), bold=True)
-    placed: list[tuple] = []
-
-    pin_on = bool(home_pin and home_pin.get("enabled"))
-    home = find_home_anchor(anchors, home_pin) if pin_on else None
-    home_name = home[0] if home else None
-
-    candidates = [
-        (name, entry) for name, entry in anchors.items()
-        if name != home_name and _visible_anchor(entry, width, height)
-    ]
-    candidates.sort(key=lambda kv: (-float(kv[1].get("r_px", 0.0)), kv[0].lower()))
-    limit = max(0, min(int(max_labels), MAX_FIVE_CARD_LABELS))
-    drawn = 0
-    for name, entry in candidates:
-        if drawn >= limit:
-            break
-        u, v = _anchor_xy(entry)
-        r = min(max(float(entry.get("r_px", 10.0)), 6.0), 90.0) * scale
-        label = str(name).strip()
-        if not label:
-            continue
-        tw = draw.textlength(label, font=font)
-        pw, ph = tw + 36 * scale, 52 * scale
-        # Prefer upper right of the body, flip sides near the right edge.
-        x = u + r + 14 * scale
-        if x + pw > 1016 * scale:
-            x = u - r - 14 * scale - pw
-        y = v - ph - 10 * scale
-        x, y = _safe_clamp(x, y, pw, ph, width, height)
-        box = (x, y, x + pw, y + ph)
-        if any(_overlaps(box, other) for other in placed):
-            continue
-        draw.line([u, v, x + (0 if x >= u else pw), y + ph / 2],
-                  fill=(76, 201, 240, 160), width=max(1, int(2 * scale)))
-        draw.ellipse([u - 5 * scale, v - 5 * scale, u + 5 * scale, v + 5 * scale], fill=_CYAN)
-        placed.append(_draw_pill(draw, x, y, label, font, scale))
-        drawn += 1
-
-    if pin_on and home and _visible_anchor(home[1], width, height):
-        label = str(home_pin.get("label") or "YOU ARE HERE").upper()
-        u, v = _anchor_xy(home[1])
-        ring = 26 * scale
-        draw.ellipse([u - ring, v - ring, u + ring, v + ring],
-                     outline=_GOLD, width=max(2, int(4 * scale)))
-        draw.ellipse([u - 6 * scale, v - 6 * scale, u + 6 * scale, v + 6 * scale], fill=_GOLD)
-        tw = draw.textlength(label, font=font)
-        pw, ph = tw + 36 * scale, 52 * scale
-        x = u + ring + 14 * scale
-        if x + pw > 1016 * scale:
-            x = u - ring - 14 * scale - pw
-        y = v - ph / 2
-        x, y = _safe_clamp(x, y, pw, ph, width, height)
-        _draw_pill(draw, x, y, label, font, scale,
-                   fill=(20, 16, 6, 190), edge=(255, 210, 125, 170), text_fill=_GOLD)
+    for item in _place_labels_and_pin(anchors_frame, size, max_labels,
+                                      home_pin, avoid_boxes=avoid_boxes):
+        x, y, x1, y1 = item["box"]
+        u, v = item["anchor"]
+        if item["kind"] == "pin":
+            ring = 26 * scale
+            draw.ellipse([u - ring, v - ring, u + ring, v + ring],
+                         outline=_GOLD, width=max(2, int(4 * scale)))
+            draw.ellipse([u - 6 * scale, v - 6 * scale,
+                          u + 6 * scale, v + 6 * scale], fill=_GOLD)
+            _draw_pill(draw, x, y, item["label"], font, scale,
+                       fill=(20, 16, 6, 190), edge=(255, 210, 125, 170),
+                       text_fill=_GOLD)
+        else:
+            pw = x1 - x
+            draw.line([u, v, x + (0 if x >= u else pw), y + (y1 - y) / 2],
+                      fill=(76, 201, 240, 160),
+                      width=max(1, int(2 * scale)))
+            draw.ellipse([u - 5 * scale, v - 5 * scale,
+                          u + 5 * scale, v + 5 * scale], fill=_CYAN)
+            _draw_pill(draw, x, y, item["label"], font, scale)
     return image

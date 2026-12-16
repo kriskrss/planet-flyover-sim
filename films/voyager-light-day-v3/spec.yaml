@@ -76,22 +76,20 @@ scale_map:
 camera:
   rig: continuous_orbit
   dist_interp: log
-  keyframes:
-  - t_sec: 0.0
-    target: origin
-    dist: 46.0
-    elev_deg: 60.0
-    azim_deg: -115.0
-  - t_sec: 22.5
-    target: origin
-    dist: 52.0
-    elev_deg: 52.0
-    azim_deg: -75.0
-  - t_sec: 45.0
-    target: origin
-    dist: 48.0
-    elev_deg: 60.0
-    azim_deg: -35.0
+  # Rig v6 Phase 1 proof: home anchor widening, 4.2x pullback at 26 deg.
+  # Hero extent radius 2.6 units is the inner system anchor. Earth orbit
+  # sits at 2.08 scene units under solar_system_log_v1, inner_scale 3.0.
+  shot:
+    preset: home_anchor_horizon_widening
+    hero: origin
+    secondary: Earth
+    hero_radius_units: 2.6
+    fill_frac: 0.60
+    zoom_ratio: 4.2
+    elev_start_deg: 26.0
+    elev_end_deg: 34.0
+    azim_start_deg: -115.0
+    orbit_deg: 80.0
 hud:
   format: five_cards_v1
   max_visible_labels: 4

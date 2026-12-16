@@ -12,8 +12,21 @@ from typing import Any
 
 import numpy as np
 
-from blender_kit.camera_rigs import compute_fov_xy, project_points_numpy, resolve_effective_lens_mm
+from blender_kit.camera_rigs import (
+    ContinuousOrbitRig,
+    compute_fov_xy,
+    project_points_numpy,
+    resolve_effective_lens_mm,
+)
 from sim_core.gravity_sheet import evaluate_sheet_height_and_normals, well_eps, well_weight
+from sim_core.shot_design import (
+    ANGULAR_CAP_DEG_S,
+    CARD_DEX_CAP,
+    CRUISE_DEX_CAP,
+    SHOT_PRESETS,
+    check_shot_keyframes,
+    shot_metrics,
+)
 from sim_core.spec_schema import load_spec
 
 
@@ -680,6 +693,93 @@ def _sheet_occludes(spec: Any, scene_package: dict[str, Any] | None = None) -> b
     return palette != "neon"
 
 
+def check_shot_spec(spec: Any) -> tuple[list[str], dict[str, Any]]:
+    """Gate B0 named-shot contract (Rig v6 Phase 1), spec only, no bake.
+
+    Raw-keyframe specs return no errors and no metrics. The shot floors
+    bind shot specs only, so legacy raw specs keep passing B0 as before.
+    Segment checks run in sim_core.shot_design. This layer adds sampled
+    rates through the real ContinuousOrbitRig spline, so a PCHIP peak
+    between keyframes cannot hide over the caps.
+    """
+    cam = getattr(spec, "camera", None)
+    shot = getattr(cam, "shot", None)
+    if shot is None:
+        return [], {}
+    width, height = int(spec.resolution[0]), int(spec.resolution[1])
+    eff_lens = resolve_effective_lens_mm(
+        float(cam.lens_mm),
+        str(cam.sensor_fit),
+        cam.fov_x_deg,
+        width,
+        height,
+        lens_explicit="lens_mm" in getattr(cam, "model_fields_set", set()),
+    )
+    fov_x_rad, _ = compute_fov_xy(
+        lens_mm=eff_lens, width=width, height=height,
+        sensor_fit=str(cam.sensor_fit), fov_x_deg=cam.fov_x_deg,
+    )
+    fov_x_deg = math.degrees(fov_x_rad)
+    hero_radius = shot.hero_radius_units
+    if hero_radius is None and shot.rung_radii:
+        hero_radius = float(shot.rung_radii[0])
+    if hero_radius is None:
+        return [f"shot {shot.preset} has no hero_radius_units for Gate B0"], {}
+    keyframes = [kf.model_dump() for kf in cam.keyframes]
+    duration = float(spec.duration_sec)
+    errors = check_shot_keyframes(
+        shot.preset,
+        keyframes,
+        duration_sec=duration,
+        hero_radius_units=float(hero_radius),
+        fov_x_deg=fov_x_deg,
+        lens_mm=eff_lens if cam.fov_x_deg is None else None,
+        top_down_reason=shot.top_down_reason,
+        resolution=(width, height),
+        zoom_curve=shot.zoom_curve,
+    )
+    metrics = shot_metrics(keyframes, duration, float(hero_radius), fov_x_deg)
+    metrics = {f"shot_{k}": v for k, v in metrics.items()}
+    metrics["shot_preset"] = shot.preset
+    metrics["shot_lens_mm"] = round(eff_lens, 3)
+
+    rig = ContinuousOrbitRig.from_spec_camera(cam, width=width, height=height)
+    n = max(90, int(duration * 10))
+    ts = [duration * i / n for i in range(n + 1)]
+    poses = [rig.evaluate_spherical(t) for t in ts]
+    max_dex = 0.0
+    max_ang = 0.0
+    max_dwell_dex = 0.0
+    dwell = float(shot.dwell_sec)
+    for i in range(n):
+        dt = ts[i + 1] - ts[i]
+        dex = abs(math.log10(poses[i + 1][0] / poses[i][0])) / dt
+        ang = math.hypot(poses[i + 1][2] - poses[i][2],
+                         poses[i + 1][1] - poses[i][1]) / dt
+        max_dex = max(max_dex, dex)
+        max_ang = max(max_ang, ang)
+        if ts[i] < dwell or ts[i] >= 0.82 * duration:
+            max_dwell_dex = max(max_dwell_dex, dex)
+    metrics["shot_sampled_max_dex_per_sec"] = round(max_dex, 5)
+    metrics["shot_sampled_max_angular_deg_per_sec"] = round(max_ang, 4)
+    metrics["shot_sampled_dwell_dex_per_sec"] = round(max_dwell_dex, 5)
+    if max_dex > CRUISE_DEX_CAP:
+        errors.append(
+            f"sampled zoom rate {max_dex:.3f} dex/s over cap {CRUISE_DEX_CAP} dex/s"
+        )
+    if max_ang > ANGULAR_CAP_DEG_S:
+        errors.append(
+            f"sampled angular rate {max_ang:.1f} deg/s over cap {ANGULAR_CAP_DEG_S} deg/s"
+        )
+    curve = shot.zoom_curve or SHOT_PRESETS[shot.preset].zoom_curve
+    if curve == "log_exp_cruise" and max_dwell_dex > CARD_DEX_CAP + 1e-9:
+        errors.append(
+            f"sampled dwell zoom rate {max_dwell_dex:.3f} dex/s "
+            f"over card read cap {CARD_DEX_CAP} dex/s"
+        )
+    return errors, metrics
+
+
 def verify_visibility(
     out_dir: Path | str,
     spec_or_path: Any | Path | str,
@@ -759,6 +859,18 @@ def verify_visibility(
 
     errors: list[str] = []
     warnings: list[str] = []
+    # Rig v6 Phase 1: named-shot contract. A reveal shot starts tight on
+    # the hero, so bodies outside hero and secondary are allowed off
+    # frame until the pullback brings them in. Only hero and secondary
+    # get the diameter and clipping checks below.
+    shot_errors, shot_metrics_out = check_shot_spec(spec)
+    errors.extend(shot_errors)
+    shot = getattr(cam_spec, "shot", None)
+    shot_featured: set[str] | None = None
+    if shot is not None:
+        shot_featured = {str(shot.hero).lower()}
+        if shot.secondary:
+            shot_featured.add(str(shot.secondary).lower())
     min_diam_px = float("inf")
     occluded_frames = 0
     clipped_frames = 0
@@ -829,6 +941,8 @@ def verify_visibility(
                 members = [(k, alias_mode) for k in member_keys if k in positions]
             else:
                 continue
+            if shot_featured is not None:
+                members = [(k, "single") for k, _ in members if k in shot_featured]
             if not members:
                 continue
             row_only = all(mode == "row" for _, mode in members)
@@ -991,7 +1105,11 @@ def verify_visibility(
                             f"Frame {f_idx} ({t_s:.2f}s): funnel rim occludes '{tgt_key}' by {-float(mc):.3f} scene units"
                         )
 
-    if int(getattr(spec, "schema_version", 1)) >= 3 and len(feat_indices) == 0:
+    if (
+        int(getattr(spec, "schema_version", 1)) >= 3
+        and len(feat_indices) == 0
+        and shot is None
+    ):
         errors.append(
             "Gate B0 checked zero featured frames for a schema v3 film; "
             "no hero targets resolved from spec actors"
@@ -1012,6 +1130,7 @@ def verify_visibility(
         "occluded_frames": occluded_frames,
         "clipped_frames": clipped_frames,
         "fov_x_deg": round(math.degrees(fov_x_rad), 2),
+        **shot_metrics_out,
     }
     return GateB0Result(passed=len(errors) == 0, errors=errors, warnings=warnings, metrics=metrics)
 

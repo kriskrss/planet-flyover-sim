@@ -64,22 +64,19 @@ scale_map:
 camera:
   rig: continuous_orbit
   dist_interp: log
-  keyframes:
-  - t_sec: 0.0
-    target: Saturn
-    dist: 15.0
-    elev_deg: 20.0
-    azim_deg: -40.0
-  - t_sec: 22.5
-    target: Saturn
-    dist: 16.0
-    elev_deg: 14.0
-    azim_deg: 0.0
-  - t_sec: 45.0
-    target: Saturn
-    dist: 15.0
-    elev_deg: 24.0
-    azim_deg: 40.0
+  # Rig v6 Phase 1 proof: periapsis skim, 4.8x pullback. Hero extent
+  # radius is Saturn plus rings: 1.2 units times the 2.35 ring factor.
+  shot:
+    preset: periapsis_skim_to_system_reveal
+    hero: Saturn
+    secondary: Cassini
+    hero_radius_units: 2.82
+    fill_frac: 0.58
+    zoom_ratio: 4.8
+    elev_start_deg: 15.0
+    elev_end_deg: 32.0
+    azim_start_deg: -45.0
+    orbit_deg: 90.0
 hud:
   format: five_cards_v1
   max_visible_labels: 4

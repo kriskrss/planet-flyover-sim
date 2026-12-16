@@ -10,6 +10,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from sim_core.scale_maps import AVAILABLE_SCALE_MAPS
+from sim_core.shot_design import ANGULAR_CAP_DEG_S, compile_shot as _compile_shot
 
 _HEX_COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
@@ -1813,6 +1814,45 @@ class CameraKeyframe(BaseModel):
         return (u, v_coord)
 
 
+class ShotSpec(BaseModel):
+    """Declarative named camera shot (Rig v6 Phase 1).
+
+    The author names the shot, the hero target, and how large the hero
+    extent should be at frame 0 (fill_frac of frame width). Distance is
+    solved, never authored. hero_radius_units is the hero extent radius
+    in scene units, rings included. It may be omitted when the hero is a
+    named actor body with radius_units, and FilmSpec resolves it then.
+    duration_sec is filled from the film on load. Authors omit it.
+    """
+
+    preset: Literal[
+        "periapsis_skim_to_system_reveal",
+        "scale_engulf_pullback",
+        "home_anchor_horizon_widening",
+        "oblique_cutaway_orbit",
+        "impact_corotating_lock",
+        "observer_sky_to_space_handoff",
+    ]
+    hero: str = Field(min_length=1)
+    secondary: str | None = None
+    hero_radius_units: float | None = Field(default=None, gt=0.0)
+    fill_frac: float | None = Field(default=None, gt=0.0, le=1.0)
+    zoom_ratio: float | None = Field(default=None, gt=1.0)
+    zoom_curve: Literal[
+        "log_exp_cruise", "periapsis_hyperbolic", "stepped_rung_log"
+    ] | None = None
+    orbit_deg: float | None = Field(default=None, gt=0.0, le=360.0)
+    azim_start_deg: float | None = None
+    elev_start_deg: float | None = None
+    elev_end_deg: float | None = None
+    handedness: Literal["left", "right"] = "left"
+    rung_radii: list[float] = Field(default_factory=list)
+    periapsis_u: float = Field(default=0.08, gt=0.0, lt=0.5)
+    dwell_sec: float = Field(default=2.0, ge=1.5, le=2.5)
+    top_down_reason: str | None = None
+    duration_sec: float | None = Field(default=None, gt=0.0)
+
+
 class CameraSpec(BaseModel):
     """Camera rig and continuous shot keyframes.
 
@@ -1823,10 +1863,16 @@ class CameraSpec(BaseModel):
     (blender_kit.camera_rigs.resolve_effective_lens_mm) therefore resolves the
     effective lens to 53.333 mm for portrait specs that do not set fov_x_deg
     or lens_mm explicitly; the resolved value is what the manifest records.
+
+    Rig v6: an optional shot block compiles to keyframes at load. Raw
+    keyframes stay valid on their own. When both are present the shot
+    wins and replaces the keyframes, so a series base can carry raw
+    keyframes and a film can override with a named shot.
     """
 
     rig: str = Field(min_length=1)
-    keyframes: list[CameraKeyframe] = Field(min_length=2)
+    keyframes: list[CameraKeyframe] = Field(default_factory=list)
+    shot: ShotSpec | None = None
     dist_interp: Literal["linear", "log"] = "linear"
     sensor_fit: Literal["HORIZONTAL", "VERTICAL", "AUTO"] = "HORIZONTAL"
     fov_x_deg: float | None = Field(default=None, gt=5.0, lt=140.0)
@@ -1838,8 +1884,37 @@ class CameraSpec(BaseModel):
     motion_blur_shutter: float = Field(default=0.35, gt=0.0, le=1.0)
     max_ang_vel_deg_s: float = Field(default=25.0, gt=0.0)
 
+    def compile_shot(
+        self, duration_sec: float, resolution: tuple[int, int] = (1080, 1920)
+    ) -> None:
+        """Compile the shot block into keyframes, lens, and rate caps."""
+        if self.shot is None:
+            return
+        self.shot.duration_sec = float(duration_sec)
+        lens_explicit = "lens_mm" in self.model_fields_set
+        compiled = _compile_shot(
+            self.shot.model_dump(),
+            duration_sec=float(duration_sec),
+            resolution=resolution,
+            lens_mm=float(self.lens_mm) if lens_explicit else None,
+            fov_x_deg=self.fov_x_deg,
+        )
+        self.keyframes = [CameraKeyframe(**kf) for kf in compiled.keyframes]
+        self.dist_interp = "log"
+        if not lens_explicit and self.fov_x_deg is None:
+            # Preset lens is a real lens choice. Mark it explicit so the
+            # portrait rule does not rescale it to preserve the v1 FOV.
+            self.lens_mm = float(compiled.lens_mm)
+            self.model_fields_set.add("lens_mm")
+        if "max_ang_vel_deg_s" not in self.model_fields_set:
+            self.max_ang_vel_deg_s = ANGULAR_CAP_DEG_S
+
     @model_validator(mode="after")
     def check_keyframes_sorted(self) -> CameraSpec:
+        if self.shot is not None and self.shot.duration_sec is not None:
+            self.compile_shot(self.shot.duration_sec)
+        if self.shot is None and len(self.keyframes) < 2:
+            raise ValueError("camera needs at least 2 keyframes or a shot block")
         for idx in range(len(self.keyframes) - 1):
             if self.keyframes[idx + 1].t_sec < self.keyframes[idx].t_sec:
                 raise ValueError("camera.keyframes t_sec must be sorted ascending")
@@ -1987,12 +2062,42 @@ class ScoreSpec(BaseModel):
 
 
 class LookSpec(BaseModel):
-    """House look profile and shader style configuration (Option 3B default)."""
+    """House look profile and shader style configuration (Option 3B default).
+
+    Rig v6 Phase 1 look defaults: HYG starfield on for space films,
+    ambient emission down to 0.01 so the terminator carries the shape,
+    two-tier bloom (tight core + wide halo), and a slight vignette.
+    ``bloom_threshold`` / ``bloom_strength`` stay as legacy aliases for
+    the core tier so pre-v6 specs keep their authored values.
+    """
 
     surface_style: Literal["observatory_physical", "schematic_matte"] = "observatory_physical"
-    bloom_threshold: float = Field(default=0.85, gt=0.0)
-    bloom_strength: float = Field(default=0.65, ge=0.0)
+    starfield: bool = True
+    ambient_emission: float = Field(default=0.01, ge=0.0, le=0.25)
+    bloom_threshold: float = Field(default=0.7, gt=0.0)
+    bloom_strength: float = Field(default=0.5, ge=0.0)
+    bloom_core_threshold: float = Field(default=0.7, gt=0.0)
+    bloom_core_strength: float = Field(default=0.5, ge=0.0)
+    bloom_halo_threshold: float = Field(default=0.9, gt=0.0)
+    bloom_halo_strength: float = Field(default=0.35, ge=0.0)
+    vignette_strength: float = Field(default=0.15, ge=0.0, le=0.6)
     bg_hex: str = "#05070B"
+
+    @model_validator(mode="after")
+    def sync_legacy_bloom_alias(self) -> LookSpec:
+        # A spec that authored only the legacy single-tier fields gets
+        # those values on the core tier; a spec that authored the core
+        # tier explicitly wins and the legacy fields mirror it.
+        fields = self.model_fields_set
+        if "bloom_core_threshold" in fields:
+            self.bloom_threshold = self.bloom_core_threshold
+        elif "bloom_threshold" in fields:
+            self.bloom_core_threshold = self.bloom_threshold
+        if "bloom_core_strength" in fields:
+            self.bloom_strength = self.bloom_core_strength
+        elif "bloom_strength" in fields:
+            self.bloom_core_strength = self.bloom_strength
+        return self
 
     @field_validator("bg_hex")
     @classmethod
@@ -2225,6 +2330,12 @@ class PackagingSpec(BaseModel):
     peg_lag_hours: float | None = None
     series_id: str = ""
     claims: list[ClaimSpec] = Field(default_factory=list)
+    # Rig v6 Phase 1 script contract (opt-in hard gate in verify_claims).
+    script_contract: Literal["", "v6"] = ""
+    hero_object: str = ""
+    hero_number: str = ""
+    comparison: bool = False
+    time_compression: dict[str, Any] = Field(default_factory=dict)
 
 
 class HookOpeningSpec(BaseModel):
@@ -2410,6 +2521,24 @@ class FilmSpec(BaseModel):
 
     @model_validator(mode="after")
     def check_timeline_coverage(self) -> FilmSpec:
+        if self.camera.shot is not None:
+            shot = self.camera.shot
+            if shot.hero_radius_units is None and not shot.rung_radii:
+                # Resolve the hero extent radius from a named actor body.
+                for actor in self.actors:
+                    for body in getattr(actor, "bodies", []) or []:
+                        if isinstance(body, dict):
+                            name = body.get("name")
+                            radius = body.get("radius_units")
+                        else:
+                            name = getattr(body, "name", None)
+                            radius = getattr(body, "radius_units", None)
+                        if name == shot.hero and radius is not None:
+                            shot.hero_radius_units = float(radius)
+                    if getattr(actor, "kind", "") == "interior":
+                        if getattr(actor, "body", None) == shot.hero:
+                            shot.hero_radius_units = float(actor.radius_units)
+            self.camera.compile_shot(self.duration_sec, resolution=self.resolution)
         if self.schema_version == 1:
             if self.epoch is None:
                 raise ValueError("v1 spec requires epoch")

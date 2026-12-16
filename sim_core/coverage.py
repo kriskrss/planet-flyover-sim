@@ -37,7 +37,7 @@ SHARED_ENGINE = {
     "multiscale", "scale_journey", "scale_maps", "scene_package",
     "series_merge", "sky_dome", "spec_schema", "stellar_color",
     "tidal", "time_curves", "trajectory", "truth_keys", "variants",
-    "cosmic_structures", "particles", "orientation",
+    "cosmic_structures", "particles", "orientation", "shot_design",
 }
 
 

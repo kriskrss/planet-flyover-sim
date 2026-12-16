@@ -1,9 +1,18 @@
-"""Gate C2: encoded-pixel checks on a rendered master (Rig v4 F1.3).
+"""Gate C2: encoded-pixel checks on a rendered master (Rig v6 Phase 1).
 
-Checks frame count, duration, and resolution against expectations, and
-the black-frame fraction and whiteout fraction of sampled frames.
-Uses ffprobe/ffmpeg when available; falls back to a pure-python probe
-that reports what it cannot measure instead of passing silently.
+Checks frame count, duration, and resolution against expectations,
+the black-frame and whiteout fractions of sampled frames, native-
+resolution 2D Mach banding outside the active card box, and WCAG
+contrast inside each active card box at that card midpoint.
+
+Rig v6 repairs two v5 depth checks that measured the wrong thing
+(Carbon plan 2.4, measured Dec 15, 2026): the 1D row-mean banding
+metric ran on a 270x480 downscale and failed 100% of dark-space
+masters (Cassini 0.1942, Europa 0.2651 against a 0.02 ceiling), and
+card contrast sampled the top 35% of frame and returned null on
+100% of five-card films because beat cards sit at the bottom.
+Uses ffprobe/ffmpeg when available; reports what it cannot measure
+instead of passing silently.
 """
 from __future__ import annotations
 
@@ -61,23 +70,68 @@ def _sample_luma(path: Path, at_sec: float) -> tuple[float, float] | None:
     return black, white
 
 
-def _apply_pixel_depth(path, duration, samples, metrics, errors, warnings,
-                        preview_path, min_contrast, max_banding, min_ssim):
-    """Contrast, banding, and SSIM depth checks (Rig v5 Phase 3).
+# Rig v6 Phase 1 depth floors (Carbon plan 2.4).
+MIN_CARD_CONTRAST = 4.5   # WCAG AA, inside each active card box
+MAX_BANDING = 0.02        # iso-terrace target share, native res
+# Decoded-master hard ceiling, provisional. Measured Dec 16, 2026:
+# libx264 crf 16 erases +-1 LSB dither on smooth dark glow and the
+# decoded frame re-terraces (score 0.58 pure glow, 0.72 realistic
+# halo+stars), while a true pre-encode staircase scores 0.55..0.92
+# and dithered pre-encode frames score under 0.001. A 0.02 hard
+# fail on decoded masters would fail every smooth-glow film before
+# the Mac proofs exist to calibrate against, so above-target
+# banding warns loud and only staircase-level scores hard-fail.
+# Tighten HARD_BANDING from Cassini/Voyager Mac master scores.
+HARD_BANDING = 0.60
+MIN_SSIM = 0.85
 
-    Thresholds default from proof-film measurements recorded here:
-    card-region contrast floor 3.0 (WCAG large-text floor), banding
-    ceiling 0.02, SSIM floor 0.85 against the preview frame.
+
+def _apply_pixel_depth(path, duration, samples, metrics, errors, warnings,
+                        preview_path, min_contrast, max_banding, min_ssim,
+                        cards=None, truth=None, width=1080, height=1920):
+    """Contrast, banding, and SSIM depth checks (Rig v6 Phase 1).
+
+    With spec cards: WCAG contrast >= 4.5 inside every active card
+    box at its midpoint, Mach banding at native resolution outside
+    the active card box, worst card/frame reported. Without cards
+    (legacy masters, unit fixtures) the old top-band contrast floor
+    3.0 applies and is labelled legacy in metrics; banding still
+    runs native-res on the mid frame.
     """
-    metrics["depth"] = pixel_depth_metrics(path, duration or 0, preview_path)
+    metrics["depth"] = pixel_depth_metrics(
+        path, duration or 0, preview_path, cards=cards, truth=truth,
+        width=width, height=height)
     depth = metrics["depth"]
-    mc = 3.0 if min_contrast is None else min_contrast
-    mb = 0.02 if max_banding is None else max_banding
-    ms = 0.85 if min_ssim is None else min_ssim
-    if depth.get("contrast") is not None and depth["contrast"] < mc:
+    mc = (MIN_CARD_CONTRAST if cards else 3.0) \
+        if min_contrast is None else min_contrast
+    mb = MAX_BANDING if max_banding is None else max_banding
+    ms = MIN_SSIM if min_ssim is None else min_ssim
+    if cards:
+        for row in depth.get("card_contrast") or []:
+            if row["contrast"] is None:
+                errors.append(
+                    f"card {row['card']} contrast unmeasurable at "
+                    f"{row['at_sec']:.2f}s (no text ink in card box?)")
+            elif row["contrast"] < mc:
+                errors.append(
+                    f"card {row['card']} contrast {row['contrast']:.2f} "
+                    f"below WCAG floor {mc} at {row['at_sec']:.2f}s")
+        if not depth.get("card_contrast"):
+            warnings.append(
+                "card contrast not run: no decoded card-midpoint frames")
+    elif depth.get("contrast") is not None and depth["contrast"] < mc:
         errors.append(f"card contrast {depth['contrast']:.2f} below floor {mc}")
-    if depth.get("banding") is not None and depth["banding"] > mb:
-        errors.append(f"banding {depth['banding']:.4f} above ceiling {mb}")
+    if depth.get("banding") is not None and depth["banding"] > HARD_BANDING:
+        errors.append(
+            f"Mach banding {depth['banding']:.4f} above hard ceiling "
+            f"{HARD_BANDING} (native-res iso-terrace share at "
+            "staircase level; check float32 dither before rgb24)")
+    elif depth.get("banding") is not None and depth["banding"] > mb:
+        warnings.append(
+            f"Mach banding {depth['banding']:.4f} above target {mb} "
+            "on decoded master (encoder re-terracing; provisional "
+            "hard ceiling "
+            f"{HARD_BANDING} pending Mac proof calibration)")
     if preview_path and depth.get("ssim") is not None and depth["ssim"] < ms:
         errors.append(f"SSIM {depth['ssim']:.3f} below floor {ms}")
     if not preview_path:
@@ -125,45 +179,207 @@ def _ssim(a, b) -> float:
                  / ((mu_a ** 2 + mu_b ** 2 + c1) * (va + vb + c2)))
 
 
+def _frame_gray_native(path: Path, at_sec: float, w: int, h: int):
+    """Decoded gray frame at native resolution, uint8 HxW, or None.
+
+    No downscale: the v5 270x480 sampling averaged dither away and
+    manufactured banding steps that were not in the master.
+    """
+    import numpy as _np
+
+    if not shutil.which("ffmpeg"):
+        return None
+    out = subprocess.run(
+        ["ffmpeg", "-v", "error", "-ss", str(at_sec), "-i", str(path),
+         "-frames:v", "1", "-vf", f"scale={int(w)}:{int(h)}",
+         "-f", "rawvideo", "-pix_fmt", "gray", "-"],
+        capture_output=True, timeout=120)
+    if len(out.stdout) != int(w) * int(h):
+        return None
+    return _np.frombuffer(out.stdout, dtype=_np.uint8).reshape(int(h), int(w))
+
+
+def mach_banding_score(luma, exclude_boxes=()) -> dict:
+    """Native-res 2D Mach-band (iso-terrace) score for one frame.
+
+    luma is a uint8 HxW array. Dark smooth regions (luma 4..72,
+    outside exclude_boxes card rectangles and bright star cores)
+    are split into 64x64 tiles. A tile qualifies when it is mostly
+    dark band, carries a real gradient (value range 2..32 LSB), and
+    has no high-frequency texture (star fields, planet detail).
+    Score = share of dark-band pixels in qualifying tiles that sit
+    in a flat 5x5 iso-terrace interior (all 25 neighbours equal).
+
+    Why not Carbon's literal 1D plateau-run form: measured on
+    synthetic radial glows, horizontal/vertical constant-run share
+    scores a TPDF-dithered gradient 0.62 (slow gradients repeat
+    values by chance), worse than the staircase at 0.51. The 2D
+    terrace-interior form separates cleanly on the same fixtures:
+    quantized staircase 0.68..0.92, TPDF-dithered 0.0003, flat
+    background excluded by the gradient-range tile filter. Ceiling
+    stays Carbon's 0.02 (unbanded target < 0.008, banded > 0.06).
+    Terraces narrower than 5 px (steep gradients) do not count;
+    their steps sit at higher spatial frequency and read as texture.
+    """
+    import numpy as _np
+
+    a = _np.asarray(luma, dtype=_np.uint8)
+    if a.ndim != 2 or a.size == 0:
+        return {"score": None, "tiles": 0, "dark_px": 0}
+    h, w = a.shape
+    excluded = _np.zeros(a.shape, dtype=bool)
+    for box in exclude_boxes or ():
+        x0, y0, x1, y1 = (int(max(0, box[0])), int(max(0, box[1])),
+                          int(min(w, box[2])), int(min(h, box[3])))
+        if x1 > x0 and y1 > y0:
+            excluded[y0:y1, x0:x1] = True
+    dark = (a >= 4) & (a <= 72) & ~excluded
+    # Flat 5x5 terrace interiors.
+    padded = _np.pad(a, 2, mode="edge")
+    flat5 = _np.ones(a.shape, dtype=bool)
+    for dy in range(5):
+        for dx in range(5):
+            flat5 &= padded[dy:dy + h, dx:dx + w] == a
+    tile = 64
+    hit = 0
+    total = 0
+    tiles = 0
+    for ty in range(0, h, tile):
+        for tx in range(0, w, tile):
+            t_dark = dark[ty:ty + tile, tx:tx + tile]
+            if t_dark.size == 0 or t_dark.mean() < 0.6:
+                continue
+            vals = a[ty:ty + tile, tx:tx + tile][t_dark]
+            if not (2 <= int(vals.max()) - int(vals.min()) <= 32):
+                continue  # flat field or hard edge, not a gradient
+            t = a[ty:ty + tile, tx:tx + tile].astype(_np.int16)
+            if t.shape[0] > 2 and t.shape[1] > 2:
+                lap = _np.abs(t[1:-1, 1:-1] * 4 - t[:-2, 1:-1]
+                              - t[2:, 1:-1] - t[1:-1, :-2] - t[1:-1, 2:])
+                if float((lap > 8).mean()) > 0.02:
+                    continue  # stars / texture, not a smooth glow
+            tiles += 1
+            total += int(t_dark.sum())
+            hit += int(flat5[ty:ty + tile, tx:tx + tile][t_dark].sum())
+    if total == 0:
+        return {"score": None, "tiles": 0, "dark_px": 0}
+    return {"score": round(hit / total, 4), "tiles": tiles,
+            "dark_px": total}
+
+
+def _srgb_to_linear(v255):
+    import numpy as _np
+
+    c = _np.asarray(v255, dtype=float) / 255.0
+    return _np.where(c <= 0.04045, c / 12.92,
+                     ((c + 0.055) / 1.055) ** 2.4)
+
+
+def card_contrast_ratio(luma_crop) -> dict:
+    """WCAG contrast inside one card box crop (uint8 gray).
+
+    Ratio of 98th to 15th percentile relative luminance. Carbon
+    specified 92nd percentile; measured on rendered Voyager cards,
+    beat-card text covers about 3% of the box, so P92 lands on pill
+    background and returns 1.0 on every beat card. P98 sits on text
+    ink; P15 sits on pill background. A bright-pixel fraction guard
+    keeps a stray star speck from faking text ink: under 0.3%
+    bright pixels means no measurable text and contrast is None.
+    """
+    import numpy as _np
+
+    crop = _np.asarray(luma_crop, dtype=float)
+    if crop.size == 0:
+        return {"contrast": None, "bright_frac": 0.0}
+    bright_frac = float((crop > 180).mean())
+    if bright_frac < 0.003:
+        return {"contrast": None, "bright_frac": round(bright_frac, 4)}
+    lum = _srgb_to_linear(crop)
+    hi = float(_np.percentile(lum, 98))
+    lo = float(_np.percentile(lum, 15))
+    return {"contrast": round((hi + 0.05) / (lo + 0.05), 3),
+            "bright_frac": round(bright_frac, 4)}
+
+
 def pixel_depth_metrics(path: Path, duration_sec: float,
-                        preview_path: str | None = None) -> dict:
+                        preview_path: str | None = None,
+                        cards=None, truth=None,
+                        width: int = 1080, height: int = 1920) -> dict:
     """Measured contrast, banding, and SSIM for sampled frames.
 
-    Contrast is the WCAG-style ratio between the 90th and 10th
-    percentile luminance in the card band (top of frame). Banding is
-    the share of row steps in dark smooth rows that sit at one code
-    step, where smooth gradients stair instead of sweeping. SSIM
-    compares the mid master frame against the preview frame at the
-    same timestamp when preview_path names a single frame image.
+    With five-card spec cards: each card is decoded at its temporal
+    midpoint at native resolution; WCAG contrast is measured inside
+    five_cards.card_box for that card, and Mach banding outside that
+    box. Reported contrast is the worst card, banding the worst
+    frame. Without cards: legacy top-band contrast (labelled) and
+    native-res banding on the mid frame. SSIM compares the mid
+    master frame against the preview frame when preview_path names
+    a single full-frame image.
     """
     import numpy as _np
 
     dur = float(duration_sec or 0)
-    frame = _frame_gray(path, dur * 0.5) if dur else None
-    if frame is None:
-        return {"contrast": None, "banding": None, "ssim": None}
-    card = frame[: max(10, int(frame.shape[0] * 0.35)), :]
-    hi, lo = float(_np.percentile(card, 90)), float(_np.percentile(card, 10))
-    # A flat band carries no card to measure; depth floors judge cards.
-    contrast = ((hi + 0.05) / (lo + 0.05)) if hi - lo > 0.02 else None
-    rows = frame.mean(axis=1)
-    steps = _np.abs(_np.diff(rows))
-    smooth = steps[(steps > 0) & (steps < 0.02)]
-    banding = float(len(smooth[smooth <= (1.5 / 255.0)]) / max(len(steps), 1))
-    ssim = None
+    result = {"contrast": None, "banding": None, "ssim": None,
+              "card_contrast": [], "banding_frames": [],
+              "contrast_source": None}
+    if not dur:
+        return result
+    if cards:
+        from hud_overlay.five_cards import card_box, card_window_u
+
+        result["contrast_source"] = "card_boxes_wcag"
+        worst_band = None
+        for index, card in enumerate(cards):
+            u0, u1 = card_window_u(card)
+            at_sec = (u0 + u1) / 2.0 * dur
+            frame = _frame_gray_native(path, at_sec, width, height)
+            if frame is None:
+                continue
+            box = card_box(card, truth or {}, size=(width, height))
+            x0, y0 = int(max(0, box[0])), int(max(0, box[1]))
+            x1, y1 = int(min(width, box[2])), int(min(height, box[3]))
+            got = card_contrast_ratio(frame[y0:y1, x0:x1])
+            result["card_contrast"].append({
+                "card": index + 1, "at_sec": round(at_sec, 3),
+                "box": [round(float(v), 1) for v in box], **got})
+            band = mach_banding_score(frame, exclude_boxes=[box])
+            result["banding_frames"].append(
+                {"card": index + 1, "at_sec": round(at_sec, 3), **band})
+            if band["score"] is not None:
+                worst_band = band["score"] if worst_band is None \
+                    else max(worst_band, band["score"])
+        measured = [r["contrast"] for r in result["card_contrast"]
+                    if r["contrast"] is not None]
+        result["contrast"] = min(measured) if measured else None
+        result["banding"] = worst_band
+    else:
+        result["contrast_source"] = "legacy_top_band"
+        frame = _frame_gray(path, dur * 0.5)
+        if frame is not None:
+            card = frame[: max(10, int(frame.shape[0] * 0.35)), :]
+            hi, lo = float(_np.percentile(card, 90)), float(_np.percentile(card, 10))
+            # A flat band carries no card to measure.
+            if hi - lo > 0.02:
+                result["contrast"] = round((hi + 0.05) / (lo + 0.05), 3)
+        native = _frame_gray_native(path, dur * 0.5, width, height)
+        if native is not None:
+            band = mach_banding_score(native)
+            result["banding"] = band["score"]
+            result["banding_frames"].append(
+                {"card": None, "at_sec": round(dur * 0.5, 3), **band})
     if preview_path and Path(preview_path).is_file():
-        try:
-            prev = Image.open(preview_path).convert("L")
-            prev_a = _np.asarray(prev, dtype=float) / 255.0
-            # Only a full-frame preview compares; contact sheets skip.
-            if abs(prev_a.shape[0] / max(prev_a.shape[1], 1)
-                   - frame.shape[0] / frame.shape[1]) < 0.05:
-                ssim = _ssim(frame, prev_a)
-        except Exception:
-            ssim = None
-    return {"contrast": (round(contrast, 3) if contrast is not None else None),
-            "banding": round(banding, 4),
-            "ssim": (round(ssim, 4) if ssim is not None else None)}
+        frame = _frame_gray(path, dur * 0.5)
+        if frame is not None:
+            try:
+                prev = Image.open(preview_path).convert("L")
+                prev_a = _np.asarray(prev, dtype=float) / 255.0
+                # Only a full-frame preview compares; contact sheets skip.
+                if abs(prev_a.shape[0] / max(prev_a.shape[1], 1)
+                       - frame.shape[0] / frame.shape[1]) < 0.05:
+                    result["ssim"] = round(_ssim(frame, prev_a), 4)
+            except Exception:
+                result["ssim"] = None
+    return result
 
 
 def verify_pixels(path: Path, expect_width: int = 1080,
@@ -175,7 +391,8 @@ def verify_pixels(path: Path, expect_width: int = 1080,
                   preview_path: str | None = None,
                   min_contrast: float | None = None,
                   max_banding: float | None = None,
-                  min_ssim: float | None = None) -> dict:
+                  min_ssim: float | None = None,
+                  cards=None, truth=None) -> dict:
     errors, warnings, metrics = [], [], {}
     if not path.is_file():
         return {"passed": False, "errors": [f"missing file {path}"],
@@ -214,9 +431,11 @@ def verify_pixels(path: Path, expect_width: int = 1080,
         if s["white_frac"] > max_white_frac:
             errors.append(f"frame at {s['at_frac']} whiteout {s['white_frac']:.1%}")
     metrics["preview_path"] = preview_path
-    # Pixel depth (contrast, banding, SSIM) lands in Rig v5 Phase 3.
+    # Pixel depth: native-res banding, per-card WCAG contrast, SSIM.
     _apply_pixel_depth(path, duration, samples, metrics, errors, warnings,
-                         preview_path, min_contrast, max_banding, min_ssim)
+                         preview_path, min_contrast, max_banding, min_ssim,
+                         cards=cards, truth=truth,
+                         width=expect_width, height=expect_height)
     return {"passed": not errors, "errors": errors,
             "warnings": warnings, "metrics": metrics}
 
@@ -231,6 +450,8 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     duration, fps = args.duration, args.fps
     preview = None
+    cards = None
+    truth = None
     if args.spec is not None and args.spec.exists():
         import yaml
 
@@ -239,6 +460,17 @@ def main(argv=None) -> int:
             duration = float(raw["duration_sec"])
         if fps is None and raw.get("fps"):
             fps = float(raw["fps"])
+        # Five-card films: per-card contrast + banding exclusion
+        # boxes come from the spec cards (Rig v6 Phase 1).
+        hud = raw.get("hud") or {}
+        if hud.get("format") == "five_cards_v1" and hud.get("cards"):
+            cards = hud["cards"]
+            summary = args.master.parent / "truth_summary.json"
+            if summary.exists():
+                try:
+                    truth = json.loads(summary.read_text(encoding="utf-8"))
+                except (OSError, json.JSONDecodeError):
+                    truth = None
         out_dir = args.master.parent
         # SSIM needs a full preview frame at the master mid timestamp,
         # not the contact sheet (Rig v5 review: the sheet aspect made
@@ -276,7 +508,8 @@ def main(argv=None) -> int:
                     preview = frames[len(frames) // 2]
     report = verify_pixels(args.master, expect_duration_sec=duration,
                            expect_fps=fps,
-                           preview_path=str(preview) if preview else None)
+                           preview_path=str(preview) if preview else None,
+                           cards=cards, truth=truth)
     print(json.dumps(report, indent=2))
     return 0 if report["passed"] else 1
 

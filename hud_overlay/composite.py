@@ -21,10 +21,87 @@ from hud_overlay.cards import draw_card_2x, resolve_cards_for_sequence
 from hud_overlay.draw_hud import (
     composite_hud_over_3d,
     format_star_clock,
+    read_png_float,
     render_hud_frame,
 )
 from hud_overlay.layout_solver import FrameLayout, HudLayoutSolver
 from sim_core.spec_schema import load_spec
+
+
+# Rig v6 Phase 1 dark-space encode contract (Carbon plan 2.4): crf 16
+# with stronger adaptive quantization so dithered dark gradients
+# survive H.264 instead of re-banding into Mach terraces.
+MASTER_CRF = 16
+X264_PARAMS = "aq-mode=3:aq-strength=0.90"
+# Vignette strength 0.15 (visual-look brainstorm). The scene owns
+# it: blender_kit/scene_runner.py applies look.vignette_strength in
+# the Blender compositor, so composite must NOT apply it again or
+# corners fall off twice. The helpers below stay for non-Blender
+# bases and explicit opt-in via look.vignette_composite_strength;
+# the five-card path defaults to 0.
+DEFAULT_VIGNETTE_STRENGTH = 0.15
+
+
+def vignette_gain(width: int, height: int,
+                  strength: float = DEFAULT_VIGNETTE_STRENGTH):
+    """Per-pixel vignette multiplier in (1-strength)..1, float32.
+
+    Gain is 1.0 across the central field and falls smoothly to
+    1-strength at the corners.
+    """
+    if strength <= 0:
+        return None
+    yy, xx = _np.mgrid[0:int(height), 0:int(width)]
+    nx = (xx - (width - 1) / 2.0) / max(width / 2.0, 1.0)
+    ny = (yy - (height - 1) / 2.0) / max(height / 2.0, 1.0)
+    r = _np.sqrt(nx * nx + ny * ny) / _np.sqrt(2.0)  # corner r = 1
+    t = _np.clip((r - 0.45) / 0.55, 0.0, 1.0)
+    return (1.0 - float(strength) * t * t).astype(_np.float32)
+
+
+def apply_vignette(rgb_f32, strength: float = DEFAULT_VIGNETTE_STRENGTH):
+    """Multiply a float32 RGB frame in [0, 1] by the vignette gain."""
+    arr = _np.asarray(rgb_f32, dtype=_np.float32)
+    gain = vignette_gain(arr.shape[1], arr.shape[0], strength)
+    if gain is None:
+        return arr
+    return arr * gain[..., None]
+
+
+def tpdf_dither_rgb24(rgb_f32, seed: int = 0, amplitude_lsb: float = 2.0):
+    """Float32 frame in [0, 1] to uint8 rgb24 with TPDF dither.
+
+    Triangular-PDF noise is added in float32 before rounding, so
+    smooth dark gradients quantize to noise instead of visible
+    1-LSB Mach terraces. Amplitude is +-2 LSB, not the textbook
+    +-1: measured on a synthetic radial glow, libx264 crf 16
+    erases +-1 dither and the decoded master re-terraces
+    (Mach score 0.58); +-2 survives materially better (0.24) at
+    near-identical file size. Deterministic per seed; callers pass
+    the frame index so dither does not repeat identically.
+    """
+    arr = _np.asarray(rgb_f32, dtype=_np.float32)
+    rng = _np.random.default_rng(int(seed))
+    noise = (rng.random(arr.shape, dtype=_np.float32)
+             + rng.random(arr.shape, dtype=_np.float32) - 1.0) \
+        * float(amplitude_lsb) / 255.0
+    return _np.clip(_np.round((arr + noise) * 255.0), 0, 255).astype(_np.uint8)
+
+
+def composite_layers_float(base_rgb_f32, layers,
+                           vignette_strength: float = DEFAULT_VIGNETTE_STRENGTH):
+    """Vignette the 3D base, then alpha-blend RGBA HUD layers, float32.
+
+    base_rgb_f32 is HxWx3 in [0, 1] (16-bit PNG precision preserved
+    via read_png_float). layers are PIL RGBA images at frame size.
+    Returns HxWx3 float32 in [0, 1]; dither happens at rgb24 encode.
+    """
+    out = apply_vignette(base_rgb_f32, vignette_strength).astype(_np.float32)
+    for layer in layers:
+        hud = _np.asarray(layer.convert("RGBA"), dtype=_np.float32) / 255.0
+        alpha = hud[..., 3:4]
+        out = hud[..., :3] * alpha + out * (1.0 - alpha)
+    return out.astype(_np.float32)
 
 
 def _hero_px_from_truth(
@@ -126,7 +203,7 @@ def encode_master_mp4(
     fps: int = 30,
     width: int = 1080,
     height: int = 1920,
-    crf: int = 18,
+    crf: int = MASTER_CRF,
     preset: str = "medium",
     audio_bitrate: str = "192k",
     frame_pattern: str = "frame_%04d.png",
@@ -162,7 +239,7 @@ def encode_master_mp4(
         "-preset",
         preset,
         "-x264-params",
-        "aq-mode=3:aq-strength=0.85",
+        X264_PARAMS,
         "-r",
         str(int(fps)),
         "-c:a",
@@ -217,7 +294,7 @@ def encode_ig_mp4(
             "-preset",
             "slow",
             "-x264-params",
-            "aq-mode=3:aq-strength=0.85",
+            X264_PARAMS,
             "-af",
             f"apad=whole_dur={dur_str}",
             "-t",
@@ -530,11 +607,17 @@ def _composite_no_hud(args: argparse.Namespace, spec: Any) -> int:
     return 0
 
 
-def encode_master_pipe(frame_images, audio_wav, out_mp4, fps=30, width=1080, height=1920, crf=18):
-    """Direct-pipe compositor encode (Rig v3 F1.2).
+def encode_master_pipe(frame_images, audio_wav, out_mp4, fps=30, width=1080,
+                       height=1920, crf=MASTER_CRF, dither=True):
+    """Direct-pipe compositor encode (Rig v3 F1.2, v6 Phase 1 depth).
 
-    Streams RGB24 frames into ffmpeg stdin. No intermediate PNG writes.
-    frame_images is an iterable of PIL Images at width x height.
+    Streams RGB24 frames into ffmpeg stdin. No intermediate PNG
+    writes. frame_images yields PIL Images, uint8 HxWx3 arrays, or
+    float32 HxWx3 arrays in [0, 1]. Float frames are TPDF-dithered
+    in float32 before rgb24 conversion (seed = frame index) so dark
+    gradients do not band; PIL/uint8 frames are already quantized
+    and pass through unchanged. Dark-space encode: crf 16,
+    aq-mode=3:aq-strength=0.90 (MASTER_CRF / X264_PARAMS).
     """
     import subprocess
 
@@ -547,7 +630,7 @@ def encode_master_pipe(frame_images, audio_wav, out_mp4, fps=30, width=1080, hei
         "-i", "-", "-i", str(audio_wav),
         "-c:v", "libx264", "-profile:v", "high", "-pix_fmt", "yuv420p",
         "-crf", str(int(crf)), "-preset", "medium",
-        "-x264-params", "aq-mode=3:aq-strength=0.85",
+        "-x264-params", X264_PARAMS,
         "-r", str(int(fps)), "-c:a", "aac", "-b:a", "192k",
         "-ar", "48000", "-ac", "2", "-movflags", "+faststart",
         "-shortest", str(out_path),
@@ -556,7 +639,15 @@ def encode_master_pipe(frame_images, audio_wav, out_mp4, fps=30, width=1080, hei
     count = 0
     try:
         for img in frame_images:
-            proc.stdin.write(img.convert("RGB").tobytes())
+            if isinstance(img, _np.ndarray) and img.dtype == _np.float32:
+                frame = (tpdf_dither_rgb24(img, seed=count) if dither
+                         else _np.clip(_np.round(img * 255.0), 0, 255)
+                         .astype(_np.uint8))
+                proc.stdin.write(frame.tobytes())
+            elif isinstance(img, _np.ndarray):
+                proc.stdin.write(img.astype(_np.uint8).tobytes())
+            else:
+                proc.stdin.write(img.convert("RGB").tobytes())
             count += 1
     finally:
         if proc.stdin:
@@ -721,6 +812,23 @@ def _mission_segment_layer(spec: Any, truth_arrays: dict, frame_idx: int,
               fill=(*rgb, 255))
     return layer
 
+
+def _base_float(png: Path, width: int, height: int):
+    """3D render PNG as float32 HxWx3 in [0, 1] at frame size.
+
+    read_png_float preserves 16-bit depth when the render is 16-bit.
+    A size mismatch (preview renders) resizes through 8-bit PIL;
+    full masters render at frame size and keep full depth.
+    """
+    base_f = read_png_float(png)
+    if base_f.shape[0] != int(height) or base_f.shape[1] != int(width):
+        img = Image.fromarray(
+            _np.clip(_np.round(base_f * 255.0), 0, 255).astype(_np.uint8))
+        base_f = (_np.asarray(img.resize((int(width), int(height))),
+                              dtype=_np.float32) / 255.0)
+    return base_f.astype(_np.float32)
+
+
 def _composite_five_cards(args, spec) -> int:
     """Five-card sparse HUD path (Rig v3 Phase 1). Direct pipe, no PNGs."""
     from hud_overlay.five_cards import (
@@ -759,16 +867,28 @@ def _composite_five_cards(args, spec) -> int:
     show_labels = bool(getattr(spec.hud, "show_labels", True))
     max_labels = min(5, int(getattr(spec.hud, "max_visible_labels", 5)))
 
+    # Scene-side vignette (look.vignette_strength in scene_runner)
+    # already darkened the base; composite vignette is opt-in only.
+    vignette_strength = float(getattr(
+        getattr(spec, "look", None), "vignette_composite_strength",
+        0.0) or 0.0)
+
     def overlay_for(frame_idx, t_sec):
         truth = frame_truth(truth_summary, truth_arrays, frame_idx, cards)
         layers = []
+        card = active_card(cards, t_sec, spec.duration_sec)
         if show_labels or home_pin.get("enabled"):
+            # Rig v6: pin placed first, dodging the active card box;
+            # labels then dodge the pin. Zero label/pin overlaps.
+            from hud_overlay.five_cards import card_box as _card_box
+
+            avoid = [_card_box(card, truth, size=(width, height))] \
+                if card is not None else None
             anchors_frame = anchors_frames[frame_idx] if frame_idx < len(anchors_frames) else None
             layers.append(render_labels_image(
                 anchors_frame, size=(width, height),
                 max_labels=max_labels if show_labels else 0,
-                home_pin=home_pin))
-        card = active_card(cards, t_sec, spec.duration_sec)
+                home_pin=home_pin, avoid_boxes=avoid))
         if card is not None:
             overlay = render_card_image(card, truth, size=(width, height))
             alpha = card_alpha(card, t_sec, spec.duration_sec)
@@ -806,12 +926,17 @@ def _composite_five_cards(args, spec) -> int:
                 continue
             frame_idx = int(m.group(1))
             t_sec = frame_idx / float(spec.fps)
-            with Image.open(png) as base:
-                frame = base.convert("RGBA").resize((width, height))
-            for layer in overlay_for(frame_idx, t_sec):
-                frame.alpha_composite(layer)
+            # Float32 base (16-bit PNG precision kept), HUD blended
+            # in float over the scene-vignetted base. Preview PNGs stay
+            # undithered so golden/SSIM compares are stable; dither
+            # is an encode-step operation.
+            base_f = _base_float(png, width, height)
+            frame_f = composite_layers_float(
+                base_f, overlay_for(frame_idx, t_sec),
+                vignette_strength=vignette_strength)
             out_png = dst_dir / png.name
-            frame.convert("RGB").save(out_png)
+            Image.fromarray(_np.clip(_np.round(frame_f * 255.0), 0, 255)
+                            .astype(_np.uint8)).save(out_png)
             made.append(out_png)
         if not made:
             raise FileNotFoundError(f"No preview frames found in {src_dir}")
@@ -834,15 +959,15 @@ def _composite_five_cards(args, spec) -> int:
         raise FileNotFoundError(f"Score WAV not found: {audio_wav}")
 
     def frame_iter():
+        # Yield float32 frames: encode_master_pipe TPDF-dithers in
+        # float32 before rgb24, so the 16-bit render depth reaches
+        # the encoder instead of being quantized at PIL RGBA.
         for idx, png in enumerate(pngs):
             t_sec = idx / float(spec.fps)
-            with Image.open(png) as base:
-                frame = base.convert("RGBA")
-                if frame.size != (width, height):
-                    frame = frame.resize((width, height))
-            for layer in overlay_for(idx, t_sec):
-                frame.alpha_composite(layer)
-            yield frame
+            base_f = _base_float(png, width, height)
+            yield composite_layers_float(
+                base_f, overlay_for(idx, t_sec),
+                vignette_strength=vignette_strength)
 
     master_mp4 = args.out / "master.mp4"
     encode_master_pipe(frame_iter(), audio_wav, master_mp4,

@@ -6,12 +6,16 @@ This module loads and validates that file, and owns the plain-language
 disclosure strings that decision D7 requires whenever an analytic
 boundary shell or a seeded filament tracer is drawn:
 
-- Named structures sit at pinned, cited physical extents (heliopause
-  121 AU, Fermi Bubbles 50,000 ly tip to tip, M31 at 2.54 Mly).
-- The surfaces drawn for them are analytic shells at those extents,
-  not telescope images, and the caption and SCRIPT.md must say so.
-- Cosmic Web filament tracers are seeded schematic particles between
-  pinned nodes, and must be disclosed as such.
+- Named structures carry pinned, cited physical extents (heliopause
+  121 AU, Fermi Bubbles 50,000 ly tip to tip, M31 at 2.54 Mly), and
+  the galactic shells keep their published size ratios to the Milky
+  Way disk. Display radii are compressed between nested scales.
+- The surfaces drawn for them are analytic shells, not telescope
+  images, and the caption and SCRIPT.md must say so.
+- Local Group directions are schematic and galaxy disks are enlarged
+  relative to their separations; both facts are disclosed.
+- The Cosmic Web network is seeded schematic, nodes included. It is
+  not a map of named superclusters and must be disclosed as such.
 
 Gate A checks that the disclosure for every actor kind used in a spec
 appears in the film SCRIPT.md. ``disclosure_text`` is the single source
@@ -41,25 +45,31 @@ _DISCLOSURES: dict[str, str] = {
         "The heliosphere shell is a drawn boundary surface at the measured "
         "Voyager crossing distances (termination shock about 85 to 94 AU, "
         "heliopause about 121 AU). It is not a photograph, and the real "
-        "boundary moves with the solar wind."
+        "boundary moves with the solar wind. Its display radius is "
+        "compressed against the galactic structures around it."
     ),
     "galactic_structure": (
         "The Radcliffe Wave, Fermi Bubbles, and eROSITA shells are drawn "
-        "surfaces at their published measured sizes (Alves et al. 2020; "
-        "Su, Slatyer and Finkbeiner 2010; Predehl et al. 2020). They are "
-        "not telescope images of those structures."
+        "analytic surfaces scaled to keep their published size ratios to "
+        "the Milky Way disk (Alves et al. 2020; Su, Slatyer and Finkbeiner "
+        "2010; Predehl et al. 2020). They are not telescope images of "
+        "those structures."
     ),
     "local_group_field": (
-        "Galaxy positions and sizes come from pinned catalogue records "
-        "(McConnachie 2012; NASA/IPAC Extragalactic Database). Each galaxy "
-        "is drawn as a schematic disk or cloud at its catalogue size, not "
-        "as a photograph."
+        "Local Group galaxy distances and diameters come from pinned "
+        "catalogue records (McConnachie 2012; NASA/IPAC Extragalactic "
+        "Database), but their directions on screen are schematic, not sky "
+        "positions. Galaxy disks are enlarged tenfold relative to their "
+        "separations so they read on a phone, and the smallest galaxies "
+        "use a minimum marker size. Each galaxy is drawn as a schematic "
+        "disk or cloud, not as a photograph."
     ),
     "cosmic_web_filament": (
-        "Named supercluster nodes sit at pinned catalogue positions "
-        "(Tully et al. 2014; Cosmicflows-4). The glowing filaments between "
-        "them are seeded schematic tracer particles drawn to show the "
-        "shape of the cosmic web. They are not mapped individual galaxies."
+        "The cosmic web on screen is a seeded schematic network, nodes "
+        "included, not a map of named superclusters. Its filaments are "
+        "drawn to show the shape of the cosmic web at Laniakea scale "
+        "(Tully et al. 2014; Cosmicflows-4). They are not mapped "
+        "individual galaxies or catalogue positions."
     ),
 }
 
@@ -138,7 +148,11 @@ def get_structure(name: str, path: str | Path | None = None) -> dict[str, Any]:
 
 
 def local_group_galaxies(path: str | Path | None = None) -> list[dict[str, Any]]:
-    """Pinned Local Group and nearby galaxy records, home galaxy first."""
+    """Pinned Local Group and nearby galaxy records, home galaxy first.
+
+    Includes nearby-group anchors beyond the Local Group (Centaurus A,
+    M81, M87); the field builder filters to true members.
+    """
     return list(load_cosmic_structures(path)["local_group"])
 
 

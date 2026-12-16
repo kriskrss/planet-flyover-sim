@@ -13,8 +13,8 @@ Slate format (a bare list, or a mapping with a "films" key):
       variants: [45]
 
 A film with no "variants" key builds once with no VARIANT override.
-Variant builds pass VARIANT=<seconds> to make so the variant compiler
-(Phase 2) can pick the cut; older targets simply ignore the variable.
+Variant builds pass VARIANT=<seconds> to make, which retimes the spec
+(tools/build_variant.py) and builds that cut into out/<seconds>s/.
 
 Usage:
     python -m tools.run_slate_variants slate.yaml --dry-run
@@ -22,9 +22,9 @@ Usage:
 
 Writes slate_report.json (per-film status, per-step command, return
 code, and duration) next to the slate file unless --report says
-otherwise. On a passing film it appends one telemetry row through
-tools.ledger when that module is importable and exposes an append
-function (append_ledger, append, or record); absence is not an error.
+otherwise. Each passing variant appends one telemetry row through
+tools.ledger with its real duration and master sha256 when the
+master exists. A ledger failure fails the film.
 """
 
 from __future__ import annotations
@@ -133,8 +133,8 @@ def _append_telemetry(row: dict[str, Any]) -> str:
     """Append one row via tools.ledger if available. Returns a status."""
     try:
         from tools import ledger
-    except Exception:
-        return "ledger module not importable, skipped"
+    except Exception as exc:
+        raise RuntimeError(f"ledger module not importable: {exc}") from exc
     for name in ("append_ledger", "append", "record"):
         fn = getattr(ledger, name, None)
         if callable(fn):
@@ -154,10 +154,10 @@ def _append_telemetry(row: dict[str, Any]) -> str:
                     fn(REPO_ROOT / "data" / "experiment_ledger.jsonl", row)
                 else:
                     fn(row)
-            except Exception as exc:  # telemetry must not fail a build
-                return f"ledger.{name} failed: {exc}"
+            except Exception as exc:
+                raise RuntimeError(f"ledger.{name} failed: {exc}") from exc
             return f"appended via ledger.{name}"
-    return "ledger module has no append function, skipped"
+    raise RuntimeError("ledger module has no append function")
 
 
 def run_slate(
@@ -228,14 +228,37 @@ def run_slate(
             film_row["status"] = "dry-run"
         elif film_ok:
             film_row["status"] = "passed"
-            film_row["telemetry"] = append(
-                {
-                    "slug": film["slug"],
-                    "variants": film["variants"],
-                    "duration_sec": film_row["duration_sec"],
-                    "source": "run_slate_variants",
-                }
-            )
+            telemetry_rows = []
+            try:
+                import hashlib
+
+                for dur in film["variants"] or [None]:
+                    master = (
+                        REPO_ROOT / "films" / film["slug"] / "out"
+                        / (f"{_fmt_variant(dur)}s/master.mp4" if dur is not None else "master.mp4")
+                    )
+                    row = {
+                        "slug": film["slug"],
+                        "variant_id": f"{film['slug']}-{_fmt_variant(dur)}s" if dur is not None else film["slug"],
+                        "duration_sec": float(dur) if dur is not None else None,
+                        "master_sha256": (
+                            hashlib.sha256(master.read_bytes()).hexdigest()
+                            if master.exists() else None
+                        ),
+                        "source": "run_slate_variants",
+                    }
+                    telemetry_rows.append(append(row))
+            except Exception as exc:
+                film_row["status"] = "failed"
+                film_row["telemetry"] = f"telemetry failed: {exc}"
+                report["ok"] = False
+                if not keep_going:
+                    slate_stopped = True
+            else:
+                film_row["telemetry_rows"] = telemetry_rows
+                film_row["telemetry"] = (
+                    telemetry_rows[0] if len(telemetry_rows) == 1 else telemetry_rows
+                )
         else:
             film_row["status"] = "failed"
             report["ok"] = False

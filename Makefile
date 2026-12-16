@@ -3,11 +3,18 @@ BLENDER ?= blender
 JOBS ?= 1
 SLUG ?= same-stars-every-night
 FILM_DIR := films/$(SLUG)
+SCRIPT_MD := $(FILM_DIR)/SCRIPT.md
+# VARIANT=<sec> builds that cut from a retimed spec into out/<sec>s/.
+# Without it, the base spec builds into out/.
+ifdef VARIANT
+OUT_DIR := $(FILM_DIR)/out/$(VARIANT)s
+SPEC := $(OUT_DIR)/spec.yaml
+else
 OUT_DIR := $(FILM_DIR)/out
 SPEC := $(FILM_DIR)/spec.yaml
-SCRIPT_MD := $(FILM_DIR)/SCRIPT.md
+endif
 
-.PHONY: help test verify-spec verify-visibility bake score preview build verify sync clean
+.PHONY: help test verify-spec verify-visibility bake score preview build verify sync clean verify-hook verify-bh
 
 help:
 	@echo "Planet Flyover simulation base targets:"
@@ -17,8 +24,10 @@ help:
 	@echo "  make bake SLUG=<slug>         Run Pass 1 physics truth bake + Gates B1/B0"
 	@echo "  make score SLUG=<slug>        Generate and loudness-normalize original score"
 	@echo "  make preview SLUG=<slug>      Run Gates A/B and keyframe-smart look preview"
-	@echo "  make build SLUG=<slug> [JOBS=1]  Render 3D (optional JOBS=2..3 sharding), HUD, audio, MP4"
+	@echo "  make build SLUG=<slug> [JOBS=1] [VARIANT=<sec>]  Render 3D, HUD, audio, MP4 (VARIANT builds that cut into out/<sec>s/)"
 	@echo "  make verify SLUG=<slug>       Run Gate C/D verification on out/master.mp4"
+	@echo "  make verify-hook SLUG=<slug>  Gate B3 hook/loop (v3 hook films; legacy skips)"
+	@echo "  make verify-bh SLUG=<slug>    BH shadow verifier (black-hole ladder specs; others skip)"
 	@echo "  make sync SLUG=<slug>         Sync verified deliverables to Muse VM"
 	@echo "  make clean SLUG=<slug>        Remove intermediate PNG sequence directories"
 
@@ -31,32 +40,45 @@ verify-spec:
 verify-visibility:
 	$(UV) run python -m verify.verify_visibility $(OUT_DIR) --spec $(SPEC)
 
-bake:
+ifdef VARIANT
+$(SPEC): $(FILM_DIR)/spec.yaml tools/build_variant.py
+	$(UV) run python tools/build_variant.py $(FILM_DIR)/spec.yaml $(VARIANT) --out $(SPEC)
+endif
+
+bake: $(if $(VARIANT),$(SPEC))
 	$(UV) run python -m sim_core.bake $(SPEC) --out $(OUT_DIR)
 	$(UV) run python -m verify.verify_truth $(OUT_DIR) --spec $(SPEC)
 	$(UV) run python -m verify.verify_visibility $(OUT_DIR) --spec $(SPEC)
+	@SCHEMA=$$($(UV) run python -c "from sim_core.spec_schema import load_spec; print(load_spec('$(SPEC)').schema_version)"); \
+	if [ "$$SCHEMA" -ge 3 ]; then $(UV) run python -m verify.verify_claims $(SPEC) $(OUT_DIR)/truth_summary.json; \
+	$(UV) run python -m tools.hook_report --spec $(SPEC) --out-dir $(OUT_DIR); fi
+	@$(MAKE) --no-print-directory verify-bh SLUG=$(SLUG) $(if $(VARIANT),VARIANT=$(VARIANT),)
 
 score:
 	$(UV) run python -m audio_kit.score_gen --spec $(SPEC) --out $(OUT_DIR)/score_raw.wav
 	$(UV) run python -m audio_kit.loudness $(OUT_DIR)/score_raw.wav $(OUT_DIR)/score.wav --target-lufs -16.0 --true-peak -1.2
 
-preview: verify-spec bake
+preview: verify-spec verify-data bake
 	@RUNNER=$$($(UV) run python -c "from sim_core.spec_schema import load_spec; s=load_spec('$(SPEC)'); print('blender_kit/scene_runner.py' if (s.schema_version>=2 or s.template=='composable') else f'blender_kit/templates/{s.template}.py')"); \
-	PYTHONPATH=. $(BLENDER) -b --python-use-system-env --python $${RUNNER} -- --spec $(SPEC) --truth $(OUT_DIR)/truth_frames.npz --out $(OUT_DIR) --preview
+	PYTHONPATH=. $(BLENDER) -b --python-use-system-env --python $${RUNNER} -- --spec $(SPEC) --truth $(OUT_DIR)/truth_frames.npz --out $(OUT_DIR) --preview --force
 	$(UV) run python -m verify.verify_hud_bounds $(OUT_DIR)/screen_anchors.json --spec $(SPEC) --truth $(OUT_DIR)/truth_frames.npz
-	$(UV) run python -m hud_overlay.composite --spec $(SPEC) --truth $(OUT_DIR)/truth_frames.npz --anchors $(OUT_DIR)/screen_anchors.json --out $(OUT_DIR) --preview
+	$(UV) run python -m hud_overlay.composite --spec $(SPEC) --truth $(OUT_DIR)/truth_frames.npz --anchors $(OUT_DIR)/screen_anchors.json --out $(OUT_DIR) --preview --force
+	@$(MAKE) --no-print-directory verify-hook SLUG=$(SLUG) $(if $(VARIANT),VARIANT=$(VARIANT),)
 
-build: verify-spec bake score
+build: verify-spec verify-data bake score
 	@TEMPLATE=$$($(UV) run python -c "from sim_core.spec_schema import load_spec; s=load_spec('$(SPEC)'); print('composable' if (s.schema_version>=2 or s.template=='composable') else s.template)"); \
 	$(UV) run python tools/render_sharded.py --template $${TEMPLATE} --spec $(SPEC) --truth $(OUT_DIR)/truth_frames.npz --out $(OUT_DIR) --jobs $(JOBS) --blender $(BLENDER)
 	$(UV) run python -m verify.verify_hud_bounds $(OUT_DIR)/screen_anchors.json --spec $(SPEC) --truth $(OUT_DIR)/truth_frames.npz
 	$(UV) run python -m hud_overlay.composite --spec $(SPEC) --truth $(OUT_DIR)/truth_frames.npz --anchors $(OUT_DIR)/screen_anchors.json --audio $(OUT_DIR)/score.wav --out $(OUT_DIR)
-	$(UV) run python -m verify.verify_film $(OUT_DIR)/master.mp4 --spec $(SPEC) --frames-dir $(OUT_DIR)/frames_comp --ig-mp4 $(OUT_DIR)/ig.mp4 --extract-dir $(OUT_DIR)/gate_frames
+	@FRAMES_FLAG=""; \
+	if [ -d "$(OUT_DIR)/frames_comp" ]; then FRAMES_FLAG="--frames-dir $(OUT_DIR)/frames_comp"; fi; \
+	$(UV) run python -m verify.verify_film $(OUT_DIR)/master.mp4 --spec $(SPEC) $$FRAMES_FLAG --ig-mp4 $(OUT_DIR)/ig.mp4 --extract-dir $(OUT_DIR)/gate_frames
 
 verify:
-	@IG_FLAG=""; \
+	@IG_FLAG=""; FRAMES_FLAG=""; \
 	if [ -f "$(OUT_DIR)/ig.mp4" ]; then IG_FLAG="--ig-mp4 $(OUT_DIR)/ig.mp4"; fi; \
-	$(UV) run python -m verify.verify_film $(OUT_DIR)/master.mp4 --spec $(SPEC) $$IG_FLAG --extract-dir $(OUT_DIR)/gate_frames
+	if [ -d "$(OUT_DIR)/frames_comp" ]; then FRAMES_FLAG="--frames-dir $(OUT_DIR)/frames_comp"; fi; \
+	$(UV) run python -m verify.verify_film $(OUT_DIR)/master.mp4 --spec $(SPEC) $$IG_FLAG $$FRAMES_FLAG --extract-dir $(OUT_DIR)/gate_frames
 
 sync:
 	./scripts/sync_to_channel.sh $(SLUG)
@@ -84,3 +106,18 @@ slate:
 
 new-peg:
 	$(UV) run python tools/new_peg.py --franchise $(FRANCHISE) --slug $(SLUG) --title "$(TITLE)"
+
+# Gate B3: v3 films with a hook opening or seamless loop claim are
+# gated. Legacy films (schema < 3, no hook, no loop claim) skip clean.
+verify-hook:
+	@GATE=$$($(UV) run python -c "from sim_core.spec_schema import load_spec; s=load_spec('$(SPEC)'); print(1 if s.schema_version>=3 and (s.hook_opening.mode=='payoff_frame_zero' or s.loop.seamless) else 0)"); \
+	if [ "$$GATE" = "1" ]; then \
+		$(UV) run python -m tools.hook_report --spec $(SPEC) --out-dir $(OUT_DIR) && \
+		$(UV) run python -m verify.verify_hook_and_loop $(OUT_DIR)/hook_report.json; \
+	else echo "Gate B3 skip: legacy film, no hook or loop claim"; fi
+
+# BH shadow truth: runs only for black-hole ladder specs.
+verify-bh:
+	@BH=$$($(UV) run python -c "from sim_core.spec_schema import load_spec; s=load_spec('$(SPEC)'); print(1 if any(getattr(a,'kind','')=='scale_journey' and getattr(a,'ladder','')=='black_holes' for a in s.actors) else 0)"); \
+	if [ "$$BH" = "1" ]; then $(UV) run python -m verify.verify_bh_shadow; \
+	else echo "BH verifier skip: not a black-hole ladder spec"; fi

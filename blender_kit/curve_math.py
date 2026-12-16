@@ -219,13 +219,22 @@ def fov_frame_scale(fov_deg: float, moon_deg: float = MOON_ANGULAR_DIAMETER_DEG)
     return float(fov_deg) / float(moon_deg)
 
 
+def fov_image_path(spec: dict[str, Any]) -> str:
+    """Canonical image path; legacy image key read as alias."""
+    return str(spec.get("image_path") or spec.get("image") or "").strip()
+
+
 def validate_fov_frame(spec: dict[str, Any]) -> dict[str, Any]:
     """Credit gate for fov_frame actors. Raises on any missing field."""
     if not isinstance(spec, dict):
         raise ValueError("fov_frame spec must be a mapping")
-    for field in ("agency", "instrument", "credit", "image"):
+    # Canonical field is image_path; legacy image is accepted as an
+    # alias on read (fov_image_path), never written back.
+    for field in ("agency", "instrument", "credit"):
         if not str(spec.get(field, "")).strip():
             raise ValueError(f"fov_frame requires {field} (credit gate)")
+    if not fov_image_path(spec):
+        raise ValueError("fov_frame requires image_path (credit gate)")
     fov_deg = spec.get("fov_deg")
     fov_arcsec = spec.get("fov_arcsec")
     if fov_deg is None and fov_arcsec is None:

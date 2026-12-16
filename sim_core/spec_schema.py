@@ -1888,8 +1888,11 @@ class HudCardSpec(BaseModel):
     # Rig v3 five_cards_v1 fields. u windows are fractions of duration.
     headline: list[str] = Field(default_factory=list)
     counter_key: str | None = None
+    counter_label: str = ""
+    counter_unit: str = ""
     counter_unit_key: str | None = None
     counter_fmt: str = "{}"
+    counter_index: int | None = Field(default=None, ge=0)
     takeaway: str = ""
     u_start: float | None = Field(default=None, ge=0.0, le=1.0)
     u_end: float | None = Field(default=None, ge=0.0, le=1.0)
@@ -1909,6 +1912,7 @@ class HudSpec(BaseModel):
     format: Literal["legacy", "five_cards_v1"] = "legacy"
     min_card_gap_sec: float = Field(default=1.8, ge=0.0, le=10.0)
     home_pin: dict[str, Any] = Field(default_factory=dict)
+    show_labels: bool = True
 
 
 class ScoreSpec(BaseModel):

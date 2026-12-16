@@ -2,16 +2,17 @@
 
 Builders for the heliosphere shell, Fermi Bubbles, Radcliffe Wave,
 Local Group field, and Cosmic Web filament actors. Physical sizes come
-from ``data/cosmic_structures_pinned.json`` through
-``sim_core.cosmic_structures``; the caller passes the scene-unit radius
-that ``sim_core.multiscale.shell_map`` assigned to the structure at the
-current log-scale ``L``, so these builders never invent a size.
+from ``data/cosmic_structures_pinned.json``; the caller passes declared
+scene-unit radii that nest monotonically (heliosphere, then galactic
+structures, then the Local Group field, then the Cosmic Web) and keep
+the Fermi and eROSITA spans at their published ratios to the Milky
+Way disk diameter.
 
 Shells use a translucent Fresnel rim-glow material: transparent face-on
 so inner structures stay crisp inside them, glowing at the limb where
 the boundary reads on screen (Gate B0 non-occlusion). Decision D7
 disclosures for every actor kind live in
-``sim_core.cosmic_structures.disclosure_text``.
+``blender_kit.cosmic_data.disclosure_text``.
 
 ``bpy`` is imported lazily inside each builder, so this module imports
 cleanly outside Blender and the pure geometry helpers below stay
@@ -49,6 +50,49 @@ def _require_bpy() -> Any:
 # ---------------------------------------------------------------------------
 # Pure geometry helpers (no Blender, unit-tested).
 # ---------------------------------------------------------------------------
+
+
+#: Local Group field membership cut. True members sit within about
+#: 5 Mly; Centaurus A, M81, and M87 are nearby-group anchors beyond it.
+LOCAL_GROUP_MAX_DISTANCE_LY = 5_000_000.0
+
+#: Galaxy disk diameters are enlarged tenfold relative to separations
+#: so disks read on a phone. Disclosed in the D7 text.
+LOCAL_GROUP_DIAMETER_EXAGGERATION = 10.0
+
+#: Minimum drawn galaxy diameter in scene units. At the proof-film
+#: field radius the smallest member, Segue 2, draws at about 0.0095
+#: units, above this floor, so the floor binds nothing there.
+MIN_GALAXY_DIAMETER_SCENE = 0.002
+
+
+def local_group_members(
+    galaxies: Sequence[dict] | None = None,
+    max_distance_ly: float = LOCAL_GROUP_MAX_DISTANCE_LY,
+) -> list[dict]:
+    """True Local Group members from the pinned catalogue."""
+    records = list(galaxies) if galaxies is not None else local_group_galaxies()
+    return [g for g in records if float(g["distance_ly"]) <= float(max_distance_ly)]
+
+
+def local_group_distance_scene(scene_radius: float, distance_ly: float) -> float:
+    """Scene radius for a member distance; M31 at 2.54 Mly sits at scene_radius."""
+    return float(scene_radius) * float(distance_ly) / 2_540_000.0
+
+
+def local_group_diameter_scene(scene_radius: float, diameter_ly: float) -> float:
+    """Scene diameter for a galaxy disk, tenfold enlarged vs separations.
+
+    Milky Way at field radius 11: 11 * 100,000 / 254,000 = 4.33 units.
+    Segue 2: 11 * 220 / 254,000 = 0.0095 units, 0.22 percent of the
+    Milky Way disk, its true diameter ratio.
+    """
+    return (
+        float(scene_radius)
+        * float(diameter_ly)
+        * LOCAL_GROUP_DIAMETER_EXAGGERATION
+        / 2_540_000.0
+    )
 
 
 def radcliffe_spine_points(
@@ -123,9 +167,9 @@ def cosmic_web_nodes(
 
     Nodes are deterministic (fixed seed) points in a flattened volume;
     edges connect each node to its two nearest neighbours, which reads
-    as a filament network. These are the seeded tracers that decision
-    D7 requires disclosing; named supercluster anchors are placed by
-    the bake from pinned positions, not by this helper.
+    as a filament network. Nodes and filaments alike are seeded
+    schematic tracers, not catalogue positions; decision D7 requires
+    disclosing exactly that.
     """
     if n_nodes < 3:
         raise ValueError("cosmic web needs at least 3 nodes")
@@ -345,7 +389,7 @@ def build_local_group_field(
     pale = _emissive_material(f"{name}PaleMat", HELIO_CYAN, strength=0.9)
     objects: list[Any] = []
     for placement in placements:
-        diameter_scene = max(float(diameter_scene_for_ly(placement["diameter_ly"])), 0.02)
+        diameter_scene = max(float(diameter_scene_for_ly(placement["diameter_ly"])), MIN_GALAXY_DIAMETER_SCENE)
         r = diameter_scene * 0.5
         mat = gold if placement["diameter_ly"] >= 50_000.0 else pale
         obj = _add_uv_sphere(
@@ -369,8 +413,8 @@ def build_cosmic_web_filament(
 ) -> dict[str, Any]:
     """Seeded Cosmic Web filament network: node spheres plus curve edges.
 
-    Seeded schematic tracers between pinned anchors; the D7 disclosure
-    for ``cosmic_web_filament`` must ride in SCRIPT.md and the caption.
+    Seeded schematic network, nodes included; the D7 disclosure for
+    ``cosmic_web_filament`` must ride in SCRIPT.md and the caption.
     """
     _require_bpy()
     record = get_structure("cosmic_web")

@@ -15,7 +15,19 @@ packaging:
   topic_class: superlative_scale
   is_news_peg: false
   series_id: scale_journey
-  claims: []
+  claims:
+  - label: Willman 1 width about 160 ly
+    truth_key: galaxies_first_rung_size
+    expected: 160.0
+    tol: 1.0
+  - label: IC 1101 halo about 3 million ly
+    truth_key: galaxies_last_rung_size
+    expected: 3000000.0
+    tol: 1000.0
+  - label: Galaxy size ratio
+    truth_key: galaxies_size_ratio
+    expected: 18750.0
+    tol: 10.0
 hook_opening:
   mode: payoff_frame_zero
   trail_preroll_yr: 1.0
@@ -46,26 +58,26 @@ camera:
   keyframes:
   - t_sec: 0.0
     target: origin
-    dist: 26.0
-    elev_deg: 48.0
-    azim_deg: -110.0
+    dist: 30.0
+    elev_deg: 20.0
+    azim_deg: -40.0
   - t_sec: 27.0
     target: origin
-    dist: 34.0
-    elev_deg: 42.0
-    azim_deg: -70.0
+    dist: 36.0
+    elev_deg: 14.0
+    azim_deg: 0.0
   - t_sec: 54.0
     target: origin
-    dist: 26.0
-    elev_deg: 48.0
-    azim_deg: -30.0
+    dist: 32.0
+    elev_deg: 24.0
+    azim_deg: 40.0
 hud:
   format: five_cards_v1
   max_visible_labels: 4
   min_card_gap_sec: 1.8
   home_pin:
     enabled: true
-    target: sun
+    target: milky way
     label: YOU ARE HERE
   cards:
   - id: c1_hook
@@ -73,16 +85,16 @@ hud:
     u_start: 0.0
     u_end: 0.16
     headline:
-    - The smallest galaxy here is 220 light-years wide
+    - The smallest galaxy here is 160 light-years wide
     - The largest swallows ours whole
   - id: c2_beat
     preset: beat_card
     u_start: 0.21
     u_end: 0.36
-    header: SEGUE 2
+    header: WILLMAN 1
     rows:
     - label: Width
-      value: about 220 ly
+      value: about 160 ly
   - id: c3_beat
     preset: beat_card
     u_start: 0.41000000000000003
@@ -105,8 +117,8 @@ hud:
     u_end: 0.98
     header: GALAXY SIZES
     rows:
-    - label: Segue 2
-      value: about 220 ly
+    - label: Willman 1
+      value: about 160 ly
     - label: Milky Way
       value: 100,000 ly
     - label: IC 1101 halo

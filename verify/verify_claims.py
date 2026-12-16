@@ -141,6 +141,8 @@ def main(argv: list[str] | None = None) -> int:
         truth = truth["truth_summary"]
 
     errors, warnings = check_packaging(packaging, truth)
+    if int(spec.get("schema_version", 1) or 1) >= 3 and not (packaging.get("claims") or []):
+        errors.append("schema v3 film declares no packaging claims; Gate A2 has nothing to check")
     for warning in warnings:
         print(f"WARN {warning}")
     for error in errors:

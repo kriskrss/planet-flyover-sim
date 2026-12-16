@@ -436,10 +436,10 @@ def _extract_hero_targets(
             aliases.setdefault("neighbourhood", (["sun"] + sk_keys, "group"))
 
     # Composable v2 scene_package / spec actors
-    if int(getattr(spec, "schema_version", 1)) == 2 or (scene_package and int(scene_package.get("schema_version", 1)) == 2):
+    if int(getattr(spec, "schema_version", 1)) >= 2 or (scene_package and int(scene_package.get("schema_version", 1)) >= 2):
         for actor in _v2_actors_list(spec, scene_package):
             kind = actor.get("kind")
-            if kind not in ("ephemeris_bodies", "kepler_bodies", "nbody_group", "star_field_6d"):
+            if kind not in ("ephemeris_bodies", "kepler_bodies", "nbody_group", "star_field_6d", "trajectory_bodies", "scale_journey"):
                 continue
             aid = str(actor.get("id", ""))
             pos_key = actor.get("pos_key") or f"actor_{aid}_scene_xyz"
@@ -469,6 +469,13 @@ def _extract_hero_targets(
                 if key not in radii:
                     r_val = radii_map.get(name, radii_map.get(key, 0.22))
                     radii[key] = float(r_val)
+
+    if int(getattr(spec, "schema_version", 1)) >= 3 and positions:
+        # v3 proof films orbit the origin; featured heroes are the
+        # extracted bodies, checked as a group at origin-target frames.
+        aliases.setdefault("origin", (list(positions), "group"))
+        aliases.setdefault("centre", (list(positions), "group"))
+        aliases.setdefault("center", (list(positions), "group"))
 
     _ = n_frames_hint
     return positions, radii, min_px_override, aliases, presence
@@ -964,6 +971,11 @@ def verify_visibility(
                             f"Frame {f_idx} ({t_s:.2f}s): funnel rim occludes '{tgt_key}' by {-float(mc):.3f} scene units"
                         )
 
+    if int(getattr(spec, "schema_version", 1)) >= 3 and len(feat_indices) == 0:
+        errors.append(
+            "Gate B0 checked zero featured frames for a schema v3 film; "
+            "no hero targets resolved from spec actors"
+        )
     if min_diam_px == float("inf"):
         min_diam_px = 0.0
 

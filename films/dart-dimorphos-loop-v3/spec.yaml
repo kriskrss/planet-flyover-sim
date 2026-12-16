@@ -16,12 +16,28 @@ packaging:
   topic_class: superlative_scale
   is_news_peg: false
   series_id: ''
-  claims: []
+  claims:
+  - label: Dimorphos period before impact minutes
+    truth_key: dimorphos_before_period_min
+    expected: 715.0
+    tol: 1.0
+  - label: Dimorphos period after impact minutes
+    truth_key: dimorphos_after_period_min
+    expected: 682.0
+    tol: 1.0
+  - label: Dimorphos period delta 33 minutes
+    truth_key: dimorphos_period_delta_min
+    expected: 33.0
+    tol: 1.0
+  - label: Dimorphos scaled orbit after impact AU
+    truth_key: dimorphos_after_dist_au
+    expected: 0.969
+    tol: 0.01
 hook_opening:
   mode: payoff_frame_zero
   trail_preroll_yr: 1.0
 loop:
-  seamless: true
+  seamless: false
 series_id: ''
 timeline:
   kind: integrated_clock
@@ -49,15 +65,17 @@ actors:
     semi_major_au: 1.0
     eccentricity: 0.0
     period_yr: 2.0
+    period_minutes: 715.0
     m0_deg: 0.0
     inclination_deg: 0.0
     radius_units: 0.3
     color_hex: '#FFD166'
   - name: Dimorphos after
-    semi_major_au: 0.97
+    semi_major_au: 0.969
     eccentricity: 0.0
-    period_yr: 1.91
-    m0_deg: 4
+    period_yr: 1.9077
+    period_minutes: 682.0
+    m0_deg: 0
     inclination_deg: 0.0
     radius_units: 0.3
     color_hex: '#4CC9F0'
@@ -71,26 +89,26 @@ camera:
   keyframes:
   - t_sec: 0.0
     target: origin
-    dist: 26.0
-    elev_deg: 48.0
-    azim_deg: -110.0
+    dist: 11.0
+    elev_deg: 38.0
+    azim_deg: -35.0
   - t_sec: 22.5
     target: origin
-    dist: 34.0
-    elev_deg: 42.0
-    azim_deg: -70.0
+    dist: 13.5
+    elev_deg: 30.0
+    azim_deg: 15.0
   - t_sec: 45.0
     target: origin
-    dist: 26.0
-    elev_deg: 48.0
-    azim_deg: -30.0
+    dist: 11.0
+    elev_deg: 38.0
+    azim_deg: 65.0
 hud:
   format: five_cards_v1
   max_visible_labels: 4
   min_card_gap_sec: 1.8
   home_pin:
     enabled: true
-    target: sun
+    target: didymos
     label: YOU ARE HERE
   cards:
   - id: c1_hook
@@ -134,9 +152,11 @@ hud:
       value: 11 h 55 min
     - label: Period after
       value: 11 h 22 min
-    - label: Change
-      value: 33 minutes
-    takeaway: DART · DIMORPHOS LOOP
+    - label: Scaled orbit after
+      truth_key: dimorphos_after_dist_au
+      fmt: '{:.2f}'
+      unit: AU
+    takeaway: DART · PERIOD RATIO TRUE
 score:
   style: pedal_drone_swell
   loop_turnaround: true

@@ -6,8 +6,8 @@ Silent sim. Five timed text cards. Licensed music added in Edits at full volume.
 
 Display scaling is compressed for visibility. Readouts show true values.
 
-The heliosphere shell is a drawn boundary surface at the measured Voyager crossing distances (termination shock about 85 to 94 AU, heliopause about 121 AU). It is not a photograph, and the real boundary moves with the solar wind.
+The heliosphere shell is a drawn boundary surface at the measured Voyager crossing distances (termination shock about 85 to 94 AU, heliopause about 121 AU). It is not a photograph, and the real boundary moves with the solar wind. Its display radius is compressed against the galactic structures around it.
 
-The Radcliffe Wave, Fermi Bubbles, and eROSITA shells are drawn surfaces at their published measured sizes (Alves et al. 2020; Su, Slatyer and Finkbeiner 2010; Predehl et al. 2020). They are not telescope images of those structures.
+The Radcliffe Wave, Fermi Bubbles, and eROSITA shells are drawn analytic surfaces scaled to keep their published size ratios to the Milky Way disk (Alves et al. 2020; Su, Slatyer and Finkbeiner 2010; Predehl et al. 2020). They are not telescope images of those structures.
 
-Galaxy positions and sizes come from pinned catalogue records (McConnachie 2012; NASA/IPAC Extragalactic Database). Each galaxy is drawn as a schematic disk or cloud at its catalogue size, not as a photograph.
+Local Group galaxy distances and diameters come from pinned catalogue records (McConnachie 2012; NASA/IPAC Extragalactic Database), but their directions on screen are schematic, not sky positions. Galaxy disks are enlarged tenfold relative to their separations so they read on a phone, and the smallest galaxies use a minimum marker size. Each galaxy is drawn as a schematic disk or cloud, not as a photograph.

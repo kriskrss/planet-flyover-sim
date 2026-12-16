@@ -152,7 +152,12 @@ def verify_hud_bounds(
             active_card_boxes = [
                 c.box for c in (getattr(layout, "cards", ()) or ()) if float(c.alpha) > 0.01
             ]
-            if spec is not None and getattr(spec.hud, "mode", "full") == "none":
+            if spec is not None and (
+                getattr(spec.hud, "mode", "full") == "none"
+                or getattr(spec.hud, "format", "legacy") == "five_cards_v1"
+            ):
+                # Five-card films draw no legacy hook/clock/labels; only
+                # the composited card box is on screen.
                 all_boxes = active_card_boxes
             else:
                 all_boxes = [layout.hook_box, layout.clock_box] + [lbl.box for lbl in layout.labels] + active_card_boxes

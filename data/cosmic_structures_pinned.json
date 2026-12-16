@@ -5,6 +5,7 @@
       "diameter_ly": 100000.0,
       "distance_ly": 0.0,
       "distance_mly": 0.0,
+      "local_group_member": true,
       "name": "Milky Way",
       "note": "Home anchor for the YOU ARE HERE pin."
     },
@@ -13,6 +14,7 @@
       "diameter_ly": 32200.0,
       "distance_ly": 163000.0,
       "distance_mly": 0.163,
+      "local_group_member": true,
       "name": "LMC",
       "note": "Irregular Magellanic morphology."
     },
@@ -21,6 +23,7 @@
       "diameter_ly": 18900.0,
       "distance_ly": 200000.0,
       "distance_mly": 0.2,
+      "local_group_member": true,
       "name": "SMC",
       "note": "Irregular Magellanic morphology."
     },
@@ -29,6 +32,7 @@
       "diameter_ly": 10000.0,
       "distance_ly": 65000.0,
       "distance_mly": 0.065,
+      "local_group_member": true,
       "name": "Sagittarius dSph",
       "note": "Diameter is the main body extent; tidal streams reach much farther."
     },
@@ -37,6 +41,7 @@
       "diameter_ly": 220.0,
       "distance_ly": 114000.0,
       "distance_mly": 0.114,
+      "local_group_member": true,
       "name": "Segue 2",
       "note": "Diameter shown is twice the half-light radius, about 220 ly. One of the smallest known galaxies."
     },
@@ -45,6 +50,7 @@
       "diameter_ly": 6000.0,
       "distance_ly": 460000.0,
       "distance_mly": 0.46,
+      "local_group_member": true,
       "name": "Fornax",
       "note": "Diameter approximate from half-light radius about 710 pc."
     },
@@ -53,6 +59,7 @@
       "diameter_ly": 152000.0,
       "distance_ly": 2540000.0,
       "distance_mly": 2.54,
+      "local_group_member": true,
       "name": "M31",
       "note": "Largest galaxy in the Local Group by stellar extent shown here."
     },
@@ -61,6 +68,7 @@
       "diameter_ly": 61000.0,
       "distance_ly": 2730000.0,
       "distance_mly": 2.73,
+      "local_group_member": true,
       "name": "M33",
       "note": "Third largest Local Group spiral."
     },
@@ -69,6 +77,7 @@
       "diameter_ly": 7000.0,
       "distance_ly": 1630000.0,
       "distance_mly": 1.63,
+      "local_group_member": true,
       "name": "NGC 6822",
       "note": "Barred irregular dwarf."
     },
@@ -77,6 +86,7 @@
       "diameter_ly": 10000.0,
       "distance_ly": 2380000.0,
       "distance_mly": 2.38,
+      "local_group_member": true,
       "name": "IC 1613",
       "note": "One of the nearest isolated dwarf irregulars."
     },
@@ -85,42 +95,45 @@
       "diameter_ly": 60000.0,
       "distance_ly": 12000000.0,
       "distance_mly": 12.0,
+      "local_group_member": false,
       "name": "Centaurus A",
-      "note": "Elliptical with a dust lane and an active nucleus."
+      "note": "Elliptical with a dust lane and an active nucleus. Not a Local Group member; excluded from the local_group_field actor."
     },
     {
       "citation": "Bode's Galaxy, distance about 3.6 Mpc; NED isophotal diameter.",
       "diameter_ly": 90000.0,
       "distance_ly": 11800000.0,
       "distance_mly": 11.8,
+      "local_group_member": false,
       "name": "M81",
-      "note": "Largest galaxy of the M81 Group."
+      "note": "Largest galaxy of the M81 Group. Not a Local Group member; excluded from the local_group_field actor."
     },
     {
       "citation": "Virgo A, distance about 16.4 Mpc (53.5 Mly); Event Horizon Telescope Collaboration 2019, ApJ 875, L1 (distance); NED stellar diameter.",
       "diameter_ly": 132000.0,
       "distance_ly": 53500000.0,
       "distance_mly": 53.5,
+      "local_group_member": false,
       "name": "M87",
-      "note": "Giant elliptical at the centre of the Virgo Cluster. Diffuse halo reaches farther than the stellar diameter shown."
+      "note": "Giant elliptical at the centre of the Virgo Cluster. Diffuse halo reaches farther than the stellar diameter shown. Not a Local Group member; excluded from the local_group_field actor."
     }
   ],
   "pinned_date": "2026-12-15",
-  "purpose": "Pinned, cited physical parameters for Rig v3 cosmic_zoom_v1 actors (Phase 3, F3.2). Every number printed on screen for these structures comes from this file. Ranges stay ranges. Analytic boundary shells and seeded tracers carry the plain-language disclosures in sim_core/cosmic_structures.py (decision D7).",
+  "purpose": "Pinned, cited physical parameters for Rig v3 cosmic_zoom_v1 actors (Phase 3, F3.2). Every number printed on screen for these structures comes from this file. Ranges stay ranges. Analytic boundary shells, schematic Local Group directions, tenfold-enlarged galaxy disks, and the seeded Cosmic Web network carry the plain-language disclosures in blender_kit/cosmic_data.py (decision D7).",
   "schema_version": 1,
   "structures": {
     "cosmic_web": {
       "actor_kind": "cosmic_web_filament",
       "citation": "Tully et al. 2014, Nature 513, 71 (Laniakea supercluster, about 160 Mpc, about 520 Mly across); Cosmicflows-4, Tully et al. 2023, ApJ 944, 94 (local supercluster node positions).",
       "laniakea_span_mly": 520.0,
-      "note": "Named nodes sit at pinned catalogue positions. Filament tracers between nodes are seeded schematic particles and are disclosed as such on screen and in the caption.",
+      "note": "The drawn network is seeded schematic, nodes included. No node sits at a pinned catalogue position. Laniakea span and Virgo distance are scale landmarks for readouts only.",
       "virgo_cluster_distance_mly": 53.5
     },
     "erosita_bubbles": {
       "actor_kind": "galactic_structure",
       "citation": "Predehl et al. 2020, Nature 588, 227: eROSITA X-ray bubbles extend about 14 kpc (about 45,000 ly) above and below the Galactic plane.",
       "lobe_height_ly": 45000.0,
-      "note": "Optional outer shell around the Fermi Bubbles. Analytic surface at the published extent.",
+      "note": "Outer shell around the Fermi Bubbles, built by the galactic_structure actor at 1.8x the Fermi lobe height. Analytic surface at the published extent.",
       "total_span_ly": 90000.0
     },
     "fermi_bubbles": {

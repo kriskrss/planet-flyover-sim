@@ -1,7 +1,7 @@
 """Gate B3: hook and loop continuity verifier for Rig v3 Phase 2.
 
 Enforces hook-first discipline mechanically. Frame 0 must already show
-the hero, pre-rolled trails, Card 1 at full alpha, and a live counter.
+the hero, pre-rolled trails, Card 1 at full alpha, and a live counter when one is declared.
 The first second must move. A seamless loop must close in camera
 position, camera orientation, and post-encode pixel difference.
 
@@ -76,9 +76,14 @@ def check_hook(frame0, cards=None, duration=None):
     if alpha is None or abs(float(alpha) - 1.0) > 1e-9:
         errors.append(f"card 1 alpha at frame 0 must be 1.0, got {alpha}")
 
-    counter = frame0.get("counter_text")
-    if counter is None or not str(counter).strip():
-        errors.append("card 1 counter text at frame 0 is empty")
+    # Counter: required when declared. Legacy reports that carry a
+    # counter_text key are held to it; producer reports carry
+    # counter_declared plus counter_text (null when undeclared).
+    if frame0.get("counter_declared") or (
+            "counter_text" in frame0 and "counter_declared" not in frame0):
+        counter = frame0.get("counter_text")
+        if counter is None or not str(counter).strip():
+            errors.append("card 1 counter text at frame 0 is empty")
 
     motion = frame0.get(
         "first_second_motion_px_per_sec", frame0.get("motion_px_per_sec")
@@ -109,7 +114,7 @@ def _quat_angle_deg(q_first, q_last):
     return math.degrees(2.0 * math.acos(dot))
 
 
-def check_loop(cam_pos, cam_quat=None, frame_diff=None):
+def check_loop(cam_pos, cam_quat=None, frame_diff=None, strict=False):
     """Return a list of loop seam errors. Empty list means closure.
 
     cam_pos is a sequence of camera positions; first and last must match
@@ -130,6 +135,8 @@ def check_loop(cam_pos, cam_quat=None, frame_diff=None):
             f"(need < {LOOP_POS_TOL:g})"
         )
 
+    if strict and cam_quat is None:
+        errors.append("seamless loop declared but cam_quat missing")
     if cam_quat is not None:
         quats = list(cam_quat)
         if len(quats) < 2:
@@ -146,6 +153,8 @@ def check_loop(cam_pos, cam_quat=None, frame_diff=None):
                         f"{angle:.6g} deg (need < {LOOP_QUAT_TOL_DEG} deg)"
                     )
 
+    if strict and frame_diff is None:
+        errors.append("seamless loop declared but frame_diff missing")
     if frame_diff is not None:
         if isinstance(frame_diff, dict):
             seam = frame_diff.get("seam_diff")
@@ -178,12 +187,21 @@ def verify_report(report):
     )
     loop = report.get("loop") or {}
     if loop.get("seamless", "cam_pos" in loop):
-        if "cam_pos" not in loop:
+        # Seamless is a claim: every closure field is required.
+        # Omitted cam_pos/cam_quat/frame_diff fails, never passes.
+        if loop.get("cam_pos") is None:
             errors.append("seamless loop declared but cam_pos missing")
-        else:
-            errors.extend(
-                check_loop(loop["cam_pos"], loop.get("cam_quat"), loop.get("frame_diff"))
-            )
+        if loop.get("cam_quat") is None:
+            errors.append("seamless loop declared but cam_quat missing")
+        if loop.get("frame_diff") is None:
+            errors.append("seamless loop declared but frame_diff missing")
+        if loop.get("cam_pos") is not None:
+            errors.extend(check_loop(
+                loop["cam_pos"], loop.get("cam_quat"),
+                loop.get("frame_diff"), strict=True))
+            # strict check_loop already named missing quat/diff;
+            # drop duplicates from the explicit checks above.
+            errors = list(dict.fromkeys(errors))
     return errors
 
 

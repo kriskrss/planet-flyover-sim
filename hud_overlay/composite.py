@@ -12,6 +12,7 @@ import subprocess
 from pathlib import Path
 from typing import Any, Sequence
 
+import numpy as _np
 from PIL import Image
 
 from blender_kit.preview_plan import build_annotated_contact_sheet
@@ -568,7 +569,10 @@ def encode_master_pipe(frame_images, audio_wav, out_mp4, fps=30, width=1080, hei
 
 def _composite_five_cards(args, spec) -> int:
     """Five-card sparse HUD path (Rig v3 Phase 1). Direct pipe, no PNGs."""
-    from hud_overlay.five_cards import active_card, card_alpha, render_card_image
+    from hud_overlay.five_cards import (
+        active_card, card_alpha, frame_truth, render_card_image,
+        render_labels_image, validate_card_truth,
+    )
 
     width, height = spec.resolution
     cards = [c.model_dump() for c in spec.hud.cards]
@@ -576,6 +580,47 @@ def _composite_five_cards(args, spec) -> int:
     summary_path = args.out / "truth_summary.json"
     if summary_path.exists():
         truth_summary = json.loads(summary_path.read_text(encoding="utf-8"))
+    # Live counters: per-frame truth arrays overlay the summary.
+    truth_arrays = {}
+    truth_path = getattr(args, "truth", None)
+    if truth_path is not None and Path(truth_path).exists():
+        with _np.load(truth_path) as _z:
+            for _k in _z.files:
+                _a = _z[_k]
+                if _a.ndim >= 1 and _a.shape[0] > 1 and _a.dtype.kind in "fiu":
+                    truth_arrays[_k] = _a
+    validate_card_truth(cards, truth_summary, arrays=truth_arrays)
+
+    # Tracked labels and home pin from screen anchors.
+    anchors_frames = []
+    anchors_path = args.anchors if getattr(args, "anchors", None) else None
+    if anchors_path is None or not Path(anchors_path).exists():
+        fallback = args.out / "screen_anchors.json"
+        anchors_path = fallback if fallback.exists() else None
+    if anchors_path is not None and Path(anchors_path).exists():
+        anchors_frames = load_screen_anchors(anchors_path).get("frames", [])
+    home_pin = dict(getattr(spec.hud, "home_pin", {}) or {})
+    show_labels = bool(getattr(spec.hud, "show_labels", True))
+    max_labels = min(5, int(getattr(spec.hud, "max_visible_labels", 5)))
+
+    def overlay_for(frame_idx, t_sec):
+        truth = frame_truth(truth_summary, truth_arrays, frame_idx, cards)
+        layers = []
+        if show_labels or home_pin.get("enabled"):
+            anchors_frame = anchors_frames[frame_idx] if frame_idx < len(anchors_frames) else None
+            layers.append(render_labels_image(
+                anchors_frame, size=(width, height),
+                max_labels=max_labels if show_labels else 0,
+                home_pin=home_pin))
+        card = active_card(cards, t_sec, spec.duration_sec)
+        if card is not None:
+            overlay = render_card_image(card, truth, size=(width, height))
+            alpha = card_alpha(card, t_sec, spec.duration_sec)
+            if alpha < 1.0:
+                a = overlay.split()[3].point(lambda v: int(v * alpha))
+                overlay.putalpha(a)
+            layers.append(overlay)
+        return layers
 
     if args.preview:
         src_dir = args.out / "preview_3d"
@@ -586,20 +631,17 @@ def _composite_five_cards(args, spec) -> int:
             m = re.fullmatch(r"frame_(\d+)", png.stem)
             if not m:
                 continue
-            t_sec = int(m.group(1)) / float(spec.fps)
+            frame_idx = int(m.group(1))
+            t_sec = frame_idx / float(spec.fps)
             with Image.open(png) as base:
                 frame = base.convert("RGBA").resize((width, height))
-            card = active_card(cards, t_sec, spec.duration_sec)
-            if card is not None:
-                overlay = render_card_image(card, truth_summary, size=(width, height))
-                alpha = card_alpha(card, t_sec, spec.duration_sec)
-                if alpha < 1.0:
-                    a = overlay.split()[3].point(lambda v: int(v * alpha))
-                    overlay.putalpha(a)
-                frame.alpha_composite(overlay)
+            for layer in overlay_for(frame_idx, t_sec):
+                frame.alpha_composite(layer)
             out_png = dst_dir / png.name
             frame.convert("RGB").save(out_png)
             made.append(out_png)
+        if not made:
+            raise FileNotFoundError(f"No preview frames found in {src_dir}")
         print(f"Wrote {len(made)} five-card preview frames into {dst_dir}")
         return 0
 
@@ -607,6 +649,13 @@ def _composite_five_cards(args, spec) -> int:
     pngs = sorted(frames_3d_dir.glob("frame_*.png"))
     if not pngs:
         raise FileNotFoundError(f"No 3D frames found in {frames_3d_dir}")
+    expected = int(round(float(spec.duration_sec) * float(spec.fps)))
+    if len(pngs) != expected:
+        raise ValueError(
+            f"frame count mismatch in {frames_3d_dir}: {len(pngs)} PNGs, "
+            f"expected {expected} ({spec.duration_sec:g}s at {spec.fps} fps); "
+            "stale or partial render, re-render before compositing"
+        )
     audio_wav = args.audio if args.audio is not None else (args.out / "score.wav")
     if not audio_wav.exists():
         raise FileNotFoundError(f"Score WAV not found: {audio_wav}")
@@ -618,14 +667,8 @@ def _composite_five_cards(args, spec) -> int:
                 frame = base.convert("RGBA")
                 if frame.size != (width, height):
                     frame = frame.resize((width, height))
-            card = active_card(cards, t_sec, spec.duration_sec)
-            if card is not None:
-                overlay = render_card_image(card, truth_summary, size=(width, height))
-                alpha = card_alpha(card, t_sec, spec.duration_sec)
-                if alpha < 1.0:
-                    a = overlay.split()[3].point(lambda v: int(v * alpha))
-                    overlay.putalpha(a)
-                frame.alpha_composite(overlay)
+            for layer in overlay_for(idx, t_sec):
+                frame.alpha_composite(layer)
             yield frame
 
     master_mp4 = args.out / "master.mp4"
@@ -654,10 +697,16 @@ def main() -> int:
     parser.add_argument("--out", type=Path, required=True, help="Film output directory")
     parser.add_argument("--audio", type=Path, default=None, help="Normalized score WAV path")
     parser.add_argument("--preview", action="store_true", help="Composite preview_3d frames + 4-up sheet")
+    parser.add_argument("--force", action="store_true", help="Drop stale preview_comp frames before compositing")
     parser.add_argument("--workers", type=int, default=8, help="Parallel worker processes for HUD")
     args = parser.parse_args()
 
     spec = load_spec(args.spec)
+    if args.preview and getattr(args, "force", False):
+        stale_dir = args.out / "preview_comp"
+        if stale_dir.exists():
+            for stale in stale_dir.glob("frame_*.png"):
+                stale.unlink()
     if getattr(spec.hud, "format", "legacy") == "five_cards_v1":
         return _composite_five_cards(args, spec)
     if spec.hud.mode == "none":

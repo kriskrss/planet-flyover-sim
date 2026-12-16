@@ -21,6 +21,10 @@ packaging:
     truth_key: fermi_total_span_ly
     expected: 50000.0
     tol: 1000.0
+  - label: eROSITA total span
+    truth_key: erosita_total_span_ly
+    expected: 90000.0
+    tol: 1000.0
   - label: Heliopause
     truth_key: heliopause_au
     expected: 121.0
@@ -29,7 +33,7 @@ hook_opening:
   mode: payoff_frame_zero
   trail_preroll_yr: 1.0
 loop:
-  seamless: true
+  seamless: false
 series_id: cosmic_address
 timeline:
   kind: integrated_clock
@@ -65,44 +69,46 @@ actors:
 - id: helio
   kind: cosmic_structure
   structure: heliosphere_shell
-  scene_radius: 4.0
+  scene_radius: 0.5
 - id: galactic
   kind: cosmic_structure
   structure: galactic_structure
-  scene_radius: 8.0
+  scene_radius: 1.08
 - id: local-group
   kind: cosmic_structure
   structure: local_group_field
   scene_radius: 11.0
 scale_map:
   scheme: cosmic_zoom_v1
-  inner_scale: 3.0
+  r_ref: 3.0
+  log_field_radius_au: 0.3
+  alpha: 1.0
 camera:
   rig: continuous_orbit
   dist_interp: log
   keyframes:
   - t_sec: 0.0
     target: origin
-    dist: 26.0
-    elev_deg: 48.0
-    azim_deg: -110.0
+    dist: 34.0
+    elev_deg: 24.0
+    azim_deg: -55.0
   - t_sec: 30.0
     target: origin
-    dist: 34.0
-    elev_deg: 42.0
-    azim_deg: -70.0
+    dist: 42.0
+    elev_deg: 16.0
+    azim_deg: -15.0
   - t_sec: 60.0
     target: origin
-    dist: 26.0
-    elev_deg: 48.0
-    azim_deg: -30.0
+    dist: 36.0
+    elev_deg: 28.0
+    azim_deg: 25.0
 hud:
   format: five_cards_v1
   max_visible_labels: 4
   min_card_gap_sec: 1.8
   home_pin:
     enabled: true
-    target: sun
+    target: earth
     label: YOU ARE HERE
   cards:
   - id: c1_hook
@@ -136,6 +142,8 @@ hud:
     rows:
     - label: Tip to tip
       value: 50,000 ly
+    - label: eROSITA shell
+      value: 90,000 ly
   - id: c5_ref
     preset: reference_end_card
     u_start: 0.82

@@ -219,6 +219,36 @@ def row_text(row: dict, truth: dict) -> tuple[str, str]:
     return label, format_truth_value(value, row.get("fmt"), row.get("unit"))
 
 
+def validate_card_truth(cards: list[dict], truth: dict, arrays: dict | None = None) -> None:
+    """Raise when a declared counter/row truth_key is missing from truth.
+
+    Composite calls this before rendering so a five-card film cannot
+    silently ship blank counters. Cards without truth keys are fine.
+    """
+    def _known(key):
+        if _lookup(truth, key) is not None:
+            return True
+        if arrays and (key in arrays or str(key).rsplit(".", 1)[-1] in arrays):
+            return True
+        return False
+
+    missing = []
+    for card in cards:
+        label = str(card.get("id") or card.get("preset") or "card")
+        for key_name in ("counter_key", "truth_key", "counter_unit_key"):
+            key = card.get(key_name)
+            if key and not _known(key):
+                missing.append(f"{label}: {key_name} {key!r} missing from truth_summary and truth arrays")
+        for row in card.get("rows") or []:
+            if isinstance(row, dict) and row.get("truth_key") and not _known(row["truth_key"]):
+                missing.append(
+                    f"{label}: row {row.get('label')!r} truth_key {row['truth_key']!r} "
+                    "missing from truth_summary and truth arrays"
+                )
+    if missing:
+        raise ValueError("five-card truth keys unresolved: " + "; ".join(missing))
+
+
 def _load_font(size: int, bold: bool = False) -> ImageFont.ImageFont:
     fonts_dir = Path(__file__).resolve().parent.parent / "data" / "fonts"
     name = "Play-Bold.ttf" if bold else "Play-Regular.ttf"
@@ -249,69 +279,68 @@ def _wrap(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.ImageFont, max_w
     return lines or [str(text)]
 
 
-def render_card_image(card: dict, truth: dict, size: tuple[int, int] = (1080, 1920)) -> Image.Image:
-    """Render one sparse card on a transparent RGBA frame."""
+def _card_layout(card: dict, truth: dict, size: tuple[int, int] = (1080, 1920)) -> dict:
+    """Shared five-card geometry. Render and Gate B2 both use this.
+
+    Box width grows to fit the widest drawn line. Nothing is clamped
+    to the safe zone here, so an over-wide card reports its true box
+    and Gate B2 can fail it.
+    """
     width, height = int(size[0]), int(size[1])
     scale = width / 1080.0
-    image = Image.new("RGBA", (width, height), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(image)
     preset = card.get("preset", "beat_card")
     margin = 64 * scale
-    box_w = min(width - 2 * margin, 880 * scale)
+    base_w = min(width - 2 * margin, 880 * scale)
+    scratch = ImageDraw.Draw(Image.new("RGBA", (8, 8)))
 
     def font(px: float, bold: bool = False) -> ImageFont.ImageFont:
         return _load_font(max(10, int(round(px * scale))), bold=bold)
 
+    def needed_w(text: str, px: float, bold: bool = False) -> float:
+        return scratch.textlength(str(text), font=font(px, bold=bold)) + 68 * scale
+
     if preset == "hook_payoff_card":
         headline = card.get("headline") or card.get("header") or ""
-        headline_text = " ".join(str(line) for line in headline) if isinstance(headline, (list, tuple)) else str(headline)
-        lines = _wrap(draw, headline_text, font(54, bold=True), box_w - 56 * scale)
+        headline_text = " ".join(str(x) for x in headline) if isinstance(headline, (list, tuple)) else str(headline)
+        lines = _wrap(scratch, headline_text, font(54, bold=True), base_w - 56 * scale)
         counter = counter_text(card, truth)
         counter_label = str(card.get("counter_label") or "")
+        box_w = base_w
+        for line in lines:
+            box_w = max(box_w, needed_w(line, 54, bold=True))
+        if counter_label:
+            box_w = max(box_w, needed_w(counter_label.upper(), 24, bold=True))
+        if counter:
+            box_w = max(box_w, needed_w(counter, 58, bold=True))
         line_h = 66 * scale
         box_h = 44 * scale + line_h * len(lines)
         if counter:
             box_h += 78 * scale
         if counter_label:
             box_h += 34 * scale
-        x0, y0 = margin, 150 * scale
-        draw.rounded_rectangle([x0, y0, x0 + box_w, y0 + box_h], radius=28 * scale, fill=_PILL, outline=_PILL_EDGE, width=max(1, int(2 * scale)))
-        draw.rectangle([x0, y0 + 24 * scale, x0 + 8 * scale, y0 + box_h - 24 * scale], fill=_CYAN)
-        y = y0 + 26 * scale
-        for line in lines:
-            draw.text((x0 + 34 * scale, y), line, font=font(54, bold=True), fill=_WHITE)
-            y += line_h
-        if counter_label:
-            draw.text((x0 + 34 * scale, y + 4 * scale), counter_label.upper(), font=font(24, bold=True), fill=_MINT)
-            y += 34 * scale
-        if counter:
-            draw.text((x0 + 34 * scale, y + 2 * scale), counter, font=font(58, bold=True), fill=_GOLD)
-        return image
+        return {"preset": preset, "x0": margin, "y0": 150 * scale, "box_w": box_w,
+                "box_h": box_h, "lines": lines, "counter": counter,
+                "counter_label": counter_label, "scale": scale, "font": font}
 
     if preset == "reference_end_card":
         header = str(card.get("header") or card.get("title") or "")
         rows = [row_text(row, truth) for row in (card.get("rows") or [])[:MAX_REFERENCE_ROWS]]
         takeaway = str(card.get("takeaway") or "")
+        box_w = base_w
+        if header:
+            box_w = max(box_w, needed_w(header.upper(), 30, bold=True))
+        for label, value in rows:
+            pair = (scratch.textlength(label, font=font(32))
+                    + scratch.textlength(value, font=font(36, bold=True)) + 92 * scale)
+            box_w = max(box_w, pair)
+        if takeaway:
+            box_w = max(box_w, needed_w(takeaway.upper(), 24, bold=True))
         row_h = 58 * scale
         box_h = 104 * scale + row_h * len(rows) + (52 * scale if takeaway else 24 * scale)
-        x0 = margin
-        y0 = height - 300 * scale - box_h
-        draw.rounded_rectangle([x0, y0, x0 + box_w, y0 + box_h], radius=28 * scale, fill=_PILL, outline=_PILL_EDGE, width=max(1, int(2 * scale)))
-        y = y0 + 28 * scale
-        if header:
-            draw.text((x0 + 34 * scale, y), header.upper(), font=font(30, bold=True), fill=_MINT)
-            y += 52 * scale
-        for label, value in rows:
-            draw.text((x0 + 34 * scale, y), label, font=font(32), fill=_MUTED)
-            value_font = font(36, bold=True)
-            value_w = draw.textlength(value, font=value_font)
-            draw.text((x0 + box_w - 34 * scale - value_w, y - 3 * scale), value, font=value_font, fill=_GOLD)
-            y += row_h
-        if takeaway:
-            draw.text((x0 + 34 * scale, y + 6 * scale), takeaway.upper(), font=font(24, bold=True), fill=_CYAN)
-        return image
+        return {"preset": preset, "x0": margin, "y0": height - 300 * scale - box_h,
+                "box_w": box_w, "box_h": box_h, "header": header, "rows": rows,
+                "takeaway": takeaway, "scale": scale, "font": font}
 
-    # Beat pill: header plus at most a few short rows, low on the frame.
     header = str(card.get("header") or card.get("title") or "")
     rows = [row_text(row, truth) for row in (card.get("rows") or [])]
     headline = card.get("headline")
@@ -319,21 +348,287 @@ def render_card_image(card: dict, truth: dict, size: tuple[int, int] = (1080, 19
         header = " ".join(headline) if isinstance(headline, (list, tuple)) else str(headline)
     lines: list[tuple[str, bool]] = []
     if header:
-        lines.extend((line, True) for line in _wrap(draw, header, font(36, bold=True), box_w - 68 * scale))
+        lines.extend((line, True) for line in _wrap(scratch, header, font(36, bold=True), base_w - 68 * scale))
     for label, value in rows:
         text = f"{label}: {value}" if label and value else (label or value)
         if text:
-            lines.extend((line, False) for line in _wrap(draw, text, font(34), box_w - 68 * scale))
+            lines.extend((line, False) for line in _wrap(scratch, text, font(34), base_w - 68 * scale))
     counter = counter_text(card, truth)
     if counter:
         lines.append((counter, True))
+    box_w = base_w
+    for text, bold in lines:
+        box_w = max(box_w, needed_w(text, 36 if bold else 34, bold=bold))
     line_h = 48 * scale
     box_h = 44 * scale + line_h * max(1, len(lines))
-    x0 = margin
-    y0 = height - 520 * scale - box_h
+    return {"preset": preset, "x0": margin, "y0": height - 520 * scale - box_h,
+            "box_w": box_w, "box_h": box_h, "lines": lines, "scale": scale, "font": font}
+
+
+def card_box(card: dict, truth: dict, size: tuple[int, int] = (1080, 1920)) -> tuple[float, float, float, float]:
+    """True unclamped (x0, y0, x1, y1) box render_card_image will draw."""
+    lay = _card_layout(card, truth, size)
+    return (lay["x0"], lay["y0"], lay["x0"] + lay["box_w"], lay["y0"] + lay["box_h"])
+
+
+def render_card_image(card: dict, truth: dict, size: tuple[int, int] = (1080, 1920)) -> Image.Image:
+    """Render one sparse card on a transparent RGBA frame."""
+    width, height = int(size[0]), int(size[1])
+    lay = _card_layout(card, truth, size)
+    scale, font = lay["scale"], lay["font"]
+    x0, y0, box_w, box_h = lay["x0"], lay["y0"], lay["box_w"], lay["box_h"]
+    image = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(image)
+    preset = lay["preset"]
+
+    if preset == "hook_payoff_card":
+        draw.rounded_rectangle([x0, y0, x0 + box_w, y0 + box_h], radius=28 * scale, fill=_PILL, outline=_PILL_EDGE, width=max(1, int(2 * scale)))
+        draw.rectangle([x0, y0 + 24 * scale, x0 + 8 * scale, y0 + box_h - 24 * scale], fill=_CYAN)
+        y = y0 + 26 * scale
+        for line in lay["lines"]:
+            draw.text((x0 + 34 * scale, y), line, font=font(54, bold=True), fill=_WHITE)
+            y += 66 * scale
+        if lay["counter_label"]:
+            draw.text((x0 + 34 * scale, y + 4 * scale), lay["counter_label"].upper(), font=font(24, bold=True), fill=_MINT)
+            y += 34 * scale
+        if lay["counter"]:
+            draw.text((x0 + 34 * scale, y + 2 * scale), lay["counter"], font=font(58, bold=True), fill=_GOLD)
+        return image
+
+    if preset == "reference_end_card":
+        draw.rounded_rectangle([x0, y0, x0 + box_w, y0 + box_h], radius=28 * scale, fill=_PILL, outline=_PILL_EDGE, width=max(1, int(2 * scale)))
+        y = y0 + 28 * scale
+        if lay["header"]:
+            draw.text((x0 + 34 * scale, y), lay["header"].upper(), font=font(30, bold=True), fill=_MINT)
+            y += 52 * scale
+        for label, value in lay["rows"]:
+            draw.text((x0 + 34 * scale, y), label, font=font(32), fill=_MUTED)
+            value_font = font(36, bold=True)
+            value_w = draw.textlength(value, font=value_font)
+            draw.text((x0 + box_w - 34 * scale - value_w, y - 3 * scale), value, font=value_font, fill=_GOLD)
+            y += 58 * scale
+        if lay["takeaway"]:
+            draw.text((x0 + 34 * scale, y + 6 * scale), lay["takeaway"].upper(), font=font(24, bold=True), fill=_CYAN)
+        return image
+
     draw.rounded_rectangle([x0, y0, x0 + box_w, y0 + box_h], radius=26 * scale, fill=_PILL, outline=_PILL_EDGE, width=max(1, int(2 * scale)))
     y = y0 + 24 * scale
-    for text, bold in lines:
+    for text, bold in lay["lines"]:
         draw.text((x0 + 34 * scale, y), text, font=font(36 if bold else 34, bold=bold), fill=_WHITE if bold else _GOLD)
-        y += line_h
+        y += 48 * scale
+    return image
+
+
+# --- Tracked labels, home pin, live counters (production craft) ---
+
+MAX_FIVE_CARD_LABELS = 5
+_HOME_ANCHOR_HINTS = ("earth", "sun", "home", "milky way", "solar system")
+
+
+def _array_value_at(arrays: dict, key: str | None, frame_idx: int, index: int | None = None):
+    """Per-frame scalar from a truth array, or None when key absent."""
+    if not key or not arrays:
+        return None
+    arr = arrays.get(key)
+    if arr is None and "." in str(key):
+        arr = arrays.get(str(key).rsplit(".", 1)[-1])
+    if arr is None:
+        return None
+    try:
+        import numpy as _np
+
+        a = _np.asarray(arr)
+    except Exception:
+        return None
+    if a.ndim == 0 or a.shape[0] == 0:
+        return None
+    row = a[min(max(int(frame_idx), 0), a.shape[0] - 1)]
+    if getattr(row, "ndim", 0) >= 1:
+        col = 0 if index is None else int(index)
+        if col < 0 or col >= row.shape[0]:
+            raise ValueError(f"counter_index {col} out of range for truth array {key!r}")
+        row = row[col]
+    if isinstance(row, bytes):
+        return row.decode("utf-8", "replace")
+    try:
+        return float(row)
+    except (TypeError, ValueError):
+        return str(row)
+
+
+def frame_truth(summary: dict, arrays: dict | None, frame_idx: int,
+                cards: list[dict] | None = None) -> dict:
+    """Summary truth overlaid with live per-frame array values.
+
+    Every declared counter/row key that matches a truth array gets
+    its value at frame_idx, so counters tick with the film instead
+    of freezing at the summary value.
+    """
+    truth = dict(summary or {})
+    if not arrays:
+        return truth
+    keys: list[tuple[str, int | None]] = []
+    for card in cards or []:
+        for key_name in ("counter_key", "truth_key"):
+            if card.get(key_name):
+                keys.append((str(card[key_name]), card.get("counter_index")))
+        for row in card.get("rows") or []:
+            if isinstance(row, dict) and row.get("truth_key"):
+                keys.append((str(row["truth_key"]), row.get("counter_index")))
+    for key, index in keys:
+        value = _array_value_at(arrays, key, frame_idx, index)
+        if value is not None:
+            truth[key] = value
+            truth[key.rsplit(".", 1)[-1]] = value
+    return truth
+
+
+def declared_truth_keys(cards: list[dict]) -> list[str]:
+    keys = []
+    for card in cards or []:
+        for key_name in ("counter_key", "truth_key", "counter_unit_key"):
+            if card.get(key_name):
+                keys.append(str(card[key_name]))
+        for row in card.get("rows") or []:
+            if isinstance(row, dict) and row.get("truth_key"):
+                keys.append(str(row["truth_key"]))
+    return keys
+
+
+def _anchor_xy(entry: dict) -> tuple[float, float] | None:
+    try:
+        return float(entry["u"]), float(entry["v"])
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def _visible_anchor(entry: dict, width: int, height: int) -> bool:
+    if float(entry.get("z_cam", 1.0)) <= 0.0:
+        return False
+    if entry.get("in_frame") is False:
+        return False
+    xy = _anchor_xy(entry)
+    return xy is not None and -80 <= xy[0] <= width + 80 and -80 <= xy[1] <= height + 80
+
+
+def find_home_anchor(anchors: dict, home_pin: dict | None) -> tuple[str, dict] | None:
+    """Anchor for the home pin: spec target first, then Earth/Sun/home."""
+    if not anchors:
+        return None
+    target = str((home_pin or {}).get("target") or "").strip().lower()
+    hints = ([target] if target else []) + [h for h in _HOME_ANCHOR_HINTS if h != target]
+    lowered = {str(name).lower(): (str(name), entry) for name, entry in anchors.items()}
+    for hint in hints:
+        if hint in lowered:
+            return lowered[hint]
+    for hint in hints:
+        for low, pair in lowered.items():
+            if hint and hint in low:
+                return pair
+    return None
+
+
+def _safe_clamp(x: float, y: float, w: float, h: float, width: int, height: int):
+    """Clamp a pill box into the Shorts/Reels safe zone."""
+    sx, sy = width / 1080.0, height / 1920.0
+    left, top, bottom = 64 * sx, 180 * sy, 1540 * sy
+    right = (890 if y > 920 * sy else 1016) * sx
+    x = min(max(x, left), max(left, right - w))
+    y = min(max(y, top), max(top, bottom - h))
+    return x, y
+
+
+def _draw_pill(draw, x, y, text, font, scale, fill=_PILL, edge=_PILL_EDGE, text_fill=_WHITE):
+    tw = draw.textlength(text, font=font)
+    w, h = tw + 36 * scale, 52 * scale
+    draw.rounded_rectangle([x, y, x + w, y + h], radius=26 * scale,
+                           fill=fill, outline=edge, width=max(1, int(2 * scale)))
+    draw.text((x + 18 * scale, y + 9 * scale), text, font=font, fill=text_fill)
+    return (x, y, x + w, y + h)
+
+
+def _overlaps(a, b, margin=8.0):
+    return not (a[2] + margin <= b[0] or b[2] + margin <= a[0]
+                or a[3] + margin <= b[1] or b[3] + margin <= a[1])
+
+
+def render_labels_image(anchors_frame: dict | None, size: tuple[int, int] = (1080, 1920),
+                        max_labels: int = MAX_FIVE_CARD_LABELS,
+                        home_pin: dict | None = None) -> Image.Image:
+    """Tracked body labels plus home pin on a transparent frame.
+
+    anchors_frame is one screen_anchors frame: {"anchors": {name:
+    {u, v, z_cam, in_frame, r_px}}}. Declutter keeps at most
+    max_labels (hard cap 5), largest on-screen radius first, no
+    overlapping pills, behind-camera anchors skipped. The home pin
+    draws when home_pin.enabled, on its target anchor when present,
+    else fixed in the lower third.
+    """
+    width, height = int(size[0]), int(size[1])
+    scale = width / 1080.0
+    image = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(image)
+    anchors = dict((anchors_frame or {}).get("anchors") or {})
+    font = _load_font(max(10, int(round(30 * scale))), bold=True)
+    placed: list[tuple] = []
+
+    pin_on = bool(home_pin and home_pin.get("enabled"))
+    home = find_home_anchor(anchors, home_pin) if pin_on else None
+    home_name = home[0] if home else None
+
+    candidates = [
+        (name, entry) for name, entry in anchors.items()
+        if name != home_name and _visible_anchor(entry, width, height)
+    ]
+    candidates.sort(key=lambda kv: (-float(kv[1].get("r_px", 0.0)), kv[0].lower()))
+    limit = max(0, min(int(max_labels), MAX_FIVE_CARD_LABELS))
+    drawn = 0
+    for name, entry in candidates:
+        if drawn >= limit:
+            break
+        u, v = _anchor_xy(entry)
+        r = min(max(float(entry.get("r_px", 10.0)), 6.0), 90.0) * scale
+        label = str(name).strip()
+        if not label:
+            continue
+        tw = draw.textlength(label, font=font)
+        pw, ph = tw + 36 * scale, 52 * scale
+        # Prefer upper right of the body, flip sides near the right edge.
+        x = u + r + 14 * scale
+        if x + pw > 1016 * scale:
+            x = u - r - 14 * scale - pw
+        y = v - ph - 10 * scale
+        x, y = _safe_clamp(x, y, pw, ph, width, height)
+        box = (x, y, x + pw, y + ph)
+        if any(_overlaps(box, other) for other in placed):
+            continue
+        draw.line([u, v, x + (0 if x >= u else pw), y + ph / 2],
+                  fill=(76, 201, 240, 160), width=max(1, int(2 * scale)))
+        draw.ellipse([u - 5 * scale, v - 5 * scale, u + 5 * scale, v + 5 * scale], fill=_CYAN)
+        placed.append(_draw_pill(draw, x, y, label, font, scale))
+        drawn += 1
+
+    if pin_on:
+        label = str(home_pin.get("label") or "YOU ARE HERE").upper()
+        if home and _visible_anchor(home[1], width, height):
+            u, v = _anchor_xy(home[1])
+        elif home:
+            u, v = _anchor_xy(home[1]) or (width / 2, height * 0.68)
+            u = min(max(u, 80 * scale), width - 80 * scale)
+            v = min(max(v, 220 * scale), 1500 * scale)
+        else:
+            u, v = 150 * scale, height * 0.68
+        ring = 26 * scale
+        draw.ellipse([u - ring, v - ring, u + ring, v + ring],
+                     outline=_GOLD, width=max(2, int(4 * scale)))
+        draw.ellipse([u - 6 * scale, v - 6 * scale, u + 6 * scale, v + 6 * scale], fill=_GOLD)
+        tw = draw.textlength(label, font=font)
+        pw, ph = tw + 36 * scale, 52 * scale
+        x = u + ring + 14 * scale
+        if x + pw > 1016 * scale:
+            x = u - ring - 14 * scale - pw
+        y = v - ph / 2
+        x, y = _safe_clamp(x, y, pw, ph, width, height)
+        _draw_pill(draw, x, y, label, font, scale,
+                   fill=(20, 16, 6, 190), edge=(255, 210, 125, 170), text_fill=_GOLD)
     return image

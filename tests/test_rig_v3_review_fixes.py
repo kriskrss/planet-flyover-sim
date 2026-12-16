@@ -1,0 +1,150 @@
+"""Regression tests for Rig v3 review findings 4-9 and 11 (interim)."""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+import pytest
+from PIL import Image
+
+from blender_kit.curve_math import fov_image_path, validate_fov_frame
+from hud_overlay.five_cards import card_box, validate_card_truth
+from tools.build_variant import retime_spec
+from tools.run_slate_variants import plan_slate, run_slate
+from verify.verify_claims import main as claims_main
+from verify.verify_hook_and_loop import check_hook
+
+REPO = Path(__file__).resolve().parent.parent
+
+FRAME0 = {
+    "hero_px": 120,
+    "trails": True,
+    "trail_span_frac": 0.3,
+    "card1_alpha": 1.0,
+    "first_second_motion_px_per_sec": 40.0,
+}
+
+
+def test_hook_counter_optional_unless_declared():
+    assert check_hook(dict(FRAME0)) == []
+    assert check_hook({**FRAME0, "counter_text": "  "}) != []
+    assert check_hook({**FRAME0, "counter_text": "24.0 hours"}) == []
+
+
+def test_card_box_unclamped_for_wide_card():
+    card = {
+        "preset": "reference_end_card",
+        "header": "REF",
+        "rows": [{"label": "Distance", "value": "X" * 80}],
+        "takeaway": "",
+    }
+    x0, _y0, x1, _y1 = card_box(card, {})
+    assert x1 - x0 > 880  # true width reported, not clamped to pill
+    assert x1 > 1080 - 64  # Gate B2 safe-zone check can fail this
+
+
+def test_validate_card_truth_raises_on_missing_key():
+    cards = [{"id": "c1", "counter_key": "nope", "rows": [{"label": "D", "truth_key": "gone"}]}]
+    with pytest.raises(ValueError, match="unresolved"):
+        validate_card_truth(cards, {"other": 1})
+    validate_card_truth(cards, {"nope": 1, "gone": 2})
+
+
+def test_claims_gate_fails_empty_claims_on_v3(tmp_path):
+    spec = tmp_path / "spec.yaml"
+    spec.write_text(
+        "schema_version: 3\npackaging:\n  title: A Signal Now Takes a Day to Reach Voyager\n  claims: []\n"
+    )
+    truth = tmp_path / "truth.json"
+    truth.write_text("{}")
+    assert claims_main([str(spec), str(truth)]) == 1
+
+
+def test_fov_image_path_canonical_and_alias():
+    base = {"agency": "NASA", "instrument": "JWST", "credit": "NASA", "fov_deg": 0.013}
+    assert validate_fov_frame({**base, "image_path": "a.png"})
+    assert fov_image_path({**base, "image": "b.png"}) == "b.png"
+    with pytest.raises(ValueError, match="image_path"):
+        validate_fov_frame(base)
+
+
+def test_retime_spec_scales_times_and_keeps_u():
+    spec = {
+        "duration_sec": 45.0,
+        "camera": {"keyframes": [{"t_sec": 0.0}, {"t_sec": 45.0}]},
+        "timeline": {"clock_schedule": [{"t_sec": 45.0}]},
+        "epoch": {"clock_schedule": [{"t_sec": 45.0}]},
+        "hud": {"format": "five_cards_v1", "min_card_gap_sec": 1.8, "cards": [
+            {"id": "c1", "u_start": 0.0, "u_end": 0.16},
+            {"id": "c2", "u_start": 0.21, "u_end": 0.36},
+            {"id": "c3", "u_start": 0.41, "u_end": 0.56},
+            {"id": "c4", "u_start": 0.61, "u_end": 0.76},
+            {"id": "c5", "u_start": 0.82, "u_end": 0.98},
+        ]},
+    }
+    out = retime_spec(spec, 30.0)
+    assert out["duration_sec"] == 30.0
+    assert out["camera"]["keyframes"][-1]["t_sec"] == 30.0
+    assert out["epoch"]["clock_schedule"][-1]["t_sec"] == 30.0
+    gaps = [
+        (out["hud"]["cards"][i + 1]["u_start"] - out["hud"]["cards"][i]["u_end"]) * 30.0
+        for i in range(4)
+    ]
+    assert all(g >= 1.8 - 1e-9 for g in gaps)
+
+
+def test_slate_telemetry_failure_fails_film():
+    plan = plan_slate([{"slug": "dart-dimorphos-loop-v3", "variants": [30, 45]}], jobs=1)
+
+    def boom(row):
+        raise RuntimeError("ledger down")
+
+    report = run_slate(
+        plan,
+        runner=lambda command, cwd=None: argparse.Namespace(returncode=0),
+        telemetry=boom,
+    )
+    assert report["ok"] is False
+    assert report["films"][0]["status"] == "failed"
+    assert "ledger down" in report["films"][0]["telemetry"]
+
+
+def test_slate_telemetry_per_variant_duration():
+    plan = plan_slate([{"slug": "dart-dimorphos-loop-v3", "variants": [30, 45]}], jobs=1)
+    rows = []
+    report = run_slate(
+        plan,
+        runner=lambda command, cwd=None: argparse.Namespace(returncode=0),
+        telemetry=lambda row: rows.append(row) or "ok",
+    )
+    assert report["ok"] is True
+    assert [r["duration_sec"] for r in rows] == [30.0, 45.0]
+    assert all("master_sha256" in r for r in rows)
+
+
+def test_composite_frame_count_mismatch_raises(tmp_path):
+    from hud_overlay.composite import _composite_five_cards
+    from sim_core.spec_schema import load_spec
+
+    spec = load_spec(REPO / "films/voyager-light-day-v3/spec.yaml")
+    frames = tmp_path / "frames_3d"
+    frames.mkdir()
+    for i in range(2):
+        Image.new("RGB", (64, 64)).save(frames / f"frame_{i:04d}.png")
+    (tmp_path / "truth_summary.json").write_text(json.dumps({"voyager_1_dist_au": 173.14}))
+    args = argparse.Namespace(out=tmp_path, preview=False, audio=None, force=False)
+    with pytest.raises(ValueError, match="frame count mismatch"):
+        _composite_five_cards(args, spec)
+
+
+def test_visibility_checks_v3_frames(tmp_path):
+    from sim_core.bake import bake_film
+    from verify.verify_visibility import verify_visibility
+
+    spec_path = REPO / "films/dart-dimorphos-loop-v3/spec.yaml"
+    bake_film(spec_path, tmp_path)
+    res = verify_visibility(tmp_path, spec_path)
+    assert res.metrics["frames_checked"] > 0
+    assert res.passed, res.errors[:3]

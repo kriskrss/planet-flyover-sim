@@ -350,6 +350,28 @@ def _resolve_declarative_cards(
                 (r.label, _eval_truth_row(r, truth, f_idx), r.color)
                 for r in row_specs
             ]
+            if five_cards:
+                # Gate B2 must measure the box composite actually draws:
+                # shared five_cards geometry, unclamped.
+                from hud_overlay.five_cards import card_box
+
+                card_dict = card_spec.model_dump()
+                truth_dict = {
+                    r.truth_key: _eval_truth_row(r, truth, f_idx)
+                    for r in row_specs if getattr(r, "truth_key", None)
+                }
+                box = BBox(
+                    *card_box(card_dict, truth_dict, size=(width, height)),
+                    kind="card", label_id=card_spec.id,
+                )
+                per_frame[f_idx].append(
+                    ResolvedCard(
+                        card_id=card_spec.id, preset=card_spec.preset,
+                        header=header, rows=rows, notes=notes, box=box,
+                        alpha=alpha, width_px=width_px,
+                    )
+                )
+                continue
             box = measure_card_box(
                 card_id=card_spec.id,
                 preset=card_spec.preset,

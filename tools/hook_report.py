@@ -1,0 +1,353 @@
+"""Gate B3 hook report producer.
+
+Reads a film spec plus its bake outputs (truth_summary.json,
+scene_package.json, frame_manifest.json, truth_frames.npz) and, when
+present, screen_anchors.json and preview/comp frames. Writes
+hook_report.json in the shape verify.verify_hook_and_loop consumes.
+
+Every field Gate B3 needs is always present. A value that cannot be
+measured yet (no anchors and no projection inputs, no frames for the
+loop seam diff) is written as null with its source named, so a
+seamless claim fails Gate B3 honestly instead of passing on omission.
+
+Hero size, group span, trail span, and first-second motion come from
+screen anchors when available, else from projecting baked scene
+positions through the frame-manifest camera (same pinhole model as
+blender_kit.project_2d). Card 1 alpha and counter come from the spec
+cards and truth summary. Loop camera position and quaternion come
+from the manifest first/last poses. Loop frame diff comes from
+preview/comp PNGs when at least three exist.
+
+CLI:
+  python -m tools.hook_report --spec films/<slug>/spec.yaml \
+      --out-dir films/<slug>/out [--anchors PATH] [--write PATH]
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+
+def _load_json(path: Path) -> dict[str, Any]:
+    if path.exists():
+        return json.loads(path.read_text(encoding="utf-8"))
+    return {}
+
+
+def _camera_basis(cam_pos, cam_target, cam_up):
+    fwd = np.asarray(cam_target, dtype=np.float64) - np.asarray(cam_pos, dtype=np.float64)
+    fn = float(np.linalg.norm(fwd))
+    fwd = fwd / fn if fn > 1e-12 else np.array([0.0, 0.0, -1.0])
+    z_back = -fwd
+    up_ref = np.asarray(cam_up, dtype=np.float64) if cam_up is not None else np.array([0.0, 0.0, 1.0])
+    if abs(float(np.dot(up_ref / max(float(np.linalg.norm(up_ref)), 1e-12), fwd))) > 0.995:
+        up_ref = np.array([0.0, 1.0, 0.0])
+    x_right = np.cross(fwd, up_ref)
+    xn = float(np.linalg.norm(x_right))
+    x_right = x_right / xn if xn > 1e-9 else np.array([1.0, 0.0, 0.0])
+    y_up = np.cross(z_back, x_right)
+    y_up = y_up / max(float(np.linalg.norm(y_up)), 1e-12)
+    return x_right, y_up, z_back
+
+
+def _quat_wxyz_from_basis(x_right, y_up, z_back) -> list[float]:
+    """Camera orientation quaternion (w, x, y, z) from basis columns."""
+    m = np.column_stack([x_right, y_up, z_back])
+    trace = float(np.trace(m))
+    if trace > 0:
+        s = math.sqrt(trace + 1.0) * 2.0
+        quat = [s / 4.0, (m[2, 1] - m[1, 2]) / s, (m[0, 2] - m[2, 0]) / s,
+                (m[1, 0] - m[0, 1]) / s]
+    else:
+        idx = int(np.argmax(np.diag(m)))
+        if idx == 0:
+            s = math.sqrt(1.0 + m[0, 0] - m[1, 1] - m[2, 2]) * 2.0
+            quat = [(m[2, 1] - m[1, 2]) / s, s / 4.0,
+                    (m[0, 1] + m[1, 0]) / s, (m[0, 2] + m[2, 0]) / s]
+        elif idx == 1:
+            s = math.sqrt(1.0 + m[1, 1] - m[0, 0] - m[2, 2]) * 2.0
+            quat = [(m[0, 2] - m[2, 0]) / s, (m[0, 1] + m[1, 0]) / s,
+                    s / 4.0, (m[1, 2] + m[2, 1]) / s]
+        else:
+            s = math.sqrt(1.0 + m[2, 2] - m[0, 0] - m[1, 1]) * 2.0
+            quat = [(m[1, 0] - m[0, 1]) / s, (m[0, 2] + m[2, 0]) / s,
+                    (m[1, 2] + m[2, 1]) / s, s / 4.0]
+    norm = float(np.linalg.norm(quat)) or 1.0
+    return [float(q / norm) for q in quat]
+
+
+def _project(points, pose, tan_hx, tan_hy, width, height):
+    """Scene points to pixels. Returns (uv, z_cam)."""
+    pts = np.asarray(points, dtype=np.float64).reshape(-1, 3)
+    x_right, y_up, z_back = _camera_basis(
+        pose["cam_pos"], pose["cam_target"], pose.get("cam_up"))
+    rel = pts - np.asarray(pose["cam_pos"], dtype=np.float64)[None, :]
+    cx = rel @ x_right
+    cy = rel @ y_up
+    z_cam = -(rel @ z_back)
+    safe_z = np.where(np.abs(z_cam) > 1e-9, z_cam, 1e-9)
+    u = (0.5 + 0.5 * cx / (safe_z * tan_hx)) * width
+    v = (0.5 - 0.5 * cy / (safe_z * tan_hy)) * height
+    return np.column_stack([u, v]), z_cam
+
+
+def _span_frac(uv: np.ndarray, width: int, height: int) -> float:
+    if len(uv) < 2:
+        return 0.0
+    extent_x = float(uv[:, 0].max() - uv[:, 0].min()) / max(width, 1)
+    extent_y = float(uv[:, 1].max() - uv[:, 1].min()) / max(height, 1)
+    return max(extent_x, extent_y)
+
+
+def _frame_diff(out_dir: Path) -> tuple[dict[str, float] | None, str]:
+    """Seam and median interframe diff from rendered PNGs, if present."""
+    for sub in ("preview_comp", "frames_comp", "preview_3d", "frames_3d"):
+        frames = sorted((out_dir / sub).glob("frame_*.png"))
+        if len(frames) < 3:
+            continue
+        try:
+            from PIL import Image
+
+            imgs = []
+            for path in frames:
+                with Image.open(path) as img:
+                    imgs.append(np.asarray(
+                        img.convert("L").resize((135, 240)), dtype=np.float64))
+        except Exception:
+            continue
+        diffs = [float(np.mean(np.abs(imgs[i + 1] - imgs[i])))
+                 for i in range(len(imgs) - 1)]
+        seam = float(np.mean(np.abs(imgs[0] - imgs[-1])))
+        return ({"seam_diff": seam,
+                 "median_interframe_diff": float(np.median(diffs))},
+                f"{sub} ({len(frames)} frames)")
+    return None, "no rendered frames yet"
+
+
+def build_hook_report(spec_path: Path, out_dir: Path,
+                      anchors_path: Path | None = None) -> dict[str, Any]:
+    from sim_core.spec_schema import load_spec
+
+    spec = load_spec(spec_path)
+    summary = _load_json(out_dir / "truth_summary.json")
+    package = _load_json(out_dir / "scene_package.json")
+    manifest = _load_json(out_dir / "frame_manifest.json")
+    anchors = _load_json(anchors_path or (out_dir / "screen_anchors.json"))
+    width = int(spec.resolution[0])
+    height = int(spec.resolution[1])
+    fps = float(spec.fps)
+    duration = float(spec.duration_sec)
+
+    # Camera projection inputs from the manifest first pose.
+    poses = manifest.get("frames") or []
+    from blender_kit.camera_rigs import compute_fov_xy, resolve_effective_lens_mm
+
+    cam_spec = spec.camera
+    sensor_fit = str(getattr(cam_spec, "sensor_fit", "HORIZONTAL"))
+    fov_x_deg = getattr(cam_spec, "fov_x_deg", None)
+    eff_lens = resolve_effective_lens_mm(
+        float(getattr(cam_spec, "lens_mm", 30.0)), sensor_fit, fov_x_deg,
+        width, height,
+        lens_explicit="lens_mm" in getattr(cam_spec, "model_fields_set", set()))
+    fov_x, fov_y = compute_fov_xy(
+        lens_mm=eff_lens, width=width, height=height,
+        sensor_fit=sensor_fit, fov_x_deg=fov_x_deg)
+    tan_hx = math.tan(fov_x * 0.5)
+    tan_hy = math.tan(fov_y * 0.5)
+
+    actors = package.get("actors") or []
+    trails_on = any(bool(a.get("trails")) for a in actors) or any(
+        bool(getattr(a, "trails", False)) for a in spec.actors)
+
+    hero_px: float | None = None
+    group_span: float | None = None
+    trail_span: float | None = None
+    motion: float | None = None
+    measure_source = "unmeasured"
+
+    anchor_frames = anchors.get("frames") or []
+    if anchor_frames:
+        first = anchor_frames[0].get("anchors") or {}
+        pts = {k: v for k, v in first.items()
+               if v.get("in_frame", True) and float(v.get("z_cam", 1.0)) > 0}
+        if pts:
+            measure_source = "screen_anchors"
+            radii = [float(v["r_px"]) for v in pts.values() if v.get("r_px")]
+            hero_px = 2.0 * max(radii) if radii else None
+            uv = np.array([[v["u"], v["v"]] for v in pts.values()], dtype=np.float64)
+            group_span = _span_frac(uv, width, height)
+            # Motion: max anchor displacement over the first second.
+            later = None
+            for entry in anchor_frames:
+                if float(entry.get("t_sec", 0.0)) >= 1.0:
+                    later = entry
+                    break
+            if later is not None:
+                dt = max(float(later.get("t_sec", 1.0)), 1e-9)
+                speeds = []
+                for name, v0 in pts.items():
+                    v1 = (later.get("anchors") or {}).get(name)
+                    if v1:
+                        speeds.append(math.hypot(
+                            float(v1["u"]) - float(v0["u"]),
+                            float(v1["v"]) - float(v0["v"])) / dt)
+                motion = max(speeds) if speeds else None
+
+    truth_path = out_dir / "truth_frames.npz"
+    if truth_path.exists() and poses:
+        with np.load(truth_path) as truth:
+            files = set(truth.files)
+            body_pts0: list[np.ndarray] = []
+            body_radii: list[float] = []
+            trail_pts: list[np.ndarray] = []
+            for actor in actors:
+                pos_key = actor.get("pos_key")
+                if not pos_key or pos_key not in files:
+                    continue
+                arr = truth[pos_key].astype(np.float64)
+                if arr.ndim != 3 or len(arr) < 1:
+                    continue
+                names = actor.get("names") or []
+                radii_units = actor.get("radii_units") or {}
+                for idx in range(arr.shape[1]):
+                    body_pts0.append(arr[0, idx])
+                    name = names[idx] if idx < len(names) else ""
+                    body_radii.append(float(radii_units.get(name, 0.22)))
+                pre_key = actor.get("trail_preroll_key")
+                if pre_key and pre_key in files:
+                    pre = truth[pre_key].astype(np.float64)
+                    if pre.ndim == 3 and len(pre):
+                        trail_pts.append(pre.reshape(-1, 3))
+                        trail_pts.append(arr[0])
+            if body_pts0:
+                pts0 = np.array(body_pts0)
+                uv0, z0 = _project(pts0, poses[0], tan_hx, tan_hy, width, height)
+                in_front = z0 > 0
+                if measure_source == "unmeasured":
+                    measure_source = "truth_projection"
+                    if np.any(in_front):
+                        group_span = _span_frac(uv0[in_front], width, height)
+                        diameters = [
+                            2.0 * r / (float(z) * tan_hx) * (width * 0.5)
+                            for r, z in zip(body_radii, z0) if z > 0]
+                        hero_px = max(diameters) if diameters else None
+                    # Motion over the first second from baked positions.
+                    idx1 = min(int(round(fps)), len(poses) - 1)
+                    if idx1 >= 1:
+                        later_pts: list[np.ndarray] = []
+                        for actor in actors:
+                            pos_key = actor.get("pos_key")
+                            if not pos_key or pos_key not in files:
+                                continue
+                            arr = truth[pos_key].astype(np.float64)
+                            if arr.ndim == 3 and len(arr) > idx1:
+                                later_pts.extend(list(arr[idx1]))
+                        if len(later_pts) == len(body_pts0):
+                            uv1, z1 = _project(
+                                np.array(later_pts), poses[idx1],
+                                tan_hx, tan_hy, width, height)
+                            both = in_front & (z1 > 0)
+                            if np.any(both):
+                                dt = idx1 / fps
+                                motion = float(np.max(
+                                    np.linalg.norm(uv1[both] - uv0[both], axis=1)) / dt)
+                if trail_pts:
+                    all_trail = np.vstack(trail_pts)
+                    uv_t, z_t = _project(
+                        all_trail, poses[0], tan_hx, tan_hy, width, height)
+                    if np.any(z_t > 0):
+                        trail_span = _span_frac(uv_t[z_t > 0], width, height)
+
+    # Card 1 alpha and counter from spec cards plus truth summary.
+    cards = [c.model_dump() for c in (spec.hud.cards or [])]
+    card1_alpha: float | None = None
+    counter_declared = False
+    counter_text: str | None = None
+    if cards:
+        if getattr(spec.hud, "format", "legacy") == "five_cards_v1":
+            from hud_overlay.five_cards import card_alpha, counter_text as _counter
+
+            card1_alpha = float(card_alpha(cards[0], 0.0, duration))
+            counter_declared = bool(
+                cards[0].get("counter_key") or cards[0].get("truth_key"))
+            if counter_declared:
+                counter_text = _counter(cards[0], summary) or None
+        else:
+            card1_alpha = 1.0 if float(cards[0].get("t_start_sec", 0.0)) == 0.0 else 0.0
+
+    # Loop closure fields: always present, null when unmeasurable.
+    seamless = bool(getattr(spec.loop, "seamless", False))
+    cam_pos = None
+    cam_quat = None
+    if poses:
+        cam_pos = [[float(v) for v in poses[0]["cam_pos"]],
+                   [float(v) for v in poses[-1]["cam_pos"]]]
+        cam_quat = [
+            _quat_wxyz_from_basis(*_camera_basis(
+                poses[0]["cam_pos"], poses[0]["cam_target"],
+                poses[0].get("cam_up"))),
+            _quat_wxyz_from_basis(*_camera_basis(
+                poses[-1]["cam_pos"], poses[-1]["cam_target"],
+                poses[-1].get("cam_up"))),
+        ]
+    frame_diff, diff_source = _frame_diff(out_dir)
+
+    return {
+        "slug": spec.slug,
+        "schema_version": int(spec.schema_version),
+        "duration_sec": duration,
+        "frame0": {
+            "hero_px": hero_px,
+            "group_span_frac": group_span,
+            "trails": bool(trails_on),
+            "trail_span_frac": trail_span,
+            "card1_alpha": card1_alpha,
+            "counter_declared": counter_declared,
+            "counter_text": counter_text,
+            "first_second_motion_px_per_sec": motion,
+            "measure_source": measure_source,
+        },
+        "cards": [
+            {"id": c.get("id"), "u_start": c.get("u_start"),
+             "u_end": c.get("u_end"), "t_start": c.get("t_start_sec")}
+            for c in cards
+        ],
+        "loop": {
+            "seamless": seamless,
+            "cam_pos": cam_pos,
+            "cam_quat": cam_quat,
+            "frame_diff": frame_diff,
+            "frame_diff_source": diff_source,
+        },
+        "trail_preroll": summary.get("trail_preroll"),
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Gate B3 hook report producer")
+    parser.add_argument("--spec", required=True, help="Path to spec.yaml")
+    parser.add_argument("--out-dir", required=True, help="Film out directory")
+    parser.add_argument("--anchors", default=None,
+                        help="screen_anchors.json path (default: out-dir)")
+    parser.add_argument("--write", default=None,
+                        help="Report path (default: <out-dir>/hook_report.json)")
+    args = parser.parse_args(argv)
+    out_dir = Path(args.out_dir)
+    report = build_hook_report(
+        Path(args.spec), out_dir,
+        Path(args.anchors) if args.anchors else None)
+    write_path = Path(args.write) if args.write else out_dir / "hook_report.json"
+    write_path.parent.mkdir(parents=True, exist_ok=True)
+    write_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    print(f"hook report: {write_path}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

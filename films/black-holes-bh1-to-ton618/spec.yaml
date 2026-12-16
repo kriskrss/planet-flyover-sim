@@ -15,7 +15,19 @@ packaging:
   topic_class: superlative_scale
   is_news_peg: false
   series_id: scale_journey
-  claims: []
+  claims:
+  - label: Gaia BH2 shadow about 137 km wide
+    truth_key: black_holes_first_shadow_diameter_km
+    expected: 136.6
+    tol: 1.0
+  - label: Gaia BH2 mass about 8.9 Suns
+    truth_key: black_holes_first_rung_size
+    expected: 8.9
+    tol: 0.1
+  - label: TON 618 mass about 53 billion Suns
+    truth_key: black_holes_last_rung_size
+    expected: 53000000000.0
+    tol: 1000000000.0
 hook_opening:
   mode: payoff_frame_zero
   trail_preroll_yr: 1.0
@@ -46,26 +58,26 @@ camera:
   keyframes:
   - t_sec: 0.0
     target: origin
-    dist: 26.0
-    elev_deg: 48.0
-    azim_deg: -110.0
+    dist: 32.0
+    elev_deg: 16.0
+    azim_deg: 35.0
   - t_sec: 27.0
     target: origin
-    dist: 34.0
-    elev_deg: 42.0
-    azim_deg: -70.0
+    dist: 38.0
+    elev_deg: 10.0
+    azim_deg: 75.0
   - t_sec: 54.0
     target: origin
-    dist: 26.0
-    elev_deg: 48.0
-    azim_deg: -30.0
+    dist: 34.0
+    elev_deg: 20.0
+    azim_deg: 115.0
 hud:
   format: five_cards_v1
   max_visible_labels: 4
   min_card_gap_sec: 1.8
   home_pin:
     enabled: true
-    target: sun
+    target: gaia bh2
     label: YOU ARE HERE
   cards:
   - id: c1_hook
@@ -73,16 +85,16 @@ hud:
     u_start: 0.0
     u_end: 0.16
     headline:
-    - The first black hole here is 57 km wide
+    - The first shadow here is 137 km wide
     - The last one eats a light-day
   - id: c2_beat
     preset: beat_card
     u_start: 0.21
     u_end: 0.36
-    header: GAIA BH1
+    header: GAIA BH2
     rows:
     - label: Mass
-      value: 9.6 Suns
+      value: about 8.9 Suns
   - id: c3_beat
     preset: beat_card
     u_start: 0.41000000000000003
@@ -105,9 +117,9 @@ hud:
     u_end: 0.98
     header: BLACK HOLE SIZES
     rows:
-    - label: Gaia BH1
-      value: 9.6 Suns
-    - label: M87 star
+    - label: Gaia BH2
+      value: about 8.9 Suns
+    - label: M87*
       value: 6.5 billion Suns
     - label: TON 618
       value: about 40 to 66 billion Suns

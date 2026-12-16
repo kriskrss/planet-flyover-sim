@@ -223,10 +223,31 @@ def _build_v2_timeline(spec: FilmSpec) -> dict[str, Any]:
     }
 
 
+_POSITION_SCALE_MAPS = (
+    "solar_system_log_v1", "linear_v1", "gravity_sheet_v1",
+    "cosmic_zoom_v1", "scale_journey_v1",
+)
+
+
 def _map_positions(scheme: str, pos_au: np.ndarray, scale_params: dict[str, Any]) -> np.ndarray:
-    if scheme in ("solar_system_log_v1", "linear_v1", "gravity_sheet_v1"):
-        return np.asarray(apply_scale_map(scheme, pos_au=pos_au, pos=pos_au, **scale_params)["scene_xyz"], dtype=np.float64)
-    return np.asarray(pos_au, dtype=np.float64)
+    """Map physical positions to scene units through the declared scale map.
+
+    Every position-mappable scheme dispatches through
+    ``sim_core.scale_maps`` with the spec parameters. An unknown or
+    non-position scheme (for example galactic_neighborhood_v1, which
+    maps galactocentric kpc through the star-field path) fails loud
+    instead of silently passing raw AU through as scene units while
+    the summary claims the map was applied.
+    """
+    if scheme not in _POSITION_SCALE_MAPS:
+        raise ValueError(
+            f"scale_map scheme {scheme!r} cannot map body positions; "
+            f"position schemes: {sorted(_POSITION_SCALE_MAPS)}"
+        )
+    return np.asarray(
+        apply_scale_map(scheme, pos_au=pos_au, pos=pos_au, **scale_params)["scene_xyz"],
+        dtype=np.float64,
+    )
 
 
 def _open_ephemeris(resolved_data: Path, kernel: str) -> JPLEphemeris:
@@ -274,6 +295,102 @@ def _register_body_anchor(
     anchor_map[name.lower()] = scene_xyz
     if vel_xyz is not None:
         vel_map[name.lower()] = vel_xyz
+
+
+
+TRAIL_PREROLL_CAP_FRAMES = 1800
+TRAIL_PREROLL_DEFAULT_SEC = 3.0
+
+
+def _preroll_plan(spec: FilmSpec, rate_yr_per_sec: float) -> dict[str, Any]:
+    """Frame count for trail pre-roll from declared years/seconds.
+
+    trail_preroll_yr is sim years before frame 0 at the frame-0 clock
+    rate; trail_preroll_sec is screen seconds. Both given: the larger
+    wins. Neither given in payoff mode: 3 screen seconds. Capped at
+    TRAIL_PREROLL_CAP_FRAMES, declared in the summary, never silent.
+    """
+    fps = float(spec.fps)
+    rate = abs(float(rate_yr_per_sec))
+    req_yr = float(spec.hook_opening.trail_preroll_yr)
+    req_sec = float(spec.hook_opening.trail_preroll_sec)
+    frames_from_yr = int(round(req_yr * fps / rate)) if req_yr > 0 and rate > 0 else 0
+    frames_from_sec = int(round(req_sec * fps)) if req_sec > 0 else 0
+    requested = max(frames_from_yr, frames_from_sec)
+    if requested <= 0:
+        requested = int(round(TRAIL_PREROLL_DEFAULT_SEC * fps))
+    n_pre = min(requested, TRAIL_PREROLL_CAP_FRAMES)
+    return {
+        "frames": n_pre,
+        "frames_requested": requested,
+        "cap_frames": TRAIL_PREROLL_CAP_FRAMES,
+        "capped": requested > TRAIL_PREROLL_CAP_FRAMES,
+        "requested_yr": req_yr,
+        "requested_sec": req_sec,
+        "clock_rate_yr_per_sec": rate,
+        "covered_yr": (n_pre / fps * rate) if fps > 0 else 0.0,
+        "covered_sec": (n_pre / fps) if fps > 0 else 0.0,
+    }
+
+
+def _stumpff(z: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    c = np.empty_like(z)
+    s_ = np.empty_like(z)
+    pos = z > 1e-6
+    neg = z < -1e-6
+    mid = ~(pos | neg)
+    if np.any(pos):
+        sz = np.sqrt(z[pos])
+        c[pos] = (1.0 - np.cos(sz)) / z[pos]
+        s_[pos] = (sz - np.sin(sz)) / sz ** 3
+    if np.any(neg):
+        sz = np.sqrt(-z[neg])
+        c[neg] = (np.cosh(sz) - 1.0) / (-z[neg])
+        s_[neg] = (np.sinh(sz) - sz) / sz ** 3
+    if np.any(mid):
+        c[mid] = 0.5 - z[mid] / 24.0 + z[mid] ** 2 / 720.0
+        s_[mid] = 1.0 / 6.0 - z[mid] / 120.0 + z[mid] ** 2 / 5040.0
+    return c, s_
+
+
+def _kepler_propagate_state(
+    r0: np.ndarray, v0: np.ndarray, dt_yr: np.ndarray, mu: float = 4.0 * math.pi ** 2
+) -> np.ndarray:
+    """Analytic two-body continuation of a state vector to dt_yr offsets.
+
+    Universal-variable Kepler propagation, exact for a Kepler orbit
+    about the origin. Used where the actor kind has no direct past
+    recompute (catalogue kepler, n-body): the frame-0 baked state is
+    continued, not polynomially extrapolated.
+    """
+    r0 = np.asarray(r0, dtype=np.float64)
+    v0 = np.asarray(v0, dtype=np.float64)
+    dt = np.asarray(dt_yr, dtype=np.float64)
+    r0n = float(np.linalg.norm(r0))
+    if r0n < 1e-12:
+        return np.repeat(r0[None, :], len(dt), axis=0)
+    vr0 = float(np.dot(r0, v0)) / r0n
+    alpha = 2.0 / r0n - float(np.dot(v0, v0)) / mu
+    sqrt_mu = math.sqrt(mu)
+    chi = sqrt_mu * abs(alpha) * dt if abs(alpha) > 1e-9 else sqrt_mu * dt / r0n
+    chi = np.where(np.abs(chi) < 1e-12, np.sign(dt + 1e-30) * 1e-12, chi)
+    for _ in range(60):
+        z = alpha * chi ** 2
+        c, s_ = _stumpff(z)
+        f_val = ((r0n * vr0 / sqrt_mu) * chi ** 2 * c
+                 + (1.0 - alpha * r0n) * chi ** 3 * s_
+                 + r0n * chi - sqrt_mu * dt)
+        df = ((r0n * vr0 / sqrt_mu) * chi * (1.0 - z * s_)
+              + (1.0 - alpha * r0n) * chi ** 2 * c + r0n)
+        step = f_val / np.where(np.abs(df) < 1e-14, 1e-14, df)
+        chi = chi - step
+        if float(np.max(np.abs(step))) < 1e-12:
+            break
+    z = alpha * chi ** 2
+    c, s_ = _stumpff(z)
+    f_lag = 1.0 - chi ** 2 / r0n * c
+    g_lag = dt - chi ** 3 * s_ / sqrt_mu
+    return f_lag[:, None] * r0[None, :] + g_lag[:, None] * v0[None, :]
 
 
 def bake_composable_film(
@@ -547,6 +664,17 @@ def bake_composable_film(
                 summary[f"{b_name.lower().replace(' ', '_')}_dist_au"] = float(
                     np.linalg.norm(k_pos_au[-1, idx]))
                 b_cfg = actor.bodies[idx]
+                # DART proof: real period minutes ride in the body config
+                # because period_yr is display-scaled; only the ratio of
+                # the scaled periods matches the real period ratio.
+                if b_cfg.get("period_minutes") is not None:
+                    summary[f"{b_name.lower().replace(' ', '_')}_period_min"] = float(
+                        b_cfg["period_minutes"])
+                if ("dimorphos_before_period_min" in summary
+                        and "dimorphos_after_period_min" in summary):
+                    summary["dimorphos_period_delta_min"] = float(
+                        summary["dimorphos_before_period_min"]
+                        - summary["dimorphos_after_period_min"])
                 phys_mass_map[b_name.lower()] = float(b_cfg.get("mass_msun", 1e-9))
                 if n_frames >= 2 and abs(float(t_yr[-1] - t_yr[0])) > 1e-12:
                     phys_vel_map[b_name.lower()] = np.gradient(
@@ -1246,6 +1374,24 @@ def bake_composable_film(
                 phys_pos_map[b_name.lower()] = t_pos_au[:, idx, :]
                 summary[f"{b_name.lower().replace(' ', '_')}_dist_au"] = float(
                     np.linalg.norm(t_pos_au[-1, idx]))
+                # Probes proof: conic perihelion/speed truth keys so cards
+                # and claims check the drawn orbit, not mission-page copy.
+                b_cfg = actor.bodies[idx]
+                if not b_cfg.get("pinned_path") and b_cfg.get("semi_major_au") is not None:
+                    from sim_core.constants import AU_TO_KM as _AU_KM2
+                    a_au = float(b_cfg["semi_major_au"])
+                    ecc = float(b_cfg.get("eccentricity", 0.0))
+                    peri_au = a_au * (1.0 - ecc)
+                    key = b_name.lower().replace(' ', '_')
+                    summary[f"{key}_perihelion_au"] = float(peri_au)
+                    summary[f"{key}_aphelion_au"] = float(a_au * (1.0 + ecc))
+                    if "parker" in key:
+                        summary["parker_perihelion_above_surface_km"] = float(
+                            peri_au * _AU_KM2 - 695700.0)
+                        mu_km = 1.32712440018e11
+                        summary["parker_perihelion_speed_km_s"] = float(
+                            (mu_km * (2.0 / (peri_au * _AU_KM2)
+                                      - 1.0 / (a_au * _AU_KM2))) ** 0.5)
             actors_meta.append({
                 "id": aid, "kind": "trajectory_bodies", "names": t_names,
                 "names_key": f"{prefix}_names", "pos_key": f"{prefix}_scene_xyz",
@@ -1270,10 +1416,11 @@ def bake_composable_film(
         elif actor.kind == "fov_frame":
             from sim_core.curve_cloud import validate_fov_frame
 
-            errs = validate_fov_frame(actor.model_dump())
-            if errs:
-                raise ValueError(f"fov_frame {aid}: " + "; ".join(errs))
-            summary["credits"].append(f"{actor.agency} / {actor.instrument}: {actor.credit}")
+            try:
+                validate_fov_frame(actor.model_dump())
+            except ValueError as exc:
+                raise ValueError(f"fov_frame {aid}: {exc}") from exc
+            summary.setdefault("credits", []).append(f"{actor.agency} / {actor.instrument}: {actor.credit}")
             actors_meta.append({
                 "id": aid, "kind": "fov_frame",
                 "image_path": actor.image_path, "fov_deg": float(actor.fov_deg),
@@ -1292,41 +1439,75 @@ def bake_composable_film(
                 fb = pinned.get("structures", {}).get("fermi_bubbles", {})
                 summary["fermi_lobe_height_ly"] = float(fb.get("lobe_height_ly", 25000.0))
                 summary["fermi_total_span_ly"] = float(fb.get("total_span_ly", 50000.0))
+                er = pinned.get("structures", {}).get("erosita_bubbles", {})
+                summary["erosita_lobe_height_ly"] = float(er.get("lobe_height_ly", 45000.0))
+                summary["erosita_total_span_ly"] = float(er.get("total_span_ly", 90000.0))
             if actor.structure == "heliosphere_shell":
                 hp = pinned.get("structures", {}).get("heliosphere", {})
                 summary["heliopause_au"] = float(hp.get("heliopause_au", 121.0))
+            member_names: list[str] = []
+            if actor.structure == "local_group_field":
+                # True members only: nearby groups (Centaurus A, M81, M87)
+                # stay in the pinned catalogue but out of the field.
+                member_names = [
+                    str(g["name"]) for g in pinned.get("local_group", [])
+                    if float(g.get("distance_ly", 0.0)) <= 5_000_000.0
+                ]
+                summary["local_group_member_count"] = len(member_names)
+                summary["local_group_members"] = member_names
+            summary.setdefault("cosmic_scene_radii", {})[aid] = float(actor.scene_radius)
             actors_meta.append({
                 "id": aid, "kind": "cosmic_structure",
                 "structure": actor.structure,
                 "visible_span_au": actor.visible_span_au,
                 "scene_radius": actor.scene_radius,
+                "member_names": member_names,
                 "disclosure": disclosure,
             })
 
         elif actor.kind == "scale_journey":
-            from sim_core.scale_journey import ladder_rungs
+            from sim_core.scale_journey import ladder_rungs, rung_size
 
             rungs = ladder_rungs(actor.ladder)
             if actor.rungs:
                 by_name = {r["name"]: r for r in rungs}
                 rungs = [by_name[n] for n in actor.rungs if n in by_name]
             names = [r["name"] for r in rungs]
-            sizes = np.asarray([float(r.get("size_ly") or r.get("size_km") or 1.0)
-                                for r in rungs], dtype=np.float64)
-            # Rungs sit concentric at origin. Camera distance does the journey.
-            # Scene radius per rung is log-normalized for display; ratios of
-            # adjacent rungs stay exact in summary truth.
+            # rung_size knows each ladder's native unit: galaxies size_ly,
+            # black holes mass_msun (proportional to shadow width), stars
+            # radius_km. Reading size_ly/size_km directly gave BH and star
+            # ladders all-1.0 sizes and a false 1.0 ratio.
+            sizes = np.asarray([rung_size(r) for r in rungs], dtype=np.float64)
+            # Rungs sit concentric at origin; the runner log-normalizes
+            # scene radii from these sizes and sequences visibility by
+            # rung window. Exact ratios stay in summary truth.
             pos = np.zeros((n_frames, len(rungs), 3), dtype=np.float64)
             npz_payload[f"{prefix}_names"] = np.asarray(names)
             npz_payload[f"{prefix}_scene_xyz"] = pos
             npz_payload[f"{prefix}_sizes"] = sizes
             summary[f"{actor.ladder}_rung_count"] = len(rungs)
             summary[f"{actor.ladder}_size_ratio"] = float(sizes.max() / sizes.min())
+            summary[f"{actor.ladder}_first_rung_size"] = float(sizes[0])
+            summary[f"{actor.ladder}_last_rung_size"] = float(sizes[-1])
+            summary[f"{actor.ladder}_first_rung_name"] = names[0]
+            summary[f"{actor.ladder}_last_rung_name"] = names[-1]
+            if actor.ladder == "black_holes":
+                # Shadow diameter = 2 * 2.598 r_s, r_s = 2GM/c^2.
+                # Constants match verify.verify_bh_shadow.
+                rs_km_per_msun = 2.0 * 6.67430e-11 * 1.98847e30 / 299792458.0**2 / 1000.0
+                shadow_diam = 2.0 * (3.0 * float(np.sqrt(3.0)) / 2.0) * rs_km_per_msun
+                summary["black_holes_first_shadow_diameter_km"] = float(shadow_diam * sizes[0])
+                summary["black_holes_last_shadow_diameter_km"] = float(shadow_diam * sizes[-1])
             actors_meta.append({
                 "id": aid, "kind": "scale_journey", "ladder": actor.ladder,
                 "names": names, "names_key": f"{prefix}_names",
                 "pos_key": f"{prefix}_scene_xyz",
+                "sizes": [float(v) for v in sizes],
                 "sizes_key": f"{prefix}_sizes",
+                "morphology": [str(r.get("morphology", "")) for r in rungs],
+                "teff_k": [float(r.get("teff_k", 0.0) or 0.0) for r in rungs],
+                "is_home": [bool(r.get("is_home", False)) for r in rungs],
+                "display_range_text": [str(r.get("display_range_text", "")) for r in rungs],
                 "home_reference": actor.home_reference,
                 "trails": False,
             })
@@ -1488,27 +1669,160 @@ def bake_composable_film(
                 npz_payload["frame_blend"] = np.ones(n_frames, dtype=np.float64)
 
 
-    # Rig v3 frame-0 trail pre-roll (F1.2): quadratic backward extrapolation
-    # from the first baked frames, so frame 0 opens with trails already drawn.
-    if spec.hook_opening.mode == "payoff_frame_zero" or spec.hook_opening.trail_preroll_yr > 0:
-        n_pre = 90
+    # Rig v3 frame-0 trail pre-roll: real past states where the actor
+    # kind allows recompute (kepler elements, trajectory conics and
+    # pinned tables, JPL ephemeris), analytic two-body continuation of
+    # the frame-0 state otherwise. Frame count comes from the declared
+    # trail_preroll_yr/sec at the frame-0 clock rate, capped and
+    # declared in the summary. Past clock rate is held at frame-0 rate.
+    if (spec.hook_opening.mode == "payoff_frame_zero"
+            or spec.hook_opening.trail_preroll_yr > 0
+            or spec.hook_opening.trail_preroll_sec > 0):
+        rate0 = float(tc["rate_yr_per_sec"][0]) if len(tc["rate_yr_per_sec"]) else 0.0
+        if rate0 == 0.0 and n_frames >= 2:
+            rate0 = float(t_yr[1] - t_yr[0]) * float(spec.fps)
+        plan = _preroll_plan(spec, rate0)
+        n_pre = int(plan["frames"])
+        dt_yr_frame = (abs(rate0) / float(spec.fps)) if spec.fps else 0.0
+        # Past sim times, oldest first, ending one frame before frame 0.
+        t_pre = float(t_yr[0]) - dt_yr_frame * np.arange(n_pre, 0, -1, dtype=np.float64)
+        dt_pre = t_pre - float(t_yr[0])
+        spec_actors = {a.id: a for a in spec.actors}
+        methods: dict[str, str] = {}
         for am in actors_meta:
             pos_key = am.get("pos_key")
             if not pos_key or pos_key not in npz_payload:
                 continue
-            arr = npz_payload[pos_key].astype(np.float64)
-            if arr.ndim != 3 or arr.shape[0] < 3:
+            if not am.get("trails"):
                 continue
-            v0 = arr[1] - arr[0]
-            acc = arr[2] - 2.0 * arr[1] + arr[0]
-            steps = np.arange(n_pre, 0, -1, dtype=np.float64)
-            pre = (arr[0][None, None, :]
-                   - steps[:, None, None] * v0[None, :, :]
-                   + 0.5 * (steps ** 2)[:, None, None] * acc[None, :, :])
+            arr = npz_payload[pos_key].astype(np.float64)
+            if arr.ndim != 3 or arr.shape[0] < 1:
+                continue
+            actor = spec_actors.get(am["id"])
+            kind = am.get("kind", "")
+            prefix = f"actor_{am['id']}"
+            pre_scene: np.ndarray | None = None
+            method = ""
+            if dt_yr_frame <= 0.0:
+                pre_scene = np.repeat(arr[0][None, :, :], n_pre, axis=0)
+                method = "static_repeat"
+            elif kind == "kepler_bodies" and actor is not None and not any(
+                    b.get("catalogue") for b in actor.bodies):
+                pre_au = np.zeros((n_pre, len(actor.bodies), 3), dtype=np.float64)
+                # Epoch trick: _kepler_elements_to_xyz measures from
+                # t[0], so lead with frame-0 time and drop that row.
+                t_eval = np.concatenate([[float(t_yr[0])], t_pre])
+                for idx, b_cfg in enumerate(actor.bodies):
+                    a_au = float(b_cfg.get("semi_major_au", 1.0))
+                    pre_au[:, idx, :] = _kepler_elements_to_xyz(
+                        t_eval, a_au, float(b_cfg.get("eccentricity", 0.0)),
+                        float(b_cfg.get("period_yr", a_au ** 1.5)),
+                        float(b_cfg.get("inclination_deg", 0.0)),
+                        float(b_cfg.get("node_deg", 0.0)),
+                        float(b_cfg.get("arg_peri_deg", 0.0)),
+                        float(b_cfg.get("m0_deg", 0.0)))[1:]
+                pre_scene = _map_positions(scheme, pre_au, scale_params)
+                method = "kepler_elements_recompute"
+            elif kind == "trajectory_bodies" and actor is not None:
+                from sim_core.constants import AU_TO_KM as _AU_KM
+                from sim_core.trajectory import (
+                    conic_state, interpolate_state, load_pinned_trajectory)
+
+                pre_au = np.zeros((n_pre, len(actor.bodies), 3), dtype=np.float64)
+                body_methods = []
+                for idx, b_cfg in enumerate(actor.bodies):
+                    done = False
+                    if b_cfg.get("pinned_path"):
+                        table = load_pinned_trajectory(
+                            resolved_data / str(b_cfg["pinned_path"]))
+                        jd0 = float(tc["jd"][0]) if "jd" in tc else float(
+                            b_cfg.get("epoch_jd", 2451545.0))
+                        jd_pre = jd0 + dt_pre * DAYS_PER_JULIAN_YR
+                        if (jd_pre.min() >= float(table["jd_tdb"][0])
+                                and jd_pre.max() <= float(table["jd_tdb"][-1])):
+                            for f_idx, jd_val in enumerate(jd_pre):
+                                pos_km, _vel = interpolate_state(table, float(jd_val))
+                                pre_au[f_idx, idx, :] = np.asarray(pos_km) / _AU_KM
+                            body_methods.append("pinned_table_recompute")
+                            done = True
+                    if not done and float(b_cfg.get("eccentricity", 0.0)) != 1.0 \
+                            and not b_cfg.get("pinned_path"):
+                        a_au = float(b_cfg.get("semi_major_au", 1.0))
+                        ecc = float(b_cfg.get("eccentricity", 0.0))
+                        mu = float(b_cfg.get("mu_au3_yr2", 4.0 * np.pi ** 2))
+                        n_rad_yr = np.sqrt(mu / abs(a_au) ** 3)
+                        mean_anom = (np.radians(float(b_cfg.get("m0_deg", 0.0)))
+                                     + n_rad_yr * dt_pre)
+                        pos, _vel = conic_state(
+                            a_au, ecc,
+                            float(b_cfg.get("inclination_deg", 0.0)),
+                            float(b_cfg.get("node_deg", 0.0)),
+                            float(b_cfg.get("arg_peri_deg", 0.0)),
+                            mean_anom, mu)
+                        pre_au[:, idx, :] = np.asarray(pos)
+                        body_methods.append("conic_recompute")
+                        done = True
+                    if not done:
+                        body_methods.append("analytic_state_kepler")
+                if "analytic_state_kepler" in body_methods:
+                    pos_au_key = f"{prefix}_pos_au"
+                    if pos_au_key in npz_payload:
+                        phys = npz_payload[pos_au_key].astype(np.float64)
+                        vel = np.gradient(phys, t_yr, axis=0, edge_order=1)
+                        for idx, bm in enumerate(body_methods):
+                            if bm == "analytic_state_kepler":
+                                pre_au[:, idx, :] = _kepler_propagate_state(
+                                    phys[0, idx], vel[0, idx], dt_pre)
+                pre_scene = _map_positions(scheme, pre_au, scale_params)
+                method = "+".join(sorted(set(body_methods)))
+            elif kind == "ephemeris_bodies" and actor is not None:
+                jd0 = float(tc["jd"][0]) if "jd" in tc else float(actor.epoch_jd)
+                jd_pre = jd0 + dt_pre * DAYS_PER_JULIAN_YR
+                pre_au = np.zeros((n_pre, len(actor.bodies), 3), dtype=np.float64)
+                jpl = _open_ephemeris(resolved_data, actor.kernel)
+                try:
+                    for f_idx, jd_val in enumerate(jd_pre):
+                        sun_p, _sun_v = jpl.state_ssb("Sun", jd=float(jd_val))
+                        for b_idx, b_name in enumerate(actor.bodies):
+                            bp, _bv = jpl.state_ssb(b_name, jd=float(jd_val))
+                            pre_au[f_idx, b_idx] = bp - sun_p
+                finally:
+                    jpl.close()
+                pre_scene = _map_positions(scheme, pre_au, scale_params)
+                method = "ephemeris_recompute"
+            if pre_scene is None:
+                pos_au_key = f"{prefix}_pos_au"
+                if pos_au_key in npz_payload and n_frames >= 2:
+                    phys = npz_payload[pos_au_key].astype(np.float64)
+                    if phys.ndim == 3 and phys.shape[1] == arr.shape[1]:
+                        vel = np.gradient(phys, t_yr, axis=0, edge_order=1)
+                        pre_au = np.stack([
+                            _kepler_propagate_state(phys[0, idx], vel[0, idx], dt_pre)
+                            for idx in range(phys.shape[1])], axis=1)
+                        pre_scene = _map_positions(scheme, pre_au, scale_params)
+                        method = "analytic_state_kepler"
+            if pre_scene is None:
+                if arr.shape[0] < 3:
+                    continue
+                v0 = arr[1] - arr[0]
+                acc = arr[2] - 2.0 * arr[1] + arr[0]
+                steps = np.arange(n_pre, 0, -1, dtype=np.float64)
+                pre_scene = (arr[0][None, None, :]
+                             - steps[:, None, None] * v0[None, :, :]
+                             + 0.5 * (steps ** 2)[:, None, None] * acc[None, :, :])
+                method = "quadratic_scene_fallback"
+            # Co-rotating films: bring past points into the frame-0
+            # co-rotating frame so trails join frame 0 without a jump.
+            if spec.frame.kind == "corotating" and "frame_rots" in locals() \
+                    and method != "quadratic_scene_fallback":
+                pre_scene = (pre_scene - frame_origins[0][None, None, :]) @ frame_rots[0]
+                method += "+corotating_frame0"
             pre_key = f"actor_{am['id']}_trail_preroll_scene_xyz"
-            npz_payload[pre_key] = pre
+            npz_payload[pre_key] = pre_scene
             am["trail_preroll_key"] = pre_key
+            methods[am["id"]] = method
         summary["trail_preroll_frames"] = n_pre
+        summary["trail_preroll"] = {**plan, "methods": methods}
 
     # Evaluate camera rig
     cam_interp = CameraAnchorInterpolator.from_camera_spec(
@@ -1587,9 +1901,24 @@ def bake_composable_film(
             from tools.ledger import telemetry_manifest
 
             spec_dict = spec.model_dump()
-            cues = build_edit_cues(spec_dict, spec.duration_sec, fps=spec.fps)
+            from sim_core.variants import variant_package as _vp
+
+            def _cues_for(dur):
+                # Cues come from the retimed variant cards, so cue
+                # times and variant_package.json cannot disagree.
+                pkg = _vp(spec_dict, float(dur))
+                retimed = dict(spec_dict)
+                retimed["hud"] = dict(spec_dict.get("hud") or {})
+                retimed["hud"]["cards"] = pkg["cards_timed"]
+                return pkg, build_edit_cues(retimed, float(dur), fps=spec.fps)
+
+            _pkg0, cues = _cues_for(spec.duration_sec)
             write_edit_cues(out_path, cues)
-            manifest = telemetry_manifest(spec_dict, f"{int(spec.duration_sec)}s")
+            _master = out_path / "master.mp4"
+            manifest = telemetry_manifest(
+                spec_dict, f"{spec.duration_sec:g}s",
+                master_sha256=_sha256_file(_master) if _master.exists() else None,
+            )
             (out_path / "telemetry_manifest.json").write_text(
                 json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
             summary["edit_cues"] = cues
@@ -1604,10 +1933,17 @@ def bake_composable_film(
                     pkg_v = variant_package(spec_dict, float(dur))
                     (vdir / "variant_package.json").write_text(
                         json.dumps(pkg_v, indent=2, default=str) + "\n", encoding="utf-8")
-                    cues_v = build_edit_cues(spec_dict, float(dur), fps=spec.fps)
+                    _pkg_v, cues_v = _cues_for(float(dur))
                     write_edit_cues(vdir, cues_v)
+                    _vmaster = vdir / "master.mp4"
+                    vmanifest = telemetry_manifest(
+                        spec_dict, f"{float(dur):g}s",
+                        master_sha256=_sha256_file(_vmaster) if _vmaster.exists() else None,
+                    )
+                    (vdir / "telemetry_manifest.json").write_text(
+                        json.dumps(vmanifest, indent=2) + "\n", encoding="utf-8")
         except Exception as exc:
-            summary["v3_outputs_error"] = str(exc)
+            raise RuntimeError(f"Rig v3 bake outputs failed for {spec.slug}: {exc}") from exc
 
     (out_path / "truth_summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     return summary

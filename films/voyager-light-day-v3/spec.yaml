@@ -21,6 +21,10 @@ packaging:
     truth_key: voyager_1_dist_au
     expected: 173.14
     tol: 1.0
+  - label: One-way light time about 24 hours at 173.14 AU
+    truth_key: voyager_1_dist_au
+    expected: 173.14
+    tol: 1.0
 hook_opening:
   mode: payoff_frame_zero
   trail_preroll_yr: 1.0
@@ -75,26 +79,26 @@ camera:
   keyframes:
   - t_sec: 0.0
     target: origin
-    dist: 26.0
-    elev_deg: 48.0
-    azim_deg: -110.0
+    dist: 46.0
+    elev_deg: 60.0
+    azim_deg: -115.0
   - t_sec: 22.5
     target: origin
-    dist: 34.0
-    elev_deg: 42.0
-    azim_deg: -70.0
+    dist: 52.0
+    elev_deg: 52.0
+    azim_deg: -75.0
   - t_sec: 45.0
     target: origin
-    dist: 26.0
-    elev_deg: 48.0
-    azim_deg: -30.0
+    dist: 48.0
+    elev_deg: 60.0
+    azim_deg: -35.0
 hud:
   format: five_cards_v1
   max_visible_labels: 4
   min_card_gap_sec: 1.8
   home_pin:
     enabled: true
-    target: sun
+    target: earth
     label: YOU ARE HERE
   cards:
   - id: c1_hook
@@ -135,7 +139,9 @@ hud:
     header: ONE LIGHT-DAY
     rows:
     - label: Distance
-      value: 25.90 billion km
+      truth_key: voyager_1_dist_au
+      fmt: '{:,.0f}'
+      unit: AU
     - label: One-way light
       value: 24 hours
     - label: Voyager speed

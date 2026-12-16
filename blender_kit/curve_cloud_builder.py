@@ -22,7 +22,7 @@ from typing import Any, Sequence
 
 import numpy as np
 
-from blender_kit.curve_math import curve_cloud_polylines, fov_frame_deg, validate_fov_frame  # noqa: F401
+from blender_kit.curve_math import curve_cloud_polylines, fov_frame_deg, fov_image_path, validate_fov_frame  # noqa: F401
 
 
 def _bpy():
@@ -84,7 +84,7 @@ def build_fov_frame(
     obj.name = name
     obj.scale = (width, height, 1.0)
 
-    image = bpy.data.images.load(str(spec["image"]))
+    image = bpy.data.images.load(fov_image_path(spec))
     mat = bpy.data.materials.new(f"{name}_mat")
     mat.use_nodes = True
     nodes = mat.node_tree.nodes

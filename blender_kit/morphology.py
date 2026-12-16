@@ -156,7 +156,17 @@ def _point_cloud_object(name: str, points: np.ndarray, material,
     inst = tree.nodes.new("GeometryNodeInstanceOnPoints")
     tree.links.new(gin.outputs[0], inst.inputs["Points"])
     tree.links.new(ico.outputs["Mesh"], inst.inputs["Instance"])
-    tree.links.new(inst.outputs["Instances"], gout.inputs[0])
+    # Realize + Set Material, same pattern as galaxy_builder: without it
+    # the instanced icospheres render black, mesh material notwithstanding.
+    real = tree.nodes.new("GeometryNodeRealizeInstances")
+    tree.links.new(inst.outputs["Instances"], real.inputs["Geometry"])
+    if material is not None:
+        set_mat = tree.nodes.new("GeometryNodeSetMaterial")
+        set_mat.inputs["Material"].default_value = material
+        tree.links.new(real.outputs["Geometry"], set_mat.inputs["Geometry"])
+        tree.links.new(set_mat.outputs["Geometry"], gout.inputs[0])
+    else:
+        tree.links.new(real.outputs["Geometry"], gout.inputs[0])
     return obj
 
 
@@ -269,7 +279,8 @@ def build_star(teff_k: float, name: str = "star", radius: float = 1.0):
 
 
 def build_black_hole(name: str = "black_hole", rs_units: float = 1.0,
-                     beta: float = 0.55, tilt_deg: float = 72.0):
+                     beta: float = 0.55, tilt_deg: float = 72.0,
+                     disc_strength: float = 1.1):
     """Pitch-black shadow, Doppler photon ring, tilted accretion disc.
 
     Shadow radius is 2.598 r_s. Ring brightness follows
@@ -315,12 +326,24 @@ def build_black_hole(name: str = "black_hole", rs_units: float = 1.0,
     mat.node_tree.links.new(emit.outputs["Emission"], out.inputs["Surface"])
     ring.data.materials.append(mat)
 
-    bpy.ops.mesh.primitive_circle_add(radius=7.0 * rs_units, vertices=96,
-                                      fill_type="NGON")
-    disc = bpy.context.active_object
-    disc.name = name + "_accretion_disc"
+    # Annulus, not a solid disc: inner edge at the ISCO (3 r_s) so the
+    # disc never covers the shadow. A filled NGON hid the shadow whole.
+    inner_r, outer_r, segs = 3.0 * rs_units, 7.0 * rs_units, 96
+    verts, faces = [], []
+    for i in range(segs):
+        a = 2.0 * math.pi * i / segs
+        verts.append((inner_r * math.cos(a), inner_r * math.sin(a), 0.0))
+        verts.append((outer_r * math.cos(a), outer_r * math.sin(a), 0.0))
+    for i in range(segs):
+        j = (i + 1) % segs
+        faces.append((2 * i, 2 * j, 2 * j + 1, 2 * i + 1))
+    disc_mesh = bpy.data.meshes.new(name + "_accretion_disc")
+    disc_mesh.from_pydata(verts, [], faces)
+    disc_mesh.update()
+    disc = bpy.data.objects.new(name + "_accretion_disc", disc_mesh)
+    bpy.context.collection.objects.link(disc)
     disc.rotation_euler = (math.radians(tilt_deg), 0.0, 0.0)
     disc.data.materials.append(
-        _emissive_material(name + "_disc_mat", (0.85, 0.45, 0.16), 1.1))
+        _emissive_material(name + "_disc_mat", (0.85, 0.45, 0.16), disc_strength))
 
     return {"shadow": shadow, "photon_ring": ring, "accretion_disc": disc}

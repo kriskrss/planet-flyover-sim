@@ -15,12 +15,16 @@ packaging:
   topic_class: superlative_scale
   is_news_peg: false
   series_id: cosmic_address
-  claims: []
+  claims:
+  - label: Local Group members shown
+    truth_key: local_group_member_count
+    expected: 10.0
+    tol: 0.1
 hook_opening:
   mode: payoff_frame_zero
   trail_preroll_yr: 1.0
 loop:
-  seamless: true
+  seamless: false
 series_id: cosmic_address
 timeline:
   kind: integrated_clock
@@ -55,33 +59,35 @@ actors:
   scene_radius: 12.0
 scale_map:
   scheme: cosmic_zoom_v1
-  inner_scale: 3.0
+  r_ref: 3.0
+  log_field_radius_au: 0.3
+  alpha: 1.0
 camera:
   rig: continuous_orbit
   dist_interp: log
   keyframes:
   - t_sec: 0.0
     target: origin
-    dist: 26.0
-    elev_deg: 48.0
-    azim_deg: -110.0
+    dist: 36.0
+    elev_deg: 28.0
+    azim_deg: 10.0
   - t_sec: 30.0
     target: origin
-    dist: 34.0
-    elev_deg: 42.0
-    azim_deg: -70.0
+    dist: 44.0
+    elev_deg: 20.0
+    azim_deg: 50.0
   - t_sec: 60.0
     target: origin
-    dist: 26.0
-    elev_deg: 48.0
-    azim_deg: -30.0
+    dist: 38.0
+    elev_deg: 32.0
+    azim_deg: 90.0
 hud:
   format: five_cards_v1
   max_visible_labels: 4
   min_card_gap_sec: 1.8
   home_pin:
     enabled: true
-    target: sun
+    target: earth
     label: YOU ARE HERE
   cards:
   - id: c1_hook

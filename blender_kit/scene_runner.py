@@ -369,10 +369,26 @@ def render_scene_package(
                     if structure == "heliosphere_shell":
                         _cb.build_heliosphere_shell(radius, radius * 0.74, name=f"{aid}_Heliosphere")
                     elif structure == "galactic_structure":
-                        _cb.build_fermi_bubbles(radius, name=f"{aid}_FermiBubbles")
-                        _cb.build_radcliffe_wave(radius * 0.6, radius * 0.035, name=f"{aid}_RadcliffeWave")
+                        # scene_radius is the Fermi lobe height. eROSITA
+                        # lobes are 45,000/25,000 = 1.8x taller; Radcliffe
+                        # length and amplitude keep their pinned ratios
+                        # to the 25,000 ly lobe (8,800 and 500 ly).
+                        _cb.build_fermi_bubbles(
+                            radius, include_erosita=True,
+                            erosita_height_scene=radius * 1.8,
+                            name=f"{aid}_FermiBubbles")
+                        _cb.build_radcliffe_wave(
+                            radius * 8800.0 / 25000.0,
+                            radius * 500.0 / 25000.0,
+                            bevel_depth=0.02,
+                            name=f"{aid}_RadcliffeWave")
                     elif structure == "local_group_field":
-                        _cb.build_local_group_field(_cb.local_group_placements(lambda ly: radius * ly / 2540000.0), lambda ly: max(0.2, radius * ly / 2540000.0), name=f"{aid}_LocalGroup")
+                        _cb.build_local_group_field(
+                            _cb.local_group_placements(
+                                lambda ly: _cb.local_group_distance_scene(radius, ly),
+                                galaxies=_cb.local_group_members()),
+                            lambda ly: _cb.local_group_diameter_scene(radius, ly),
+                            name=f"{aid}_LocalGroup")
                     elif structure == "cosmic_web_filament":
                         _cb.build_cosmic_web_filament(radius, name=f"{aid}_CosmicWeb")
                 elif kind == "curve_cloud":
@@ -382,22 +398,69 @@ def render_scene_package(
                     from blender_kit.curve_cloud_builder import build_fov_frame
                     build_fov_frame(aid, actor, float(actor.get("distance", 20.0)))
                 else:  # scale_journey: morphology builders per rung
+                    import bpy as _bpy
+
                     from blender_kit import morphology as _morph
                     sizes_key = actor.get("sizes_key")
-                    sizes = truth_data[sizes_key] if sizes_key in truth_data else []
+                    sizes = [float(v) for v in actor.get("sizes", [])]
+                    if not sizes and sizes_key in truth_data:
+                        sizes = [float(v) for v in truth_data[sizes_key]]
                     names = actor.get("names", [])
+                    morphs = actor.get("morphology", [])
+                    teffs = actor.get("teff_k", [])
+                    is_home = actor.get("is_home", [])
                     ladder = str(actor.get("ladder", "galaxies"))
+                    n_rungs = max(len(names), 1)
+                    log_sizes = [math.log10(v) if v > 0 else 0.0 for v in sizes]
+                    lo = min(log_sizes) if log_sizes else 0.0
+                    hi = max(log_sizes) if log_sizes else 1.0
                     for r_i, r_name in enumerate(names):
-                        frac = (r_i + 1) / max(len(names), 1)
-                        radius = 2.0 + 10.0 * frac
-                        if ladder == "black_holes":
-                            _morph.build_black_hole(name=f"{aid}_{r_name}", rs_units=radius / 2.598)
-                        elif ladder == "stars":
-                            _morph.build_star(5778.0, name=f"{aid}_{r_name}", radius=radius)
+                        # Log-normalized scene radius from true size, not
+                        # rung index: equal log steps, honest ordering.
+                        if log_sizes and hi > lo:
+                            frac = (log_sizes[r_i] - lo) / (hi - lo)
                         else:
-                            _morph.build_galaxy("barred_spiral", name=f"{aid}_{r_name}", radius=radius)
-            except Exception as exc:  # keep render alive, report plainly
-                print(f"v3 actor {aid} ({kind}) build failed: {exc}")
+                            frac = r_i / max(n_rungs - 1, 1)
+                        radius = 1.5 + 9.5 * frac
+                        if ladder == "black_holes":
+                            # Dormant Gaia holes have no bright disc.
+                            dormant = str(r_name).startswith("Gaia BH")
+                            _morph.build_black_hole(
+                                name=f"{aid}_{r_name}", rs_units=radius / 2.598,
+                                disc_strength=0.06 if dormant else 1.1)
+                        elif ladder == "stars":
+                            teff = float(teffs[r_i]) if r_i < len(teffs) and teffs[r_i] else 5778.0
+                            _morph.build_star(teff, name=f"{aid}_{r_name}", radius=radius)
+                        else:
+                            morph = str(morphs[r_i]) if r_i < len(morphs) and morphs[r_i] else "barred_spiral"
+                            _morph.build_galaxy(morph, name=f"{aid}_{r_name}", radius=radius)
+                        # Sequence visibility: each rung owns its segment
+                        # plus the next (handoff coexistence, smaller
+                        # inside larger). The home rung stays on from its
+                        # segment to the end as the reference ghost.
+                        start_f = int(r_i * n_frames / n_rungs)
+                        if r_i < len(is_home) and is_home[r_i]:
+                            end_f = n_frames - 1
+                        else:
+                            end_f = min(n_frames - 1,
+                                        int((r_i + 2) * n_frames / n_rungs) - 1)
+                        prefix = f"{aid}_{r_name}"
+                        for obj in _bpy.data.objects:
+                            if obj.name != prefix and not obj.name.startswith(prefix + "_"):
+                                continue
+                            if start_f > 0:
+                                obj.hide_render = True
+                                obj.keyframe_insert("hide_render", frame=0)
+                                obj.hide_render = False
+                                obj.keyframe_insert("hide_render", frame=start_f)
+                            if end_f < n_frames - 1:
+                                obj.hide_render = False
+                                obj.keyframe_insert("hide_render", frame=end_f)
+                                obj.hide_render = True
+                                obj.keyframe_insert("hide_render", frame=end_f + 1)
+                            obj.hide_render = start_f > 0
+            except Exception as exc:
+                raise RuntimeError(f"v3 actor {aid} ({kind}) build failed: {exc}") from exc
 
         elif kind == "particle_swarm":
             p_file = actor.get("particles_file")

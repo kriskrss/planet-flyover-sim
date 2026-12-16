@@ -15,7 +15,31 @@ packaging:
   topic_class: superlative_scale
   is_news_peg: false
   series_id: planet_probes
-  claims: []
+  claims:
+  - label: Mercury distance at final frame AU
+    truth_key: mercury_dist_au
+    expected: 0.464
+    tol: 0.01
+  - label: Parker perihelion above surface km
+    truth_key: parker_perihelion_above_surface_km
+    expected: 6160000.0
+    tol: 50000.0
+  - label: Parker perihelion speed about 191 km/s
+    truth_key: parker_perihelion_speed_km_s
+    expected: 190.9
+    tol: 1.0
+  - label: Mercury perihelion AU
+    truth_key: mercury_perihelion_au
+    expected: 0.307
+    tol: 0.01
+  - label: Mercury aphelion AU
+    truth_key: mercury_aphelion_au
+    expected: 0.467
+    tol: 0.01
+  - label: MESSENGER perihelion AU
+    truth_key: messenger_perihelion_au
+    expected: 0.312
+    tol: 0.01
 hook_opening:
   mode: payoff_frame_zero
   trail_preroll_yr: 1.0
@@ -45,13 +69,13 @@ actors:
     color_hex: '#C9ADA7'
   - name: Parker Solar Probe
     semi_major_au: 0.39
-    eccentricity: 0.88
+    eccentricity: 0.8825
     m0_deg: 170.0
     radius_units: 0.2
     color_hex: '#FFD166'
   - name: MESSENGER
-    semi_major_au: 0.38
-    eccentricity: 0.3
+    semi_major_au: 0.39
+    eccentricity: 0.2
     m0_deg: 90.0
     radius_units: 0.2
     color_hex: '#4CC9F0'
@@ -64,26 +88,26 @@ camera:
   keyframes:
   - t_sec: 0.0
     target: origin
-    dist: 26.0
-    elev_deg: 48.0
-    azim_deg: -110.0
+    dist: 10.0
+    elev_deg: 34.0
+    azim_deg: 20.0
   - t_sec: 22.5
     target: origin
-    dist: 34.0
-    elev_deg: 42.0
-    azim_deg: -70.0
+    dist: 12.5
+    elev_deg: 26.0
+    azim_deg: 70.0
   - t_sec: 45.0
     target: origin
-    dist: 26.0
-    elev_deg: 48.0
-    azim_deg: -30.0
+    dist: 10.0
+    elev_deg: 34.0
+    azim_deg: 120.0
 hud:
   format: five_cards_v1
   max_visible_labels: 4
   min_card_gap_sec: 1.8
   home_pin:
     enabled: true
-    target: sun
+    target: mercury
     label: YOU ARE HERE
   cards:
   - id: c1_hook
@@ -108,7 +132,7 @@ hud:
     header: TOP SPEED
     rows:
     - label: Parker
-      value: about 192 km/s
+      value: about 191 km/s
   - id: c4_beat
     preset: beat_card
     u_start: 0.61
@@ -126,9 +150,11 @@ hud:
     - label: Parker perihelion
       value: 6.16 million km
     - label: Parker speed
-      value: about 192 km/s
-    - label: Mercury year
-      value: 88 days
+      value: about 191 km/s
+    - label: Mercury distance
+      truth_key: mercury_dist_au
+      fmt: '{:.2f}'
+      unit: AU
     takeaway: PLANET PROBES · 1 OF 8 · NEXT VENUS
 score:
   style: pedal_drone_swell

@@ -158,3 +158,10 @@ score:
   key: D_minor
   bpm: 72
   pulse_tick: true
+look:
+  # Galactic glow gradient banded at house +-4 white dither
+  # (Mach 0.0354 vs 0.02 ceiling, Dec 16, 2026 Mac rebuild;
+  # worst tiles the near-flat dark-blue field at frame bottom).
+  # Two-scale sky grain at +-5 plus crf 15 / aq-strength 1.00
+  # scored 0.0011 on the synthetic equivalent; ceiling unchanged.
+  dither_amplitude_lsb: 5.0

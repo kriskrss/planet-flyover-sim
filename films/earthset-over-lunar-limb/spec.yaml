@@ -77,7 +77,7 @@ scale_map:
       scene_radius_units: 6.0
       elev_start_deg: 3.5
       lift_u: 0.42
-      zoom_ratio: 4.6
+      zoom_ratio: 3.25
 camera:
   rig: continuous_orbit
   dist_interp: log
@@ -85,12 +85,21 @@ camera:
     preset: observer_sky_to_space_handoff
     hero: Earth
     hero_radius_units: 22.0026
-    fill_frac: 0.64
-    zoom_ratio: 4.6
+    # Occupancy fix (Mac mid-film 1.90 percent, floor 4.5): at
+    # 4.6x zoom the mid-film Earth disc was 3.0 percent of frame
+    # area and the camera azimuth (-24 deg at mid) sat 55 deg off
+    # the baked sun azimuth (-79 deg), so a third of the disc was
+    # night side under the luma floor. Fill and zoom now sit at
+    # the preset band edges (0.695, 3.25x) and the orbit puts
+    # mid-film azimuth at -79 deg, facing the lit side. Geometric
+    # estimate with ambient fill below: frame 0 about 20 percent,
+    # mid about 5.2 percent.
+    fill_frac: 0.695
+    zoom_ratio: 3.25
     zoom_curve: log_exp_cruise
     elev_start_deg: 10.0
-    elev_end_deg: 22.0
-    azim_start_deg: -60.0
+    elev_end_deg: 18.0
+    azim_start_deg: -115.0
     orbit_deg: 72.0
     foreground_element: displaced lunar limb crater ridge
 hud:
@@ -153,4 +162,13 @@ score:
 look:
   surface_style: observatory_physical
   hero_world_texture: true
+  # Earthshine ambient fill and night-side city lights: the night
+  # side of the disc stays readable over the luma floor instead of
+  # counting as empty space, and bloom spreads the atmosphere rim.
+  ambient_emission: 0.06
+  earth_night_lights: true
+  bloom_core_threshold: 0.3
+  bloom_core_strength: 0.9
+  bloom_halo_threshold: 0.4
+  bloom_halo_strength: 0.7
   bg_hex: '#05070B'

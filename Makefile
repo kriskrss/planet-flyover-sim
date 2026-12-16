@@ -2,6 +2,14 @@ UV ?= uv
 BLENDER ?= blender
 JOBS ?= 1
 SLUG ?= same-stars-every-night
+# Dark-space master encode contract (hud_overlay/composite.py
+# MASTER_CRF / X264_PARAMS; keep in sync). crf 15 + aq-strength
+# 1.00 + psy-rd keeps two-scale sky grain alive in near-flat
+# panning gradients; crf 16 / aq 0.90 let x264 discard white
+# dither and three masters failed Mach banding (0.0493 / 0.0326 /
+# 0.0354 vs the 0.02 ceiling, Dec 16, 2026 Mac rebuild).
+MASTER_CRF ?= 15
+X264_PARAMS ?= aq-mode=3:aq-strength=1.00:psy-rd=1.5,0.15
 FILM_DIR := films/$(SLUG)
 SCRIPT_MD := $(FILM_DIR)/SCRIPT.md
 # VARIANT=<sec> builds that cut from a retimed spec into out/<sec>s/.
@@ -72,7 +80,7 @@ build: verify-spec verify-data bake score
 	@TEMPLATE=$$($(UV) run python -c "from sim_core.spec_schema import load_spec; s=load_spec('$(SPEC)'); print('composable' if (s.schema_version>=2 or s.template=='composable') else s.template)"); \
 	$(UV) run python tools/render_sharded.py --template $${TEMPLATE} --spec $(SPEC) --truth $(OUT_DIR)/truth_frames.npz --out $(OUT_DIR) --jobs $(JOBS) --blender $(BLENDER)
 	$(UV) run python -m verify.verify_hud_bounds $(OUT_DIR)/screen_anchors.json --spec $(SPEC) --truth $(OUT_DIR)/truth_frames.npz
-	$(UV) run python -m hud_overlay.composite --spec $(SPEC) --truth $(OUT_DIR)/truth_frames.npz --anchors $(OUT_DIR)/screen_anchors.json --audio $(OUT_DIR)/score.wav --out $(OUT_DIR)
+	$(UV) run python -m hud_overlay.composite --spec $(SPEC) --truth $(OUT_DIR)/truth_frames.npz --anchors $(OUT_DIR)/screen_anchors.json --audio $(OUT_DIR)/score.wav --out $(OUT_DIR) --crf $(MASTER_CRF) --x264-params "$(X264_PARAMS)"
 	@FRAMES_FLAG=""; \
 	if [ -d "$(OUT_DIR)/frames_comp" ]; then FRAMES_FLAG="--frames-dir $(OUT_DIR)/frames_comp"; fi; \
 	$(UV) run python -m verify.verify_film $(OUT_DIR)/master.mp4 --spec $(SPEC) $$FRAMES_FLAG --ig-mp4 $(OUT_DIR)/ig.mp4 --extract-dir $(OUT_DIR)/gate_frames

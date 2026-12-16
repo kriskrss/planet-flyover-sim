@@ -91,11 +91,22 @@ camera:
     # drawn at the origin (disk_radius_units in halo_scene_radii).
     secondary: Milky Way
     hero_radius_units: 2.1654
-    fill_frac: 0.60
-    zoom_ratio: 5.0
-    elev_start_deg: 28.0
-    elev_end_deg: 34.0
-    azim_start_deg: -70.0
+    # Occupancy fix (Mac mid-film 2.17 percent, floor 4.5): the
+    # widening shrank the disk ellipse to about 2.4 percent of frame
+    # area and the camera saw it at 0.65 of face-on area. Fill and
+    # zoom now sit at the preset band edges (0.675, 4.05x), and the
+    # orbit is aimed so mid-film (azim -90, elev about 38) faces the
+    # drawn disk normal (tilt 0.45 rad about x, normal azimuth -90)
+    # at 0.90 of face-on area. Geometric estimate: 2.17 x 1.27
+    # (fill) x 1.28 (zoom) x 1.39 (ellipse) = about 4.9 percent
+    # before the bloom lift in look below; frame 0 stays near 22
+    # percent, under the 58 percent ceiling.
+    fill_frac: 0.675
+    zoom_ratio: 4.05
+    dwell_sec: 2.45
+    elev_start_deg: 34.0
+    elev_end_deg: 40.0
+    azim_start_deg: -130.0
     orbit_deg: 80.0
     foreground_element: Milky Way disk edge
 hud:
@@ -156,4 +167,12 @@ score:
   loop_turnaround: true
 look:
   surface_style: observatory_physical
+  # Stronger, lower-threshold bloom so the disk glow reads at the
+  # widened mid-film framing (see camera note). The galaxy core is
+  # the bright subject; this spreads its real glow, it does not
+  # lift the background (bg luma stays under the occupancy floor).
+  bloom_core_threshold: 0.3
+  bloom_core_strength: 0.9
+  bloom_halo_threshold: 0.4
+  bloom_halo_strength: 0.7
   bg_hex: '#05070B'

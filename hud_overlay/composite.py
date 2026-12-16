@@ -28,16 +28,55 @@ from hud_overlay.layout_solver import FrameLayout, HudLayoutSolver
 from sim_core.spec_schema import load_spec
 
 
-# Rig v6 Phase 1 dark-space encode contract (Carbon plan 2.4): crf 16
-# with stronger adaptive quantization and psy-rd so dithered dark
-# gradients survive H.264 instead of re-banding into Mach terraces.
-# Measured Dec 16, 2026 on a moving synthetic dark glow (90 frames,
-# native res): +-2 LSB dither aq only scored Mach 0.45..0.47 and the
-# real Cassini master 0.1179 (ceiling 0.02); +-4 LSB dither plus
-# psy-rd=1.5,0.15 scored 0.0005..0.0011 at the same crf. Psy-rd
-# keeps the encoder from smoothing the dither away temporally.
-MASTER_CRF = 16
-X264_PARAMS = "aq-mode=3:aq-strength=0.90:psy-rd=1.5,0.15"
+# Rig v6 dark-space encode contract (Carbon plan 2.4, revised
+# Dec 16, 2026 after the Mac rebuild): crf 15 with stronger
+# adaptive quantization and psy-rd so dithered dark gradients
+# survive H.264 instead of re-banding into Mach terraces.
+# The first contract (crf 16, aq-strength 0.90, +-4 LSB white
+# TPDF) passed static/moving synthetic glows (Mach 0.0005..0.004)
+# but three real masters still failed the 0.02 ceiling:
+# planets-at-moon-distance-horizon 0.0493,
+# ton618-kerr-strands-and-subrings 0.0326,
+# same-stars-every-night-recut-v6 0.0354. Their qualifying tiles
+# are near-flat sky fields (slope well under 1 LSB per 64px tile,
+# decoded RGB std ~0.3-1.0 LSB): with a bright disc/stars in frame
+# and a slow camera pan, x264 motion-compensates the gradient and
+# discards per-pixel white dither as noise. Reproduced on
+# synthetic panning near-flat gradients (dark blue luma ~10 and
+# warm luma ~47 plus disc/stars, 90 frames native res): white
+# +-4 at crf 16 scored 0.028..0.124. Fixes that passed but
+# exploded size (12-18 MB per 3 s vs 2.5-3.0 MB baseline):
+# white +-6, crf 14, aq-strength 1.30, mbtree=0. The shipped fix
+# is two-scale sky grain in tpdf_dither_rgb24 (half white TPDF,
+# half 4px bilinear correlated TPDF, which DCT codes cheaply and
+# motion prediction cannot average away) at +-5 LSB in the three
+# film specs, plus crf 15 / aq-strength 1.00 here: synthetic
+# worst score 0.0011 at 6.1-6.7 MB per 3 s. The gate ceiling is
+# unchanged at 0.02. Makefile MASTER_CRF / X264_PARAMS override
+# these via the composite --crf / --x264-params flags.
+MASTER_CRF = 15
+X264_PARAMS = "aq-mode=3:aq-strength=1.00:psy-rd=1.5,0.15"
+# House dither amplitude for films whose spec declares none.
+# Schema default (sim_core LookSpec) is also 4.0; a film whose
+# sky still bands declares 5.0-6.0 in look.dither_amplitude_lsb.
+DEFAULT_DITHER_AMPLITUDE_LSB = 4.0
+
+
+def _spec_dither_amplitude(spec) -> float:
+    """look.dither_amplitude_lsb from the spec, house default 4.0."""
+    return float(getattr(getattr(spec, "look", None),
+                         "dither_amplitude_lsb",
+                         DEFAULT_DITHER_AMPLITUDE_LSB)
+                 or DEFAULT_DITHER_AMPLITUDE_LSB)
+
+
+def _encode_settings(args) -> dict:
+    """Master crf / x264 params: CLI (Makefile) over house contract."""
+    return {
+        "crf": int(getattr(args, "crf", None) or MASTER_CRF),
+        "x264_params": getattr(args, "x264_params", None) or X264_PARAMS,
+    }
+
 # Vignette strength 0.15 (visual-look brainstorm). The scene owns
 # it: blender_kit/scene_runner.py applies look.vignette_strength in
 # the Blender compositor, so composite must NOT apply it again or
@@ -73,24 +112,67 @@ def apply_vignette(rgb_f32, strength: float = DEFAULT_VIGNETTE_STRENGTH):
     return arr * gain[..., None]
 
 
-def tpdf_dither_rgb24(rgb_f32, seed: int = 0, amplitude_lsb: float = 4.0):
-    """Float32 frame in [0, 1] to uint8 rgb24 with TPDF dither.
+def _sky_grain_noise(shape, seed: int, amplitude_lsb: float):
+    """Correlated TPDF grain on a 4px bilinear grid, HxWx1 float32.
 
-    Triangular-PDF noise is added in float32 before rounding, so
-    smooth dark gradients quantize to noise instead of visible
-    1-LSB Mach terraces. Amplitude is +-4 LSB: measured Dec 16,
-    2026 on a moving synthetic dark glow at crf 16 aq, +-2 scored
-    Mach 0.45..0.47 decoded (real Cassini master 0.1179, ceiling
-    0.02) because x264 temporally smooths weak dither back into
-    terraces; +-4 with psy-rd in X264_PARAMS scored 0.0005..0.0011.
-    Deterministic per seed; callers pass the frame index so dither
-    does not repeat identically.
+    One noise value shared by R, G and B (luma grain, no chroma
+    speckle), generated on a coarse grid and bilinearly upsampled
+    so its energy sits in low DCT frequencies. Per-pixel white
+    dither alone is discarded by x264 in near-flat panning sky
+    (see MASTER_CRF note); 4px grain survives motion compensation
+    and breaks 1-LSB terraces at a fraction of the bit cost of
+    stronger white noise. Amplitude is +-amplitude_lsb.
+    """
+    h, w = int(shape[0]), int(shape[1])
+    cell = 4
+    rng = _np.random.default_rng(int(seed) + 99991)
+    grid_shape = (int(_np.ceil(h / cell)) + 1,
+                  int(_np.ceil(w / cell)) + 1)
+    grid = (rng.random(grid_shape, dtype=_np.float32)
+            + rng.random(grid_shape, dtype=_np.float32) - 1.0) \
+        * float(amplitude_lsb) / 255.0
+    yy = _np.arange(h, dtype=_np.float32) / cell
+    xx = _np.arange(w, dtype=_np.float32) / cell
+    y0 = _np.floor(yy).astype(int)
+    x0 = _np.floor(xx).astype(int)
+    fy = (yy - y0)[:, None]
+    fx = (xx - x0)[None, :]
+    top = grid[y0][:, x0] * (1.0 - fx) + grid[y0][:, x0 + 1] * fx
+    bot = grid[y0 + 1][:, x0] * (1.0 - fx) \
+        + grid[y0 + 1][:, x0 + 1] * fx
+    return (top * (1.0 - fy) + bot * fy)[..., None].astype(_np.float32)
+
+
+def tpdf_dither_rgb24(rgb_f32, seed: int = 0, amplitude_lsb: float = 4.0):
+    """Float32 frame in [0, 1] to uint8 rgb24 with two-scale dither.
+
+    Half the amplitude is per-pixel, per-channel white TPDF noise
+    (quantization dither); half is correlated 4px sky grain
+    (_sky_grain_noise). Total stays within +-amplitude_lsb. The
+    grain is full strength in the dark band where Mach terraces
+    form (luma <= 0.35) and tapers to 35% in bright areas, so
+    planet discs and card text stay clean and bits go to the sky.
+    Measured Dec 16, 2026 on synthetic panning near-flat gradients
+    with disc/stars (90 frames, native res, decoded Mach score,
+    ceiling 0.02): white-only +-4 at crf 16 scored 0.028..0.124;
+    this two-scale grain at +-4 scored 0.010..0.016, and at the
+    +-5 the three failing film specs now declare, with the
+    crf 15 / aq-strength 1.00 contract, 0.0003..0.0011.
+    Deterministic per seed; callers pass the frame index so grain
+    moves frame to frame like film grain, never a fixed pattern.
     """
     arr = _np.asarray(rgb_f32, dtype=_np.float32)
+    amp = float(amplitude_lsb)
     rng = _np.random.default_rng(int(seed))
-    noise = (rng.random(arr.shape, dtype=_np.float32)
+    white = (rng.random(arr.shape, dtype=_np.float32)
              + rng.random(arr.shape, dtype=_np.float32) - 1.0) \
-        * float(amplitude_lsb) / 255.0
+        * (amp * 0.5) / 255.0
+    grain = _sky_grain_noise(arr.shape, int(seed), amp * 0.5)
+    luma = (arr[..., 0] * 0.299 + arr[..., 1] * 0.587
+            + arr[..., 2] * 0.114)
+    weight = _np.clip(1.0 - _np.maximum(luma - 0.35, 0.0)
+                      * (0.65 / 0.40), 0.35, 1.0).astype(_np.float32)
+    noise = white + grain * weight[..., None]
     return _np.clip(_np.round((arr + noise) * 255.0), 0, 255).astype(_np.uint8)
 
 
@@ -258,6 +340,7 @@ def encode_master_mp4(
     width: int = 1080,
     height: int = 1920,
     crf: int = MASTER_CRF,
+    x264_params: str = X264_PARAMS,
     preset: str = "medium",
     audio_bitrate: str = "192k",
     frame_pattern: str = "frame_%04d.png",
@@ -293,7 +376,7 @@ def encode_master_mp4(
         "-preset",
         preset,
         "-x264-params",
-        X264_PARAMS,
+        x264_params,
         "-r",
         str(int(fps)),
         "-c:a",
@@ -319,6 +402,7 @@ def encode_ig_mp4(
     duration_sec: float,
     max_mb: float = 95.0,
     crf: int = 23,
+    x264_params: str = X264_PARAMS,
     audio_bitrate: str = "160k",
 ) -> Path:
     """Create an Instagram-sized (<95 MB) MP4 using exact-duration apad=whole_dur."""
@@ -348,7 +432,7 @@ def encode_ig_mp4(
             "-preset",
             "slow",
             "-x264-params",
-            X264_PARAMS,
+            x264_params,
             "-af",
             f"apad=whole_dur={dur_str}",
             "-t",
@@ -660,15 +744,15 @@ def _composite_no_hud(args: argparse.Namespace, spec: Any) -> int:
         fps=spec.fps,
         width=width,
         height=height,
-        dither_amplitude_lsb=float(getattr(
-            getattr(spec, "look", None), "dither_amplitude_lsb", 4.0)
-            or 4.0),
+        dither_amplitude_lsb=_spec_dither_amplitude(spec),
+        **_encode_settings(args),
     )
     ig_mp4 = args.out / "ig.mp4"
     encode_ig_mp4(
         master_mp4=master_mp4,
         out_ig_mp4=ig_mp4,
         duration_sec=spec.duration_sec,
+        x264_params=_encode_settings(args)["x264_params"],
     )
     print(f"Encoded {master_mp4} and {ig_mp4}")
     return 0
@@ -676,7 +760,8 @@ def _composite_no_hud(args: argparse.Namespace, spec: Any) -> int:
 
 def encode_master_pipe(frame_images, audio_wav, out_mp4, fps=30, width=1080,
                        height=1920, crf=MASTER_CRF, dither=True,
-                       dither_amplitude_lsb=4.0):
+                       dither_amplitude_lsb=DEFAULT_DITHER_AMPLITUDE_LSB,
+                       x264_params=X264_PARAMS):
     """Direct-pipe compositor encode (Rig v3 F1.2, v6 Phase 1 depth).
 
     Streams RGB24 frames into ffmpeg stdin. No intermediate PNG
@@ -684,8 +769,8 @@ def encode_master_pipe(frame_images, audio_wav, out_mp4, fps=30, width=1080,
     float32 HxWx3 arrays in [0, 1]. Float frames are TPDF-dithered
     in float32 before rgb24 conversion (seed = frame index) so dark
     gradients do not band; PIL/uint8 frames are already quantized
-    and pass through unchanged. Dark-space encode: crf 16,
-    aq-mode=3:aq-strength=0.90 (MASTER_CRF / X264_PARAMS).
+    and pass through unchanged. Dark-space encode: crf 15,
+    aq-mode=3:aq-strength=1.00 (MASTER_CRF / X264_PARAMS).
     """
     import subprocess
 
@@ -698,7 +783,7 @@ def encode_master_pipe(frame_images, audio_wav, out_mp4, fps=30, width=1080,
         "-i", "-", "-i", str(audio_wav),
         "-c:v", "libx264", "-profile:v", "high", "-pix_fmt", "yuv420p",
         "-crf", str(int(crf)), "-preset", "medium",
-        "-x264-params", X264_PARAMS,
+        "-x264-params", x264_params,
         "-r", str(int(fps)), "-c:a", "aac", "-b:a", "192k",
         "-ar", "48000", "-ac", "2", "-movflags", "+faststart",
         "-shortest", str(out_path),
@@ -731,7 +816,8 @@ def encode_master_pipe(frame_images, audio_wav, out_mp4, fps=30, width=1080,
 
 def encode_frames_dir_dithered(frames_dir, audio_wav, out_mp4, fps=30,
                                width=1080, height=1920,
-                               dither_amplitude_lsb=4.0):
+                               dither_amplitude_lsb=DEFAULT_DITHER_AMPLITUDE_LSB,
+                               crf=MASTER_CRF, x264_params=X264_PARAMS):
     """Encode a composited PNG sequence through the dither pipe.
 
     The legacy and no-HUD paths used to hand quantized PNGs straight
@@ -752,7 +838,8 @@ def encode_frames_dir_dithered(frames_dir, audio_wav, out_mp4, fps=30,
 
     return encode_master_pipe(
         frame_iter(), audio_wav, out_mp4, fps=fps, width=width,
-        height=height, dither_amplitude_lsb=float(dither_amplitude_lsb))
+        height=height, crf=crf, x264_params=x264_params,
+        dither_amplitude_lsb=float(dither_amplitude_lsb))
 
 
 def _sha256_file(path: Path) -> str | None:
@@ -1537,9 +1624,8 @@ def _composite_five_cards(args, spec) -> int:
     encode_master_pipe(
         frame_iter(), audio_wav, master_mp4,
         fps=spec.fps, width=width, height=height,
-        dither_amplitude_lsb=float(getattr(
-            getattr(spec, "look", None), "dither_amplitude_lsb", 4.0)
-            or 4.0))
+        dither_amplitude_lsb=_spec_dither_amplitude(spec),
+        **_encode_settings(args))
     ig_mp4 = args.out / "ig.mp4"
     if master_mp4.stat().st_size <= 80 * 1024 * 1024:
         import shutil
@@ -1547,7 +1633,8 @@ def _composite_five_cards(args, spec) -> int:
         print(f"Master under 80 MB. ig.mp4 is a copy, no re-encode.")
     else:
         encode_ig_mp4(master_mp4=master_mp4, out_ig_mp4=ig_mp4,
-                      duration_sec=spec.duration_sec)
+                      duration_sec=spec.duration_sec,
+                      x264_params=_encode_settings(args)["x264_params"])
     if phrases:
         from hud_overlay.phrase_captions import to_srt
 
@@ -1571,6 +1658,12 @@ def main() -> int:
     parser.add_argument("--preview", action="store_true", help="Composite preview_3d frames + 4-up sheet")
     parser.add_argument("--force", action="store_true", help="Drop stale preview_comp frames before compositing")
     parser.add_argument("--workers", type=int, default=8, help="Parallel worker processes for HUD")
+    parser.add_argument("--crf", type=int, default=None,
+                        help="master x264 crf (default MASTER_CRF; "
+                             "Makefile MASTER_CRF)")
+    parser.add_argument("--x264-params", default=None,
+                        help="master x264-params (default X264_PARAMS; "
+                             "Makefile X264_PARAMS)")
     parser.add_argument("--variant-config", type=Path, default=None,
                         help="films/<slug>/variants/<name>.yaml "
                              "(hi/te cards or the wordless awe arm)")
@@ -1734,15 +1827,15 @@ def main() -> int:
         fps=spec.fps,
         width=width,
         height=height,
-        dither_amplitude_lsb=float(getattr(
-            getattr(spec, "look", None), "dither_amplitude_lsb", 4.0)
-            or 4.0),
+        dither_amplitude_lsb=_spec_dither_amplitude(spec),
+        **_encode_settings(args),
     )
     ig_mp4 = args.out / "ig.mp4"
     encode_ig_mp4(
         master_mp4=master_mp4,
         out_ig_mp4=ig_mp4,
         duration_sec=spec.duration_sec,
+        x264_params=_encode_settings(args)["x264_params"],
     )
     print(f"Encoded {master_mp4} and {ig_mp4}")
     return 0

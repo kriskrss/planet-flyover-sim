@@ -116,7 +116,11 @@ hud:
     preset: beat_card
     u_start: 0.61
     u_end: 0.76
-    header: TOTAL
+    # TOTALITY, not TOTAL: the short header plus short row left so
+    # little text ink in the card box that Gate C card contrast
+    # measured 4.409 against the 4.5 floor on the Mac render. The
+    # full word is the honest label for the 217 km path anyway.
+    header: TOTALITY
     rows:
     - label: Path km
       truth_key: eclipse_cone_path_width_km

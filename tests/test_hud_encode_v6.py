@@ -1,4 +1,4 @@
-"""Rig v6 Phase 1: home-pin dodge, float32 dither, vignette, crf16."""
+"""Rig v6 Phase 1: home-pin dodge, float32 dither, vignette, crf15."""
 from __future__ import annotations
 
 import numpy as np
@@ -283,7 +283,7 @@ def test_tpdf_dither_breaks_terraces_and_is_deterministic():
     # None = no smooth tiles left to terrace; either passes ceiling.
     assert score is None or score < 0.008
     # Dither stays within +-4 LSB of the rounded value (amplitude
-    # chosen so crf16 + psy-rd does not erase it; see docstring).
+    # chosen so crf15 + psy-rd does not erase it; see docstring).
     plain = np.clip(np.round(rgb * 255), 0, 255)
     assert np.abs(a.astype(int) - plain.astype(int)).max() <= 4
 
@@ -304,20 +304,37 @@ def test_vignette_corners_fall_center_untouched():
 
 def test_dark_space_encode_contract():
     import inspect
+    from pathlib import Path
 
     from hud_overlay import composite
 
-    assert composite.MASTER_CRF == 16
-    # psy-rd keeps x264 from smoothing +-4 LSB dither into terraces
-    # (moving-glow Mach 0.0005..0.0011 vs 0.45..0.47 at +-2 aq only).
+    # crf 15 / aq-strength 1.00 + two-scale sky grain: white +-4
+    # at crf 16 / aq 0.90 banded on near-flat panning sky in the
+    # Dec 16, 2026 Mac rebuild (0.0493 / 0.0326 / 0.0354 vs the
+    # unchanged 0.02 ceiling); synthetic equivalent now 0.0011.
+    assert composite.MASTER_CRF == 15
     assert composite.X264_PARAMS == \
-        "aq-mode=3:aq-strength=0.90:psy-rd=1.5,0.15"
+        "aq-mode=3:aq-strength=1.00:psy-rd=1.5,0.15"
     assert inspect.signature(
         composite.tpdf_dither_rgb24).parameters[
             "amplitude_lsb"].default == 4.0
     assert inspect.signature(
-        composite.encode_master_mp4).parameters["crf"].default == 16
+        composite.encode_master_mp4).parameters["crf"].default == 15
     assert inspect.signature(
-        composite.encode_master_pipe).parameters["crf"].default == 16
+        composite.encode_master_pipe).parameters["crf"].default == 15
     src = inspect.getsource(composite)
     assert "aq-strength=0.85" not in src
+    # Makefile encode settings stay in sync with the contract.
+    makefile = (Path(__file__).resolve().parents[1]
+                / "Makefile").read_text()
+    assert "MASTER_CRF ?= 15" in makefile
+    assert "X264_PARAMS ?= " + composite.X264_PARAMS in makefile
+    # The three banding-fail specs declare the stronger grain.
+    from sim_core.spec_schema import load_spec
+
+    for slug in ("planets-at-moon-distance-horizon",
+                 "ton618-kerr-strands-and-subrings",
+                 "same-stars-every-night-recut-v6"):
+        spec = load_spec(Path(__file__).resolve().parents[1]
+                         / "films" / slug / "spec.yaml")
+        assert spec.look.dither_amplitude_lsb == 5.0, slug

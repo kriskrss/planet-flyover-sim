@@ -389,3 +389,90 @@ def test_visual_craft_cli_master_and_out_dir_fallback(tmp_path: Path, capsys):
         assert report["source"]["mode"] == "master"
         assert report["source"]["t_mid"] == 1.0
         assert report["metrics"]["thumbnail"]["contrast_p98_p50"] >= 0.15
+
+
+def _panning_sky_frames(kind, n_frames=60):
+    """Near-flat dark gradient, slow pan, bright disc/stars.
+
+    Reproduces the Dec 16, 2026 Mac-rebuild Mach fails
+    (planets-at-moon-distance 0.0493, ton618-kerr 0.0326,
+    same-stars recut 0.0354 vs ceiling 0.02): slope well under
+    1 LSB per 64px tile, so x264 motion-compensates the gradient
+    and discards per-pixel white dither. White +-4 at crf 16
+    scored 0.028..0.124 decoded on these fixtures.
+    """
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    rng = np.random.default_rng(3)
+    star_x = rng.integers(0, W, 1500)
+    star_y = rng.integers(0, H, 1500)
+    for idx in range(n_frames):
+        shift = idx * 2.0
+        if kind == "dark_blue":
+            v = 6 + 7 * (((yy + shift) % H) / H) \
+                + 2 * np.sin((xx - shift) / W * 6.28)
+            rgb = np.stack([v * 0.55, v * 0.85, v * 1.7], axis=-1)
+            rgb[star_y, (star_x + idx * 2) % W] = 200
+        else:  # warm field with a bright disc, planets card-5-like
+            v = 44 + 14 * (((yy + idx * 1.5) % H) / H) \
+                + 3 * np.sin((xx + idx) / W * 3.14159)
+            rgb = np.stack([v * 1.23, v * 0.94, v * 0.40], axis=-1)
+            r = np.sqrt((xx - (540 + idx * 2.0)) ** 2
+                        + (yy - (700 + idx * 1.0)) ** 2)
+            disc = np.clip((420 - r) / 60, 0, 1)[..., None]
+            rgb = rgb * (1 - disc) \
+                + np.array([190, 150, 90], np.float32) * disc
+            rgb[star_y[:900], star_x[:900]] = 220
+        yield (rgb / 255.0).astype(np.float32)
+
+
+def test_panning_near_flat_sky_encode_under_banding_ceiling(tmp_path):
+    """Two-scale sky grain +-5 + crf 15/aq 1.00 holds the ceiling.
+
+    Encodes through the production pipe (encode_master_pipe
+    defaults) at the dither amplitude the three failing specs
+    declare, then scores decoded native-res frames with the
+    production metric. Ceiling is the unchanged 0.02; measured
+    0.0003..0.0011 on these fixtures Dec 16, 2026.
+    """
+    import wave
+
+    from hud_overlay.composite import encode_master_pipe
+    from verify.verify_pixel_gate import MAX_BANDING, mach_banding_score
+
+    assert MAX_BANDING == 0.02
+    wav = tmp_path / "silence.wav"
+    with wave.open(str(wav), "wb") as wf:
+        wf.setnchannels(2)
+        wf.setsampwidth(2)
+        wf.setframerate(48000)
+        wf.writeframes(b"\x00\x00\x00\x00" * 48000 * 2)
+    # Control: without grain the dark-blue fixture encodes
+    # terraced and fails the ceiling, so the pass below is the
+    # grain + encode contract, not an easy fixture.
+    control_vid = tmp_path / "control.mp4"
+    encode_master_pipe(_panning_sky_frames("dark_blue"), wav,
+                       control_vid, fps=30, width=W, height=H,
+                       dither=False)
+    raw = subprocess.run(
+        ["ffmpeg", "-v", "error", "-ss", "0.5", "-i",
+         str(control_vid), "-frames:v", "1", "-f", "rawvideo",
+         "-pix_fmt", "gray", "-"],
+        capture_output=True, timeout=120).stdout
+    control = mach_banding_score(
+        np.frombuffer(raw, dtype=np.uint8).reshape(H, W))["score"]
+    assert control is not None and control > MAX_BANDING, control
+    for kind in ("dark_blue", "warm_disc"):
+        vid = tmp_path / f"{kind}.mp4"
+        encode_master_pipe(_panning_sky_frames(kind), wav, vid,
+                           fps=30, width=W, height=H,
+                           dither_amplitude_lsb=5.0)
+        for at_sec in (0.5, 1.5):
+            raw = subprocess.run(
+                ["ffmpeg", "-v", "error", "-ss", str(at_sec),
+                 "-i", str(vid), "-frames:v", "1", "-f", "rawvideo",
+                 "-pix_fmt", "gray", "-"],
+                capture_output=True, timeout=120).stdout
+            frame = np.frombuffer(raw, dtype=np.uint8).reshape(H, W)
+            got = mach_banding_score(frame)
+            assert got["score"] is None or got["score"] <= MAX_BANDING, (
+                kind, at_sec, got)

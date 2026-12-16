@@ -1944,11 +1944,20 @@ def make_black_hole_lens_material(name: str) -> Any:
 
     A camera-facing disc whose radial ramp paints the honest picture:
     a pure black shadow disc (impact parameter below about 2.6
-    Schwarzschild radii, here the inner 0.84 of the disc radius), a
-    thin bright photon ring just outside it, and a fading glow to the
-    disc edge. This is a 2D billboard approximation of the lensing
-    picture, not a ray-traced deflection; the docstring and the film
-    scripts must describe it as such.
+    Schwarzschild radii, here the inner 0.80 of the disc radius; the
+    disc edge is the lens-glow extent past the shadow), a thin bright
+    photon ring just outside it, and a fading glow to the disc edge.
+    This is a 2D billboard approximation of the lensing picture, not
+    a ray-traced deflection; the docstring and the film scripts must
+    describe it as such.
+
+    The ramp coordinate is the Generated XY radius normalized to the
+    disc bounding box, so the shadow/ring fractions hold at any disc
+    radius. Object coordinates are in scene units: a 0.55-unit disc
+    never reached the 0.84 ramp stop and rendered as a plain black
+    disc with no photon ring (three-body film, Mac occupancy 0.30
+    percent), and a 2.6-unit disc put the ring at 0.9 units instead
+    of 0.9 of the radius.
     """
     b = _require_bpy()
     mat = b.data.materials.new(name)
@@ -1960,22 +1969,23 @@ def make_black_hole_lens_material(name: str) -> Any:
     out = nt.nodes.new("ShaderNodeOutputMaterial")
     tex = nt.nodes.new("ShaderNodeTexCoord")
     sep = nt.nodes.new("ShaderNodeSeparateXYZ")
-    nt.links.new(tex.outputs["Object"], sep.inputs["Vector"])
-    len2 = nt.nodes.new("ShaderNodeMath")
-    len2.operation = "ADD"
-    xx = nt.nodes.new("ShaderNodeMath")
-    xx.operation = "MULTIPLY"
-    nt.links.new(sep.outputs["X"], xx.inputs[0])
-    nt.links.new(sep.outputs["X"], xx.inputs[1])
-    yy = nt.nodes.new("ShaderNodeMath")
-    yy.operation = "MULTIPLY"
-    nt.links.new(sep.outputs["Y"], yy.inputs[0])
-    nt.links.new(sep.outputs["Y"], yy.inputs[1])
-    nt.links.new(xx.outputs["Value"], len2.inputs[0])
-    nt.links.new(yy.outputs["Value"], len2.inputs[1])
-    radius = nt.nodes.new("ShaderNodeMath")
-    radius.operation = "SQRT"
-    nt.links.new(len2.outputs["Value"], radius.inputs[0])
+    # Generated coords span the disc bounding box [0, 1] in X/Y at
+    # any radius; q = 2 * |(x, y) - 0.5| is 0 at the centre and 1
+    # at the rim, which is what the ramp stops below are fractions
+    # of.
+    nt.links.new(tex.outputs["Generated"], sep.inputs["Vector"])
+    dx = _math_node(nt, "SUBTRACT", [sep.outputs["X"], 0.5])
+    dy = _math_node(nt, "SUBTRACT", [sep.outputs["Y"], 0.5])
+    len2 = _math_node(
+        nt, "ADD",
+        [_math_node(nt, "MULTIPLY", [dx, dx]),
+         _math_node(nt, "MULTIPLY", [dy, dy])],
+    )
+    radius = _math_node(
+        nt, "MULTIPLY",
+        [_math_node(nt, "SQRT", [len2]), 2.0],
+        clamp=True,
+    )
 
     ramp = nt.nodes.new("ShaderNodeValToRGB")
     elems = ramp.color_ramp.elements
@@ -1983,14 +1993,14 @@ def make_black_hole_lens_material(name: str) -> Any:
     elems[0].color = (0.0, 0.0, 0.0, 1.0)
     elems[1].position = 1.0
     elems[1].color = (0.0, 0.0, 0.0, 0.0)
-    e_shadow = elems.new(0.84)
+    e_shadow = elems.new(0.80)
     e_shadow.color = (0.0, 0.0, 0.0, 1.0)
     e_ring = elems.new(0.90)
     e_ring.color = (1.0, 0.95, 0.85, 1.0)
-    e_halo = elems.new(0.96)
+    e_halo = elems.new(0.97)
     e_halo.color = (0.55, 0.40, 0.25, 0.45)
 
-    nt.links.new(radius.outputs["Value"], ramp.inputs["Fac"])
+    nt.links.new(radius, ramp.inputs["Fac"])
     emit = nt.nodes.new("ShaderNodeEmission")
     emit.inputs["Strength"].default_value = 3.0
     nt.links.new(ramp.outputs["Color"], emit.inputs["Color"])
@@ -2293,9 +2303,15 @@ def make_luminous_spiral_disk_material(
     elems[1].position = 1.0
     elems[1].color = (0.45, 0.60, 0.95, 0.0)  # transparent blue rim
     e_mid = elems.new(0.28)
-    e_mid.color = (0.98, 0.80, 0.58, 0.55)
+    e_mid.color = (0.98, 0.80, 0.58, 0.65)
+    # Outer alpha 0.36 (was 0.22): the disk edge past 0.62 of the
+    # radius fell under the visual-craft luma floor, so a widening
+    # shot measured only the inner disk (Milky Way halo film mid
+    # occupancy 2.17 percent). The stellar disk does extend to the
+    # drawn radius; this keeps its outer third readable, still
+    # fading to transparent at the rim.
     e_outer = elems.new(0.62)
-    e_outer.color = (0.62, 0.72, 1.0, 0.22)
+    e_outer.color = (0.62, 0.72, 1.0, 0.36)
     nt.links.new(r_norm, ramp.inputs["Fac"])
 
     arm_mix = nt.nodes.new("ShaderNodeMix")
@@ -2592,6 +2608,15 @@ def make_magnetopause_bow_material(
     Earth and the dipole cage stay crisp, luminous at the silhouette
     where the shell turns to the flank. The bow-edge ring curve drawn
     on the surface carries the hard readable edge.
+
+    The alpha curve is steep on purpose. The old floor (alpha 0.05
+    face-on at strength 1.15) put a visible veil over the whole
+    projected shell: face-on radiance alone was about 0.04 linear,
+    well over the visual-craft luma floor, so the G5 film measured
+    86.76 percent scene occupancy against the 58 percent ceiling.
+    Alpha now stays under that floor until the surface is within
+    about 25 degrees of grazing (Facing^8), so only the silhouette
+    band, bow rings, dipole loops and streaks count as scene.
     """
     b = _require_bpy()
     mat = b.data.materials.new(name)
@@ -2604,8 +2629,8 @@ def make_magnetopause_bow_material(
     out = nt.nodes.new("ShaderNodeOutputMaterial")
     layer = nt.nodes.new("ShaderNodeLayerWeight")
     layer.inputs["Blend"].default_value = 0.5
-    rim = _math_node(nt, "POWER", [layer.outputs["Facing"], 2.0], clamp=True)
-    alpha = _math_node(nt, "MULTIPLY_ADD", [rim, 0.42, 0.05], clamp=True)
+    rim = _math_node(nt, "POWER", [layer.outputs["Facing"], 8.0], clamp=True)
+    alpha = _math_node(nt, "MULTIPLY_ADD", [rim, 0.55, 0.0008], clamp=True)
     _transparent_emission_mix(
         nt, out, (float(color[0]), float(color[1]), float(color[2]), 1.0),
         float(strength), alpha)

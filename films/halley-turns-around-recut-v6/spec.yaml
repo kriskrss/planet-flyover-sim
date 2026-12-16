@@ -90,6 +90,10 @@ camera:
   shot:
     preset: periapsis_skim_to_system_reveal
     hero: focus
+    # Resolved secondary anchor for Gate B0: the Sun drawn at the
+    # ellipse focus (sun_at_focus), the disc the camera holds while
+    # the comet runs the orbit. Hero extent stays the inner orbit.
+    secondary: Sun
     hero_radius_units: 9.63
     fill_frac: 0.58
     zoom_ratio: 4.8

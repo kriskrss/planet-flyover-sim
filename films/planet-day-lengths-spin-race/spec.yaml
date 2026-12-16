@@ -112,22 +112,33 @@ camera:
   rig: continuous_orbit
   dist_interp: log
   # Periapsis skim to system reveal: tight on Jupiter at frame 0,
-  # pullback reveals the full eight-planet lineup. The old
-  # scale_engulf 6.0x log pullback (70 mm) left mid-film occupancy
-  # at 2.79 percent on the Mac, under the 4.5 percent floor; the
-  # 35 mm periapsis reveal holds the lineup larger at mid-film
-  # while still fitting all eight at the end (dist about 19,
-  # frame width about 19.8 units against the 18.2-unit lineup).
+  # pullback reveals the eight-planet lineup. Occupancy fix (Mac
+  # mid-film 2.77 percent, floor 4.5): the old azimuth put the
+  # camera on the night side. Baked sun direction is (-1, 0, 0),
+  # so the lit faces point -x; at the old mid-film azimuth of
+  # about 1 deg the camera looked at dark discs stacked along the
+  # lineup axis. Azimuth now starts at -125 deg so mid-film is
+  # about -89 deg: side view, lineup spread across the frame,
+  # half-lit discs. Fill 0.655 holds the lineup larger at
+  # mid-film; periapsis_u stays at 0.10 because a later periapsis
+  # makes the hyperbolic dip drive the camera into the hero disc
+  # (Gate B0 clipping at 0.16). Geometric projection of the eight
+  # discs at half-lit area: frame 0 about 14.6 percent, mid about
+  # 5.4 percent. End distance is about 15.7 units, frame
+  # width about 16.1 units against the 18.2-unit lineup, so the
+  # end frame crops the outermost planets; the reference grid
+  # card carries all eight.
   shot:
     preset: periapsis_skim_to_system_reveal
     hero: Jupiter
     hero_radius_units: 1.2
-    fill_frac: 0.58
-    zoom_ratio: 4.8
+    fill_frac: 0.655
+    zoom_ratio: 4.4
+    periapsis_u: 0.10
     zoom_curve: periapsis_hyperbolic
     elev_start_deg: 20.0
     elev_end_deg: 24.0
-    azim_start_deg: -35.0
+    azim_start_deg: -125.0
     orbit_deg: 72.0
     foreground_element: Saturn ring edge in the lineup
 hud:
@@ -187,4 +198,10 @@ score:
   loop_turnaround: true
 look:
   surface_style: observatory_physical
+  # Bloom spreads the lit limbs of the lineup discs at the
+  # widened mid-film framing (see camera note).
+  bloom_core_threshold: 0.3
+  bloom_core_strength: 0.9
+  bloom_halo_threshold: 0.4
+  bloom_halo_strength: 0.7
   bg_hex: '#05070B'

@@ -80,9 +80,16 @@ MAX_BANDING = 0.02        # iso-terrace ceiling share, native res
 # crf 16 aq: +-2 LSB dither 0.45..0.47 and the real Cassini
 # master 0.1179, both above ceiling, because x264 temporally
 # smooths weak dither into terraces (static-frame calibration
-# missed this). Encode contract fixed same day: +-4 LSB dither
-# plus psy-rd=1.5,0.15 scored 0.0005..0.0011 on the same moving
-# glow. A caller passing a stricter max_banding gets that
+# missed this). +-4 LSB white dither plus psy-rd=1.5,0.15 fixed
+# the glow (0.0005..0.0011) but not near-flat panning sky: the
+# Dec 16 Mac rebuild still failed planets-at-moon-distance
+# 0.0493, ton618-kerr 0.0326 and same-stars recut 0.0354, and
+# synthetic panning near-flat gradients with disc/stars scored
+# 0.028..0.124 at white +-4 / crf 16. Encode contract revised
+# same day (hud_overlay.composite): two-scale sky grain (half
+# white TPDF, half 4px correlated TPDF) at +-5 in those specs,
+# crf 15, aq-strength 1.00; synthetic worst 0.0011. Ceiling
+# unchanged. A caller passing a stricter max_banding gets that
 # stricter value enforced as an error.
 HARD_BANDING = MAX_BANDING
 MIN_SSIM = 0.85
@@ -139,8 +146,9 @@ def _apply_pixel_depth(path, duration, samples, metrics, errors, warnings,
             errors.append(
                 f"Mach banding {depth['banding']:.4f} above hard "
                 f"ceiling {ceiling} (native-res iso-terrace share; "
-                "check float32 dither before rgb24 and the crf 16 "
-                "aq encode contract)")
+                "check float32 two-scale sky grain before rgb24, "
+                "look.dither_amplitude_lsb, and the crf 15 / "
+                "aq-strength 1.00 encode contract)")
     elif not band_frames:
         errors.append(
             "Mach banding unmeasurable: no decoded frames to "

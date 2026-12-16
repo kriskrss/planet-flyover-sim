@@ -156,3 +156,8 @@ score:
 look:
   surface_style: observatory_physical
   bg_hex: '#05070B'
+  # Near-flat warm sky field banded at house +-4 white dither
+  # (Mach 0.0493 vs 0.02 ceiling, Dec 16, 2026 Mac rebuild).
+  # Two-scale sky grain at +-5 plus crf 15 / aq-strength 1.00
+  # scored 0.0005 on the synthetic equivalent; ceiling unchanged.
+  dither_amplitude_lsb: 5.0

@@ -58,7 +58,12 @@ actors:
 - id: ton618
   kind: kepler_bodies
   bodies:
-  - name: "TON 618"
+  # Body name is the generic black-hole name: the scene runner keys
+  # its lens disc (black shadow, photon ring, glow) on that name,
+  # and a body named "TON 618" rendered as a plain black sphere
+  # with no ring (Mac occupancy 0.31 percent, floor 4.5). Title,
+  # cards and SCRIPT.md identify the hole as TON 618.
+  - name: "Black hole"
     semi_major_au: 0.001
     eccentricity: 0.0
     period_yr: 1000000.0
@@ -69,14 +74,17 @@ actors:
   kind: particle_swarm
   count: 1000
   seed: 618
-  parent_body: "TON 618"
-  massive_bodies: ["TON 618"]
+  parent_body: "Black hole"
+  massive_bodies: ["Black hole"]
   distribution: shell
   inner_radius_units: 30.0
   outer_radius_units: 45.0
   color_hex: "#4CC9F0"
-  point_radius: 0.06
-  emission_strength: 2.4
+  # Pulsar markers are display points, not true-size stars
+  # (SCRIPT.md); enlarged from 0.06 so the swarm reads as scene
+  # area at the gate frames instead of sub-pixel specks.
+  point_radius: 0.12
+  emission_strength: 3.0
   # Phase 6 declaration: horizon capture sink + dual counters
   # (sim_core.capture). Counters are live truth arrays, not text.
   # The counter values are bound to this exact declaration: they
@@ -109,13 +117,25 @@ camera:
   rig: continuous_orbit_pullback
   dist_interp: log
   shot:
-    preset: periapsis_skim_to_system_reveal
-    hero: "TON 618"
+    # Occupancy fix (Mac 0.31 percent, floor 4.5): the hero was a
+    # plain black sphere (see actor note) and the flat lens disc
+    # at 18 deg elevation projects to 0.31 of face-on area, of
+    # which only the photon-ring annulus is bright. The shot is
+    # now the home-anchor widening at band-edge fill (0.675) and
+    # zoom (4.05x), elevation 36 to 40 deg (disc area factor
+    # about 0.6). Geometric projection (ring annulus with bloom,
+    # pulsar markers): frame 0 about 5.6 percent, mid about 12
+    # percent as the swarm falls in. End distance is about 24
+    # units, inside the 45-unit starting shell, so surviving
+    # pulsars stream past the camera at the end.
+    preset: home_anchor_horizon_widening
+    hero: "Black hole"
     hero_radius_units: 2.6
-    fill_frac: 0.58
-    zoom_ratio: 4.8
-    elev_start_deg: 18.0
-    elev_end_deg: 36.0
+    fill_frac: 0.675
+    zoom_ratio: 4.05
+    dwell_sec: 2.45
+    elev_start_deg: 36.0
+    elev_end_deg: 40.0
     azim_start_deg: -40.0
     orbit_deg: 95.0
     foreground_element: nearest pulsar stream edge
@@ -179,6 +199,12 @@ score:
     pitch_transpose_octaves: 2
 look:
   surface_style: observatory_physical
+  # Bloom spreads the photon-ring glow and pulsar markers at the
+  # widened framing (see camera note).
+  bloom_core_threshold: 0.3
+  bloom_core_strength: 0.9
+  bloom_halo_threshold: 0.4
+  bloom_halo_strength: 0.7
   bg_hex: "#05070B"
   # No black_hole_jets declaration: jets draw only on a
   # black_holes ladder rung (scene_runner guard), and this film's

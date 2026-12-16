@@ -840,10 +840,12 @@ def _shot_anchor_resolution(
 ) -> tuple[bool, list[str]]:
     """Hero/secondary anchor resolution against extracted body positions.
 
-    The hero name must resolve in positions. The one exception is an
-    origin hero (home-anchor widening orbits the origin, not a body):
-    it resolves only via a secondary that itself resolves. A declared
-    secondary must always resolve. Without this, the shot_featured
+    The hero name must resolve in positions. The one exception is a
+    geometric-anchor hero (home-anchor widening orbits the origin,
+    not a body; a periapsis skim holds the ellipse focus, where the
+    drawn Sun sits in the sun_at_focus variant): it resolves only
+    via a secondary that itself resolves. A declared secondary must
+    always resolve. Without this, the shot_featured
     diameter/clipping filter could silently check nothing when a hero
     or secondary name matched no baked body.
     """
@@ -857,14 +859,15 @@ def _shot_anchor_resolution(
             f"shot secondary '{secondary}' does not resolve in baked body positions"
         )
     hero_resolved = hero_key in positions or (
-        hero_key in ("origin", "centre", "center")
+        hero_key in ("origin", "centre", "center", "focus")
         and secondary_key is not None
         and secondary_key in positions
     )
     if not hero_resolved:
         errors.append(
             f"shot hero '{getattr(shot, 'hero', '')}' does not resolve in baked "
-            "body positions (an origin hero resolves only via a resolved secondary)"
+            "body positions (an origin/focus hero resolves only via a "
+            "resolved secondary)"
         )
     return bool(hero_resolved and secondary_resolved), errors
 

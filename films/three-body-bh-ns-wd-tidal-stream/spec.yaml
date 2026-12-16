@@ -67,10 +67,15 @@ actors:
   method: ias15
   primary_physics:
     "0": {pn1: true}
+  # Display disc radii, scaled for visibility per SCRIPT.md.
+  # Enlarged from 0.55/0.30/0.34: at the old sizes the three discs
+  # plus trails measured 0.30 percent scene occupancy on the Mac
+  # (floor 4.5), because the black-hole disc is mostly black
+  # shadow and only its photon-ring annulus counts as scene.
   extra_bodies:
-  - {name: "Black hole", mass_msun: 10.0, radius_units: 0.55, color_hex: "#05070B"}
-  - {name: "Neutron star", mass_msun: 1.4, radius_units: 0.30, color_hex: "#4CC9F0"}
-  - {name: "White dwarf", mass_msun: 0.6, radius_units: 0.34, color_hex: "#FFF6E5"}
+  - {name: "Black hole", mass_msun: 10.0, radius_units: 0.8, color_hex: "#05070B"}
+  - {name: "Neutron star", mass_msun: 1.4, radius_units: 0.75, color_hex: "#4CC9F0"}
+  - {name: "White dwarf", mass_msun: 0.6, radius_units: 0.85, color_hex: "#FFF6E5"}
   # Phase 6 declaration (schema wiring pending): ensemble ledger,
   # selected seed, PN order. sim_core.ensemble owns the numbers.
   ensemble:
@@ -87,8 +92,8 @@ actors:
   distribution: tidal_envelope
   pos_dtype: float16
   color_hex: "#FFD27D"
-  point_radius: 0.03
-  emission_strength: 2.0
+  point_radius: 0.045
+  emission_strength: 2.6
   # Phase 6 declaration: dynamic Roche-breach trigger. The stream
   # spawns at t_breach, not at frame 0, and is hidden before the
   # crossing (sim_core.tidal_disruption find_breach +
@@ -128,19 +133,29 @@ camera:
     preset: periapsis_skim_to_system_reveal
     hero: "Black hole"
     secondary: "White dwarf"
-    # Hero extent is the drawn shadow disc (0.55 units) plus its
-    # lens rim, not the 2.2-unit system extent: at 2.2 the camera
-    # sat 7.4 units out and frame-0 occupancy measured 0.47
-    # percent with thumbnail contrast under floor on the Mac.
-    # Zoom 12x from the tight skim still ends about 25 units out,
-    # wide enough to reveal the triple and the tidal stream.
-    hero_radius_units: 0.7
-    fill_frac: 0.66
-    zoom_ratio: 12.0
-    periapsis_u: 0.05
-    elev_start_deg: 16.0
-    elev_end_deg: 34.0
-    azim_start_deg: -70.0
+    # Occupancy fix (Mac 0.30 percent, floor 4.5): the lens disc
+    # material never drew its photon ring at the old 0.55-unit
+    # radius (ramp coordinate was in scene units, fixed in
+    # blender_kit.materials), the 12x zoom put mid-film 5.7x
+    # farther than frame 0, and the flat disc seen at 16 deg
+    # elevation projects to 0.28 of its face-on area. Hero radius
+    # is the drawn disc (0.8 units), zoom is 4.05x (periapsis_u
+    # 0.10; a later periapsis makes the hyperbolic dip drive the
+    # camera into the disc, Gate B0 clipping), elevation 28 to
+    # 32 deg (disc area factor about 0.5), and azimuth -140 deg
+    # brings the neutron star and white dwarf into frame at both
+    # gate frames. Geometric projection (ring annulus with bloom,
+    # companion discs, trails): frame 0 about 6.3 percent, mid
+    # about 5.2 percent before card exclusion. End distance is
+    # about 9.6 units, wide enough to reveal the triple and the
+    # tidal stream after the 42 s breach.
+    hero_radius_units: 0.8
+    fill_frac: 0.655
+    zoom_ratio: 4.05
+    periapsis_u: 0.10
+    elev_start_deg: 28.0
+    elev_end_deg: 32.0
+    azim_start_deg: -140.0
     orbit_deg: 105.0
     foreground_element: tidal stream filament edge
 hud:
@@ -202,4 +217,11 @@ score:
     pitch_transpose_octaves: 9
 look:
   surface_style: observatory_physical
+  # Ambient fill lifts the neutron-star and white-dwarf night
+  # sides over the luma floor; bloom spreads the photon-ring glow.
+  ambient_emission: 0.06
+  bloom_core_threshold: 0.3
+  bloom_core_strength: 0.9
+  bloom_halo_threshold: 0.4
+  bloom_halo_strength: 0.7
   bg_hex: "#05070B"

@@ -206,3 +206,15 @@ def test_sky_dome_untagged_body_fails_loud(tmp_path: Path):
     spec_path.write_text(yaml.safe_dump(spec_dict), encoding="utf-8")
     with pytest.raises(ValueError, match="no tagged position frame"):
         bake_film(spec_path, tmp_path / "out")
+
+
+def test_label_clamp_respects_lower_safe_zone():
+    from hud_overlay.five_cards import _safe_clamp
+
+    # Pill top above 920 but bottom inside the lower zone: right
+    # edge must clamp to 890, matching Gate B2.
+    x, y = _safe_clamp(900.0, 898.0, 200.0, 52.0, 1080, 1920)
+    assert x + 200.0 <= 890.0
+    # Pill fully in the upper zone keeps the wider edge.
+    x2, _ = _safe_clamp(900.0, 400.0, 200.0, 52.0, 1080, 1920)
+    assert x2 + 200.0 <= 1016.0

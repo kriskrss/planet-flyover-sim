@@ -637,7 +637,11 @@ def _safe_clamp(x: float, y: float, w: float, h: float, width: int, height: int)
     """Clamp a pill box into the Shorts/Reels safe zone."""
     sx, sy = width / 1080.0, height / 1920.0
     left, top, bottom = 64 * sx, 180 * sy, 1540 * sy
-    right = (890 if y > 920 * sy else 1016) * sx
+    # Gate B2 applies the 890 right edge to any box overlapping the
+    # lower zone, so clamp on box bottom, not box top: a pill at
+    # y=898..950 was clamped to 1016 and failed the gate (Rig v5
+    # proof previews, ladder and eclipse labels).
+    right = (890 if y + h > 920 * sy else 1016) * sx
     x = min(max(x, left), max(left, right - w))
     y = min(max(y, top), max(top, bottom - h))
     return x, y

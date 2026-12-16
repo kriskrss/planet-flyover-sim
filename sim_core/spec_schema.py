@@ -2240,6 +2240,7 @@ class CosmicStructureActorSpec(BaseModel):
         "local_group_field", "cosmic_web_filament",
     ]
     visible_span_au: tuple[float, float] | None = None
+    scene_radius: float = 12.0
     disclosure: str = ""
 
 

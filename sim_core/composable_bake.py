@@ -1299,6 +1299,7 @@ def bake_composable_film(
                 "id": aid, "kind": "cosmic_structure",
                 "structure": actor.structure,
                 "visible_span_au": actor.visible_span_au,
+                "scene_radius": actor.scene_radius,
                 "disclosure": disclosure,
             })
 

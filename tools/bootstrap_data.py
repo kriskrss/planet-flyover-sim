@@ -270,6 +270,13 @@ def main(argv: list[str] | None = None) -> int:
         if item["status"] not in ("OK", "FETCHED", "GENERATED"):
             bad += 1
     print(f"{len(results) - bad}/{len(results)} pinned files ready")
+    # DEM and moon products: report state every run. UNPINNED is the
+    # deferred state (no fetch yet, see RIG-V5.md) and does not fail;
+    # a pinned product missing or mismatched does.
+    for row in dem_status(data_dir):
+        print(f"DEM {row['status']} {row['path']} ({row['product_id']})")
+        if row["status"] in ("PINNED_MISSING", "PINNED_MISMATCH"):
+            bad += 1
     return 1 if bad else 0
 
 

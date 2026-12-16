@@ -35,7 +35,8 @@ actors:
   trails: true
   bodies:
   - name: Visitor
-    pinned_path: horizons_pinned/peg-visitor.json
+    pinned_path: pinned_tables/peg-visitor.json
+    pinned_frame: ecliptic
     radius_units: 0.25
     color_hex: '#FFD166'
 scale_map:

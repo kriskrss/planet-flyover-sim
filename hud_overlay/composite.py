@@ -686,6 +686,41 @@ def _phrase_caption_layers(phrases: list, spec: Any, cards: list, t_sec: float,
     return [layer]
 
 
+def _mission_segment_layer(spec: Any, truth_arrays: dict, frame_idx: int,
+                           width: int, height: int):
+    """Active mission segment pill (Rig v5): the bake segment index
+    drives this overlay, so mission_segments has a render consumer
+    and the segment on screen cannot drift from the bake truth."""
+    segs = list(getattr(spec, "mission_segments", []) or [])
+    idx_arr = truth_arrays.get("mission_segment_index")
+    if not segs or idx_arr is None or frame_idx >= len(idx_arr):
+        return None
+    seg = segs[min(int(idx_arr[frame_idx]), len(segs) - 1)]
+    label = str(getattr(seg, "label", "") or "")
+    if not label:
+        return None
+    from PIL import ImageDraw
+
+    from hud_overlay.five_cards import _load_font
+
+    scale = width / 1080.0
+    layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(layer)
+    font = _load_font(int(26 * scale), bold=True)
+    tw = draw.textlength(label, font=font)
+    x0, y0 = 34 * scale, 34 * scale
+    x1, y1 = x0 + tw + 36 * scale, y0 + 52 * scale
+    hexcol = str(getattr(seg, "color_hex", "#4CC9F0") or "#4CC9F0").lstrip("#")
+    try:
+        rgb = tuple(int(hexcol[i:i + 2], 16) for i in (0, 2, 4))
+    except ValueError:
+        rgb = (76, 201, 240)
+    draw.rounded_rectangle([x0, y0, x1, y1], radius=16 * scale,
+                           fill=(8, 12, 20, 200), outline=(*rgb, 220), width=2)
+    draw.text((x0 + 18 * scale, y0 + 10 * scale), label, font=font,
+              fill=(*rgb, 255))
+    return layer
+
 def _composite_five_cards(args, spec) -> int:
     """Five-card sparse HUD path (Rig v3 Phase 1). Direct pipe, no PNGs."""
     from hud_overlay.five_cards import (
@@ -748,6 +783,10 @@ def _composite_five_cards(args, spec) -> int:
                     size=(width, height),
                     total_frames=int(round(float(spec.duration_sec)
                                            * float(spec.fps)))))
+        seg_layer = _mission_segment_layer(
+            spec, truth_arrays, frame_idx, width, height)
+        if seg_layer is not None:
+            layers.append(seg_layer)
         # Phrase captions: narrated exceptions only (Rig v5). Silent
         # films never reach this branch.
         if phrases:

@@ -17,9 +17,13 @@ packaging:
     truth_key: mission_segment_count
     expected: 3.0
     tol: 0.0
+  - label: Cassini farthest from Saturn about 0.010 AU
+    truth_key: cassini_parent_dist_max_au
+    expected: 0.0104
+    tol: 0.001
 hook_opening:
   mode: payoff_frame_zero
-  trail_preroll_yr: 1.0
+  trail_preroll_yr: 0.0
 loop:
   seamless: false
 series_id: planet_probes
@@ -28,10 +32,10 @@ timeline:
   start_yr: 0.0
   clock_schedule:
   - t_sec: 0.0
-    rate_yr_per_sec: 0.05
+    rate_yr_per_sec: 0.002
     label: SIM TIME
   - t_sec: 45.0
-    rate_yr_per_sec: 0.05
+    rate_yr_per_sec: 0.002
     label: SIM TIME
 actors:
 - id: sys
@@ -45,9 +49,13 @@ actors:
     radius_units: 1.2
     color_hex: '#EAD6A6'
   - name: Cassini
-    semi_major_au: 9.537
-    eccentricity: 0.02
+    parent: Saturn
+    semi_major_au: 0.008
+    eccentricity: 0.3
+    inclination_deg: 20.0
+    mu_au3_yr2: 0.01128
     m0_deg: 120.0
+    display_orbit_units: 2.3
     radius_units: 0.2
     color_hex: '#FFD166'
 scale_map:
@@ -58,18 +66,18 @@ camera:
   dist_interp: log
   keyframes:
   - t_sec: 0.0
-    target: origin
-    dist: 30.0
+    target: Saturn
+    dist: 8.0
     elev_deg: 20.0
     azim_deg: -40.0
   - t_sec: 22.5
-    target: origin
-    dist: 36.0
+    target: Saturn
+    dist: 9.0
     elev_deg: 14.0
     azim_deg: 0.0
   - t_sec: 45.0
-    target: origin
-    dist: 32.0
+    target: Saturn
+    dist: 8.0
     elev_deg: 24.0
     azim_deg: 40.0
 hud:
@@ -99,8 +107,9 @@ hud:
     u_end: 0.56
     header: TOUR
     rows:
-    - label: Now in
-      value: segment tour
+    - label: From Saturn AU
+      truth_key: cassini_parent_dist_au
+      fmt: '{:.3f}'
   - id: c4_beat
     preset: beat_card
     u_start: 0.61

@@ -117,6 +117,11 @@ def ffmpeg_command(plan: dict, out_path: str | Path):
 def build(episodes: list[dict], out_path: str | Path, aspect: str = "9:16",
           execute: bool = False) -> dict:
     plan = plan_compilation(episodes, aspect)
+    # Bridge cards are part of the plan build, not a standalone
+    # helper (Rig v5 review): render them beside the output and
+    # record each path on its segment.
+    bridge_dir = Path(out_path).parent / "bridges"
+    plan["bridge_cards"] = write_bridge_cards(plan, bridge_dir)
     cmd, masters, list_file = ffmpeg_command(plan, out_path)
     plan["ffmpeg_command"] = cmd
     plan["executed"] = False
@@ -146,7 +151,8 @@ def main(argv: list[str] | None = None) -> int:
     plan = build(episodes, args.out, args.aspect, execute=args.execute)
     print(json.dumps(plan, indent=2))
     if not args.execute:
-        print("dry-run: nothing written; pass --execute to build")
+        print("dry-run: bridge cards written, no concat; "
+              "pass --execute to build")
     return 0
 
 

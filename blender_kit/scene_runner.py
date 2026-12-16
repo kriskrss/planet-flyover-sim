@@ -511,12 +511,19 @@ def render_scene_package(
                         wedge_deg=float(actor.get("wedge_deg", 105.0)),
                         name=f"{aid}_Interior")
                 elif kind == "eclipse":
-                    from types import SimpleNamespace as _SN
-
-                    cone = _SN(
-                        umbra_radius_km=float(actor.get("umbra_radius_km", 0.0)),
-                        penumbra_radius_km=float(actor.get("penumbra_radius_km", 0.0)))
-                    _v4.build_eclipse_cone(cone, name=f"{aid}_Eclipse")
+                    moon_xyz = actor.get("moon_display_xyz") or actor.get("moon_scene_xyz")
+                    earth_xyz = actor.get("earth_scene_xyz")
+                    if not moon_xyz or not earth_xyz:
+                        raise RuntimeError(
+                            f"eclipse actor {aid} needs baked Moon/Earth "
+                            "scene anchors; re-bake with an ephemeris "
+                            "actor listing Earth and Moon before it")
+                    _v4.build_eclipse_cone_between(
+                        moon_xyz, earth_xyz,
+                        umbra_units=float(actor.get("display_umbra_units", 0.16)),
+                        penumbra_units=float(
+                            actor.get("display_penumbra_units", 0.42)),
+                        name=f"{aid}_Eclipse")
                 else:
                     _v4.build_magnetosphere_shell(
                         float(actor.get("r0_re", 10.0)),

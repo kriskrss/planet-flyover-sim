@@ -43,20 +43,31 @@ our-cosmic-address-fermi-bubbles.
 
 Phase 3, surfaces: interior wedge mesh cut (105 degree sector) in
 the Blender builder. DEM and moon product manifest with PDS and USGS
-identifiers in tools/bootstrap_data.py; binaries stay out of git
-under data/dem and data/moons, pinned by SHA-256 at first verified
-fetch. uharfbuzz Indic renderer (hud_overlay/indic_render.py) draws
-shaped glyphs from outlines with numeric parity; Noto Sans
-Devanagari and Telugu pinned through bootstrap. Compilation bridge
-cards rendered in the five-card style. Gate C2 pixel depth: card
-contrast, banding, SSIM against the preview frame. New interior,
-eclipse, and magnetosphere actors with bake truth, disclosures, and
-runner builders. Proof films, five cards, claims bound to bake
-truth, Gates A and A2 passing: probes-saturn-cassini (mission
-segments), inside-europa-ocean (wedge cutaway; ice 15-25 km and
-ocean ranges stated as ranges in SCRIPT.md), sky-eclipse-track
-(perigee cone model, path about 217 km, not Besselian),
-g5-solar-storm (Shue 1998 model values).
+identifiers in tools/bootstrap_data.py, status reported on every
+bootstrap and verify-data run; binaries stay out of git under
+data/dem and data/moons. Fetch and first-fetch SHA-256 pinning are
+deferred below, not landed. uharfbuzz Indic renderer
+(hud_overlay/indic_render.py) draws shaped glyphs from outlines with
+numeric parity; Noto Sans Devanagari and Telugu pinned through
+bootstrap. The composite production route for localized cards is
+deferred below. Compilation bridge cards rendered in the five-card
+style and written by tools/build_compilation.py build() beside the
+output. Gate C2 pixel depth: card contrast, banding, SSIM against
+the preview_comp mid frame when a preview exists; a preview frame
+that cannot compare fails the gate. New interior, eclipse, and
+magnetosphere actors with bake truth, disclosures, and runner
+builders. Eclipse cones draw from the baked Moon scene anchor
+toward Earth at declared display radii. Magnetosphere shell is a
+faced mesh with an Earth body at the same display scale. Proof
+films, five cards, claims bound to bake truth, Gates A and A2
+passing: probes-saturn-cassini (mission segments drive the
+composite segment pill; Cassini orbits Saturn in the bake at a
+declared display orbit radius), inside-europa-ocean (wedge
+cutaway; ice 15-25 km and ocean ranges stated as ranges in
+SCRIPT.md), sky-eclipse-track (perigee cone model, path about
+217 km, not Besselian; Moon altitude from ICRF ephemeris positions
+with no second obliquity rotation), g5-solar-storm (Shue 1998
+model values).
 
 Phase 4, slate: per-film failure isolation by default, slate report
 with gate results, master sizes, gate-record readiness (a film
@@ -70,17 +81,21 @@ Phase 5, composable-first: coverage list in sim_core/coverage.py
 (51 per-film sim_core modules, 44 Blender templates at baseline; a
 new one needs a BESPOKE-REASON written escape), two data-only
 archetype proofs passing Gates A and A2 (ladder-stars-data-only from
-the pinned ladder table, peg-visitor-data-only from a pinned JD
-state table), legacy converter tools/migrate_to_v3.py with make
+the pinned ladder table, peg-visitor-data-only from the synthetic
+conic JD state table committed at data/pinned_tables/peg-visitor.json,
+source and ecliptic frame recorded in the file, not a real visitor),
+legacy converter tools/migrate_to_v3.py with make
 migrate-v3 (fails loud without claims, never lifts numbers from
 prose).
 
 ## Deferred, written down
 
-- DEM and moon binaries unpinned: manifest, fetch, and verify
-  machinery landed; the multi-gigabyte PDS downloads and their
-  SHA-256 pins happen at first fetch on the production Mac. Until a
-  binary verifies, no spec claims a real surface map for its body.
+- DEM and moon binaries unpinned, fetch not landed: manifest and
+  per-run status reporting landed; the product URLs are landing
+  pages, not files. Direct product file URLs, the multi-gigabyte
+  PDS downloads, and their SHA-256 pins at first verified fetch
+  happen on the production Mac. Until a binary verifies, no spec
+  claims a real surface map for its body.
 - 20-film legacy performance stretch: deferred by Sai override.
   Legacy films convert on re-render through migrate-v3 only, chosen
   by analytics when that data names them, not by folder order.
@@ -92,8 +107,11 @@ prose).
 - Compilation execute path: bridge cards render and plan; ffmpeg
   concat with --execute stays an operator step with real masters.
 - Hindi and Telugu full-film variants: renderer, parity, and shaping
-  tests landed; a published locale variant proof composites from
-  cached frames on the Mac slate.
+  tests landed; the composite production route (locale flag,
+  translations input, shaped drawing in five-card layout) is not
+  wired, and a published locale variant proof composites from
+  cached frames on the Mac slate once it is. No locale variant
+  ships through the naive text path in the meantime.
 
 Truth rule held throughout: numbers on screen come from catalogues
 or integration, display scaling declared in spec and SCRIPT.md,

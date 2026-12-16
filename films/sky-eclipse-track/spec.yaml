@@ -19,7 +19,7 @@ packaging:
     tol: 2.0
   - label: Moon altitude at first frame
     truth_key: sky_alt_first_deg
-    expected: 59.82527963096831
+    expected: 52.585193206475
     tol: 0.5
 hook_opening:
   mode: payoff_frame_zero
@@ -52,18 +52,18 @@ camera:
   dist_interp: log
   keyframes:
   - t_sec: 0.0
-    target: origin
-    dist: 30.0
+    target: Earth
+    dist: 6.0
     elev_deg: 20.0
     azim_deg: -40.0
   - t_sec: 22.5
-    target: origin
-    dist: 36.0
+    target: Earth
+    dist: 7.0
     elev_deg: 14.0
     azim_deg: 0.0
   - t_sec: 45.0
-    target: origin
-    dist: 32.0
+    target: Earth
+    dist: 6.0
     elev_deg: 24.0
     azim_deg: 40.0
 hud:

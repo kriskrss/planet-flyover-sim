@@ -81,7 +81,9 @@ def _apply_pixel_depth(path, duration, samples, metrics, errors, warnings,
     if preview_path and depth.get("ssim") is not None and depth["ssim"] < ms:
         errors.append(f"SSIM {depth['ssim']:.3f} below floor {ms}")
     if preview_path and depth.get("ssim") is None:
-        warnings.append("SSIM unavailable: preview frame not decodable")
+        errors.append(
+            "SSIM unavailable: preview frame not comparable "
+            f"({preview_path}); re-run make preview")
 
 
 def _frame_gray(path: Path, at_sec: float, w: int = 270, h: int = 480):
@@ -234,11 +236,24 @@ def main(argv=None) -> int:
         if fps is None and raw.get("fps"):
             fps = float(raw["fps"])
         out_dir = args.master.parent
-        cand = out_dir / "preview_sheet.png"
-        preview = cand if cand.exists() else None
-        if preview is None:
-            cand2 = out_dir / "preview_comp" / "preview_sheet.png"
-            preview = cand2 if cand2.exists() else None
+        # SSIM needs a full preview frame at the master mid timestamp,
+        # not the contact sheet (Rig v5 review: the sheet aspect made
+        # SSIM skip silently in the build path). Preview frames are
+        # preview_comp/frame_NNNNN.png from make preview.
+        preview = None
+        comp_dir = out_dir / "preview_comp"
+        if comp_dir.is_dir():
+            frames = sorted(comp_dir.glob("frame_*.png"))
+            if frames:
+                if duration and fps:
+                    want = int(round(duration * fps * 0.5))
+                    preview = min(
+                        frames,
+                        key=lambda q: abs(
+                            int(q.stem.split("_")[-1]) - want)
+                        if q.stem.split("_")[-1].isdigit() else 10 ** 9)
+                else:
+                    preview = frames[len(frames) // 2]
     report = verify_pixels(args.master, expect_duration_sec=duration,
                            expect_fps=fps,
                            preview_path=str(preview) if preview else None)

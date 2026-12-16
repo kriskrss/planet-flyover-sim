@@ -198,6 +198,25 @@ def _base_duration_sec(repo_root: Path, slug: str) -> float:
     return dur
 
 
+def audit_variant_reuse(summary: dict[str, Any]) -> dict[str, Any]:
+    """Check the bake's variant render plan uses stride reuse (Rig v5).
+
+    When a slate asks for both 60s and 30s, the 30s cut must stride
+    from the 60s plates instead of re-rendering. Reads the plan the
+    bake recorded in truth_summary (variant_render_plan).
+    """
+    plan = summary.get("variant_render_plan") or {}
+    entries = plan.get("durations") or []
+    strided = [e for e in entries if e.get("method") == "stride_2x"]
+    return {
+        "planned": bool(entries),
+        "strided_durations": [e.get("duration_sec") for e in strided],
+        "native_frames": plan.get("total_native_frames"),
+        "output_frames": plan.get("total_output_frames"),
+        "ok": bool(strided) if len(entries) > 1 else True,
+    }
+
+
 def run_slate(
     plan: Sequence[dict[str, Any]],
     dry_run: bool = False,
@@ -206,12 +225,16 @@ def run_slate(
     cwd: str | Path | None = None,
     telemetry: Callable[[dict[str, Any]], str] | None = None,
     repo_root: str | Path | None = None,
+    ledger_path: str | Path | None = None,
+    metrics_path: str | Path | None = None,
 ) -> dict[str, Any]:
     """Execute a plan from plan_slate and return the report dict.
 
-    Failure policy: a failed step stops the rest of its film. A failed
-    film stops the whole slate unless keep_going is set, in which case
-    later films still run and the failure is recorded in the report.
+    Failure policy (Rig v5 Phase 4): per-film isolation always. A
+    failed step stops the rest of its film, never the slate. Every
+    film row records gate results, master size, gate-record
+    readiness, variant reuse, and covers. keep_going is accepted for
+    compatibility; isolation no longer depends on it.
     """
     append = telemetry if telemetry is not None else _append_telemetry
     report: dict[str, Any] = {
@@ -220,19 +243,16 @@ def run_slate(
         "films": [],
         "ok": True,
     }
-    slate_stopped = False
     for film in plan:
         film_row: dict[str, Any] = {
             "slug": film["slug"],
             "variants": film["variants"],
-            "status": "skipped" if slate_stopped else "pending",
+            "status": "pending",
             "duration_sec": 0.0,
             "steps": [],
             "telemetry": None,
         }
         report["films"].append(film_row)
-        if slate_stopped:
-            continue
         film_start = time.monotonic()
         film_ok = True
         for step in film["steps"]:
@@ -301,21 +321,102 @@ def run_slate(
                 film_row["status"] = "failed"
                 film_row["telemetry"] = f"telemetry failed: {exc}"
                 report["ok"] = False
-                if not keep_going:
-                    slate_stopped = True
             else:
                 film_row["telemetry_rows"] = telemetry_rows
                 film_row["telemetry"] = (
                     telemetry_rows[0] if len(telemetry_rows) == 1 else telemetry_rows
                 )
+                _enrich_film_row(film_row, root)
         else:
             film_row["status"] = "failed"
             report["ok"] = False
-            if not keep_going:
-                slate_stopped = True
+    # Analytics verdicts for the whole slate (Rig v5 Phase 4): joined
+    # row count rides along so INSUFFICIENT is never a silent verdict.
+    if not dry_run and ledger_path and metrics_path \
+            and Path(ledger_path).exists() and Path(metrics_path).exists():
+        try:
+            from tools.analytics_loop import (
+                join, load_ledger, load_metrics, outlier_multiples, verdicts)
+
+            joined = outlier_multiples(join(load_ledger(ledger_path),
+                                             load_metrics(metrics_path)))
+            report["analytics"] = {
+                "joined_rows": len(joined),
+                "verdicts": verdicts(joined),
+            }
+        except Exception as exc:
+            report["analytics"] = {"joined_rows": 0,
+                                    "error": f"analytics failed: {exc}"}
+    report["not_ready"] = [f["slug"] for f in report["films"]
+                           if f.get("status") == "passed" and not f.get("ready", True)]
     if any(f["status"] == "failed" for f in report["films"]):
         report["ok"] = False
     return report
+
+
+def _enrich_film_row(film_row: dict[str, Any], root: Path) -> None:
+    """Gate record, master sizes, reuse audit, and covers for one film.
+
+    A film is ready only with a complete gate record. Anything missing
+    is recorded plainly; readiness never invents an artefact.
+    """
+    slug = film_row["slug"]
+    film_dir = root / "films" / slug
+    out_dir = film_dir / "out"
+    masters = []
+    for dur in film_row["variants"] or [None]:
+        master = out_dir / (f"{_fmt_variant(dur)}s/master.mp4"
+                            if dur is not None else "master.mp4")
+        if master.exists():
+            masters.append({"variant": dur, "path": str(master),
+                            "bytes": master.stat().st_size})
+    film_row["masters"] = masters
+    film_row["gate_results"] = {
+        s["target"]: s["status"] for s in film_row["steps"]}
+    try:
+        from tools.gate_record import write_gate_record
+
+        pack = write_gate_record(film_dir)
+        missing = pack.get("missing_artefacts") or []
+    except Exception as exc:
+        missing = [f"gate record failed: {exc}"]
+        pack = {}
+    film_row["gate_record"] = {"missing_artefacts": missing,
+                                "artefacts": list((pack.get("artefacts") or {}).keys())}
+    film_row["ready"] = not missing and film_row["status"] == "passed"
+    summary_path = out_dir / "truth_summary.json"
+    if summary_path.exists():
+        try:
+            film_row["variant_reuse"] = audit_variant_reuse(
+                json.loads(summary_path.read_text(encoding="utf-8")))
+        except (OSError, json.JSONDecodeError):
+            film_row["variant_reuse"] = {"planned": False, "ok": True}
+    # Covers from the first available composited frame (Rig v5).
+    frame = None
+    for cand in (out_dir / "preview_comp" / "frame_0000.png",
+                 out_dir / "frames_comp" / "frame_0000.png"):
+        if cand.exists():
+            frame = cand
+            break
+    if frame is None:
+        gate_frames = sorted((out_dir / "gate_frames").glob("*.png")) \
+            if (out_dir / "gate_frames").is_dir() else []
+        frame = gate_frames[0] if gate_frames else None
+    if frame is not None:
+        try:
+            import yaml as _yaml
+
+            raw = _yaml.safe_load((film_dir / "spec.yaml").read_text(
+                encoding="utf-8")) or {}
+            claim = (raw.get("packaging") or {}).get("title") or slug
+            from tools.export_covers import export_covers
+
+            made = export_covers(frame, str(claim), out_dir / "covers")
+            film_row["covers"] = {k: str(v) for k, v in made.items()}
+        except Exception as exc:
+            film_row["covers"] = {"error": f"covers failed: {exc}"}
+    else:
+        film_row["covers"] = {"error": "no composited frame available"}
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -339,12 +440,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=None,
         help="report path (default: slate_report.json beside the slate)",
     )
+    parser.add_argument("--ledger", default=None,
+                        help="experiment ledger JSONL for slate analytics")
+    parser.add_argument("--metrics", default=None,
+                        help="metrics CSV or JSON for slate analytics")
     args = parser.parse_args(argv)
 
     slate = load_slate(args.slate)
     plan = plan_slate(slate, jobs=args.jobs)
     report = run_slate(
-        plan, dry_run=args.dry_run, keep_going=args.keep_going
+        plan, dry_run=args.dry_run, keep_going=args.keep_going,
+        ledger_path=args.ledger, metrics_path=args.metrics,
     )
     report_path = (
         Path(args.report)

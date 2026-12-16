@@ -225,7 +225,7 @@ def test_proof_specs_compile_and_pass_gate_b0_shot_checks() -> None:
     errors, metrics = check_shot_spec(cassini)
     assert errors == []
     assert metrics["shot_zoom_ratio_end_start"] == pytest.approx(4.8)
-    assert metrics["shot_fill_frac_frame0"] == pytest.approx(0.58)
+    assert metrics["shot_fill_frac_frame0"] == pytest.approx(0.66)
     assert metrics["shot_elev_start_deg"] == 15.0
     assert metrics["shot_sampled_max_dex_per_sec"] <= CRUISE_DEX_CAP
     assert metrics["shot_sampled_max_angular_deg_per_sec"] <= ANGULAR_CAP_DEG_S

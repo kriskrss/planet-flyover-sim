@@ -78,9 +78,9 @@ camera:
     hero: Saturn
     secondary: Cassini
     hero_radius_units: 2.82
-    # 0.72 top of hero band: ring extent is the hero, disc alone at
+    # 0.66 preset band top: ring extent is the hero, disc alone at
     # 0.58 left mid-film occupancy 3.5% under the 4.5% floor.
-    fill_frac: 0.72
+    fill_frac: 0.66
     zoom_ratio: 4.8
     elev_start_deg: 15.0
     elev_end_deg: 32.0
@@ -141,6 +141,8 @@ score:
 look:
   surface_style: observatory_physical
   bg_hex: '#05070B'
+  # Dark disc must read above occupancy luma; terminator still carries shape.
+  ambient_emission: 0.03
 mission_segments:
 - label: CRUISE
   color_hex: '#4CC9F0'

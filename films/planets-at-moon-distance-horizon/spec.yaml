@@ -75,7 +75,21 @@ scale_map:
     horizon_landmark:
       landmark: golden_gate_south_tower
       centre_distance_km: 384400.0
-      bodies: [Moon, Earth, Mars, Neptune, Uranus, Saturn, Jupiter, Sun]
+      # Equal-share slots, 25 in all. A repeated body holds the
+      # stage for that many slots; the bake merges consecutive
+      # repeats into one window. Order: Jupiter opens on frame 0
+      # (payoff first, u 0 to 0.20), the small-body ladder runs
+      # Moon to Uranus (u 0.20 to 0.40), Saturn and its rings hold
+      # mid-film (u 0.40 to 0.60), Jupiter returns for its width
+      # card (u 0.60 to 0.80), and the Sun reveal closes
+      # (u 0.80 to 1.0). The old cast opened on the Moon disc
+      # (r 34 px, 0.17% of frame) under the Jupiter hook card and
+      # drew Jupiter only at frames 1170 to 1364.
+      bodies: [Jupiter, Jupiter, Jupiter, Jupiter, Jupiter,
+               Moon, Earth, Mars, Neptune, Uranus,
+               Saturn, Saturn, Saturn, Saturn, Saturn,
+               Jupiter, Jupiter, Jupiter, Jupiter, Jupiter,
+               Sun, Sun, Sun, Sun, Sun]
       sun_engulfment_reveal: true
       opening_mode: horizon_plate
       source_note: "Source: IAU nominal solar radius, NASA fact sheet radii"
@@ -86,9 +100,21 @@ camera:
   shot:
     preset: observer_sky_to_space_handoff
     hero: Jupiter
-    hero_radius_units: 1.2
-    fill_frac: 0.64
-    zoom_ratio: 4.2
+    # Hero radius is the drawn Jupiter stage disc radius:
+    # disc_distance 26 units x tan(20.9575 deg / 2) = 4.81 units.
+    # The old 1.2 solved a camera 4.2 units from the stage centre,
+    # so the Jupiter disc (r 4.81) would have filled 2.6 frame
+    # widths and the Saturn rings r 970 px. Fill 0.68 puts the
+    # frame 0 Jupiter disc at 0.68 of frame width (about 20% of
+    # frame area). Zoom 10x is the pullback the Sun reveal needs:
+    # at u 0.80 the camera is about 148 units out, outside the
+    # 47.1 unit photosphere shell, and the shell spans about
+    # 0.69 of frame width with the whole lunar orbit ring inside
+    # it. Mid-film the Saturn rings span about 0.36 of frame
+    # width (about 5.7% of frame area).
+    hero_radius_units: 4.81
+    fill_frac: 0.68
+    zoom_ratio: 10.0
     zoom_curve: log_exp_cruise
     elev_start_deg: 10.0
     elev_end_deg: 22.0
@@ -123,18 +149,18 @@ hud:
     preset: beat_card
     u_start: 0.41
     u_end: 0.56
-    header: JUPITER
-    rows:
-    - label: Width
-      value: 20.96 degrees
-  - id: c4_beat
-    preset: beat_card
-    u_start: 0.61
-    u_end: 0.76
     header: SATURN RINGS
     rows:
     - label: Ring width
       value: 41.69 degrees
+  - id: c4_beat
+    preset: beat_card
+    u_start: 0.61
+    u_end: 0.76
+    header: JUPITER
+    rows:
+    - label: Width
+      value: 20.96 degrees
   - id: c5_ref
     preset: reference_end_card
     u_start: 0.82

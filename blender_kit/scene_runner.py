@@ -161,6 +161,165 @@ def _normalize_bh_name(name: Any) -> str:
     return _JET_NAME_ALIASES.get(text.lower(), text)
 
 
+# Scale-journey rung visibility (staging fix, Dec 16, 2026). Rungs
+# sit concentric at the origin, so a large opaque rung drawn early
+# encloses every smaller rung and the camera can sit inside its
+# shell: the ghost Sun (drawn radius 7.108, corona shell 1.45x =
+# 10.31 units) was visible from frame 0 of star-types-ladder with
+# the camera at 10.06 units, inside the corona, hiding the Crab
+# Pulsar disc the opening card and the Gate B0 secondary name.
+# Sagittarius A* did the same to Gaia BH2 on the black-hole ladder.
+# Ghost rungs (first rung, home reference, Sgr A*) therefore enter
+# only at their own beat and stay as the reference frame after it;
+# they are never drawn before it, where they would enclose the
+# current rung. Shell factors mirror the builders: star corona
+# 1.45x R (materials.CORONA_RADIUS_FACTOR), black-hole disc outer
+# edge 4.5 r_s with the shadow drawn at 2.598 r_s, galaxy disc
+# radius. Opaque factors are what hides a smaller concentric rung:
+# star photosphere and black-hole shadow at 1.0x R; a galaxy rung
+# is a point cloud plus a faint veil, so it occludes nothing and
+# its ghost stays visible all film as before. Mirrored constants
+# are asserted against materials/morphology in tests.
+SCALE_JOURNEY_SHELL_FACTOR = {
+    "stars": 1.45,
+    "black_holes": 4.5 / (3.0 * math.sqrt(3.0) / 2.0),
+    "galaxies": 1.0,
+}
+SCALE_JOURNEY_OPAQUE_FACTOR = {
+    "stars": 1.0,
+    "black_holes": 1.0,
+    "galaxies": 0.0,
+}
+# Last rung engulf entry, as a fraction of the film. TON 618 and
+# Stephenson 2-18 enter here, ahead of their sequence segment.
+SCALE_JOURNEY_LAST_RUNG_U = 0.58
+
+
+def _normalize_rung_label(name: Any) -> str:
+    return " ".join(str(name).strip().upper().split())
+
+
+def scale_journey_rung_intervals(
+    names: list[Any],
+    radii: list[float],
+    is_home: list[Any],
+    ladder: str,
+    n_frames: int,
+    cam_distances: list[float] | None = None,
+    featured_cards: list[tuple[Any, float]] | None = None,
+    phase6_target: Any = None,
+) -> list[list[tuple[int, int]]]:
+    """Visible frame intervals per scale-journey rung.
+
+    Single source for the runner's hide_render keyframes, the
+    static anchors it writes, and Gate B0's presence masks
+    (verify.verify_visibility imports this), so the gate measures
+    the disc actually drawn, when it is drawn.
+
+    Non-ghost rungs keep the sequence windows: a middle rung owns
+    its segment plus the next, the last rung enters at
+    SCALE_JOURNEY_LAST_RUNG_U. A ghost rung (first rung, home
+    reference, Sagittarius A*) enters at its beat, the earlier of
+    its sequence segment and a card whose header names it, and
+    stays to the end as the reference frame. Before its beat an
+    opaque ghost would enclose the current rung, so it is hidden.
+    A ghost is also hidden on any frame where the camera sits
+    inside its shell (corona / disc / galaxy disc extent), and,
+    after its own segment, on frames where the sequence has moved
+    to a smaller rung it would again enclose. The Phase 6 target
+    is exempt: a single-subject strands film shows its hole from
+    frame 0, camera skim inside the shell included, by design,
+    and builds no other rung, so every other interval is empty.
+
+    cam_distances is the per-frame camera distance to the origin
+    (rungs are concentric there); pass it whenever it is known,
+    the shell check is skipped without it. featured_cards is a
+    list of (card header, u_start) pairs from the package or spec
+    HUD cards.
+    """
+    n_rungs = max(len(names), 1)
+    n_frames = max(int(n_frames), 1)
+    shell_factor = SCALE_JOURNEY_SHELL_FACTOR.get(str(ladder), 1.0)
+    opaque_factor = SCALE_JOURNEY_OPAQUE_FACTOR.get(str(ladder), 1.0)
+    card_start: dict[str, int] = {}
+    for header, u_start in featured_cards or []:
+        label = _normalize_rung_label(header)
+        if not label:
+            continue
+        start = int(float(u_start) * n_frames)
+        if label not in card_start or start < card_start[label]:
+            card_start[label] = start
+
+    def segment_start(idx: int) -> int:
+        return int(idx * n_frames / n_rungs)
+
+    intervals: list[list[tuple[int, int]]] = []
+    for idx, name in enumerate(names):
+        radius = float(radii[idx]) if idx < len(radii) else 0.0
+        is_phase6_target = (
+            phase6_target is not None
+            and _normalize_bh_name(name)
+            == _normalize_bh_name(str(phase6_target)))
+        ghost = (
+            idx == 0
+            or str(name) in ("Sagittarius A*", "Sgr A*")
+            or (idx < len(is_home) and bool(is_home[idx])))
+        if phase6_target is not None:
+            intervals.append(
+                [(0, n_frames - 1)] if is_phase6_target else [])
+            continue
+        if not ghost:
+            if idx == n_rungs - 1:
+                start = int(SCALE_JOURNEY_LAST_RUNG_U * n_frames)
+            else:
+                start = segment_start(idx)
+            end = (
+                n_frames - 1 if idx == n_rungs - 1 else min(
+                    n_frames - 1,
+                    int((idx + 2) * n_frames / n_rungs) - 1))
+            intervals.append([(start, end)] if end >= start else [])
+            continue
+        # Ghost entry beat. A non-occluding ghost (galaxy point
+        # cloud) keeps the old all-film frame; an opaque ghost
+        # waits for its segment or its named card, whichever
+        # comes first, so a card never names an invisible rung
+        # and the ghost never encloses the rung before its beat.
+        if opaque_factor <= 0.0:
+            entry = 0
+        else:
+            entry = segment_start(idx)
+            named = card_start.get(_normalize_rung_label(name))
+            if named is not None:
+                entry = min(entry, named)
+        shell = shell_factor * radius
+        visible: list[tuple[int, int]] = []
+        run_start: int | None = None
+        for frame in range(n_frames):
+            seg = min(n_rungs - 1, frame * n_rungs // n_frames)
+            seg_radius = (
+                float(radii[seg]) if seg < len(radii) else radius)
+            shown = frame >= entry
+            if shown and opaque_factor > 0.0 and seg > idx \
+                    and seg_radius < radius:
+                # Sequence moved past the ghost to a smaller rung;
+                # the ghost would enclose the current rung again.
+                shown = False
+            if shown and cam_distances is not None \
+                    and frame < len(cam_distances) \
+                    and float(cam_distances[frame]) <= shell:
+                # Camera inside the ghost's corona/disc shell.
+                shown = False
+            if shown and run_start is None:
+                run_start = frame
+            elif not shown and run_start is not None:
+                visible.append((run_start, frame - 1))
+                run_start = None
+        if run_start is not None:
+            visible.append((run_start, n_frames - 1))
+        intervals.append(visible)
+    return intervals
+
+
 def _phase2_look_config(look_cfg: dict[str, Any]) -> dict[str, Any]:
     """Validated Phase 2 look declarations from the package.
 
@@ -999,7 +1158,12 @@ def _build_body_object(
     for poly in obj.data.polygons:
         poly.use_smooth = True
     if surface_style == "observatory_physical" and actor_kind == "star_field_6d":
-        obj.data.materials.append(make_star_surface_material(f"Mat_{name}_Star", teff_k=5778.0, strength=5.0))
+        # No explicit strength: the material's display exposure
+        # band (materials.star_hdr_strength, 0.85..1.45) applies.
+        # The old explicit 5.0 predated the band and clipped these
+        # discs to white under AgX plus bloom, same-stars recut
+        # included.
+        obj.data.materials.append(make_star_surface_material(f"Mat_{name}_Star", teff_k=5778.0))
     elif surface_style == "observatory_physical":
         obj.data.materials.append(make_regolith_material(
             f"Mat_{name}_Regolith", color_hex=color_hex or "#8A8378",
@@ -1661,6 +1825,31 @@ def render_scene_package(
                         .get("target_rung")
                         if phase6_cfg["black_hole"]["declared"]
                         else None)
+                    # Rung visibility intervals from the shared
+                    # helper: ghost rungs enter at their beat, not
+                    # frame 0, so an opaque home ghost never
+                    # encloses the opening rung or the camera.
+                    # Camera distance is to the origin, where the
+                    # rungs sit concentric. Card headers name the
+                    # featured beats (Sun, Sagittarius A*).
+                    _rung_radii = [
+                        float(baked_radii[i]) if i < len(baked_radii)
+                        else 1.5 + 9.5 * (i / max(n_rungs - 1, 1))
+                        for i in range(len(names))]
+                    _cam_distances = [
+                        float(np.linalg.norm(np.asarray(
+                            f.get("cam_pos") or (0.0, 0.0, 0.0),
+                            dtype=np.float64)))
+                        for f in frames_meta]
+                    _featured_cards = [
+                        (c.get("header", ""), float(c.get("u_start") or 0.0))
+                        for c in ((pkg.get("hud") or {}).get("cards") or [])
+                        if isinstance(c, dict)]
+                    _rung_intervals = scale_journey_rung_intervals(
+                        list(names), _rung_radii, list(is_home), ladder,
+                        n_frames, cam_distances=_cam_distances,
+                        featured_cards=_featured_cards,
+                        phase6_target=_single_target)
                     for r_i, r_name in enumerate(names):
                         if _single_target is not None and \
                                 _normalize_bh_name(r_name) != \
@@ -1716,55 +1905,52 @@ def render_scene_package(
                         else:
                             morph = str(morphs[r_i]) if r_i < len(morphs) and morphs[r_i] else "barred_spiral"
                             _morph.build_galaxy(morph, name=f"{aid}_{r_name}", radius=radius)
-                        # Sequence visibility: each rung owns its segment
-                        # plus the next (handoff coexistence, smaller
-                        # inside larger). First, home, and last rungs
-                        # stay visible all film as the ghost frame, so
-                        # cards naming them never name an invisible rung.
-                        # Sagittarius A* is the black-hole ladder's home
-                        # reference (our galaxy's centre); pinned data
-                        # carries is_home only for Milky Way and Sun.
-                        _p6_target = (
-                            (actor.get("phase6_black_hole") or {})
-                            .get("target_rung"))
-                        ghost = (r_i == 0
-                                 or str(r_name) in ("Sagittarius A*", "Sgr A*")
-                                 or (phase6_cfg["black_hole"]["declared"]
-                                     and _p6_target is not None
-                                     and _normalize_bh_name(r_name)
-                                     == _normalize_bh_name(
-                                         str(_p6_target)))
-                                 or (r_i < len(is_home) and bool(is_home[r_i])))
-                        if ghost:
-                            start_f, end_f = 0, n_frames - 1
-                        elif r_i == n_rungs - 1:
-                            # Last rung enters at u 0.58 unless it is
-                            # the Phase 6 target (ghost above): a
-                            # strands film shows its hole at frame 0.
-                            start_f, end_f = int(0.58 * n_frames), n_frames - 1
-                        else:
-                            start_f = int(r_i * n_frames / n_rungs)
-                            end_f = min(n_frames - 1,
-                                        int((r_i + 2) * n_frames / n_rungs) - 1)
-                        static_anchors.append({
-                            "name": str(r_name), "radius": radius,
-                            "pos": (0.0, 0.0, 0.0),
-                            "start_f": start_f, "end_f": end_f})
+                        # Sequence visibility from the shared
+                        # helper (scale_journey_rung_intervals):
+                        # middle rungs own their segment plus the
+                        # next, the last rung enters at u 0.58, and
+                        # ghost rungs (first, home, Sagittarius A*)
+                        # enter at their beat and stay as the
+                        # reference frame. An opaque ghost drawn
+                        # from frame 0 encloses the opening rung
+                        # and can enclose the camera in its shell,
+                        # which hid the Crab Pulsar behind the
+                        # ghost Sun. Anchors follow the same
+                        # intervals, so labels and the home pin
+                        # only claim a rung while it is drawn.
+                        _intervals = _rung_intervals[r_i]
+                        for _start_f, _end_f in _intervals:
+                            static_anchors.append({
+                                "name": str(r_name), "radius": radius,
+                                "pos": (0.0, 0.0, 0.0),
+                                "start_f": _start_f, "end_f": _end_f})
                         prefix = f"{aid}_{r_name}"
+                        _visible0 = bool(
+                            _intervals and _intervals[0][0] == 0)
                         for obj in _bpy.data.objects:
                             if obj.name != prefix and not obj.name.startswith(prefix + "_"):
                                 continue
-                            if start_f > 0:
-                                obj.hide_render = True
-                                obj.keyframe_insert("hide_render", frame=0)
-                                obj.hide_render = False
-                                obj.keyframe_insert("hide_render", frame=start_f)
-                            if end_f < n_frames - 1:
-                                obj.hide_render = False
-                                obj.keyframe_insert("hide_render", frame=end_f)
-                                obj.hide_render = True
-                                obj.keyframe_insert("hide_render", frame=end_f + 1)
-                            obj.hide_render = start_f > 0
+                            # Step keyframes on both sides of every
+                            # transition, so hide_render flips on
+                            # the exact interval frame.
+                            obj.hide_render = not _visible0
+                            obj.keyframe_insert("hide_render", frame=0)
+                            for _start_f, _end_f in _intervals:
+                                if _start_f > 0:
+                                    obj.hide_render = True
+                                    obj.keyframe_insert(
+                                        "hide_render", frame=_start_f - 1)
+                                    obj.hide_render = False
+                                    obj.keyframe_insert(
+                                        "hide_render", frame=_start_f)
+                                if _end_f < n_frames - 1:
+                                    obj.hide_render = False
+                                    obj.keyframe_insert(
+                                        "hide_render", frame=_end_f)
+                                    obj.hide_render = True
+                                    obj.keyframe_insert(
+                                        "hide_render", frame=_end_f + 1)
+                            obj.hide_render = not _visible0
             except Exception as exc:
                 raise RuntimeError(f"v3 actor {aid} ({kind}) build failed: {exc}") from exc
 

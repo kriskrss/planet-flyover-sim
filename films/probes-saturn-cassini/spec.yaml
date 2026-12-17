@@ -144,6 +144,15 @@ look:
   # House ambient 0.01: the dark disc is not lifted over the
   # occupancy luma floor; the waiver below carries the mid frame.
   ambient_emission: 0.01
+  # Explicit at the schema cap; this was already the schema
+  # default, so the line changes no render. Card5 Mach banding
+  # measured 0.0569 with tiles=1 on the Dec 16 2026 Mac build.
+  # A flat label pill tile reproduces that score range in
+  # synthetic encodes and the gate did not exclude label pills;
+  # it now does (hud_boxes.label_pin_boxes_by_frame), ceiling
+  # unchanged, and reports the worst tile so the Mac rebuild
+  # can confirm the pill was the tile.
+  dither_amplitude_lsb: 4.0
   occupancy_waiver_reason: Periapsis skim 4.8x pullback reveal; frame0 occupancy 5.0% passes, mid 3.4% after widening. Floor is a hero-disc check, hero extent is rings. Measured Dec 16 2026.
 mission_segments:
 - label: CRUISE

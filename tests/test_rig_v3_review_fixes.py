@@ -33,16 +33,65 @@ def test_hook_counter_optional_unless_declared():
     assert check_hook({**FRAME0, "counter_text": "24.0 hours"}) == []
 
 
-def test_card_box_unclamped_for_wide_card():
+def test_card_box_caps_wide_card_and_shrinks_font_to_fit():
+    # a8afd87 capped the pill at the 890 safe right edge and shrank
+    # the font, but the 0.5 font_scale floor left this card's value
+    # drawn from x=0 while card_box reported 64..890: Gate B2
+    # measured a box the render did not draw. The shrink now has
+    # no floor, so the drawn text truly fits the capped pill.
+    from hud_overlay.five_cards import _card_layout, render_card_image
+
     card = {
         "preset": "reference_end_card",
         "header": "REF",
         "rows": [{"label": "Distance", "value": "X" * 80}],
         "takeaway": "",
     }
+    x0, y0, x1, y1 = card_box(card, {})
+    # Reported box ends at the 890 safe edge, pill outline ink
+    # included (the cap reserves that 1px).
+    assert (x0, x1) == (64.0, 890.0)
+    lay = _card_layout(card, {})
+    assert lay["font_scale"] < 0.5  # shrunk past the old floor
+    # Drawn ink stays inside the reported box, no slack: getbbox
+    # right/bottom are exclusive, the box carries the outline px.
+    ink = render_card_image(card, {}).getchannel("A").getbbox()
+    assert ink[0] >= x0 and ink[2] <= x1, ink
+    assert ink[1] >= y0 and ink[3] <= y1, ink
+
+
+def test_card_box_reports_drawn_overflow_past_font_minimum():
+    # A card too wide to shrink into the pill (10px font minimum)
+    # reports its true drawn extent, so Gate B2's safe-zone check
+    # can still fail it instead of passing a clamped box.
+    card = {
+        "preset": "reference_end_card",
+        "header": "REF",
+        "rows": [{"label": "Distance", "value": "X" * 400}],
+        "takeaway": "",
+    }
     x0, _y0, x1, _y1 = card_box(card, {})
-    assert x1 - x0 > 880  # true width reported, not clamped to pill
-    assert x1 > 1080 - 64  # Gate B2 safe-zone check can fail this
+    assert x1 == 890.0  # pill still capped, outline included
+    assert x0 < 64.0  # value ink spills left of the pill
+    assert x1 - x0 > 890.0 - 64.0
+
+
+def test_card_box_contains_ink_for_wide_hook_and_beat_cards():
+    # Same ink-inside-box contract on the other two presets: a
+    # wide hook shrinks to the 1016 upper edge, a wide beat card
+    # reports its drawn span past the pill instead of hiding it.
+    from hud_overlay.five_cards import render_card_image
+
+    for card in (
+        {"preset": "hook_payoff_card", "headline": ["W" * 60],
+         "counter_label": "L" * 80, "counter_value": 123456789},
+        {"preset": "beat_card", "header": "H" * 120,
+         "rows": [{"label": "L" * 60, "value": "V" * 60}]},
+    ):
+        x0, y0, x1, y1 = card_box(card, {})
+        ink = render_card_image(card, {}).getchannel("A").getbbox()
+        assert ink[0] >= x0 and ink[2] <= x1, (card["preset"], ink, x0, x1)
+        assert ink[1] >= y0 and ink[3] <= y1, (card["preset"], ink, y0, y1)
 
 
 def test_validate_card_truth_raises_on_missing_key():

@@ -42,6 +42,14 @@ timeline:
 actors:
 - id: sol
   kind: ephemeris_bodies
+  # No trails: this is a limb point-of-view film. The claimed
+  # elements are the Earth disc over the crater ridge and its
+  # angular width. No orbit path is drawn or claimed for the
+  # Sun, Earth or Moon, and a trail ribbon through the limb
+  # foreground would read as a path the film never states.
+  # Trails were on only by the actor schema default, and Gate
+  # B3 measured trail_span_frac 0.0157 on the Mac.
+  trails: false
   bodies: [Sun, Earth, Moon]
   kernel: de440s
   orientation: iau_2018

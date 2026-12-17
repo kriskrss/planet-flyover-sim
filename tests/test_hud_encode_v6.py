@@ -66,7 +66,7 @@ def test_pin_zero_overlaps_sweep():
     for trial in range(60):
         anchors = {"anchors": {
             "Earth": {"u": float(rng.uniform(100, 980)),
-                      "v": float(rng.uniform(250, 1450)),
+                      "v": float(rng.uniform(1000, 1500)),
                       "z_cam": 10, "in_frame": True, "r_px": 30},
         }}
         for k in range(6):
@@ -75,7 +75,10 @@ def test_pin_zero_overlaps_sweep():
                 "v": float(rng.uniform(220, 1500)),
                 "z_cam": 10, "in_frame": True,
                 "r_px": float(rng.uniform(6, 60))}
-        card = (64, 1180, 890, 1520)
+        # Card deep enough that the diagonal/ladder dodge set
+        # (Dec 16, 2026) still runs out of clean slots for some
+        # anchors, so the sweep exercises the drop path too.
+        card = (64, 900, 1016, 1750)
         boxes = label_and_pin_boxes(anchors, max_labels=5,
                                     home_pin=PIN, avoid_boxes=[card])
         _assert_zero_overlaps(boxes)
@@ -217,8 +220,10 @@ def test_b2_passes_active_card_as_avoid_and_pin_dodges():
 
 
 def test_b2_errors_when_pin_has_no_clean_placement():
-    # Card covers all four pin candidates around Earth.
-    result = _b2_result((64, 700, 890, 1300), (540, 960))
+    # Card covers every pin candidate around Earth, diagonals and
+    # the distance ladder included (the old 64,700,890,1300 card
+    # now leaves a clean ladder slot above it).
+    result = _b2_result((64, 500, 1016, 1500), (540, 960))
     assert not result.passed
     assert result.metrics["pin_dropped_overlap"] == 1
     assert result.metrics["label_pin_boxes"] == 0
@@ -245,7 +250,8 @@ def test_b2_counter_card_geometry_matches_render_voyager(tmp_path):
              actor_main_dist_au=np.tile([0.0, 0.0, 173.1], (10, 1)))
     resolved = resolve_cards_for_sequence(spec, truth_path, 10)[0][0]
     rendered = card_box(card, {"actor_main_dist_au": 173.1})
-    assert rendered[3] == 478.0  # counter band included
+    # Counter band included; +1 for the pill outline ink row.
+    assert rendered[3] == 479.0
     assert (resolved.box.x0, resolved.box.y0,
             resolved.box.x1, resolved.box.y1) == rendered
 

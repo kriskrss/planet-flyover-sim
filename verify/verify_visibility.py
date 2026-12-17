@@ -92,6 +92,7 @@ def _extract_hero_targets(
     truth: Any,
     summary: dict[str, Any],
     scene_package: dict[str, Any] | None = None,
+    cam_distances: list[float] | None = None,
 ) -> tuple[dict[str, np.ndarray], dict[str, float], dict[str, float], dict[str, tuple[list[str], str]], dict[str, np.ndarray]]:
     """Return (positions_by_name, radii_by_name, min_px_override_by_name, aliases, presence).
 
@@ -505,12 +506,57 @@ def _extract_hero_targets(
             # Scale-journey rungs draw at the baked log-compressed
             # radii in the actor record (1.5..11 units), not the
             # 0.22 default, and each rung is visible only in its
-            # runner window: first/home/Sgr A* ghost all film, last
-            # rung from u 0.58, middle rungs for two segments.
-            # Mirror blender_kit.scene_runner so B0 measures the
-            # disc actually on screen, when it is on screen.
+            # runner window: middle rungs for two segments, last
+            # rung from u 0.58, ghost rungs (first, home, Sgr A*)
+            # from their beat to the end, hidden before it and
+            # while the camera sits inside their shell. The
+            # intervals come from the runner's own helper, so B0
+            # measures the disc actually drawn, when it is drawn,
+            # and never credits a ghost rung that encloses the
+            # opening subject.
             rung_radii = actor.get("radii") if kind == "scale_journey" else None
             is_home = actor.get("is_home") or []
+            rung_intervals: list[list[tuple[int, int]]] = []
+            if kind == "scale_journey" and n_frames_hint:
+                from blender_kit.scene_runner import (
+                    scale_journey_rung_intervals,
+                )
+
+                _look = (scene_package or {}).get("look") or {}
+                _phase6_declared = any(
+                    _look.get(k) or getattr(
+                        getattr(spec, "look", None), k, None)
+                    for k in (
+                        "phase6_disc_strands",
+                        "phase6_geodesic_orders",
+                        "phase6_subring_orders_declared",
+                        "phase6_lensing_halo"))
+                _phase6_target = (
+                    (actor.get("phase6_black_hole") or {})
+                    .get("target_rung")
+                    if _phase6_declared else None)
+                _cards = []
+                for _card in getattr(
+                        getattr(spec, "hud", None), "cards", []) or []:
+                    if isinstance(_card, dict):
+                        _cards.append((
+                            _card.get("header", ""),
+                            float(_card.get("u_start") or 0.0)))
+                    else:
+                        _cards.append((
+                            getattr(_card, "header", ""),
+                            float(getattr(_card, "u_start", 0.0) or 0.0)))
+                rung_intervals = scale_journey_rung_intervals(
+                    list(names),
+                    [float(rung_radii[i])
+                     if rung_radii and i < len(rung_radii) else 0.22
+                     for i in range(len(names))],
+                    list(is_home),
+                    str(actor.get("ladder", "galaxies")),
+                    int(n_frames_hint),
+                    cam_distances=cam_distances,
+                    featured_cards=_cards,
+                    phase6_target=_phase6_target)
             for idx, name in enumerate(names):
                 if idx >= xyz.shape[1]:
                     break
@@ -523,27 +569,69 @@ def _extract_hero_targets(
                     r_val = radii_map.get(name, radii_map.get(key, 0.22))
                     radii[key] = float(r_val)
                 if kind == "scale_journey" and n_frames_hint:
-                    n_rungs = len(names)
-                    ghost = (
-                        idx == 0
-                        or str(name) in ("Sagittarius A*", "Sgr A*")
-                        or (idx < len(is_home) and bool(is_home[idx]))
-                    )
-                    if ghost:
-                        start_f, end_f = 0, n_frames_hint - 1
-                    elif idx == n_rungs - 1:
-                        start_f = int(0.58 * n_frames_hint)
-                        end_f = n_frames_hint - 1
-                    else:
-                        start_f = int(idx * n_frames_hint / n_rungs)
-                        end_f = min(
-                            n_frames_hint - 1,
-                            int((idx + 2) * n_frames_hint / n_rungs) - 1,
-                        )
                     mask = np.zeros(n_frames_hint, dtype=bool)
-                    if end_f >= start_f:
-                        mask[start_f : end_f + 1] = True
+                    if idx < len(rung_intervals):
+                        for start_f, end_f in rung_intervals[idx]:
+                            if end_f >= start_f:
+                                mask[start_f : end_f + 1] = True
                     presence[key] = mask
+
+    # Horizon landmark stage (Phase 6 P6.1): the drawn bodies are
+    # the sky discs and the Sun engulfment shell at the stage
+    # centre, each in its baked visibility window. The ephemeris
+    # cast with the same names is hidden by the runner, so the
+    # stage record overrides it here; measuring the heliocentric
+    # Jupiter while the camera aims at the stage disc centre
+    # failed every frame as clipped (planets-at-moon-distance-
+    # horizon, Dec 16, 2026). Disc radius is the baked stage
+    # radius, recomputed from the exact angular diameter and
+    # disc distance for packages baked before the record carried
+    # it. Presence is the runner window exactly: a disc is
+    # checked on every frame it is drawn, and only those.
+    _n_horizon = n_frames_hint or int(round(
+        float(getattr(spec, "duration_sec", 0) or 0)
+        * float(getattr(spec, "fps", 30) or 30))) or 1
+    for actor in _v2_actors_list(spec, scene_package):
+        if actor.get("kind") != "horizon_landmark":
+            continue
+        stage_keys: list[str] = []
+        stage_rows: list[tuple[str, Any, float, Any, Any]] = []
+        for disc in actor.get("discs") or []:
+            radius = disc.get("disc_radius_units")
+            if radius is None:
+                radius = float(disc["disc_distance_units"]) * math.tan(
+                    math.radians(
+                        float(disc["angular_diameter_deg"])) / 2.0)
+            stage_rows.append((
+                str(disc["body"]), disc["centre"], float(radius),
+                disc.get("start_frame"), disc.get("end_frame")))
+        reveal = actor.get("sun_engulfment_reveal")
+        if reveal:
+            stage_rows.append((
+                str(reveal.get("body") or "Sun"), reveal["centre"],
+                float(reveal["sun_radius_units"]),
+                reveal.get("start_frame"), reveal.get("end_frame")))
+        for body, centre, radius, start_f, end_f in stage_rows:
+            key = body.strip().lower()
+            positions[key] = np.tile(
+                np.asarray(centre, dtype=np.float64), (_n_horizon, 1))
+            radii[key] = float(radius)
+            # A body can hold two stage windows (Jupiter opens and
+            # returns in planets-at-moon-distance-horizon). Union
+            # the windows: overwriting the mask would check only
+            # the last window and credit the first unchecked.
+            mask = presence.get(key)
+            if mask is None or len(mask) != _n_horizon:
+                mask = np.zeros(_n_horizon, dtype=bool)
+            lo = max(0, int(start_f or 0))
+            hi = min(_n_horizon - 1,
+                     int(end_f) if end_f is not None else _n_horizon - 1)
+            if hi >= lo:
+                mask[lo : hi + 1] = True
+            presence[key] = mask
+            stage_keys.append(key)
+        if stage_keys:
+            aliases["horizon stage"] = (stage_keys, "group")
 
     # Static v5 actors (interior, magnetosphere) draw at the origin
     # with no body track; without a hero target Gate B0 checked zero
@@ -1077,6 +1165,7 @@ def verify_visibility(
     min_diam_px = float("inf")
     occluded_frames = 0
     clipped_frames = 0
+    skim_clipped_exempt_frames = 0
     has_sheet = (
         str(getattr(spec, "template", "")) in ("gravity_grid", "gravity_sheet", "rogue_well")
         or any(a.get("kind") == "potential_sheet" for a in _v2_actors_list(spec, scene_package))
@@ -1089,7 +1178,12 @@ def verify_visibility(
     # Read only the truth arrays needed by Gate B0 (avoids decompressing huge unused arrays)
     with np.load(truth_path, allow_pickle=False) as truth:
         positions, radii, min_px_override, aliases, presence = _extract_hero_targets(
-            spec, truth, summary, scene_package=scene_package
+            spec, truth, summary, scene_package=scene_package,
+            cam_distances=[
+                float(np.linalg.norm(np.asarray(
+                    fr.get("cam_pos") or (0.0, 0.0, 0.0),
+                    dtype=np.float64)))
+                for fr in frames],
         )
         if shot is not None:
             anchor_resolved, anchor_errors = _shot_anchor_resolution(shot, positions)
@@ -1105,6 +1199,19 @@ def verify_visibility(
         if "body_names" in truth_view.files and "body_ring_outer_factor" in truth_view.files:
             for _i, _n in enumerate([str(n) for n in truth_view["body_names"]]):
                 ring_factor[str(_n).lower()] = float(truth_view["body_ring_outer_factor"][_i])
+        # Horizon stage discs already carry their drawn extent:
+        # the Saturn globe disc plus its separate rings annulus.
+        # The ephemeris ring factor would double-count the rings
+        # on the globe disc, so the stage cast measures at 1.0.
+        for _actor in _v2_actors_list(spec, scene_package):
+            if _actor.get("kind") != "horizon_landmark":
+                continue
+            for _disc in _actor.get("discs") or []:
+                ring_factor[str(_disc["body"]).strip().lower()] = 1.0
+            _reveal = _actor.get("sun_engulfment_reveal")
+            if _reveal:
+                ring_factor[
+                    str(_reveal.get("body") or "Sun").strip().lower()] = 1.0
 
         # Keyframe-stop frames per target for the row-extent check. The check
         # applies at SETTLED wide stops only: a row segment opens with a
@@ -1262,11 +1369,28 @@ def verify_visibility(
                     )
 
             if u - r_extent_px < 0.0 or u + r_extent_px > float(width) or v - r_px < 0.0 or v + r_px > float(height):
-                clipped_frames += 1
-                if len(errors) < 20:
-                    errors.append(
-                        f"Frame {f_idx} ({frames[f_idx]['t_sec']:.2f}s): hero '{tgt_key}' clipped at ({u:.1f}, {v:.1f}, r={r_px:.1f} px)"
-                    )
+                # Periapsis skim: the hero disc overfills the frame
+                # by design until the reveal pullback, foreground
+                # edge in frame, disc centre off it. Presence is
+                # honest (drawn from frame 0, Phase 6 target), so
+                # clipping is exempt in the skim phase before the
+                # u 0.58 reveal point and checked as usual after
+                # it, which is what catches a reveal disc clipping
+                # an edge. Counted in metrics, never silent. This
+                # keeps the old gate's effective check window: the
+                # presence mask used to start at u 0.58 and hid
+                # the skim frames instead of exempting them.
+                if shot is not None \
+                        and str(getattr(shot, "preset", "")) == \
+                        "periapsis_skim_to_system_reveal" \
+                        and f_idx < int(0.58 * n_frames):
+                    skim_clipped_exempt_frames += 1
+                else:
+                    clipped_frames += 1
+                    if len(errors) < 20:
+                        errors.append(
+                            f"Frame {f_idx} ({frames[f_idx]['t_sec']:.2f}s): hero '{tgt_key}' clipped at ({u:.1f}, {v:.1f}, r={r_px:.1f} px)"
+                        )
 
             if sheet_occludes and not wide_k:
                 # Sight line runs to the sphere's crown (centre + r * z),
@@ -1344,6 +1468,7 @@ def verify_visibility(
         "min_hero_diameter_px": round(min_diam_px, 2),
         "occluded_frames": occluded_frames,
         "clipped_frames": clipped_frames,
+        "skim_clipped_exempt_frames": skim_clipped_exempt_frames,
         "fov_x_deg": round(math.degrees(fov_x_rad), 2),
         **shot_metrics_out,
     }

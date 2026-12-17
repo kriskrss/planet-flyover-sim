@@ -726,7 +726,9 @@ def make_hero_planet(
 
     if surface_style == "observatory_physical":
         if canonical == "Sun":
-            mat = make_star_surface_material(f"Mat_{canonical}_Star", teff_k=5778.0, strength=6.5)
+            mat = make_star_surface_material(
+                f"Mat_{canonical}_Star", teff_k=5778.0,
+                radius_units=float(radius))
         elif canonical in AIRLESS_REGOLITH_BODIES:
             tex_file = tex_root / PLANET_TEXTURES[canonical]
             norm_file = (tex_root / aux["normal"]) if "normal" in aux else None
@@ -1488,17 +1490,44 @@ def night_side_mask(dot_normal_sun: float, softness: float = 0.08) -> float:
 #: Corona shell radius in star radii (Carbon Phase 2: 1.45x R).
 CORONA_RADIUS_FACTOR = 1.45
 
-#: HDR emission strength band for star surfaces (Carbon Phase 2).
-STAR_HDR_STRENGTH_RANGE = (5.5, 8.5)
+#: Display emission strength band for star surfaces. This is an
+#: exposure, not a flux ratio: colour carries T_eff, strength only
+#: rises mildly with it. The old 5.5..8.5 band clipped every disc to
+#: white under AgX High Contrast plus Fog Glow bloom (star-types-
+#: ladder Mac gate: 92.0% and 38.9% whiteout against a 16% ceiling;
+#: even the limb at 0.34 * 6.5 stayed above the white threshold, so
+#: limb darkening, granulation and tint were all invisible). The
+#: band below was measured headless (Blender 5.3, AgX High Contrast,
+#: house bloom, ladder framings): centre strength 2.0 still gave 0%
+#: whiteout and 3.0 gave 91%, so the whole band sits under 1.5 with
+#: margin for granulation peaks and HUD star glare. Every rung stays
+#: above the 0.7 bloom core threshold at disc centre, so stars still
+#: glow; the limb lands near 0.3..0.5 and reads dark against it.
+STAR_HDR_STRENGTH_RANGE = (0.85, 1.45)
+
+#: Granulation noise scale per star radius: object-space noise scale
+#: is this divided by the drawn radius, so cells stay near 0.07 R on
+#: screen at any rung size (inside the 0.015..0.08 R display band in
+#: sim_core.phase2_truth). A fixed scale of 7 made cells 0.013 R on
+#: the 11-unit Stephenson 2-18 rung and granulation vanished.
+STAR_GRANULATION_SCALE_PER_RADIUS = 14.0
+
+#: Corona shell emission strength. At the old 1.6 the shell rim was
+#: brighter than the limb-darkened photosphere and, with bloom,
+#: flooded the frame; 0.25 sits near the phase2_truth display value
+#: of 0.22 and reads as a halo past the limb, not a second disc.
+STAR_CORONA_STRENGTH = 0.25
 
 
 def star_hdr_strength(teff_k: float) -> float:
-    """HDR emission strength for a star surface, 5.5 to 8.5 by T_eff.
+    """Display emission strength for a star surface, 0.85 to 1.45.
 
-    Log-interpolated between a 2,400 K red dwarf (5.5) and a 12,000 K
-    blue-white star (8.5), clamped outside that band. The Sun at
-    5,778 K lands near 7.2, well above the bloom core threshold after
-    AgX, so ladder stars glow instead of tone-mapping to grey.
+    Log-interpolated between a 2,400 K red dwarf (0.85) and a
+    12,000 K blue-white star (1.45), clamped outside that band. The
+    Sun at 5,778 K lands near 1.18: above the bloom core threshold,
+    below the AgX white clip, so tint, limb darkening and
+    granulation survive tone mapping. See STAR_HDR_STRENGTH_RANGE
+    for the whiteout measurement behind the band.
     """
     lo_k, hi_k = 2400.0, 12000.0
     lo_s, hi_s = STAR_HDR_STRENGTH_RANGE
@@ -1689,23 +1718,31 @@ def make_star_surface_material(
     u1: float = 0.40,
     u2: float = 0.26,
     strength: float | None = None,
-    granulation_contrast: float = 0.18,
-    granulation_scale: float = 7.0,
+    granulation_contrast: float = 0.25,
+    granulation_scale: float | None = None,
     limb_teff_factor: float = 0.82,
+    radius_units: float | None = None,
 ) -> Any:
-    """HDR star surface: granulation, limb darkening, Planck limb hue.
+    """Star surface: granulation, limb darkening, Planck limb hue.
 
-    Emission strength is star_hdr_strength(teff_k) (5.5..8.5) unless
-    ``strength`` overrides it, modulated by quadratic limb darkening
+    Emission strength is star_hdr_strength(teff_k) (0.85..1.45
+    display exposure) unless ``strength`` overrides it, modulated
+    by quadratic limb darkening
     I(mu) = I0 * (1 - u1 (1 - mu) - u2 (1 - mu)^2), mu = N.V from a
     Layer Weight node, and by 3D noise plus Voronoi granulation at
     +/- granulation_contrast. Colour mixes from the core blackbody
     tint to the cooler limb tint blackbody(teff * limb_teff_factor)
     toward the edge, so the limb reads deeper gold/red, not just dim.
+    Granulation scale defaults to STAR_GRANULATION_SCALE_PER_RADIUS
+    over ``radius_units`` when the drawn radius is known, else 7.
     """
     b = _require_bpy()
     if strength is None:
         strength = star_hdr_strength(teff_k)
+    if granulation_scale is None:
+        granulation_scale = (
+            STAR_GRANULATION_SCALE_PER_RADIUS / float(radius_units)
+            if radius_units else 7.0)
     mat = b.data.materials.new(name)
     mat.use_nodes = True
     nt = mat.node_tree
@@ -2053,7 +2090,7 @@ def _transparent_emission_mix(
 def make_corona_shell_material(
     name: str,
     teff_k: float = 5778.0,
-    strength: float = 1.6,
+    strength: float = STAR_CORONA_STRENGTH,
     power: float = 2.6,
     alpha_scale: float = 0.85,
 ) -> Any:

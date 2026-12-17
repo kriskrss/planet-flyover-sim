@@ -177,3 +177,87 @@ def resolve_frame_hud_boxes(spec: Any,
         if pbox is not None:
             boxes["phrase_caption"] = pbox
     return boxes
+
+
+def label_pin_boxes_by_frame(spec: Any, anchors_frames,
+                             truth: dict | None = None,
+                             size: tuple[int, int] = (1080, 1920),
+                             phrases=()) -> list[list[Box]]:
+    """Drawn label / home-pin pill boxes per frame, composite placement.
+
+    The tracked label pills and the home pin are the one HUD
+    element with no static slot: their boxes come from the BL-5
+    placement sequence over the screen anchors, dodging the active
+    card and the static mission/Lissajous/phrase slots. This
+    mirrors hud_overlay.composite's frame_context avoid boxes so
+    the boxes returned are the boxes composite draws (truth is the
+    summary dict; a live counter's exact text width can shift a
+    card box by a few px, so callers excluding these boxes from a
+    pixel measurement should pad them).
+
+    Gate C2 needs this: a label pill is a flat dark fill, and a
+    64px tile straddling it qualifies as a dark gradient (pill vs
+    sky span) whose flat pill interior scores as Mach terrace.
+    Card and mission pills are already excluded there for the
+    same reason; probes-saturn-cassini card5 failed at 0.0569
+    with tiles=1 on Dec 16 2026, the one qualifying tile in a
+    frame whose sky is otherwise flat or steep.
+    """
+    from hud_overlay.five_cards import (
+        active_card, label_and_pin_placement_sequence,
+        resolved_card_box, sparkline_height_for_card)
+
+    frames = list(anchors_frames or [])
+    hud = getattr(spec, "hud", None)
+    if not frames or getattr(hud, "format", "legacy") != "five_cards_v1":
+        return [[] for _ in frames]
+    cards = [
+        (c.model_dump() if hasattr(c, "model_dump") else dict(c))
+        for c in (getattr(hud, "cards", None) or [])]
+    spark_cfg = getattr(hud, "sparkline", None)
+    duration = float(getattr(spec, "duration_sec", 0) or 0)
+    fps = float(getattr(spec, "fps", 30) or 30)
+    home_pin = dict(getattr(hud, "home_pin", {}) or {})
+    pin_color = (getattr(getattr(spec, "look", None),
+                         "home_pin_color", None)
+                 or getattr(getattr(spec, "look", None),
+                            "home_ghost_color", None))
+    if pin_color and "color" not in home_pin:
+        home_pin["color"] = pin_color
+    show_labels = bool(getattr(hud, "show_labels", True))
+    max_labels = min(5, int(getattr(hud, "max_visible_labels", 5)))
+    if not show_labels and not home_pin.get("enabled"):
+        return [[] for _ in frames]
+    hud_boxes = resolve_frame_hud_boxes(spec, size=size)
+    avoid_per_frame: list[list[Box]] = []
+    for idx in range(len(frames)):
+        t_sec = idx / fps
+        card = active_card(cards, t_sec, duration) if cards else None
+        card_idx = next(
+            (i for i, c in enumerate(cards) if c is card), None)
+        avoid: list[Box] = []
+        if card is not None:
+            avoid.append(tuple(float(v) for v in resolved_card_box(
+                card, truth or {}, size=size, sparkline=spark_cfg,
+                card_index=card_idx)))
+        for kind in ("lissajous", "mission_segment"):
+            if kind in hud_boxes:
+                avoid.append(hud_boxes[kind])
+        if phrases:
+            from hud_overlay.phrase_captions import active_phrase
+
+            if active_phrase(phrases, t_sec) is not None:
+                pbox = phrase_caption_box(
+                    size=size,
+                    avoid_boxes=avoid + [
+                        b for k, b in hud_boxes.items()
+                        if k != "phrase_caption"])
+                if pbox is not None:
+                    avoid.append(pbox)
+        avoid_per_frame.append(avoid)
+    placements = label_and_pin_placement_sequence(
+        frames, avoid_per_frame=avoid_per_frame, size=size,
+        max_labels=max_labels if show_labels else 0,
+        home_pin=home_pin)
+    return [[tuple(float(v) for v in item["box"])
+             for item in rep["placed"]] for rep in placements]

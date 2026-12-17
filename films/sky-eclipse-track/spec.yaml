@@ -65,23 +65,42 @@ scale_map:
 camera:
   rig: continuous_orbit
   dist_interp: log
-  raw_keyframe_waiver_reason: "legacy v3 raw keyframes zoom 1.17x, re-shot in Rig v6 Phase 2/3"
+  raw_keyframe_waiver_reason: "legacy v3 raw keyframes zoom 1.07x, re-shot in Rig v6 Phase 2/3"
+  # Mac gate at a8afd87: frame 0 occupancy 2.7% (band 4.5-58%),
+  # thumbnail 3.1%, thumbnail contrast 0.114 (floor 0.15). Cause was
+  # framing, not brightness: at dist 6.0 / azim -40 the Sun centre
+  # projected to x=1113 px and the display Moon to x=1150 px, both
+  # off the 1080-wide frame, leaving a small Earth disc and a Sun
+  # sliver. The display Moon sits 2.2 units from Earth along the
+  # true Moon direction, close to the Sun disc (Earth-Sun scene
+  # distance 2.08 units), so a side view puts Moon against Sun with
+  # the cone running to Earth. These keyframes hold that read:
+  # Earth left of centre (screen_uv), Moon on the Sun disc right,
+  # cone between, no disc clipped. Projected frame 0: Earth centre
+  # x=259 px r=100, Sun x=843 r=168, Moon x=880 r=89. Mid and end
+  # keep the same layout at similar disc areas, so occupancy stays
+  # in band through the film. No ambient or bloom change: both
+  # already sit at the house caps (ambient 0.01, bloom core
+  # 0.5/0.7, halo 0.35/0.9) and geometry alone clears the floor.
   keyframes:
   - t_sec: 0.0
     target: Earth
-    dist: 6.0
-    elev_deg: 20.0
-    azim_deg: -40.0
+    dist: 4.8
+    elev_deg: 14.0
+    azim_deg: -28.0
+    screen_uv: [0.24, 0.44]
   - t_sec: 22.5
     target: Earth
-    dist: 7.0
-    elev_deg: 14.0
-    azim_deg: 0.0
+    dist: 4.5
+    elev_deg: 17.0
+    azim_deg: -18.0
+    screen_uv: [0.26, 0.44]
   - t_sec: 45.0
     target: Earth
-    dist: 6.0
-    elev_deg: 24.0
-    azim_deg: 40.0
+    dist: 4.8
+    elev_deg: 20.0
+    azim_deg: -8.0
+    screen_uv: [0.28, 0.44]
 hud:
   format: five_cards_v1
   max_visible_labels: 4

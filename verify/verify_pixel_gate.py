@@ -2,8 +2,10 @@
 
 Checks frame count, duration, and resolution against expectations,
 the black-frame and whiteout fractions of sampled frames, native-
-resolution 2D Mach banding outside the active card box, and WCAG
-contrast inside each active card box at that card midpoint.
+resolution 2D Mach banding outside the active card box and the
+other HUD pill boxes (static mission/Lissajous slots plus the
+tracked label/home-pin pills at that frame), and WCAG contrast
+inside each active card box at that card midpoint.
 
 Rig v6 repairs two v5 depth checks that measured the wrong thing
 (Carbon plan 2.4, measured Dec 15, 2026): the 1D row-mean banding
@@ -98,7 +100,8 @@ MIN_SSIM = 0.85
 def _apply_pixel_depth(path, duration, samples, metrics, errors, warnings,
                         preview_path, min_contrast, max_banding, min_ssim,
                         cards=None, truth=None, width=1080, height=1920,
-                        sparkline=None, hud_exclude_boxes=()):
+                        sparkline=None, hud_exclude_boxes=(),
+                        label_exclude_boxes=None):
     """Contrast, banding, and SSIM depth checks (Rig v6 Phase 1).
 
     With spec cards: WCAG contrast >= 4.5 inside every active card
@@ -111,7 +114,8 @@ def _apply_pixel_depth(path, duration, samples, metrics, errors, warnings,
     metrics["depth"] = pixel_depth_metrics(
         path, duration or 0, preview_path, cards=cards, truth=truth,
         width=width, height=height, sparkline=sparkline,
-        hud_exclude_boxes=hud_exclude_boxes)
+        hud_exclude_boxes=hud_exclude_boxes,
+        label_exclude_boxes=label_exclude_boxes)
     depth = metrics["depth"]
     mc = (MIN_CARD_CONTRAST if cards else 3.0) \
         if min_contrast is None else min_contrast
@@ -272,13 +276,18 @@ def mach_banding_score(luma, exclude_boxes=()) -> dict:
     Returns score (None when no tile qualifies), tiles, dark_px
     in qualifying tiles, dark_total_px, and the non-qualifying
     tile counts by reason (flat_tiles, steep_tiles) so the gate
-    can tell a flat field from an unmeasured gradient.
+    can tell a flat field from an unmeasured gradient. worst_tile
+    names the qualifying tile with the highest terrace share
+    (x, y, score, dark_px, hit_px, span_lsb): a one-tile failure
+    (probes-saturn-cassini card5, 0.0569, tiles=1, Dec 16 2026)
+    is undiagnosable without knowing which tile drove it.
     """
     import numpy as _np
 
     a = _np.asarray(luma, dtype=_np.uint8)
     empty = {"score": None, "tiles": 0, "dark_px": 0,
-             "dark_total_px": 0, "flat_tiles": 0, "steep_tiles": 0}
+             "dark_total_px": 0, "flat_tiles": 0, "steep_tiles": 0,
+             "worst_tile": None}
     if a.ndim != 2 or a.size == 0:
         return empty
     h, w = a.shape
@@ -301,6 +310,7 @@ def mach_banding_score(luma, exclude_boxes=()) -> dict:
     tiles = 0
     flat_tiles = 0
     steep_tiles = 0
+    worst_tile = None
     for ty in range(0, h, tile):
         for tx in range(0, w, tile):
             t_dark = dark[ty:ty + tile, tx:tx + tile]
@@ -327,11 +337,20 @@ def mach_banding_score(luma, exclude_boxes=()) -> dict:
                 steep_tiles += 1
                 continue  # hard edge / steep gradient, steps < 5px
             tiles += 1
-            total += int(t_dark.sum())
-            hit += int(flat5[ty:ty + tile, tx:tx + tile][t_dark].sum())
+            t_total = int(t_dark.sum())
+            t_hit = int(flat5[ty:ty + tile, tx:tx + tile][t_dark].sum())
+            total += t_total
+            hit += t_hit
+            t_score = t_hit / t_total if t_total else 0.0
+            if worst_tile is None or t_score > worst_tile["score"]:
+                worst_tile = {"x": int(tx), "y": int(ty),
+                              "score": round(t_score, 4),
+                              "dark_px": t_total, "hit_px": t_hit,
+                              "span_lsb": round(span, 2)}
     result = {"tiles": tiles, "dark_px": total,
               "dark_total_px": int(dark.sum()),
-              "flat_tiles": flat_tiles, "steep_tiles": steep_tiles}
+              "flat_tiles": flat_tiles, "steep_tiles": steep_tiles,
+              "worst_tile": worst_tile}
     if total == 0:
         return {"score": None, **result}
     return {"score": round(hit / total, 4), **result}
@@ -381,17 +400,26 @@ def pixel_depth_metrics(path: Path, duration_sec: float,
                         preview_path: str | None = None,
                         cards=None, truth=None,
                         width: int = 1080, height: int = 1920,
-                        sparkline=None, hud_exclude_boxes=()) -> dict:
+                        sparkline=None, hud_exclude_boxes=(),
+                        label_exclude_boxes=None) -> dict:
     """Measured contrast, banding, and SSIM for sampled frames.
 
     With five-card spec cards: each card is decoded at its temporal
     midpoint at native resolution; WCAG contrast is measured inside
     five_cards.card_box for that card, and Mach banding outside that
-    box. Reported contrast is the worst card, banding the worst
-    frame. Without cards: legacy top-band contrast (labelled) and
-    native-res banding on the mid frame. SSIM compares the mid
-    master frame against the preview frame when preview_path names
-    a single full-frame image.
+    box, the static HUD boxes, and that frame's label/home-pin pill
+    boxes (label_exclude_boxes: mapping card index -> boxes, from
+    hud_boxes.label_pin_boxes_by_frame). A label pill is a flat
+    dark fill; a tile straddling it qualifies as a dark gradient
+    and its flat interior scores as terrace, so leaving it in
+    measures HUD, not scene (probes-saturn-cassini card5 0.0569,
+    tiles=1, Dec 16 2026; synthetic pill tile 0.06..0.10 under
+    every grain/encode variant at the +-4 LSB cap). Reported
+    contrast is the worst card, banding the worst frame. Without
+    cards: legacy top-band contrast (labelled) and native-res
+    banding on the mid frame. SSIM compares the mid master frame
+    against the preview frame when preview_path names a single
+    full-frame image.
     """
     import numpy as _np
 
@@ -425,10 +453,16 @@ def pixel_depth_metrics(path: Path, duration_sec: float,
             result["card_contrast"].append({
                 "card": index + 1, "at_sec": round(at_sec, 3),
                 "box": [round(float(v), 1) for v in box], **got})
+            label_boxes = []
+            if label_exclude_boxes:
+                label_boxes = list(
+                    label_exclude_boxes.get(index) or ())
             band = mach_banding_score(
-                frame, exclude_boxes=[box, *hud_exclude_boxes])
+                frame, exclude_boxes=[box, *hud_exclude_boxes,
+                                      *label_boxes])
             result["banding_frames"].append(
-                {"card": index + 1, "at_sec": round(at_sec, 3), **band})
+                {"card": index + 1, "at_sec": round(at_sec, 3),
+                 "label_exclude_boxes": len(label_boxes), **band})
             if band["score"] is not None:
                 worst_band = band["score"] if worst_band is None \
                     else max(worst_band, band["score"])
@@ -476,7 +510,8 @@ def verify_pixels(path: Path, expect_width: int = 1080,
                   min_contrast: float | None = None,
                   max_banding: float | None = None,
                   min_ssim: float | None = None,
-                  cards=None, truth=None, sparkline=None, hud_exclude_boxes=()) -> dict:
+                  cards=None, truth=None, sparkline=None, hud_exclude_boxes=(),
+                  label_exclude_boxes=None) -> dict:
     errors, warnings, metrics = [], [], {}
     if not path.is_file():
         return {"passed": False, "errors": [f"missing file {path}"],
@@ -520,7 +555,8 @@ def verify_pixels(path: Path, expect_width: int = 1080,
                          preview_path, min_contrast, max_banding, min_ssim,
                          cards=cards, truth=truth,
                          width=expect_width, height=expect_height,
-                         sparkline=sparkline, hud_exclude_boxes=hud_exclude_boxes)
+                         sparkline=sparkline, hud_exclude_boxes=hud_exclude_boxes,
+                         label_exclude_boxes=label_exclude_boxes)
     return {"passed": not errors, "errors": errors,
             "warnings": warnings, "metrics": metrics}
 
@@ -621,12 +657,73 @@ def main(argv=None) -> int:
     else:
         preview, preview_stale = None, None
     hud_boxes = ()
+    label_boxes = None
+    label_warning = None
     if args.spec is not None and args.spec.exists():
         try:
-            from hud_overlay.hud_boxes import resolve_frame_hud_boxes
+            from hud_overlay.hud_boxes import (
+                label_pin_boxes_by_frame, resolve_frame_hud_boxes)
             from sim_core.spec_schema import load_spec
-            hud_boxes = tuple(resolve_frame_hud_boxes(
-                load_spec(args.spec)).values())
+
+            spec = load_spec(args.spec)
+            hud_boxes = tuple(resolve_frame_hud_boxes(spec).values())
+            # Label/home-pin pill boxes at each card midpoint, from
+            # the same placement sequence composite draws. Without
+            # them a flat label pill scores as scene Mach banding
+            # (Cassini card5 0.0569, tiles=1). Boxes are padded
+            # 8px: summary truth can shift a card avoid box, and
+            # with it a placement, by a few px against render.
+            if cards:
+                anchors_path = (args.master.parent
+                                / "screen_anchors.json")
+                labels_on = (
+                    bool(getattr(spec.hud, "show_labels", True))
+                    or bool((getattr(spec.hud, "home_pin", None)
+                             or {}).get("enabled")))
+                anchors = None
+                frames = []
+                if anchors_path.exists():
+                    from blender_kit.project_2d import (
+                        load_screen_anchors)
+
+                    anchors = load_screen_anchors(anchors_path)
+                    frames = anchors.get("frames", []) or []
+                if frames:
+                    from hud_overlay.five_cards import card_window_u
+
+                    phrases = []
+                    captions = args.spec.parent / "captions.json"
+                    if (str(getattr(spec, "mode", ""))
+                            == "narrated_sim" and captions.exists()):
+                        from hud_overlay.phrase_captions import (
+                            load_phrases)
+                        phrases = load_phrases(captions)
+                    by_frame = label_pin_boxes_by_frame(
+                        spec, frames, truth=truth,
+                        size=(int(anchors.get("width", 1080)),
+                              int(anchors.get("height", 1920))),
+                        phrases=phrases)
+                    label_boxes = {}
+                    dur = float(duration or spec.duration_sec)
+                    rate = float(fps or spec.fps)
+                    for index, card in enumerate(cards):
+                        u0, u1 = card_window_u(card)
+                        at_sec = (u0 + u1) / 2.0 * dur
+                        f_idx = int(round(at_sec * rate))
+                        # Past the anchors, composite draws no
+                        # labels; clamping to the last frame would
+                        # exclude scene the master actually shows.
+                        label_boxes[index] = [
+                            (b[0] - 8.0, b[1] - 8.0,
+                             b[2] + 8.0, b[3] + 8.0)
+                            for b in by_frame[f_idx]] \
+                            if 0 <= f_idx < len(by_frame) else []
+                elif labels_on:
+                    label_warning = (
+                        "label/home-pin pill boxes not excluded "
+                        "from Mach banding: no screen_anchors.json "
+                        "with frames beside the master; a flat "
+                        "label pill tile can score as scene banding")
         except Exception as exc:
             print(json.dumps({"passed": False, "errors": [
                 f"HUD box resolution failed: {exc}"]}, indent=2))
@@ -635,7 +732,10 @@ def main(argv=None) -> int:
                            expect_fps=fps,
                            preview_path=str(preview) if preview else None,
                            cards=cards, truth=truth, sparkline=sparkline,
-                           hud_exclude_boxes=hud_boxes)
+                           hud_exclude_boxes=hud_boxes,
+                           label_exclude_boxes=label_boxes)
+    if label_warning:
+        report["warnings"].append(label_warning)
     if preview_stale:
         report["errors"].append(f"SSIM reference stale: {preview_stale}")
         report["passed"] = False

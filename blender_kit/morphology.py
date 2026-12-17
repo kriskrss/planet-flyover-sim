@@ -515,20 +515,27 @@ def build_galaxy(morphology: str, name: str | None = None, radius: float = 1.0,
     return builder(name=name or morphology, radius=radius, **kwargs)
 
 
-def build_star_material(teff_k: float, name: str = "star", strength: float = 6.5,
-                        granulation_contrast: float = 0.18,
+def build_star_material(teff_k: float, name: str = "star",
+                        strength: float | None = None,
+                        granulation_contrast: float = 0.25,
                         granulation_scale: float = 7.0):
-    """HDR emissive star material: granulation plus limb darkening.
+    """Emissive star material: granulation plus limb darkening.
 
     Rig v6 Phase 1 defect fix stands: no greyscale ramp into Emission
     Strength. LayerWeight.Facing is 1 - |N.V| (0 at disc centre, 1 at
     the limb), so the limb term is S * (1 - 0.66 * Facing) via
-    MULTIPLY_ADD: full HDR strength (5.5..8.5 band, default 6.5) at
-    centre, limb-darkened to 0.34 * S at the edge. Phase 2 adds 3D
-    noise granulation at +/- granulation_contrast and a cooler Planck
-    limb tint, matching materials.make_star_surface_material.
+    MULTIPLY_ADD: full strength at centre, limb-darkened to
+    0.34 * S at the edge. S defaults to
+    materials.star_hdr_strength(teff_k), the 0.85..1.45 display
+    exposure band; the old flat 6.5 default clipped ladder discs to
+    white under AgX plus bloom (92.0% whiteout on the star-types-
+    ladder Mac gate) and hid limb darkening, granulation and tint.
+    3D noise granulation at +/- granulation_contrast and a cooler
+    Planck limb tint match materials.make_star_surface_material.
     """
     bpy = _bpy()
+    if strength is None:
+        strength = _materials().star_hdr_strength(teff_k)
     mat = bpy.data.materials.new(name + "_mat")
     mat.use_nodes = True
     nodes = mat.node_tree.nodes
@@ -552,8 +559,8 @@ def build_star_material(teff_k: float, name: str = "star", strength: float = 6.5
     mat.node_tree.links.new(tint_fac.outputs["Value"], tint_mix.inputs["Factor"])
     limb = nodes.new("ShaderNodeMath")
     limb.operation = "MULTIPLY_ADD"
-    # HDR term spans [0.34*S, S] (up to 8.5): clamping to [0, 1]
-    # would flatten it to constant 1.0, killing limb darkening.
+    # Limb term spans [0.34*S, S] and S can exceed 1: clamping to
+    # [0, 1] would flatten the centre, killing limb darkening.
     limb.use_clamp = False
     limb.inputs[1].default_value = -0.66 * float(strength)
     limb.inputs[2].default_value = float(strength)
@@ -579,10 +586,14 @@ def build_star_material(teff_k: float, name: str = "star", strength: float = 6.5
 
 
 def build_star(teff_k: float, name: str = "star", radius: float = 1.0,
-               include_corona: bool = True, corona_strength: float = 1.6):
-    """Smooth HDR granulated star plus a 1.45x R corona shell child.
+               include_corona: bool = True, corona_strength: float = 0.25,
+               strength: float | None = None):
+    """Smooth granulated star plus a 1.45x R corona shell child.
 
-    The corona (materials.make_corona_shell_material) is transparent
+    Surface strength defaults to the display exposure band in
+    materials.star_hdr_strength; granulation scale follows the
+    drawn radius so cells stay near 0.07 R at any rung size. The
+    corona (materials.make_corona_shell_material) is transparent
     face-on and luminous at the limb; it is parented to the star and
     named ``<name>_corona`` so prefix visibility passes include it.
     """
@@ -593,7 +604,12 @@ def build_star(teff_k: float, name: str = "star", radius: float = 1.0,
     # Smooth shading: flat facets made the ladder Sun a golf ball.
     for poly in obj.data.polygons:
         poly.use_smooth = True
-    obj.data.materials.append(build_star_material(teff_k, name))
+    granulation_scale = (
+        _materials().STAR_GRANULATION_SCALE_PER_RADIUS
+        / max(float(radius), 1e-6))
+    obj.data.materials.append(build_star_material(
+        teff_k, name, strength=strength,
+        granulation_scale=granulation_scale))
     if include_corona:
         mat_mod = _materials()
         bpy.ops.mesh.primitive_uv_sphere_add(

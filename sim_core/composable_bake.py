@@ -450,7 +450,7 @@ def _horizon_actor_record(
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Bake record and truth for a horizon landmark declaration."""
     from sim_core.horizon_landmark import (
-        BODY_RADII_KM, landmark_plate_points)
+        BODY_RADII_KM, disc_radius_units, landmark_plate_points)
 
     truth, rows = _horizon_truth(decl)
     plate_distance = float(decl.get("plate_distance_units") or 30.0)
@@ -460,11 +460,23 @@ def _horizon_actor_record(
         str(decl["landmark"]), plate_width, plate_distance)
     discs: list[dict[str, Any]] = []
     reveal = None
-    # Each declared body owns an equal visibility window. The Sun
-    # reveal is last in the proof cast and uses the same window rule.
+    # Each declared body owns an equal visibility slot. A body
+    # repeated in consecutive slots holds the stage for the whole
+    # run: the repeats merge into one window and one disc, so a
+    # film can dwell on its payoff body without a second copy of
+    # the disc fighting the first for the same frames. A body that
+    # returns after another body gets its own later window.
+    slots: list[tuple[dict[str, Any], int, int]] = []
     for idx, row in enumerate(rows):
-        start = int(round(idx * n_frames / max(len(rows), 1)))
-        end = int(round((idx + 1) * n_frames / max(len(rows), 1))) - 1
+        if slots and slots[-1][0]["body"] == row["body"] \
+                and slots[-1][0].get("mode") == row.get("mode"):
+            slots[-1] = (slots[-1][0], slots[-1][1], idx)
+        else:
+            slots.append((row, idx, idx))
+    for row, first_slot, last_slot in slots:
+        start = int(round(first_slot * n_frames / max(len(rows), 1)))
+        end = int(round((last_slot + 1) * n_frames
+                        / max(len(rows), 1))) - 1
         window = {"start_frame": start, "end_frame": max(start, end)}
         if row.get("mode") == "engulfment_reveal":
             centre_distance = float(row["centre_distance_km"])
@@ -482,6 +494,13 @@ def _horizon_actor_record(
                 "angular_diameter_deg": float(row["angular_diameter_deg"]),
                 "moon_widths": float(row["moon_widths"]),
                 "disc_distance_units": disc_distance,
+                # Drawn stage radius and orientation, recorded so
+                # Gate B0 and the runner measure the same disc:
+                # a flat sky disc that faces the camera, not the
+                # hidden ephemeris body of the same name.
+                "disc_radius_units": disc_radius_units(
+                    float(row["angular_diameter_deg"]), disc_distance),
+                "orientation": "face_camera",
                 "centre": [0.0, 0.0, disc_distance],
                 **window,
             })
@@ -493,6 +512,11 @@ def _horizon_actor_record(
                     "moon_widths": float(
                         truth["phase6_saturn_rings_moon_widths"]),
                     "disc_distance_units": disc_distance,
+                    "disc_radius_units": disc_radius_units(
+                        float(truth[
+                            "phase6_saturn_rings_angular_diameter_deg"]),
+                        disc_distance),
+                    "orientation": "face_camera",
                     # Rings are an annulus in front of the globe
                     # disc, never a second solid coplanar disc.
                     "centre": [0.0, 0.0, disc_distance - 0.05],

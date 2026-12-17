@@ -4,7 +4,7 @@ Stephenson 2-18 spans about 136 million Crab Pulsars laid side by side. That rat
 
 Star radii and temperatures come from the pinned scale ladder catalogue, with a citation on every record. Rungs appear in size order. Rung sizes are scaled for visibility, log-compressed so every rung fits. Readouts show true widths. Procedural shaders represent morphological class and physical scale, not photographs.
 
-Surface color follows each pinned temperature. Stellar color caps at 45,000 K, so the Crab Pulsar renders at the cap color, not its true million-degree color. Limb darkening, granulation, and corona shells are display parameters from sim_core.phase2_truth. Granulation cells draw larger than true scale so they read on a phone. Star glare sits before the text cards, so the cards stay readable.
+Surface color follows each pinned temperature. Stellar color caps at 45,000 K, so the Crab Pulsar renders at the cap color, not its true million-degree color. Surface brightness is a compressed display exposure, set so limb darkening and granulation stay visible; it is not a brightness or flux ratio between rungs. Limb darkening, granulation, and corona shells are display parameters, not measurements. Granulation cells draw larger than true scale so they read on a phone. Star glare sits before the text cards, so the cards stay readable.
 
 Time runs 1,577,880 times faster than real time.
 

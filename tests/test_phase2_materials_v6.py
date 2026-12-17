@@ -38,14 +38,47 @@ def _func_src(rel: str, name: str) -> str:
 
 
 def test_star_hdr_strength_band() -> None:
-    assert mat.star_hdr_strength(2400.0) == pytest.approx(5.5)
-    assert mat.star_hdr_strength(12000.0) == pytest.approx(8.5)
-    assert 5.5 < mat.star_hdr_strength(5778.0) < 8.5
+    # Display exposure band, measured against the whiteout gate: the
+    # old 5.5..8.5 band clipped ladder discs to 92.0% / 38.9% white
+    # (16% ceiling) under AgX High Contrast plus bloom. Headless
+    # probe: centre strength 2.0 gave 0% whiteout, 3.0 gave 91%.
+    assert mat.star_hdr_strength(2400.0) == pytest.approx(0.85)
+    assert mat.star_hdr_strength(12000.0) == pytest.approx(1.45)
+    assert mat.star_hdr_strength(5778.0) == pytest.approx(1.178, abs=0.01)
     # Clamped outside the band, monotonic inside it.
-    assert mat.star_hdr_strength(1000.0) == pytest.approx(5.5)
-    assert mat.star_hdr_strength(40000.0) == pytest.approx(8.5)
+    assert mat.star_hdr_strength(1000.0) == pytest.approx(0.85)
+    assert mat.star_hdr_strength(40000.0) == pytest.approx(1.45)
     vals = [mat.star_hdr_strength(t) for t in (3000, 4500, 5778, 8000, 10000)]
     assert vals == sorted(vals)
+    # Every rung centre stays above the 0.7 bloom core threshold, and
+    # even a granulation peak at the hottest rung stays under the
+    # measured 2.0 whiteout-safe strength. The limb (0.34x) must sit
+    # well below centre so limb darkening reads.
+    assert mat.STAR_HDR_STRENGTH_RANGE[0] > 0.7
+    assert mat.STAR_HDR_STRENGTH_RANGE[1] * 1.25 < 2.0
+    assert mat.limb_darkening_factor(0.0) * mat.star_hdr_strength(5778.0) < 0.5
+
+
+def test_star_builder_defaults_use_display_band() -> None:
+    # Ladder builder must not fall back to a flat clipped strength:
+    # default strength resolves through star_hdr_strength(teff), the
+    # corona sits at the halo display value, and granulation scale
+    # follows drawn radius so cells stay near 0.07 R per rung.
+    build_star = inspect.signature(mo.build_star).parameters
+    assert build_star["strength"].default is None
+    assert build_star["corona_strength"].default == pytest.approx(
+        mat.STAR_CORONA_STRENGTH)
+    assert mat.STAR_CORONA_STRENGTH <= 0.35
+    morph_mat = inspect.signature(mo.build_star_material).parameters
+    assert morph_mat["strength"].default is None
+    assert "star_hdr_strength" in _func_src(
+        "blender_kit/morphology.py", "build_star_material")
+    assert "STAR_GRANULATION_SCALE_PER_RADIUS" in _func_src(
+        "blender_kit/morphology.py", "build_star")
+    corona = inspect.signature(mat.make_corona_shell_material).parameters
+    assert corona["strength"].default == pytest.approx(mat.STAR_CORONA_STRENGTH)
+    # Hero Sun path uses the band too, not the old clipped 6.5.
+    assert "strength=6.5" not in _src("blender_kit/materials.py")
 
 
 def test_limb_darkening_factor() -> None:

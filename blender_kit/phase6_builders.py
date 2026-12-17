@@ -49,6 +49,29 @@ def _material(bpy, name: str, rgba, emission: float = 0.0, alpha=None):
     return mat
 
 
+def _face_camera(bpy, obj) -> None:
+    """Turn a flat +Z stage disc to face the scene camera.
+
+    The horizon stage sits at [0, 0, disc_distance] in a rig
+    whose camera orbits the XY plane with Z up, so an
+    unrotated XY disc renders near edge-on (its normal is the
+    world up axis). A Track To constraint keeps the disc
+    normal on the camera every frame while UP_Y keeps the
+    texture upright, unlike a minimal-arc billboard rotation,
+    which rolls the poles sideways as the azimuth sweeps.
+    No scene camera yet (unit probes) leaves the disc flat.
+    """
+    camera = getattr(bpy.context.scene, "camera", None)
+    obj["face_camera"] = True
+    if camera is None:
+        return
+    constraint = obj.constraints.new(type="TRACK_TO")
+    constraint.name = "face_camera"
+    constraint.target = camera
+    constraint.track_axis = "TRACK_Z"
+    constraint.up_axis = "UP_Y"
+
+
 def _mesh_object(bpy, name: str, verts, faces, material=None, uvs=None,
                  smooth: bool = True):
     mesh = bpy.data.meshes.new(name)
@@ -257,8 +280,11 @@ def build_sky_disc(angular_diameter_deg: float, disc_distance_units: float,
                    rgba=(0.85, 0.90, 1.0, 1.0), emission: float = 0.35,
                    inner_angular_diameter_deg: float | None = None,
                    texture_path=None):
-    """Exact-angular sky disc facing +Z at the given centre.
+    """Exact-angular sky disc at the given centre, facing camera.
 
+    Geometry is flat in XY (normal +Z); _face_camera turns it
+    to the scene camera, because the rig camera orbits the XY
+    plane and a fixed XY disc would render near edge-on.
     With inner_angular_diameter_deg the geometry is an annulus
     (Saturn rings around the globe), translucent, never a solid
     disc hiding the planet. A texture path maps the body albedo
@@ -298,6 +324,7 @@ def build_sky_disc(angular_diameter_deg: float, disc_distance_units: float,
     obj.location = tuple(float(c) for c in centre)
     obj["angular_diameter_deg"] = float(angular_diameter_deg)
     obj["disc_radius_units"] = radius
+    _face_camera(bpy, obj)
     return obj
 
 

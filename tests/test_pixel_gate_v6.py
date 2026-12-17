@@ -62,6 +62,90 @@ def test_mach_detector_excludes_card_box():
     assert whole > 0.06 and boxed is None
 
 
+def _label_pill_frame():
+    """Decoded-state label pill on flat sky (Cassini card5 shape).
+
+    Flat sky at luma 7, one flat dark label pill at luma 12 with
+    bright text. After encode the pill interior grain is smoothed
+    flat (synthetic encodes at the +-4 LSB cap measured worst
+    pill tile 0.06..0.10 under every grain/encode variant), so
+    the pill tiles are the only qualifying gradient tiles in the
+    frame and their flat interior drives the whole score.
+    """
+    frame = np.full((H, W), 7, np.uint8)
+    frame[800:880, 320:640] = 12
+    frame[825:845, 360:600] = 230
+    return frame, (312, 792, 648, 888)  # pill box padded 8px
+
+
+def test_mach_label_pill_tile_is_hud_not_scene_banding():
+    from verify.verify_pixel_gate import MAX_BANDING, mach_banding_score
+
+    frame, pill_box = _label_pill_frame()
+    blind = mach_banding_score(frame)
+    assert blind["score"] > MAX_BANDING, blind
+    assert blind["worst_tile"]["y"] in (768, 832), blind
+    aware = mach_banding_score(frame, exclude_boxes=[pill_box])
+    assert aware["score"] is None or aware["score"] <= MAX_BANDING
+
+
+def test_mach_calibration_holds_with_pill_box_excluded():
+    """Excluding HUD pills does not blind the gate to scene banding."""
+    from hud_overlay.composite import tpdf_dither_rgb24
+    from verify.verify_pixel_gate import MAX_BANDING, mach_banding_score
+
+    _frame, pill_box = _label_pill_frame()
+    stair = np.clip(np.round(_radial_glow()), 0, 255).astype(np.uint8)
+    got = mach_banding_score(stair, exclude_boxes=[pill_box])
+    assert got["score"] > 0.06, got  # staircase still fails hard
+    glow = (_radial_glow() / 255.0).astype(np.float32)
+    rgb = np.stack([glow] * 3, axis=-1)
+    dithered = tpdf_dither_rgb24(rgb, seed=7)[..., 0]
+    got = mach_banding_score(dithered, exclude_boxes=[pill_box])
+    assert got["score"] is None or got["score"] <= MAX_BANDING, got
+
+
+def test_label_pin_boxes_by_frame_cassini():
+    from hud_overlay.hud_boxes import label_pin_boxes_by_frame
+    from sim_core.spec_schema import load_spec
+
+    spec = load_spec(REPO / "films/probes-saturn-cassini/spec.yaml")
+    frame = {"anchors": {
+        "Saturn": {"u": 540, "v": 960, "z_cam": 10,
+                   "in_frame": True, "r_px": 60},
+        "Cassini": {"u": 760, "v": 820, "z_cam": 10,
+                    "in_frame": True, "r_px": 20},
+    }}
+    by_frame = label_pin_boxes_by_frame(spec, [frame] * 90)
+    assert len(by_frame) == 90
+    assert len(by_frame[45]) == 2, by_frame[45]
+    for x0, y0, x1, y1 in by_frame[45]:
+        assert 0 <= x0 < x1 <= W and 0 <= y0 < y1 <= H
+
+
+def test_pixel_depth_excludes_label_boxes(monkeypatch):
+    from pathlib import Path
+
+    import verify.verify_pixel_gate as gate
+
+    frame, pill_box = _label_pill_frame()
+    monkeypatch.setattr(
+        gate, "_frame_gray_native", lambda *a, **k: frame)
+    cards = [{"id": "c5_ref", "preset": "reference_end_card",
+              "u_start": 0.82, "u_end": 0.98, "header": "REF",
+              "rows": [{"label": "Distance", "value": "1 AU"}],
+              "takeaway": ""}]
+    blind = gate.pixel_depth_metrics(
+        Path("master.mp4"), 45.0, cards=cards, truth={})
+    assert blind["banding"] > gate.MAX_BANDING, blind
+    aware = gate.pixel_depth_metrics(
+        Path("master.mp4"), 45.0, cards=cards, truth={},
+        label_exclude_boxes={0: [pill_box]})
+    assert aware["banding"] is None, aware
+    assert aware["banding_frames"][0]["label_exclude_boxes"] == 1
+    assert aware["banding_frames"][0]["worst_tile"] is None
+
+
 def _voyager_cards():
     import yaml
 

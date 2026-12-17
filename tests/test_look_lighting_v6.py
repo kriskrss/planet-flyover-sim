@@ -241,4 +241,9 @@ def test_ladder_star_smooth_shading_and_emission_link() -> None:
     from blender_kit.morphology import build_star_material
 
     strength = inspect.signature(build_star_material).parameters["strength"].default
-    assert strength >= 5.5  # HDR, above bloom core threshold after AgX
+    assert strength is None  # resolves via star_hdr_strength(teff)
+    from blender_kit.materials import star_hdr_strength
+
+    # Above the 0.7 bloom core threshold, below the AgX white clip:
+    # the old flat 6.5 default gave 92.0% whiteout on the ladder gate.
+    assert 0.7 < star_hdr_strength(5778.0) < 1.5

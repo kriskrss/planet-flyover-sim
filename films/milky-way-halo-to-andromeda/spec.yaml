@@ -91,30 +91,38 @@ camera:
     # drawn at the origin (disk_radius_units in halo_scene_radii).
     secondary: Milky Way
     hero_radius_units: 2.1654
-    # Occupancy fix round 2 (Mac mid-film 3.1 percent, floor 4.5;
-    # the round 1 estimate of 4.9 percent at fill 0.675 / zoom
-    # 4.05x log-exp cruise did not hold on the rendered master).
-    # Fill and zoom already sit at the preset band edges, so the
-    # zoom curve changes instead: periapsis_hyperbolic with
-    # periapsis at u=0.14 dips to 0.76x the start distance, then
-    # widens to the same 4.05x end distance. Mid-film distance is
-    # 1.83x start instead of 2.26x on log-exp cruise, so disk area
-    # at mid-film grows by (2.26/1.83)^2 = 1.52x: 3.1 percent
-    # measured scales to about 4.7 percent. At the dip the disk
-    # fill is 0.89 of frame width; card-aware framing centres a
-    # disc that wide instead of clipping it at the thirds point.
-    # The orbit still aims mid-film (azim -90, elev about 38) at
-    # the drawn disk normal. Frame 0 fill 0.679 keeps frame 0
-    # occupancy near the measured round 1 value, under the 58
-    # percent ceiling. Bloom stays at house caps; occupancy is
-    # not bought with bloom.
+    # Occupancy fix round 3 (Mac gate at a8afd87: frame_mid
+    # 4.4 percent, band 4.5 to 58; round 2 periapsis_u 0.14 /
+    # azim_start -130 estimated 4.7 and rendered 4.4). Two small
+    # geometry levers, fill and zoom unchanged. Fill 0.679 stays:
+    # the preset band tops at 0.68 and 0.68 exactly fails compile
+    # on a float edge. Periapsis moves 0.14 to 0.148: mid-film
+    # distance 1.83x to 1.80x start, disk area up (1.831/1.798)^2
+    # = 1.038x. Dip distance 0.722x start, dip fill 0.941 of
+    # frame width, under the 0.95 pin, centred by card-aware
+    # framing. Azimuth start moves -130 to -110, so mid-film
+    # azim is -70, not -90. The drawn Milky Way disk is
+    # placement 0 in build_local_group_field, tilt (0.45, 0.25,
+    # 0) rad, so its normal sits near elev 61, azim -63. The
+    # elevation band caps at 40, so azimuth does the work:
+    # projected disk area scales with the cosine between camera
+    # direction and disk normal, 0.879 at azim -90 / elev 38 to
+    # 0.919 at azim -70 / elev 38, a 1.045x gain. Combined area
+    # gain 1.038 x 1.045 = 1.084x, so 4.4 percent measured
+    # scales to about 4.8 percent. If only half the cosine gain
+    # counts (round bulge and background do not foreshorten),
+    # the estimate is about 4.7 percent. Frame 0 distance is
+    # unchanged and its projected area grows about 1.18x, from a
+    # gross ellipse near 13 percent of frame to near 16 percent,
+    # inside the band with the thumbnail. Bloom stays at house
+    # caps; occupancy is not bought with bloom or ambient.
     fill_frac: 0.679
     zoom_ratio: 4.05
     zoom_curve: periapsis_hyperbolic
-    periapsis_u: 0.14
+    periapsis_u: 0.148
     elev_start_deg: 34.0
     elev_end_deg: 40.0
-    azim_start_deg: -130.0
+    azim_start_deg: -110.0
     orbit_deg: 80.0
     foreground_element: Milky Way disk edge
 hud:

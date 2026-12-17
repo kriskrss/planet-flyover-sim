@@ -64,3 +64,32 @@ def test_phrase_exclusion_is_drawn_pill_not_static_band() -> None:
     # Static resolver no longer invents a phrase box for
     # narrated mode without an active phrase.
     assert "phrase_caption" not in resolve_frame_hud_boxes(spec)
+
+
+def test_prefixed_sun_scene_xyz_resolves_hero() -> None:
+    """same-stars re-cut bake writes stars_sun_scene_xyz; Gate B0
+    must resolve hero 'sun' from the prefixed key."""
+    import numpy as np
+
+    from verify.verify_visibility import _extract_hero_targets
+
+    class Truth:
+        files = ["tracked_names", "tracked_scene_xyz",
+                 "stars_sun_scene_xyz", "t_sec"]
+
+        def __getitem__(self, key):
+            data = {
+                "tracked_names": np.array(["Sirius"]),
+                "tracked_scene_xyz": np.zeros((4, 1, 3)),
+                "stars_sun_scene_xyz": np.ones((4, 3)),
+                "t_sec": np.arange(4.0),
+            }
+            return data[key]
+
+    class Spec:
+        template = "solar_orbit"
+        subjects = type("S", (), {"ladder": []})()
+
+    positions, radii, *_ = _extract_hero_targets(Spec(), Truth(), {})
+    assert "sun" in positions
+    assert positions["sun"].shape == (4, 3)

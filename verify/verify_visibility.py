@@ -210,9 +210,17 @@ def _extract_hero_targets(
             positions[name.lower()] = xyz[:, idx, :]
             radii[name.lower()] = 0.25
 
-    if "sun_scene_xyz" in truth.files and "sun" not in positions:
-        positions["sun"] = truth["sun_scene_xyz"].astype(np.float64)
-        radii["sun"] = float(truth["sun_radius_units"]) if "sun_radius_units" in truth.files else 0.6
+    if "sun" not in positions:
+        # Composable star_field_6d bakes write <actor>_sun_scene_xyz
+        # (same-stars re-cut: hero 'sun' failed to resolve while the
+        # bake had registered the Sun anchor under the prefixed key).
+        sun_key = next(
+            (k for k in truth.files
+             if k == "sun_scene_xyz" or k.endswith("_sun_scene_xyz")),
+            None)
+        if sun_key is not None:
+            positions["sun"] = truth[sun_key].astype(np.float64)
+            radii["sun"] = float(truth["sun_radius_units"]) if "sun_radius_units" in truth.files else 0.6
 
     # --- Fix 14 coverage: array conventions of the remaining Brief 45 bakes ---
     n_frames_hint = None

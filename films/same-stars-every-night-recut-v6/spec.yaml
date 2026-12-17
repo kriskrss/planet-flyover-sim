@@ -86,7 +86,7 @@ scale_map:
   galaxy_radius_kpc: 15.0
   local_bubble_exaggeration: 65.0
   local_bubble_radius_kpc: 0.10
-  trail_thickness_units: 0.11
+  trail_thickness_units: 0.20
 
 # Schema v3 routes the bake through the composable path, which
 # reads actors, not subjects: without an actor the bake produced
@@ -129,9 +129,16 @@ camera:
   shot:
     preset: home_anchor_horizon_widening
     hero: sun
-    hero_radius_units: 6.94
-    fill_frac: 0.60
-    zoom_ratio: 6.0
+    # Reframed Dec 17, 2026 (preview: frame-0 occupancy 0.32
+    # percent, thumbnail contrast 0.000; the star cluster sat
+    # as dots at centre from 18 units). Hero extent 6.94 to
+    # 1.8 units at fill 0.679 starts about 4.1 units out, star
+    # disc area x19, and a 24x pullback still ends near 98
+    # units, the classic wide framing. Trail thickness 0.11 to
+    # 0.20 above. Preview re-measures before the rebuild.
+    hero_radius_units: 1.8
+    fill_frac: 0.679
+    zoom_ratio: 24.0
     elev_start_deg: 20.0
     elev_end_deg: 34.0
     azim_start_deg: -162.0
@@ -202,6 +209,8 @@ score:
   bpm: 72
   pulse_tick: true
 look:
+  surface_style: observatory_physical
+  bg_hex: "#05070B"
   # Galactic glow gradient banded at house +-4 white dither
   # (Mach 0.0354 vs 0.02 ceiling, Dec 16, 2026 Mac rebuild;
   # worst tiles the near-flat dark-blue field at frame bottom).

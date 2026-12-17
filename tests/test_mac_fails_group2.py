@@ -110,10 +110,10 @@ def test_halley_recut_actor_carries_classic_elements() -> None:
     assert bodies["Halley"]["semi_major_au"] == pytest.approx(17.834)
     assert bodies["Halley"]["eccentricity"] == pytest.approx(0.967143)
     assert bodies["Halley"]["m0_deg"] == pytest.approx(180.0)
-    # Display radius enlarged 0.42 to 0.55 in the Dec 17, 2026
+    # Display radius enlarged 0.42 to 0.58 in the Dec 17, 2026
     # reframe (frame-0 occupancy 0.18 percent at the old framing);
     # still inside the 0.586 AU perihelion. Elements stay classic.
-    assert bodies["Sun"]["radius_units"] == pytest.approx(0.55)
+    assert bodies["Sun"]["radius_units"] == pytest.approx(0.58)
 
 
 def test_same_stars_recut_actor_carries_tracked_stars() -> None:

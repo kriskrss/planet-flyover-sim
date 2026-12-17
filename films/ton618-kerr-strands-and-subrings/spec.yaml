@@ -102,7 +102,10 @@ camera:
     # percent, frame 0 to about 10.5. The camera sits farther at
     # every u, so the u=0.58 clipping margin above only grows.
     # Preview re-measures before the rebuild.
-    fill_frac: 0.60
+    # Round 2 (preview Dec 17, 2026: mid sample 68.0 percent,
+    # frame 0 15.0): fill 0.60 to 0.52, disc area x0.75, mid to
+    # about 51 percent, frame 0 to about 11.3.
+    fill_frac: 0.52
     zoom_ratio: 7.0
     zoom_curve: periapsis_hyperbolic
     elev_start_deg: 11.0

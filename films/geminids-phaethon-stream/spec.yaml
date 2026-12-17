@@ -60,7 +60,12 @@ series_id: meteor_shower_season
 # unchanged; preview re-measures before the rebuild.
 camera:
   shot:
-    fill_frac: 0.65
+    # Round 2 (preview Dec 17, 2026: mid sample at 25.2 s
+    # measured 4.02 percent): fill to the 0.679 band edge and
+    # zoom 4.5 to 4.2 over the series base, mid area x1.17 to
+    # about 4.7 percent.
+    fill_frac: 0.679
+    zoom_ratio: 4.2
 timeline:
   kind: calendar_utc
   start_yr: 2026.0

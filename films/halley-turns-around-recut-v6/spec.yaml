@@ -116,17 +116,17 @@ actors:
     # Display radius 0.42 to 0.55 Dec 17, 2026 with the reframe
     # below; still inside the 0.586 AU perihelion, so the comet
     # passes outside the drawn disc. Scaled for visibility.
-    radius_units: 0.55
+    radius_units: 0.58
     color_hex: "#FFC94D"
   - name: Halley
     semi_major_au: 17.834
     eccentricity: 0.967143
     period_yr: 75.32
     m0_deg: 180.0
-    radius_units: 0.30
+    radius_units: 0.45
     color_hex: "#A8E6CF"
   trails: true
-  trail_px: 7.0
+  trail_px: 12.0
 
 # Rig v6 re-cut shot, reframed Dec 17, 2026 after the Mac build
 # measured frame-0 occupancy 0.18 percent and thumbnail contrast
@@ -158,7 +158,12 @@ camera:
     secondary: Sun
     hero_radius_units: 1.2
     fill_frac: 0.66
-    zoom_ratio: 32.0
+    # Round 2 (preview Dec 17, 2026: frame 0 occupancy 4.53
+    # percent and contrast 0.86 pass, mid 0.31 under the waived
+    # 0.8 floor): zoom 32 to 24 brings the mid camera from about
+    # 20 to 17 units, trail_px 7 to 12, Sun display radius 0.55
+    # to 0.58 (still inside perihelion), comet disc 0.30 to 0.45.
+    zoom_ratio: 24.0
     zoom_curve: log_exp_cruise
     elev_start_deg: 28.0
     elev_end_deg: 35.0

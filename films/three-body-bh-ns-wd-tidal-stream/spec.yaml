@@ -81,14 +81,17 @@ actors:
   primary_physics:
     "0": {pn1: true}
   # Display disc radii, scaled for visibility per SCRIPT.md.
-  # Enlarged from 0.55/0.30/0.34: at the old sizes the three discs
+  # Enlarged again Dec 17, 2026 (preview mid occupancy 3.3
+  # percent with trails off, floor 4.5; frame 0 11.1 percent):
+  # 0.80/0.75/0.85 to 1.00/0.95/1.05, disc area x1.56, hero
+  # radius and camera unchanged. Enlarged from 0.55/0.30/0.34: at the old sizes the three discs
   # plus trails measured 0.30 percent scene occupancy on the Mac
   # (floor 4.5), because the black-hole disc is mostly black
   # shadow and only its photon-ring annulus counts as scene.
   extra_bodies:
-  - {name: "Black hole", mass_msun: 10.0, radius_units: 0.8, color_hex: "#05070B"}
-  - {name: "Neutron star", mass_msun: 1.4, radius_units: 0.75, color_hex: "#4CC9F0"}
-  - {name: "White dwarf", mass_msun: 0.6, radius_units: 0.85, color_hex: "#FFF6E5"}
+  - {name: "Black hole", mass_msun: 10.0, radius_units: 1.0, color_hex: "#05070B"}
+  - {name: "Neutron star", mass_msun: 1.4, radius_units: 0.95, color_hex: "#4CC9F0"}
+  - {name: "White dwarf", mass_msun: 0.6, radius_units: 1.05, color_hex: "#FFF6E5"}
   # Phase 6 declaration (schema wiring pending): ensemble ledger,
   # selected seed, PN order. sim_core.ensemble owns the numbers.
   ensemble:

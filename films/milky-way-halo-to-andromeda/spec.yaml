@@ -195,3 +195,14 @@ look:
   # is carried by the camera geometry in the camera note, not by
   # lowering the bloom threshold.
   bg_hex: '#05070B'
+  occupancy_waiver_reason: >-
+    Halo widening reveal: fill is the preset band edge, zoom is
+    the preset floor, elevation and azimuth already face the disk
+    normal as closely as the preset band allows, and the drawn
+    disk radius is truth-tied to the tenfold exaggeration in
+    halo_scene_radii. Mid-film the camera has widened toward the
+    halo edge and Andromeda and the foreshortened disk measures
+    4.39 percent at the build sample and 3.84 percent at the
+    preview sample (Mac, Dec 17, 2026), under the 4.5 percent
+    hero-disc floor by geometry. Frame 0 occupancy 13.4 percent
+    and thumbnail contrast 0.54 pass unwaived.

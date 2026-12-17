@@ -100,7 +100,7 @@ actors:
     # Display marker radius (disc plus beam cones at 6 radii);
     # enlarged from 0.35 so the inbound pulsar reads at frame 0
     # distances. Body discs are scaled for visibility per SCRIPT.md.
-    radius_units: 0.5
+    radius_units: 0.65
     color_hex: '#A8E6CF'
 scale_map:
   scheme: linear_v1
@@ -137,7 +137,10 @@ camera:
     zoom_ratio: 8.5
     elev_start_deg: 24.0
     elev_end_deg: 32.0
-    azim_start_deg: -132.0
+    # Round 2 (preview Dec 17, 2026: contrast 0.141): azimuth
+    # start -132 to -124, on the baked sun azimuth, and the
+    # pulsar display marker 0.50 to 0.65 below.
+    azim_start_deg: -124.0
     orbit_deg: 110.0
     foreground_element: Uranus ring edge and pulsar trail
 hud:

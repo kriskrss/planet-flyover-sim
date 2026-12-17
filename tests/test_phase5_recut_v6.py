@@ -234,9 +234,16 @@ def test_recut_spec_loads_shot_and_contract_clean(slug, classic) -> None:
     old, new = _raw(classic), _raw(slug)
     assert not (old.get("camera") or {}).get("shot")
     assert not (old.get("packaging") or {}).get("script_contract")
-    for block in ("subjects", "epoch", "scale_map", "duration_sec",
+    for block in ("subjects", "epoch", "duration_sec",
                   "template", "score"):
         assert new[block] == old[block], block
+    # Scale map stays classic except trail display thickness,
+    # widened in the Dec 17, 2026 occupancy reframe.
+    new_scale = {k: v for k, v in new["scale_map"].items()
+                 if k != "trail_thickness_units"}
+    old_scale = {k: v for k, v in old["scale_map"].items()
+                 if k != "trail_thickness_units"}
+    assert new_scale == old_scale
 
 
 def test_halley_recut_numbers() -> None:
@@ -244,15 +251,15 @@ def test_halley_recut_numbers() -> None:
 
     spec = load_spec(REPO / "films/halley-turns-around-recut-v6/spec.yaml")
     assert spec.camera.shot.preset == "periapsis_skim_to_system_reveal"
-    # 32x log-cruise pullback from the reframed focus close-up
+    # 24x log-cruise pullback from the reframed focus close-up
     # (Dec 17, 2026 Mac occupancy fix); preset unchanged.
-    assert spec.camera.shot.zoom_ratio == pytest.approx(32.0)
+    assert spec.camera.shot.zoom_ratio == pytest.approx(24.0)
     assert spec.packaging.hero_object == "Halley"
     assert spec.packaging.hero_number == 2061
     headline = " ".join(spec.hud.cards[0].headline)
     assert headline == "Halley returns to the Sun in 2061"
     dists = [k.dist for k in spec.camera.keyframes]
-    assert dists[-1] == pytest.approx(113.0, abs=2.0)  # whole ellipse
+    assert dists[-1] == pytest.approx(85.0, abs=2.0)  # ellipse reveal
     script = _script("halley-turns-around-recut-v6")
     assert "1.50x" in script and "427.0 views/day" in script
     assert "INSUFFICIENT" in script  # no-ledger honesty, stated
@@ -265,14 +272,16 @@ def test_same_stars_recut_numbers() -> None:
     spec = load_spec(
         REPO / "films/same-stars-every-night-recut-v6/spec.yaml")
     assert spec.camera.shot.preset == "home_anchor_horizon_widening"
-    assert spec.camera.shot.zoom_ratio == pytest.approx(6.0)
+    # 24x pullback from the reframed star-cluster close-up
+    # (Dec 17, 2026 preview occupancy 0.32 percent at 18 units).
+    assert spec.camera.shot.zoom_ratio == pytest.approx(24.0)
     assert spec.packaging.hero_object == "Sun"
     assert spec.packaging.hero_number == pytest.approx(6.8)
     headline = " ".join(spec.hud.cards[0].headline)
     assert headline == "Sun carries stars for 6.8 million years"
     dists = [k.dist for k in spec.camera.keyframes]
-    assert dists[0] == pytest.approx(18.0, abs=1.0)   # classic start
-    assert dists[-1] == pytest.approx(108.0, abs=3.0)
+    assert dists[0] == pytest.approx(4.1, abs=0.5)    # cluster close-up
+    assert dists[-1] == pytest.approx(99.0, abs=3.0)  # classic wide
     script = _script("same-stars-every-night-recut-v6")
     assert "1.48x" in script and "421.2 views/day" in script
     assert "3,370 views" in script

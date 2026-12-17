@@ -75,13 +75,13 @@ def test_prefixed_sun_scene_xyz_resolves_hero() -> None:
 
     class Truth:
         files = ["tracked_names", "tracked_scene_xyz",
-                 "stars_sun_scene_xyz", "t_sec"]
+                 "actor_stars_sun_scene_xyz", "t_sec"]
 
         def __getitem__(self, key):
             data = {
                 "tracked_names": np.array(["Sirius"]),
                 "tracked_scene_xyz": np.zeros((4, 1, 3)),
-                "stars_sun_scene_xyz": np.ones((4, 3)),
+                "actor_stars_sun_scene_xyz": np.ones((4, 3)),
                 "t_sec": np.arange(4.0),
             }
             return data[key]
@@ -108,10 +108,12 @@ def test_sun_key_selection_deterministic() -> None:
 
     def run(files, data):
         class Truth:
-            pass
-        t = Truth(); t.files = files
-        t.__getitem__ = lambda self, k: data[k]
-        return _extract_hero_targets(Spec(), t, {})[0]
+            def __init__(self):
+                self.files = files
+
+            def __getitem__(self, k):
+                return data[k]
+        return _extract_hero_targets(Spec(), Truth(), {})[0]
 
     pos = run(
         ["daily_sun_scene_xyz", "sun_scene_xyz", "t_sec"],

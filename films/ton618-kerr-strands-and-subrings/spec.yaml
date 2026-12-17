@@ -108,7 +108,13 @@ camera:
     fill_frac: 0.52
     zoom_ratio: 7.0
     zoom_curve: periapsis_hyperbolic
-    elev_start_deg: 11.0
+    # Elev start 11 to 15 Dec 17, 2026: at fill 0.52 the raw
+    # render is pure shadow black frames 313-358 (disc plane
+    # crossing, ring off frame); a steeper skim keeps disc
+    # glow in frame. Card c2 also starts at u 0.20 (was 0.21)
+    # so the card covers any remaining dark frames; gap from
+    # c1 end 0.16 is 2.04 s, above the 1.8 s floor.
+    elev_start_deg: 15.0
     elev_end_deg: 24.0
     azim_start_deg: -45.0
     orbit_deg: 81.6
@@ -131,7 +137,7 @@ hud:
     - 23 times each
   - id: c2_beat
     preset: beat_card
-    u_start: 0.21
+    u_start: 0.20
     u_end: 0.36
     header: TON 618
     rows:

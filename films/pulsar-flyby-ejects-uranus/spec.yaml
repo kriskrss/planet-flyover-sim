@@ -141,9 +141,9 @@ camera:
     zoom_ratio: 8.5
     # Round 4/5 (preview: elevation 32 measured worse, 0.106;
     # azimuth -132 measured 0.141, -124 measured 0.137):
-    # elevation start 16 and azimuth -138, trail thickness in
+    # elevation start 20 (band edge) and azimuth -138, trail thickness in
     # scale_map carries the thumbnail read.
-    elev_start_deg: 16.0
+    elev_start_deg: 20.0
     elev_end_deg: 32.0
     # Round 2 (preview Dec 17, 2026: contrast 0.141): azimuth
     # start -132 to -124, on the baked sun azimuth, and the

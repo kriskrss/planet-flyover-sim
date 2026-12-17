@@ -1554,14 +1554,19 @@ def _composite_five_cards(args, spec) -> int:
             card, truth, size=(width, height),
             sparkline=spark_cfg, card_index=card_idx)
             if card is not None else None)
-        # Phrase caption pill at its static canonical slot (clear
-        # of every card box and static HUD), so labels/pin dodge
-        # the exact pill drawn and gates exclude the same box.
+        # Phrase caption box first (card + static HUD avoided), so
+        # labels/pin dodge the exact pill composite draws.
         phrase_box = None
         if phrases:
             from hud_overlay.phrase_captions import active_phrase
             if active_phrase(phrases, float(t_sec)) is not None:
-                phrase_box = hud_boxes.get("phrase_caption")
+                from hud_overlay.hud_boxes import phrase_caption_box
+                _avoid_p = [card_box] if card_box is not None else []
+                _avoid_p.extend(
+                    b for k, b in hud_boxes.items()
+                    if k != "phrase_caption")
+                phrase_box = phrase_caption_box(
+                    size=(width, height), avoid_boxes=_avoid_p)
         avoid = [card_box] if card_box is not None else []
         # Labels and the home pin dodge the Lissajous panel slot
         # for the whole film, not only while it is faded in:

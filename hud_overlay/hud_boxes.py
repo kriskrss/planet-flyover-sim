@@ -172,10 +172,7 @@ def resolve_frame_hud_boxes(spec: Any,
     # band; pixel/visual gates exclude that band even when the
     # caller does not know the active phrase timing.
     if phrase_active or str(getattr(spec, "mode", "")) == "narrated_sim":
-        # Avoid every card box, not only the active one, so this
-        # static box is the pill composite draws on any frame and
-        # the box gates exclude (Spark closure Dec 16, 2026).
-        avoid = card_boxes + [b for k, b in boxes.items()]
+        avoid = [b for k, b in boxes.items()]
         pbox = phrase_caption_box(size=size, avoid_boxes=avoid)
         if pbox is not None:
             boxes["phrase_caption"] = pbox
@@ -250,8 +247,11 @@ def label_pin_boxes_by_frame(spec: Any, anchors_frames,
             from hud_overlay.phrase_captions import active_phrase
 
             if active_phrase(phrases, t_sec) is not None:
-                # Static canonical box, same pill composite draws.
-                pbox = hud_boxes.get("phrase_caption")
+                pbox = phrase_caption_box(
+                    size=size,
+                    avoid_boxes=avoid + [
+                        b for k, b in hud_boxes.items()
+                        if k != "phrase_caption"])
                 if pbox is not None:
                     avoid.append(pbox)
         avoid_per_frame.append(avoid)

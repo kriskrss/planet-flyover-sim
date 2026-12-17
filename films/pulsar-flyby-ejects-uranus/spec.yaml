@@ -139,17 +139,18 @@ camera:
     # at the sun-key fix head before the rebuild.
     fill_frac: 0.679
     zoom_ratio: 8.5
-    # Round 4 (preview: contrast still 0.141 with hero texture):
-    # elevation start 24 to 32 opens the ring; trail thickness
-    # in scale_map carries the thumbnail read.
-    elev_start_deg: 32.0
+    # Round 4/5 (preview: elevation 32 measured worse, 0.106;
+    # azimuth -132 measured 0.141, -124 measured 0.137):
+    # elevation start 16 and azimuth -138, trail thickness in
+    # scale_map carries the thumbnail read.
+    elev_start_deg: 16.0
     elev_end_deg: 32.0
     # Round 2 (preview Dec 17, 2026: contrast 0.141): azimuth
     # start -132 to -124, on the baked sun azimuth, and the
     # pulsar display marker 0.50 to 0.65 below.
     # Round 3 (preview: azimuth -124 measured worse, 0.137):
     # back to -132, hero world texture on below for disc read.
-    azim_start_deg: -132.0
+    azim_start_deg: -138.0
     orbit_deg: 110.0
     foreground_element: Uranus ring edge and pulsar trail
 hud:

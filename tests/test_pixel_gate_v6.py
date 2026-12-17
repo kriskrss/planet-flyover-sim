@@ -367,7 +367,9 @@ def test_thumbnail_excludes_card1_box():
     assert report["passed"], report
 
 
-def _synthetic_spec(tmp_path: Path, duration=10.0, fps=10):
+def _synthetic_spec(tmp_path: Path, duration=10.0, fps=25):
+    # A schema-valid spec: visual craft loads the real spec for
+    # HUD exclusion boxes, so the fixture must pass load_spec.
     import yaml
 
     cards = [
@@ -380,9 +382,57 @@ def _synthetic_spec(tmp_path: Path, duration=10.0, fps=10):
          "u_start": 0.4, "u_end": 0.6, "header": "1. THE MOON",
          "rows": [{"label": "Signal time", "value": "1.3 seconds"}]},
     ]
-    spec = {"slug": "synthetic-visual-craft", "duration_sec": duration,
+    spec = {"schema_version": 3, "slug": "synthetic-visual-craft",
+            "duration_sec": duration,
             "fps": fps, "resolution": [W, H],
-            "hud": {"format": "five_cards_v1", "cards": cards}}
+            "hook_opening": {"mode": "payoff_frame_zero"},
+            "timeline": {"kind": "integrated_clock",
+                         "start_yr": 0.0,
+                         "clock_schedule": [
+                             {"t_sec": 0.0,
+                              "rate_yr_per_sec": 0.05,
+                              "label": "SIM TIME"},
+                             {"t_sec": duration,
+                              "rate_yr_per_sec": 0.05,
+                              "label": "SIM TIME"}]},
+            "actors": [{"id": "main", "kind": "kepler_bodies",
+                        "bodies": [{"name": "Earth",
+                                    "semi_major_au": 1.0,
+                                    "eccentricity": 0.0,
+                                    "period_yr": 1.0,
+                                    "m0_deg": 0.0}]}],
+            "scale_map": {"scheme": "solar_system_log_v1",
+                          "inner_scale": 3.0},
+            "camera": {"rig": "continuous_orbit",
+                       "dist_interp": "log",
+                       "raw_keyframe_waiver_reason":
+                           "synthetic visual-craft gate fixture",
+                       "keyframes": [
+                           {"t_sec": 0.0, "dist": 18.0,
+                            "elev_deg": 18.0, "azim_deg": -162.0,
+                            "target": "sun"},
+                           {"t_sec": duration, "dist": 40.0,
+                            "elev_deg": 24.0, "azim_deg": -132.0,
+                            "target": "sun"}]},
+            "hud": {"format": "five_cards_v1",
+                    "min_card_gap_sec": 0.0,
+                    "cards": [cards[0],
+                {"id": "c2_beat", "preset": "beat_card",
+                 "u_start": 0.2, "u_end": 0.36, "header": "2. MARS",
+                 "rows": [{"label": "Signal time",
+                           "value": "3 minutes"}]},
+                cards[1],
+                {"id": "c4_beat", "preset": "beat_card",
+                 "u_start": 0.64, "u_end": 0.8,
+                 "header": "3. JUPITER",
+                 "rows": [{"label": "Signal time",
+                           "value": "33 minutes"}]},
+                {"id": "c5_ref", "preset": "reference_end_card",
+                 "u_start": 0.84, "u_end": 1.0,
+                 "header": "REFERENCE",
+                 "rows": [{"label": "Distance",
+                           "value": "173.1 AU"}]},
+            ]}}
     spec_path = tmp_path / "spec.yaml"
     spec_path.write_text(yaml.safe_dump(spec), encoding="utf-8")
     return spec_path, cards
@@ -412,12 +462,12 @@ def test_visual_craft_cli_out_dir_preview_comp(tmp_path: Path, capsys):
     hero = _hero_frame()
     speck = np.full((H, W), 5, np.uint8)
     speck[950:970, 530:550] = 200
-    # Mid target is frame 50 (10s at 10fps): 49 is the hero, 99 a speck.
+    # Mid target is frame 125 (10s at 25fps): 124 hero, 249 speck.
     Image.fromarray(_paint_card(hero, cards[0], truth)).save(
         comp / "frame_0000.png")
     Image.fromarray(_paint_card(hero, cards[1], truth)).save(
-        comp / "frame_0049.png")
-    Image.fromarray(speck).save(comp / "frame_0099.png")
+        comp / "frame_0124.png")
+    Image.fromarray(speck).save(comp / "frame_0249.png")
 
     rc = main(["--out-dir", str(out_dir), "--spec", str(spec_path),
                "--golden-root", str(tmp_path / "goldens")])
@@ -425,7 +475,7 @@ def test_visual_craft_cli_out_dir_preview_comp(tmp_path: Path, capsys):
     assert rc == 0 and report["passed"], report
     assert report["source"]["mode"] == "preview_comp"
     assert report["source"]["slug"] == "synthetic-visual-craft"
-    assert report["source"]["frame_mid"].endswith("frame_0049.png")
+    assert report["source"]["frame_mid"].endswith("frame_0124.png")
     # Missing goldens warn; occupancy + thumbnail still hard-gated.
     assert any("golden" in w for w in report["warnings"])
     assert report["metrics"]["thumbnail"]["contrast_p98_p50"] >= 0.15
@@ -441,7 +491,7 @@ def test_visual_craft_cli_master_and_out_dir_fallback(tmp_path: Path, capsys):
 
     from verify.verify_visual_craft import main
 
-    spec_path, cards = _synthetic_spec(tmp_path, duration=2.0, fps=10)
+    spec_path, cards = _synthetic_spec(tmp_path, duration=2.0, fps=25)
     truth = {"dist_au": 173.14}
     out_dir = tmp_path / "out"
     out_dir.mkdir()
@@ -449,13 +499,13 @@ def test_visual_craft_cli_master_and_out_dir_fallback(tmp_path: Path, capsys):
     frames_dir = tmp_path / "frames"
     frames_dir.mkdir()
     hero = _hero_frame()
-    for idx in range(20):
-        card = cards[0] if idx < 3 else cards[1] if 8 <= idx < 12 else None
+    for idx in range(50):
+        card = cards[0] if idx < 8 else cards[1] if 20 <= idx < 30 else None
         frame = _paint_card(hero, card, truth) if card else hero
         Image.fromarray(frame).save(frames_dir / f"frame_{idx:04d}.png")
     master = out_dir / "master.mp4"
     subprocess.run(
-        ["ffmpeg", "-y", "-v", "error", "-framerate", "10",
+        ["ffmpeg", "-y", "-v", "error", "-framerate", "25",
          "-i", str(frames_dir / "frame_%04d.png"),
          "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "16",
          "-preset", "ultrafast", str(master)],
@@ -560,3 +610,31 @@ def test_panning_near_flat_sky_encode_under_banding_ceiling(tmp_path):
             got = mach_banding_score(frame)
             assert got["score"] is None or got["score"] <= MAX_BANDING, (
                 kind, at_sec, got)
+
+
+def test_visual_craft_hud_boxes_are_drawn_boxes():
+    """Occupancy excludes the HUD boxes composite actually draws.
+
+    Spark closure Dec 16, 2026: visual craft built a spec stub
+    without hud, so mission/Lissajous boxes sat at legacy slots
+    (Cassini pill excluded y180, drawn y377; Jupiter Lissajous
+    excluded x676..1016, drawn x550..890). The exclusion set must
+    equal the real resolver output, and labels on with no anchors
+    must warn instead of counting pills as scene silently.
+    """
+    from hud_overlay.hud_boxes import resolve_frame_hud_boxes
+    from sim_core.spec_schema import load_spec
+    from verify.verify_visual_craft import _hud_exclude_boxes
+
+    for slug in ("probes-saturn-cassini",
+                 "jupiter-moons-laplace-resonance"):
+        spec_path = REPO / "films" / slug / "spec.yaml"
+        spec = load_spec(spec_path)
+        drawn = list(resolve_frame_hud_boxes(
+            spec, size=(1080, 1920)).values())
+        assert drawn, slug
+        per_time, warnings = _hud_exclude_boxes(
+            spec_path, (1080, 1920), times=(0.0, 10.0), dirs=[])
+        assert per_time[0] == drawn, slug
+        assert per_time[1] == drawn, slug
+        assert any("screen_anchors" in w for w in warnings), slug

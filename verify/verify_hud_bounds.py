@@ -165,7 +165,7 @@ def verify_hud_bounds(
             from hud_overlay.five_cards import (
                 label_and_pin_placement_sequence)
             from hud_overlay.hud_boxes import (
-                phrase_caption_box, resolve_frame_hud_boxes)
+                resolve_frame_hud_boxes)
             from hud_overlay.safe_zones import BBox as _BBox
 
             hud_boxes = resolve_frame_hud_boxes(
@@ -198,9 +198,8 @@ def verify_hud_bounds(
                     _t = layout.frame / float(
                         getattr(spec, "fps", 30) or 30)
                     if active_phrase(_phrases, _t) is not None:
-                        _pbox = phrase_caption_box(
-                            size=(width, height),
-                            avoid_boxes=avoid_boxes)
+                        # Static canonical slot composite draws.
+                        _pbox = hud_boxes.get("phrase_caption")
                         if _pbox is not None:
                             avoid_boxes.append(_pbox)
                             static_boxes.append(_BBox(

@@ -428,27 +428,83 @@ def _frame_size(path: Path) -> tuple[int, int]:
         return img.size
 
 
-def _hud_exclude_boxes(spec_path, size) -> list:
-    """Lissajous/mission boxes excluded from occupancy (ARCH-05)."""
+def _hud_exclude_boxes(spec_path, size, times=(), dirs=(),
+                       truth=None) -> tuple[list[list], list[str]]:
+    """HUD boxes excluded from occupancy, per sampled time.
+
+    Static mission/Lissajous/phrase boxes come from the real spec
+    through resolve_frame_hud_boxes, the same call composite and
+    the pixel gate make, so the boxes excluded are the boxes
+    drawn (laid out clear of every card). A spec stub without hud
+    placed them at legacy preferred slots the render never uses
+    (Spark closure Dec 16, 2026: Cassini mission pill excluded at
+    y180, drawn at y377; Jupiter Lissajous excluded x676..1016,
+    drawn x550..890, about 10.6% of frame area).
+
+    Label/home-pin pills at each sampled frame are excluded too,
+    from label_pin_boxes_by_frame over screen_anchors.json found
+    in dirs, padded 8px like the pixel gate. Labels on with no
+    anchors is a loud warning, never silence: up to five pills
+    counted as scene is about 3.7% of frame area.
+    """
+    times = list(times)
     if not spec_path:
-        return []
-    from types import SimpleNamespace
+        return [[] for _ in times], []
+    from hud_overlay.hud_boxes import (
+        label_pin_boxes_by_frame, resolve_frame_hud_boxes)
+    from sim_core.spec_schema import load_spec
 
-    import yaml
+    spec = load_spec(spec_path)
+    static = list(resolve_frame_hud_boxes(spec, size=size).values())
+    per_time = [list(static) for _ in times]
+    warnings: list[str] = []
+    hud = getattr(spec, "hud", None)
+    labels_on = (
+        getattr(hud, "format", "legacy") == "five_cards_v1"
+        and (bool(getattr(hud, "show_labels", True))
+             or bool((getattr(hud, "home_pin", None)
+                      or {}).get("enabled"))))
+    if not labels_on or not times:
+        return per_time, warnings
+    anchors = None
+    for d in dirs:
+        if d is None:
+            continue
+        path = Path(d) / "screen_anchors.json"
+        if path.is_file():
+            from blender_kit.project_2d import load_screen_anchors
 
-    from hud_overlay.hud_boxes import resolve_frame_hud_boxes
+            anchors = load_screen_anchors(path)
+            break
+    frames = (anchors or {}).get("frames", []) or []
+    if not frames:
+        warnings.append(
+            "label/home-pin pill boxes not excluded from occupancy: "
+            "no screen_anchors.json with frames beside the master; "
+            "drawn pills count as scene")
+        return per_time, warnings
+    phrases = []
+    captions = Path(spec_path).parent / "captions.json"
+    if (str(getattr(spec, "mode", "")) == "narrated_sim"
+            and captions.exists()):
+        from hud_overlay.phrase_captions import load_phrases
 
-    raw = yaml.safe_load(Path(spec_path).read_text(
-        encoding="utf-8")) or {}
-    spec = SimpleNamespace(
-        actors=[SimpleNamespace(
-            kind=a.get("kind"),
-            lissajous_pairs=a.get("lissajous_pairs"))
-            for a in raw.get("actors") or [] if isinstance(a, dict)],
-        mission_segments=[SimpleNamespace(label=s.get("label"))
-                          for s in raw.get("mission_segments") or []
-                          if isinstance(s, dict)])
-    return list(resolve_frame_hud_boxes(spec, size=size).values())
+        phrases = load_phrases(captions)
+    by_frame = label_pin_boxes_by_frame(
+        spec, frames, truth=truth or {},
+        size=(int(anchors.get("width", size[0])),
+              int(anchors.get("height", size[1]))),
+        phrases=phrases)
+    fps = float(getattr(spec, "fps", 30) or 30)
+    for i, t_sec in enumerate(times):
+        f_idx = int(round(t_sec * fps))
+        # Past the anchors, composite draws no labels; clamping to
+        # the last frame would exclude scene actually shown.
+        if 0 <= f_idx < len(by_frame):
+            per_time[i] += [
+                (b[0] - 8.0, b[1] - 8.0, b[2] + 8.0, b[3] + 8.0)
+                for b in by_frame[f_idx]]
+    return per_time, warnings
 
 
 def resolve_frames(frame_0=None, frame_mid=None, out_dir=None,
@@ -520,13 +576,18 @@ def resolve_frames(frame_0=None, frame_mid=None, out_dir=None,
     if t_mid is None:
         t_mid = duration / 2.0 if duration else 0.5
 
-    truth = _truth_summary([
+    search_dirs = [
         out_dir,
         master.parent if master else None,
         Path(frame_0).parent, Path(frame_0).parent.parent,
-    ])
+    ]
+    truth = _truth_summary(search_dirs)
+    hud_boxes, hud_warnings = _hud_exclude_boxes(
+        spec_path, _frame_size(frame_0), times=(t_0, t_mid),
+        dirs=search_dirs, truth=truth)
     return {
         "mode": mode,
+        "warnings": hud_warnings,
         "occupancy_waiver_reason": (
             (raw.get("look") or {}).get("occupancy_waiver_reason")),
         "slug": slug or raw.get("slug"),
@@ -536,11 +597,11 @@ def resolve_frames(frame_0=None, frame_mid=None, out_dir=None,
         "exclude_boxes_0": _active_card_boxes(
             cards, truth, t_0, duration, _frame_size(frame_0),
             sparkline=(raw.get("hud") or {}).get("sparkline"))
-        + _hud_exclude_boxes(spec_path, _frame_size(frame_0)),
+        + hud_boxes[0],
         "exclude_boxes_mid": _active_card_boxes(
             cards, truth, t_mid, duration, _frame_size(frame_mid),
             sparkline=(raw.get("hud") or {}).get("sparkline"))
-        + _hud_exclude_boxes(spec_path, _frame_size(frame_mid)),
+        + hud_boxes[1],
     }
 
 
@@ -610,6 +671,7 @@ def main(argv=None) -> int:
             exclude_boxes_mid=resolved["exclude_boxes_mid"],
             occupancy_bounds=(0.008, OCCUPANCY_MAX) if waiver
             else (OCCUPANCY_MIN, OCCUPANCY_MAX))
+        report["warnings"].extend(resolved.get("warnings") or [])
         if waiver:
             # Explicit spec waiver, counted in metrics, never silent:
             # line-art orbit systems cannot meet a hero-disc floor.

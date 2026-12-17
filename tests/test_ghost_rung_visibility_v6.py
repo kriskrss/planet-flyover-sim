@@ -179,3 +179,52 @@ def test_star_field_bodies_use_strength_band():
     lo, hi = materials.STAR_HDR_STRENGTH_RANGE
     assert (lo, hi) == (0.85, 1.45)
     assert lo <= materials.star_hdr_strength(5778.0) <= hi
+
+
+def test_stage_anchor_not_shadowed_by_hidden_track():
+    """Horizon/limb stage anchors replace hidden ephemeris tracks.
+
+    Spark closure Dec 16, 2026: the horizon runner hid the cast
+    and appended stage-disc anchors, but the anchor merge kept the
+    hidden body tracks, so labels and the Earth home pin tracked
+    bodies that are not drawn, all film. Earth must anchor only
+    in its disc window, at the stage centre and disc radius; Sun
+    (hidden, no stage anchor in the limb film) must not anchor.
+    """
+    import numpy as np
+
+    from blender_kit.scene_runner import merge_frame_anchors
+
+    static = [
+        {"name": "Earth", "pos": (0.0, 0.0, 26.0), "radius": 0.117,
+         "start_f": 100, "end_f": 199},
+        {"name": "Jupiter", "pos": (0.0, 0.0, 26.0), "radius": 4.81,
+         "start_f": 0, "end_f": 99},
+    ]
+    hidden = {"earth", "jupiter", "sun", "moon"}
+
+    def frame(f_idx):
+        pts = {"Earth": np.array([9.0, 9.0, 9.0]),
+               "Jupiter": np.array([8.0, 8.0, 8.0]),
+               "Sun": np.array([0.0, 0.0, 0.0]),
+               "Moon": np.array([7.0, 7.0, 7.0]),
+               "Mars": np.array([1.0, 2.0, 3.0])}
+        rad = {"Earth": 0.22, "Jupiter": 0.22, "Sun": 1.0,
+               "Moon": 0.22, "Mars": 0.22}
+        merge_frame_anchors(pts, rad, static, f_idx, hidden)
+        return pts, rad
+
+    pts, rad = frame(50)
+    assert list(pts["Jupiter"]) == [0.0, 0.0, 26.0]
+    assert rad["Jupiter"] == 4.81
+    assert "Earth" not in pts and "Sun" not in pts
+    assert "Moon" not in pts
+    assert list(pts["Mars"]) == [1.0, 2.0, 3.0]  # drawn track kept
+
+    pts, rad = frame(150)
+    assert list(pts["Earth"]) == [0.0, 0.0, 26.0]
+    assert rad["Earth"] == 0.117
+    assert "Jupiter" not in pts
+
+    pts, _ = frame(500)
+    assert "Earth" not in pts and "Jupiter" not in pts

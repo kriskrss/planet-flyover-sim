@@ -1263,6 +1263,32 @@ def _build_wire_sphere(name: str, radius: float, color_hex: str) -> Any:
     return obj
 
 
+def merge_frame_anchors(pts_map, rad_map, static_anchors,
+                        f_idx: int, hidden_names=()) -> None:
+    """Merge static stage anchors into one frame's anchor maps.
+
+    A body whose ephemeris track is hidden (horizon landmark cast,
+    limb Sun/Moon) must not anchor labels or the home pin: the
+    drawn object is the stage disc, in its visibility window only.
+    Hidden names are dropped from the body-track entries first, so
+    a static anchor with the same name fills its window and
+    nothing anchors outside it. Without this the stage anchors
+    were shadowed by the hidden tracks and the pin labelled a
+    body that is not drawn (Spark closure Dec 16, 2026).
+    """
+    hidden = {str(n).strip().lower() for n in hidden_names}
+    for name in list(pts_map):
+        if name.strip().lower() in hidden:
+            del pts_map[name]
+            rad_map.pop(name, None)
+    for sa in static_anchors:
+        if sa["start_f"] <= f_idx <= sa["end_f"] \
+                and sa["name"] not in pts_map:
+            pts_map[sa["name"]] = np.asarray(
+                sa.get("pos") or (0.0, 0.0, 0.0), dtype=np.float64)
+            rad_map[sa["name"]] = float(sa["radius"])
+
+
 def render_scene_package(
     package_path: Path | None,
     truth_path: Path,
@@ -1383,6 +1409,10 @@ def render_scene_package(
     # structures): labels and the home pin need a real anchor, not a
     # fallback point. start_f/end_f bound rung segment visibility.
     static_anchors: list[dict[str, Any]] = []
+    # Lowercase names of ephemeris bodies hidden in favour of a
+    # stage disc (horizon cast, limb Sun/Moon): their tracks must
+    # not anchor labels or the home pin (merge_frame_anchors).
+    hidden_anchor_names: set[str] = set()
     frame_updaters: list[Any] = []
     billboard_objs: list[Any] = []
     pending_tde_jets: list[dict[str, Any]] = []
@@ -2100,6 +2130,9 @@ def render_scene_package(
                 _obj.location = (0.0, 0.0, plate_z)
             _cast = {str(d["body"]).strip().lower()
                      for d in actor.get("discs") or []}
+            if actor.get("sun_engulfment_reveal"):
+                _cast.add("sun")
+            hidden_anchor_names |= _cast
             for _bt in body_tracks:
                 if _bt["name"].strip().lower() in _cast:
                     _bt["obj"].hide_render = True
@@ -2513,6 +2546,7 @@ def render_scene_package(
     # and Moon markers (inside the 22-unit Earth) are hidden and
     # sunlight is directional, never a point inside Earth.
     if limb_state.get("obj") is not None:
+        hidden_anchor_names |= {"sun", "moon"}
         for bt in body_tracks:
             if bt["name"].strip().lower() in ("sun", "moon"):
                 bt["obj"].hide_render = True
@@ -2712,11 +2746,8 @@ def render_scene_package(
         for _updater in frame_updaters:
             _updater(f_idx, _ctx)
 
-        for sa in static_anchors:
-            if sa["start_f"] <= f_idx <= sa["end_f"] and sa["name"] not in pts_map:
-                pts_map[sa["name"]] = np.asarray(
-                    sa.get("pos") or (0.0, 0.0, 0.0), dtype=np.float64)
-                rad_map[sa["name"]] = float(sa["radius"])
+        merge_frame_anchors(pts_map, rad_map, static_anchors,
+                            f_idx, hidden_anchor_names)
 
         apply_camera_pose(cam, cam_pos, cam_target, up_vec=m_frame.get("cam_up"))
         # BH lens discs billboard: face the camera every frame

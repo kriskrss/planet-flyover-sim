@@ -59,6 +59,12 @@ timeline:
 actors:
 - id: ton618
   kind: kepler_bodies
+  # No trails: TON 618 is the stationary capture sink (0.001 AU,
+  # 1,000,000 yr period), so its trail pre-roll is a point and
+  # Gate B3 measured trail_span_frac 3e-10 on the Mac. The moving
+  # subjects are the pulsar markers themselves; no trail ribbons
+  # are drawn or claimed for them.
+  trails: false
   bodies:
   # Body name is TON 618: the scene runner keys its billboarded
   # lens disc (black shadow, photon ring, glow) on that name.

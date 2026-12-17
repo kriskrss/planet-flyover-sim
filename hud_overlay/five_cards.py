@@ -283,9 +283,13 @@ def _card_layout(card: dict, truth: dict, size: tuple[int, int] = (1080, 1920),
                  sparkline_height: float = 0.0) -> dict:
     """Shared five-card geometry. Render and Gate B2 both use this.
 
-    Box width grows to fit the widest drawn line. Nothing is clamped
-    to the safe zone here, so an over-wide card reports its true box
-    and Gate B2 can fail it.
+    Box width grows to fit the widest drawn line, up to the safe-zone
+    right edge for the band the card sits in (1016 above the icon
+    split, 890 below it, at 1080 wide). A card whose text needs more
+    than that cap shrinks its font (font_scale < 1, applied by
+    render_card_image) so the drawn text fits the reported box
+    instead of the pill crossing into the icon stack (star-types
+    c5_ref measured x1=928 against the 890 edge, Dec 16 2026).
     """
     width, height = int(size[0]), int(size[1])
     scale = width / 1080.0
@@ -299,6 +303,16 @@ def _card_layout(card: dict, truth: dict, size: tuple[int, int] = (1080, 1920),
 
     def needed_w(text: str, px: float, bold: bool = False) -> float:
         return scratch.textlength(str(text), font=font(px, bold=bold)) + 68 * scale
+
+    def fit(box_w: float, y0: float, box_h: float,
+            pad: float) -> tuple[float, float]:
+        """Cap width at the safe right edge; shrink font to fit it."""
+        right = (890.0 if y0 + box_h > 920 * scale else 1016.0) * scale
+        cap = right - margin
+        if box_w <= cap:
+            return box_w, 1.0
+        font_scale = max(0.5, (cap - pad) / max(1.0, box_w - pad)) * 0.98
+        return cap, font_scale
 
     if preset == "hook_payoff_card":
         headline = card.get("headline") or card.get("header") or ""
@@ -320,9 +334,11 @@ def _card_layout(card: dict, truth: dict, size: tuple[int, int] = (1080, 1920),
         if counter_label:
             box_h += 34 * scale
         box_h += float(sparkline_height)
+        box_w, font_scale = fit(box_w, 190 * scale, box_h, 68 * scale)
         return {"preset": preset, "x0": margin, "y0": 190 * scale, "box_w": box_w,
                 "box_h": box_h, "lines": lines, "counter": counter,
-                "counter_label": counter_label, "scale": scale, "font": font}
+                "counter_label": counter_label, "scale": scale, "font": font,
+                "font_scale": font_scale}
 
     if preset == "reference_end_card":
         header = str(card.get("header") or card.get("title") or "")
@@ -349,10 +365,13 @@ def _card_layout(card: dict, truth: dict, size: tuple[int, int] = (1080, 1920),
                  + 36 * scale * len(note_lines)
                  + (52 * scale if takeaway else 24 * scale))
         box_h += float(sparkline_height)
-        return {"preset": preset, "x0": margin, "y0": height - 420 * scale - box_h,
+        y0 = height - 420 * scale - box_h
+        box_w, font_scale = fit(box_w, y0, box_h, 92 * scale)
+        return {"preset": preset, "x0": margin, "y0": y0,
                 "box_w": box_w, "box_h": box_h, "header": header, "rows": rows,
                 "notes": note_lines,
-                "takeaway": takeaway, "scale": scale, "font": font}
+                "takeaway": takeaway, "scale": scale, "font": font,
+                "font_scale": font_scale}
 
     header = str(card.get("header") or card.get("title") or "")
     rows = [row_text(row, truth) for row in (card.get("rows") or [])]
@@ -374,8 +393,11 @@ def _card_layout(card: dict, truth: dict, size: tuple[int, int] = (1080, 1920),
         box_w = max(box_w, needed_w(text, 36 if bold else 34, bold=bold))
     line_h = 48 * scale
     box_h = 44 * scale + line_h * max(1, len(lines)) + float(sparkline_height)
-    return {"preset": preset, "x0": margin, "y0": height - 520 * scale - box_h,
-            "box_w": box_w, "box_h": box_h, "lines": lines, "scale": scale, "font": font}
+    y0 = height - 520 * scale - box_h
+    box_w, font_scale = fit(box_w, y0, box_h, 68 * scale)
+    return {"preset": preset, "x0": margin, "y0": y0,
+            "box_w": box_w, "box_h": box_h, "lines": lines, "scale": scale,
+            "font": font, "font_scale": font_scale}
 
 
 def card_box(card: dict, truth: dict, size: tuple[int, int] = (1080, 1920),
@@ -400,7 +422,12 @@ def render_card_image(card: dict, truth: dict, size: tuple[int, int] = (1080, 19
     """
     width, height = int(size[0]), int(size[1])
     lay = _card_layout(card, truth, size, sparkline_height=sparkline_height)
-    scale, font = lay["scale"], lay["font"]
+    scale = lay["scale"]
+    _font = lay["font"]
+    _fs = float(lay.get("font_scale", 1.0))
+
+    def font(px: float, bold: bool = False):
+        return _font(px * _fs, bold=bold)
     x0, y0, box_w, box_h = lay["x0"], lay["y0"], lay["box_w"], lay["box_h"]
     image = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     draw = ImageDraw.Draw(image)
@@ -491,8 +518,247 @@ def _pick_dodge(u, v, pw, ph, ring, scale, width, height, placed, avoid):
     return best
 
 
+# BL-5 (Dec 16, 2026): label dodge hysteresis/smoothing. The
+# stateless 4-direction dodge teleported pills whenever the winning
+# side flipped (card appears, neighbour moves, safe-zone right edge
+# steps 1016 -> 890 at the icon split): Gate B2 measured jumps of
+# 90-710 px on star/BH/eclipse/geminids/earthset/three-body/TDE/
+# Jupiter films against its 15 px/frame slew bound. A tracker
+# carries each pill's last drawn box across frames; placement then
+# (a) prefers the previous dodge side, (b) caps centre movement at
+# MAX_LABEL_SLEW_PX per frame, walking toward the desired dodge
+# slot instead of flipping to it, and (c) with the sequence helper's
+# future avoid boxes, starts walking out of a card's footprint
+# before the card fades in. A pill with no clean slot within the
+# slew cap is dropped that frame and re-enters within the cap of
+# its last drawn box, so drawn-to-drawn movement never exceeds the
+# cap however long the gap. Stateless calls (tracker=None) keep the
+# legacy single-frame behaviour for unit tests and stills.
+MAX_LABEL_SLEW_PX = 14.0
+PLACEMENT_LOOKAHEAD_FRAMES = 45
+
+
+class LabelPlacementTracker:
+    """Per-pill placement state across a frame sequence (BL-5)."""
+
+    def __init__(self, max_slew_px: float = MAX_LABEL_SLEW_PX) -> None:
+        self.max_slew_px = float(max_slew_px)
+        self.frame = -1
+        self._prev: dict[tuple[str, str], tuple] = {}
+        self._side: dict[tuple[str, str], int] = {}
+        self._drawn_frame: dict[tuple[str, str], int] = {}
+        self._anchor: dict[tuple[str, str], tuple[float, float, int]] = {}
+
+    def begin_frame(self) -> None:
+        self.frame += 1
+
+    def prev_box(self, kind: str, label: str):
+        return self._prev.get((kind, label))
+
+    def prev_side(self, kind: str, label: str):
+        return self._side.get((kind, label))
+
+    def drawn_recently(self, kind: str, label: str,
+                       within: int = 2) -> bool:
+        last = self._drawn_frame.get((kind, label))
+        return last is not None and self.frame - last <= within
+
+    def anchor_velocity(self, kind: str, label: str,
+                        u: float, v: float) -> tuple[float, float]:
+        """Anchor velocity px/frame from the previous sighting.
+
+        Also records this sighting. Zero when the anchor was not
+        seen on the immediately previous frame.
+        """
+        key = (kind, label)
+        prev = self._anchor.get(key)
+        self._anchor[key] = (float(u), float(v), self.frame)
+        if prev is None or self.frame - prev[2] != 1:
+            return (0.0, 0.0)
+        return (float(u) - prev[0], float(v) - prev[1])
+
+    def record(self, kind: str, label: str, box: tuple,
+               side: int) -> None:
+        key = (kind, label)
+        self._prev[key] = tuple(float(v) for v in box)
+        self._side[key] = int(side)
+        self._drawn_frame[key] = self.frame
+
+
+def _box_overlap_area(box, others, u, v, pw, ph) -> float:
+    overlap = 0.0
+    for other in others:
+        ox = max(0.0, min(box[2], other[2] + 8.0)
+                 - max(box[0], other[0] - 8.0))
+        if ox <= 0.0:
+            continue
+        oy = max(0.0, min(box[3], other[3] + 8.0)
+                 - max(box[1], other[1] - 8.0))
+        overlap += ox * oy
+    if box[0] <= u <= box[2] and box[1] <= v <= box[3]:
+        overlap += pw * ph  # never sit on the anchor itself
+    return overlap
+
+
+def _dodge_side(box, u, v) -> int:
+    dx = (box[0] + box[2]) / 2.0 - u
+    dy = (box[1] + box[3]) / 2.0 - v
+    if abs(dx) >= abs(dy):
+        return 0 if dx > 0 else 1
+    return 2 if dy < 0 else 3
+
+
+def _pick_dodge_tracked(u, v, pw, ph, ring, scale, width, height,
+                        placed, avoid, tracker, kind, label,
+                        future_avoid=None):
+    """Hysteresis/smoothed dodge pick; see MAX_LABEL_SLEW_PX note.
+
+    future_avoid is an optional list of (box, weight) avoid boxes
+    from upcoming frames (card about to fade in): a soft penalty,
+    never a hard constraint, so the pill walks clear early instead
+    of being trapped under the card at the slew cap.
+    Returns (box, overlap_area); overlap 0.0 only for a clean slot.
+    """
+    others = list(placed) + list(avoid or [])
+    desired = []
+    for side, (cx, cy) in enumerate(
+            _dodge_candidates(u, v, pw, ph, ring, scale)):
+        x, y = _safe_clamp(cx, cy, pw, ph, width, height)
+        box = (x, y, x + pw, y + ph)
+        desired.append((side, box,
+                        _box_overlap_area(box, others, u, v, pw, ph)))
+
+    def future_penalty(box) -> float:
+        # Escape-distance based: overlap area is flat while a pill
+        # sits fully inside a coming card, giving no gradient to
+        # walk out; the smallest translation that would clear the
+        # future box shrinks linearly as the pill heads for the
+        # nearest edge.
+        pen = 0.0
+        for fbox, weight in future_avoid or ():
+            if (box[2] + 8.0 <= fbox[0] or fbox[2] + 8.0 <= box[0]
+                    or box[3] + 8.0 <= fbox[1]
+                    or fbox[3] + 8.0 <= box[1]):
+                continue
+            escape = min(box[2] + 8.0 - fbox[0],
+                         fbox[2] + 8.0 - box[0],
+                         box[3] + 8.0 - fbox[1],
+                         fbox[3] + 8.0 - box[1])
+            pen += weight * (300.0 * scale + escape * 4.0)
+        return pen
+
+    vel_u, vel_v = tracker.anchor_velocity(kind, label, u, v)
+    prev = tracker.prev_box(kind, label)
+    if prev is None:
+        # First appearance: legacy side order among clean slots,
+        # preferring one a coming card will not cover.
+        best = None
+        for side, box, overlap in desired:
+            score = (0 if overlap == 0.0 else 1,
+                     future_penalty(box) if overlap == 0.0 else overlap,
+                     side)
+            if best is None or score < best[0]:
+                best = (score, box, overlap, side)
+        _, box, overlap, side = best
+        if overlap == 0.0:
+            tracker.record(kind, label, box, side)
+        return box, overlap
+
+    pcx, pcy = (prev[0] + prev[2]) / 2.0, (prev[1] + prev[3]) / 2.0
+    slew = tracker.max_slew_px * scale
+    prev_side = tracker.prev_side(kind, label)
+
+    # Target slot: previous side while it stays clean (hysteresis),
+    # else the nearest clean desired slot, else the nearest slot.
+    target = None
+    for side, box, overlap in desired:
+        if side == prev_side and overlap == 0.0:
+            target = box
+            break
+    if target is None:
+        clean = [box for _s, box, ov in desired if ov == 0.0]
+        pool_targets = clean or [box for _s, box, _ov in desired]
+        target = min(pool_targets,
+                     key=lambda b: math.hypot((b[0] + b[2]) / 2.0 - pcx,
+                                              (b[1] + b[3]) / 2.0 - pcy))
+    tcx, tcy = (target[0] + target[2]) / 2.0, (target[1] + target[3]) / 2.0
+
+    # Candidate centres: stay, desired slots, capped steps toward
+    # each desired slot, and a disc of escape steps around the
+    # previous centre (slide around an obstacle edge).
+    centres: list[tuple[float, float]] = [(pcx, pcy)]
+    for _side, box, _ov in desired:
+        dcx, dcy = (box[0] + box[2]) / 2.0, (box[1] + box[3]) / 2.0
+        centres.append((dcx, dcy))
+        dist = math.hypot(dcx - pcx, dcy - pcy)
+        if dist > 1e-9:
+            step = min(slew, dist)
+            centres.append((pcx + (dcx - pcx) * step / dist,
+                            pcy + (dcy - pcy) * step / dist))
+            half = step / 2.0
+            centres.append((pcx + (dcx - pcx) * half / dist,
+                            pcy + (dcy - pcy) * half / dist))
+    for k in range(16):
+        ang = k * math.pi / 8.0
+        centres.append((pcx + slew * math.cos(ang),
+                        pcy + slew * math.sin(ang)))
+        if k % 2 == 0:
+            centres.append((pcx + slew / 2.0 * math.cos(ang),
+                            pcy + slew / 2.0 * math.sin(ang)))
+
+    best = None
+    best_dirty = None
+    seen = set()
+    for cx, cy in centres:
+        x, y = _safe_clamp(cx - pw / 2.0, cy - ph / 2.0, pw, ph,
+                           width, height)
+        box = (x, y, x + pw, y + ph)
+        key = (round(x, 1), round(y, 1))
+        if key in seen:
+            continue
+        seen.add(key)
+        bcx, bcy = (box[0] + box[2]) / 2.0, (box[1] + box[3]) / 2.0
+        if math.hypot(bcx - pcx, bcy - pcy) > slew + 1e-6:
+            continue  # safe clamp must not reintroduce a teleport
+        overlap = _box_overlap_area(box, others, u, v, pw, ph)
+        if overlap > 0.0:
+            if best_dirty is None or overlap < best_dirty[1]:
+                best_dirty = (box, overlap)
+            continue
+        cost = math.hypot(bcx - tcx, bcy - tcy)
+        if prev_side is not None and _dodge_side(box, u, v) != prev_side:
+            cost += 25.0 * scale  # side-switch hysteresis
+        cost += future_penalty(box)
+        # Fast anchor pass-under: when the body outruns the pill
+        # it will slide under it and the pill drops (anchor-cover
+        # overlap). Penalise boxes the predicted next anchor
+        # position approaches, so the pill sidesteps early.
+        speed = math.hypot(vel_u, vel_v)
+        if speed > slew:
+            # Three-frame prediction: one frame is too late to
+            # sidestep a 52 px pill clear of the body's path.
+            pred_dist = math.hypot(bcx - (u + 3.0 * vel_u),
+                                   bcy - (v + 3.0 * vel_v))
+            reach = max(pw, ph) * 0.75
+            if pred_dist < reach:
+                cost += (reach - pred_dist) * 3.0
+        if best is None or cost < best[0]:
+            best = (cost, box)
+    if best is None:
+        # No clean slot within the slew cap: drop this frame. The
+        # tracker keeps the last drawn box, so re-entry is capped.
+        if best_dirty is not None:
+            return best_dirty
+        side, box, overlap = min(desired, key=lambda d: d[2])
+        return box, overlap
+    box = best[1]
+    tracker.record(kind, label, box, _dodge_side(box, u, v))
+    return box, 0.0
+
+
 def _placement_report(anchors_frame, size, max_labels, home_pin,
-                      avoid_boxes=None):
+                      avoid_boxes=None, tracker=None,
+                      future_avoid=None):
     """Shared label/pin placement for render and Gate B2 measurement.
 
     The home pin is placed FIRST (Rig v6 Phase 1) with a 4-direction
@@ -509,7 +775,10 @@ def _placement_report(anchors_frame, size, max_labels, home_pin,
     "dropped_pin": dict | None, "pin_dropped_overlap": 0 | 1};
     placed dicts carry box, kind ("pin"/"label"), label, anchor
     (u, v), r_px, overlap (0.0 for every drawn entry) and drawn.
-    Pin entry comes first in placed when present.
+    Pin entry comes first in placed when present. With a
+    LabelPlacementTracker, picks are hysteresis/slew smoothed
+    across frames (BL-5); future_avoid carries upcoming frames'
+    avoid boxes as (box, weight) soft penalties.
     """
     width, height = int(size[0]), int(size[1])
     scale = width / 1080.0
@@ -519,6 +788,8 @@ def _placement_report(anchors_frame, size, max_labels, home_pin,
     placed: list[tuple] = []
     out: list[dict] = []
     dropped_pin: dict | None = None
+    if tracker is not None:
+        tracker.begin_frame()
 
     pin_on = bool(home_pin and home_pin.get("enabled"))
     home = find_home_anchor(anchors, home_pin) if pin_on else None
@@ -530,8 +801,15 @@ def _placement_report(anchors_frame, size, max_labels, home_pin,
         ring = 26 * scale
         pw = scratch.textlength(label, font=font) + 36 * scale
         ph = 52 * scale
-        box, overlap = _pick_dodge(u, v, pw, ph, ring, scale,
-                                   width, height, placed, avoid_boxes)
+        if tracker is not None:
+            box, overlap = _pick_dodge_tracked(
+                u, v, pw, ph, ring, scale, width, height, placed,
+                avoid_boxes, tracker, "pin", label,
+                future_avoid=future_avoid)
+        else:
+            box, overlap = _pick_dodge(u, v, pw, ph, ring, scale,
+                                       width, height, placed,
+                                       avoid_boxes)
         entry = {"box": box, "kind": "pin", "label": label,
                  "anchor": (u, v), "r_px": ring, "overlap": overlap,
                  "color": home_pin.get("color"),
@@ -548,7 +826,14 @@ def _placement_report(anchors_frame, size, max_labels, home_pin,
         (name, entry) for name, entry in anchors.items()
         if name != home_name and _visible_anchor(entry, width, height)
     ]
-    candidates.sort(key=lambda kv: (-float(kv[1].get("r_px", 0.0)), kv[0].lower()))
+    def _sort_key(kv):
+        r_px = float(kv[1].get("r_px", 0.0))
+        if tracker is not None and tracker.drawn_recently(
+                "label", str(kv[0]).strip()):
+            r_px *= 2.0  # selection hysteresis: keep drawn labels
+        return (-r_px, kv[0].lower())
+
+    candidates.sort(key=_sort_key)
     limit = max(0, min(int(max_labels), MAX_FIVE_CARD_LABELS))
     drawn = 0
     for name, entry in candidates:
@@ -563,8 +848,15 @@ def _placement_report(anchors_frame, size, max_labels, home_pin,
         ph = 52 * scale
         # Label dodge ring sits just outside the body disc; the
         # above/below candidates centre the pill over the anchor.
-        box, overlap = _pick_dodge(u, v, pw, ph, r, scale,
-                                   width, height, placed, avoid_boxes)
+        if tracker is not None:
+            box, overlap = _pick_dodge_tracked(
+                u, v, pw, ph, r, scale, width, height, placed,
+                avoid_boxes, tracker, "label", label,
+                future_avoid=future_avoid)
+        else:
+            box, overlap = _pick_dodge(u, v, pw, ph, r, scale,
+                                       width, height, placed,
+                                       avoid_boxes)
         if overlap > 0.0:
             continue  # no clean slot: drop, never overlap the pin
         placed.append(box)
@@ -577,17 +869,20 @@ def _placement_report(anchors_frame, size, max_labels, home_pin,
 
 
 def _place_labels_and_pin(anchors_frame, size, max_labels, home_pin,
-                          avoid_boxes=None):
+                          avoid_boxes=None, tracker=None,
+                          future_avoid=None):
     """Drawn label/pin entries only; see _placement_report."""
     return _placement_report(anchors_frame, size, max_labels, home_pin,
-                             avoid_boxes=avoid_boxes)["placed"]
+                             avoid_boxes=avoid_boxes, tracker=tracker,
+                             future_avoid=future_avoid)["placed"]
 
 
 def label_and_pin_placement(anchors_frame: dict | None,
                             size: tuple[int, int] = (1080, 1920),
                             max_labels: int = 5,
                             home_pin: dict | None = None,
-                            avoid_boxes=None) -> dict:
+                            avoid_boxes=None, tracker=None,
+                            future_avoid=None) -> dict:
     """Placement report render_labels_image will draw from.
 
     {"placed": [entry, ...], "dropped_pin": entry | None,
@@ -600,7 +895,46 @@ def label_and_pin_placement(anchors_frame: dict | None,
     or they measure a different placement than the one drawn.
     """
     return _placement_report(anchors_frame, size, max_labels, home_pin,
-                             avoid_boxes=avoid_boxes)
+                             avoid_boxes=avoid_boxes, tracker=tracker,
+                             future_avoid=future_avoid)
+
+
+def label_and_pin_placement_sequence(
+        anchors_frames, avoid_per_frame=None,
+        size: tuple[int, int] = (1080, 1920), max_labels: int = 5,
+        home_pin: dict | None = None,
+        lookahead_frames: int = PLACEMENT_LOOKAHEAD_FRAMES) -> list[dict]:
+    """Placement reports for a whole sequence, BL-5 smoothed.
+
+    One tracker runs across all frames in order; each frame also
+    sees the next lookahead_frames frames' avoid boxes (weighted
+    by imminence) so pills walk out of a card footprint before the
+    card fades in instead of flipping or dropping when it lands.
+    Composite render and Gate B2 both call this with the same
+    anchors and per-frame avoid boxes, so the measured placement
+    is the drawn placement.
+    """
+    frames = list(anchors_frames or [])
+    avoids = list(avoid_per_frame or [])
+    tracker = LabelPlacementTracker()
+    reports = []
+    for idx, anchors_frame in enumerate(frames):
+        future: dict[tuple, tuple[tuple, float]] = {}
+        for ahead in range(1, int(lookahead_frames) + 1):
+            j = idx + ahead
+            if j >= len(avoids):
+                break
+            weight = 1.0 - ahead / (int(lookahead_frames) + 1.0)
+            for box in avoids[j] or ():
+                key = tuple(round(float(v) / 8.0) for v in box)
+                if key not in future or weight > future[key][1]:
+                    future[key] = (tuple(float(v) for v in box), weight)
+        future_avoid = list(future.values())
+        reports.append(_placement_report(
+            anchors_frame, size, max_labels, home_pin,
+            avoid_boxes=(avoids[idx] if idx < len(avoids) else None),
+            tracker=tracker, future_avoid=future_avoid))
+    return reports
 
 
 def label_and_pin_boxes(anchors_frame: dict | None,
@@ -974,7 +1308,8 @@ def _overlaps(a, b, margin=8.0):
 def render_labels_image(anchors_frame: dict | None, size: tuple[int, int] = (1080, 1920),
                         max_labels: int = MAX_FIVE_CARD_LABELS,
                         home_pin: dict | None = None,
-                        avoid_boxes=None) -> Image.Image:
+                        avoid_boxes=None, tracker=None,
+                        future_avoid=None, placement=None) -> Image.Image:
     """Tracked body labels plus home pin on a transparent frame.
 
     anchors_frame is one screen_anchors frame: {"anchors": {name:
@@ -991,15 +1326,22 @@ def render_labels_image(anchors_frame: dict | None, size: tuple[int, int] = (108
     pin (ring, dot and pill) is dropped rather than drawn over the
     card, and Gate B2 errors on the dropped pin via
     label_and_pin_placement. No anchor, no pin: a fixed fallback
-    point would claim YOU ARE HERE about empty space.
+    point would claim YOU ARE HERE about empty space. placement
+    (a label_and_pin_placement_sequence report) draws exactly those
+    entries; tracker/future_avoid run the BL-5 smoothed pick for a
+    single frame in sequence order.
     """
     width, height = int(size[0]), int(size[1])
     scale = width / 1080.0
     image = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     draw = ImageDraw.Draw(image)
     font = _load_font(max(10, int(round(30 * scale))), bold=True)
-    for item in _place_labels_and_pin(anchors_frame, size, max_labels,
-                                      home_pin, avoid_boxes=avoid_boxes):
+    entries = (placement["placed"] if placement is not None else
+               _place_labels_and_pin(anchors_frame, size, max_labels,
+                                     home_pin, avoid_boxes=avoid_boxes,
+                                     tracker=tracker,
+                                     future_avoid=future_avoid))
+    for item in entries:
         x, y, x1, y1 = item["box"]
         u, v = item["anchor"]
         if item["kind"] == "pin":

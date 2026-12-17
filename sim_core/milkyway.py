@@ -211,6 +211,38 @@ def load_hyg_slice(
     }
 
 
+_GEOMETRIC_ANCHORS = ("origin", "centre", "center", "focus")
+
+
+def _resolve_anchor(
+    anchors_by_name: Mapping[str, np.ndarray], name: str
+) -> np.ndarray:
+    """Anchor array for a camera target name.
+
+    Exact name first, then case-insensitive (bakes register body
+    anchors under both cases, classic bakes only one). Geometric
+    anchors (origin/centre/center/focus) resolve to whichever
+    geometric anchor the bake registered, else the origin point:
+    the composable bake registers only "origin", the kepler bake
+    "center" and "focus" at the origin, so a shot naming the
+    ellipse focus must not fail on the composable path. Named
+    bodies never fall back: a missing body anchor is a bake bug
+    and raises, it does not silently aim at the origin.
+    """
+    if name in anchors_by_name:
+        return np.asarray(anchors_by_name[name], dtype=np.float64)
+    lower = str(name).lower()
+    for key, arr in anchors_by_name.items():
+        if str(key).lower() == lower:
+            return np.asarray(arr, dtype=np.float64)
+    if lower in _GEOMETRIC_ANCHORS:
+        for alias in _GEOMETRIC_ANCHORS:
+            if alias in anchors_by_name:
+                return np.asarray(anchors_by_name[alias], dtype=np.float64)
+        return np.zeros(3, dtype=np.float64)
+    raise KeyError(f"Camera target anchor '{name}' not found")
+
+
 class CameraAnchorInterpolator:
     """Interpolate camera spherical waypoints and blend named 3D target anchors."""
 
@@ -264,9 +296,7 @@ class CameraAnchorInterpolator:
     ) -> dict[str, Any]:
         """Evaluate camera world position, target point, up vector, and spherical state at frame_idx."""
         def _lookup(name: str, _t: float) -> np.ndarray:
-            if name not in anchors_by_name:
-                raise KeyError(f"Camera target anchor '{name}' not found")
-            arr = np.asarray(anchors_by_name[name], dtype=np.float64)
+            arr = _resolve_anchor(anchors_by_name, name)
             if arr.ndim == 1:
                 return arr
             clamped = max(0, min(len(arr) - 1, int(frame_idx)))
@@ -297,9 +327,7 @@ class CameraAnchorInterpolator:
         t_vals = np.asarray(t_sec_arr, dtype=np.float64)
 
         def _lookup(name: str, _t: float) -> np.ndarray:
-            if name not in anchors_by_name:
-                raise KeyError(f"Camera target anchor '{name}' not found")
-            arr = np.asarray(anchors_by_name[name], dtype=np.float64)
+            arr = _resolve_anchor(anchors_by_name, name)
             if arr.ndim == 1:
                 return arr
             # Index by time, not by iteration state: the rig may

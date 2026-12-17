@@ -146,6 +146,78 @@ def verify_hud_bounds(
         decimals = spec.hud.distance_decimals if spec is not None else 1
         unit = spec.hud.distance_unit if spec is not None else "ly"
 
+
+        # Five-card placement sequence (BL-5): composite draws the
+        # hysteresis/slew-smoothed placement from
+        # label_and_pin_placement_sequence over the whole film, so
+        # B2 measures that same sequence: same anchors, same
+        # per-frame avoid boxes (active card, static mission /
+        # Lissajous slots from hud_boxes, phrase pill), same
+        # lookahead. Static slots are laid out clear of every card
+        # box, so c1_hook vs mission_segment / lissajous_panel
+        # collisions are fixed in the layout, not timed around.
+        five_placements = None
+        five_static_boxes: list[list] = []
+        if (spec is not None
+                and getattr(spec.hud, "format", "legacy")
+                == "five_cards_v1"
+                and anchors_payload is not None):
+            from hud_overlay.five_cards import (
+                label_and_pin_placement_sequence)
+            from hud_overlay.hud_boxes import (
+                phrase_caption_box, resolve_frame_hud_boxes)
+            from hud_overlay.safe_zones import BBox as _BBox
+
+            hud_boxes = resolve_frame_hud_boxes(
+                spec, size=(width, height))
+            _phrases = []
+            if isinstance(spec_or_path, (Path, str)):
+                _cap = Path(spec_or_path).parent / "captions.json"
+                if _cap.exists():
+                    from hud_overlay.phrase_captions import load_phrases
+                    _phrases = load_phrases(_cap)
+            avoid_per_frame: list[list] = []
+            for f_idx, layout in enumerate(solved_layouts):
+                avoid_boxes = [
+                    (float(c.box.x0), float(c.box.y0),
+                     float(c.box.x1), float(c.box.y1))
+                    for c in (getattr(layout, "cards", ()) or ())
+                    if float(c.alpha) > 0.004
+                ]
+                static_boxes = []
+                for _kind, _label in (
+                        ("lissajous", "lissajous_panel"),
+                        ("mission_segment", "mission_segment")):
+                    if _kind in hud_boxes:
+                        avoid_boxes.append(hud_boxes[_kind])
+                        static_boxes.append(_BBox(
+                            *hud_boxes[_kind], kind=_kind,
+                            label_id=_label))
+                if _phrases:
+                    from hud_overlay.phrase_captions import active_phrase
+                    _t = layout.frame / float(
+                        getattr(spec, "fps", 30) or 30)
+                    if active_phrase(_phrases, _t) is not None:
+                        _pbox = phrase_caption_box(
+                            size=(width, height),
+                            avoid_boxes=avoid_boxes)
+                        if _pbox is not None:
+                            avoid_boxes.append(_pbox)
+                            static_boxes.append(_BBox(
+                                *_pbox, kind="phrase_caption",
+                                label_id="phrase_caption"))
+                avoid_per_frame.append(avoid_boxes)
+                five_static_boxes.append(static_boxes)
+            five_placements = label_and_pin_placement_sequence(
+                anchors_payload.get("frames", []),
+                avoid_per_frame=avoid_per_frame,
+                size=(width, height),
+                max_labels=(min(5, int(getattr(
+                    spec.hud, "max_visible_labels", 5)))
+                    if getattr(spec.hud, "show_labels", True)
+                    else 0),
+                home_pin=dict(getattr(spec.hud, "home_pin", {}) or {}))
+
         for f_idx, layout in enumerate(solved_layouts):
             anchor_map = (
                 anchors_payload["frames"][f_idx]["anchors"]
@@ -165,79 +237,17 @@ def verify_hud_bounds(
                 # and the home-pin box (Rig v5 Phase 2).
                 all_boxes = list(active_card_boxes)
                 if getattr(spec.hud, "format", "legacy") == "five_cards_v1":
-                    from hud_overlay.five_cards import label_and_pin_placement
                     from hud_overlay.safe_zones import BBox
 
-                    # Measure the placement composite actually draws:
-                    # it passes the active card's card_box as
-                    # avoid_boxes, and the layout cards carry that
-                    # same five_cards.card_box geometry (hud_overlay
-                    # .cards resolve path), so pass them as tuples.
-                    # Without this B2 placed the pin card-blind and
-                    # could pass a frame whose drawn pin overlapped
-                    # the card (Spark finding 5).
-                    avoid_boxes = [
-                        (float(b.x0), float(b.y0), float(b.x1), float(b.y1))
-                        for b in active_card_boxes
-                    ]
-                    # Lissajous inset panel: composite labels dodge
-                    # it while faded in, and B2 measures the same
-                    # panel box for safe zone and collisions on
-                    # every frame (conservative: the fade window
-                    # is a bake array B2 does not read).
-                    lis_actor = next(
-                        (a for a in (getattr(spec, "actors", []) or [])
-                         if getattr(a, "kind", "") == "orbit_event_trigger"
-                         and getattr(a, "lissajous_pairs", None)), None)
-                    if lis_actor is not None:
-                        from hud_overlay.lissajous import (
-                            lissajous_panel_box)
-                        panel = lissajous_panel_box(
-                            len(lis_actor.lissajous_pairs),
-                            size=(width, height))
-                        avoid_boxes.append(panel)
-                        all_boxes.append(BBox(
-                            *panel, kind="lissajous",
-                            label_id="lissajous_panel"))
-                    from hud_overlay.hud_boxes import (
-                        resolve_frame_hud_boxes)
-                    for _kind, _box in resolve_frame_hud_boxes(
-                            spec, size=(width, height)).items():
-                        if _kind == "mission_segment":
-                            avoid_boxes.append(_box)
-                            all_boxes.append(BBox(
-                                *_box, kind=_kind,
-                                label_id="mission_segment"))
-                    # Phrase caption pill (narrated exceptions):
-                    # exact box composite draws, labels dodge it.
-                    _phrases = []
-                    if isinstance(spec_or_path, (Path, str)):
-                        _cap = Path(spec_or_path).parent / "captions.json"
-                        if _cap.exists():
-                            from hud_overlay.phrase_captions import (
-                                active_phrase, load_phrases)
-                            _phrases = load_phrases(_cap)
-                            _t = layout.frame / float(
-                                getattr(spec, "fps", 30) or 30)
-                            if active_phrase(_phrases, _t) is not None:
-                                from hud_overlay.hud_boxes import (
-                                    phrase_caption_box)
-                                _pbox = phrase_caption_box(
-                                    size=(width, height),
-                                    avoid_boxes=avoid_boxes)
-                                if _pbox is not None:
-                                    avoid_boxes.append(_pbox)
-                                    all_boxes.append(BBox(
-                                        *_pbox, kind="phrase_caption",
-                                        label_id="phrase_caption"))
-                    placement = label_and_pin_placement(
-                        {"anchors": anchor_map}, size=(width, height),
-                        max_labels=(min(5, int(getattr(
-                            spec.hud, "max_visible_labels", 5)))
-                            if getattr(spec.hud, "show_labels", True)
-                            else 0),
-                        home_pin=dict(getattr(spec.hud, "home_pin", {}) or {}),
-                        avoid_boxes=avoid_boxes or None)
+                    if five_placements is None or f_idx >= len(
+                            five_placements):
+                        errors.append(
+                            f"Frame {layout.frame} five-card "
+                            "placement sequence missing")
+                        placement = {"placed": [], "dropped_pin": None}
+                    else:
+                        placement = five_placements[f_idx]
+                        all_boxes.extend(five_static_boxes[f_idx])
                     for item in placement["placed"]:
                         x0, y0, x1, y1 = item["box"]
                         all_boxes.append(BBox(
@@ -260,9 +270,12 @@ def verify_hud_bounds(
                                + float(item["box"][3])) / 2.0
                         _key = f"placed:{item['kind']}:{_name}"
                         if _key in prev_centers:
-                            # Euclidean slew: the stateless dodge
-                            # teleports horizontally too; a dy-only
-                            # check missed >100 px side flips.
+                            # Euclidean slew between drawn
+                            # appearances, however long the gap:
+                            # the BL-5 tracker caps movement at
+                            # 14 px/frame and re-enters within
+                            # the cap, so any larger jump is a
+                            # placement teleport.
                             _jump = math.hypot(
                                 _cx - prev_centers[_key][0],
                                 _cy - prev_centers[_key][1])

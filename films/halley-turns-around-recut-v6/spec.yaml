@@ -30,6 +30,13 @@ resolution: [1080, 1920]
 # nomination basis is that pull, not a ledger join; see SCRIPT.md.
 # Subjects, epoch and scale map are the classic film unchanged. The
 # re-cut adds the named shot, five cards and the v6 script contract.
+# Schema v3 routes the bake through the composable path, which
+# reads actors, not subjects: without an actor the bake produced
+# an empty scene and the camera anchor 'focus' did not resolve.
+# The kepler_bodies actor below carries the same elements as
+# subjects.kepler_orbits (m0 180 deg is the December 2023 aphelion
+# passage the classic film opens on; Sun radius 0.42 and comet
+# radius 0.15 are the classic bake's drawn radii, 1 unit = 1 AU).
 packaging:
   title: Halley Returns to the Sun in 2061
   topic_class: returning_visitor
@@ -96,6 +103,26 @@ scale_map:
   units_per_phys: 1.0
   trail_thickness_units: 0.05
 
+actors:
+- id: halley
+  kind: kepler_bodies
+  bodies:
+  - name: Sun
+    semi_major_au: 1.0e-12
+    eccentricity: 0.0
+    period_yr: 1.0
+    m0_deg: 0.0
+    orbit_ring: false
+    radius_units: 0.42
+    color_hex: "#FFC94D"
+  - name: Halley
+    semi_major_au: 17.834
+    eccentricity: 0.967143
+    period_yr: 75.32
+    m0_deg: 180.0
+    radius_units: 0.15
+    color_hex: "#A8E6CF"
+
 # Rig v6 re-cut shot: periapsis skim to system reveal, 4.8x pullback
 # from the inner orbit to the whole ellipse. Hero extent radius
 # 9.63 units frames the inner orbit at frame 0 (1 unit = 1 AU); the
@@ -106,7 +133,11 @@ camera:
   dist_interp: log
   shot:
     preset: periapsis_skim_to_system_reveal
-    hero: focus
+    # Hero is the ellipse focus, which is the scene origin (the
+    # Sun sits at the focus, sun_at_focus). Named "origin" because
+    # that is the anchor the composable bake registers and Gate B0
+    # resolves; "focus" alone did not resolve on that path.
+    hero: origin
     # Resolved secondary anchor for Gate B0: the Sun drawn at the
     # ellipse focus (sun_at_focus), the disc the camera holds while
     # the comet runs the orbit. Hero extent stays the inner orbit.

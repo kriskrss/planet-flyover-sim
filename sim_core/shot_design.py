@@ -310,7 +310,17 @@ def card_aware_screen_uv(
     else:
         u_hi = ICON_STACK_LEFT_U - r_u
     u_lo = 0.02 + r_u
-    u = target_u if u_lo > u_hi else min(max(target_u, u_lo), u_hi)
+    if u_lo > u_hi:
+        # Disc too wide to clear the icon stack and the left edge at
+        # once (fill over about 0.80 in the open window, as at a
+        # periapsis dip). The thirds target then clips the disc at
+        # the frame edge (spin-race Jupiter r=410 px at u=410 px on
+        # the Mac). Centre the disc in the frame instead: icon-stack
+        # overlap is the lesser fault, and a disc up to fill 1.0
+        # stays inside both frame edges.
+        u = min(max(0.5, r_u), 1.0 - r_u) if r_u < 0.5 else 0.5
+    else:
+        u = min(max(target_u, u_lo), u_hi)
     return (round(u, 4), round(v, 4))
 
 

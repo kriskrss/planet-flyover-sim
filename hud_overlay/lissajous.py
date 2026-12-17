@@ -8,13 +8,18 @@ live dot at the pair's current phases from the baked phase array.
 The inset stays readable while the camera tilts to the side view,
 where the 3D orbit rings flatten into the wave the cards name.
 
-Geometry: inset panel at top right inside the dual-platform
-safe zone (hud_overlay.safe_zones: top 180, right 1016 above the
-icon stack, right 890 below it, bottom 1540 at 1080x1920), clear
-of Card 1 (top centre, gone before the fade) and the bottom
-cards. Figures stack in one panel with a ratio label under each.
+Geometry: inset panel inside the dual-platform safe zone
+(hud_overlay.safe_zones: top 180, right 1016 above the icon
+stack, right 890 below it, bottom 1540 at 1080x1920). The
+preferred slot is top right, but the panel is laid out clear of
+the film's card boxes (BL-5 box layout): on Jupiter the top-right
+slot overlapped the hook card, so the panel sits below it,
+right-aligned to the lower safe edge, one fixed slot all film.
+Figures stack in one panel with a ratio label under each.
 lissajous_panel_box is the single source for the panel geometry:
-render, composite label avoidance and Gate B2 all read it.
+render, composite label avoidance and Gate B2 all read it (via
+hud_overlay.hud_boxes.resolve_frame_hud_boxes, which supplies the
+card boxes to avoid).
 """
 
 from __future__ import annotations
@@ -101,14 +106,16 @@ def lissajous_config(spec: Any, truth_summary: dict | None,
 
 def lissajous_panel_box(n_curves: int,
                         size: tuple[int, int] = (1080, 1920),
+                        avoid_boxes=(),
                         ) -> tuple[float, float, float, float]:
     """Panel (x0, y0, x1, y1) inside the safe zone at frame size.
 
-    Top edge sits on the safe-zone top, right edge on the safe
-    right boundary for the band the panel reaches: panels ending
-    above the icon split use the upper right boundary, taller
-    panels step left to the lower boundary. Figure height shrinks
-    only when the stack would cross the safe bottom.
+    Preferred slot: top edge on the safe-zone top, right edge on
+    the safe right boundary for the band the panel reaches.
+    With avoid_boxes (the film's card boxes) the panel moves to
+    the nearest clean slot, shrinking figure height only when no
+    clean slot fits the full panel. Without avoid boxes the
+    legacy top-right geometry is returned unchanged.
     """
     from hud_overlay.safe_zones import safe_bounds_for_resolution
 
@@ -130,12 +137,30 @@ def lissajous_panel_box(n_curves: int,
              else bounds["right_x_upper"])
     x1 = right
     x0 = x1 - panel_w
+    if not avoid_boxes:
+        return (x0, y0, x1, y1)
+    from hud_overlay.safe_zones import place_box_avoiding
+
+    placed = place_box_avoiding(panel_w, panel_h, (x0, y0),
+                                avoid_boxes, width=width,
+                                height=height)
+    if placed is not None:
+        return placed
+    # No clean slot at full height: shrink figures until one fits.
+    for shrink in (0.85, 0.7, 0.55, 0.4):
+        small_h = chrome_h + n * (fig_h * shrink + label_h)
+        placed = place_box_avoiding(panel_w, small_h, (x0, y0),
+                                    avoid_boxes, width=width,
+                                    height=height)
+        if placed is not None:
+            return placed
     return (x0, y0, x1, y1)
 
 
 def render_lissajous_layer(config: dict, truth_arrays: dict,
                            frame_idx: int,
                            size: tuple[int, int] = (1080, 1920),
+                           box=None,
                            ) -> Image.Image | None:
     """Full-frame transparent layer with the inset, or None."""
     alpha_arr = truth_arrays[config["alpha_key"]]
@@ -149,7 +174,10 @@ def render_lissajous_layer(config: dict, truth_arrays: dict,
     from hud_overlay.five_cards import _load_font
 
     curves = config["curves"]
-    x0, y0, x1, y1 = lissajous_panel_box(len(curves), size=size)
+    # box is the spec-aware slot from hud_boxes (clear of cards);
+    # the bare panel box is the fallback for direct callers.
+    x0, y0, x1, y1 = (tuple(float(v) for v in box) if box is not None
+                      else lissajous_panel_box(len(curves), size=size))
     panel_w = x1 - x0
     label_h = 44 * scale
     fig_h = ((y1 - y0) - 76 * scale) / max(1, len(curves)) - label_h

@@ -1,6 +1,6 @@
 # TON 618 Kerr strands and subrings (Rig v6 Phase 6, P6.3 proof).
 # Frame 0 skims MRI plasma strands at 4.6 r_s under the lensed arch;
-# the shot pulls back 5.2x to the Einstein star-lensing halo while
+# the shot pulls back 7.0x to the Einstein star-lensing halo while
 # geodesic rays of winding order 0..3 wrap the photon sphere.
 # Spin a* = 0.6 is an assumed model value, not a measurement, and
 # the card says so. One ISCO revolution (153.6 days at 5.3e10 Suns)
@@ -80,16 +80,24 @@ camera:
   rig: continuous_orbit
   dist_interp: log
   # Periapsis skim: opens at 4.6 r_s, elevation 11 deg, pulling
-  # out 5.2x to reveal the full Einstein halo. One continuous
-  # move, no jump cut (D5).
+  # out 7.0x to reveal the full Einstein halo. One continuous
+  # move, no jump cut (D5). Fill and zoom are set by the drawn
+  # TON 618 rung radius (11 scene units, the ladder's last rung),
+  # not the 2.598 r_s shadow radius in hero_radius_units: at the
+  # old fill 0.58 / zoom 5.2 the disc was still r=453 px at centre
+  # u=410 px when Gate B0 starts featuring the last rung at
+  # u=0.58, clipping the left edge for 90 frames on the Mac.
+  # Fill 0.655 / zoom 7.0 puts the camera at 29.8 units at u=0.58,
+  # disc r about 388 px, inside the frame with margin, and opens
+  # closer than before so frame 0 occupancy does not drop.
   shot:
     preset: periapsis_skim_to_system_reveal
     hero: origin
     # TON 618 is ghost-visible from frame 0 (Phase 6 target rung).
     secondary: TON 618
     hero_radius_units: 2.598
-    fill_frac: 0.58
-    zoom_ratio: 5.2
+    fill_frac: 0.655
+    zoom_ratio: 7.0
     zoom_curve: periapsis_hyperbolic
     elev_start_deg: 11.0
     elev_end_deg: 24.0

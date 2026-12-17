@@ -88,6 +88,36 @@ scale_map:
   local_bubble_radius_kpc: 0.10
   trail_thickness_units: 0.11
 
+# Schema v3 routes the bake through the composable path, which
+# reads actors, not subjects: without an actor the bake produced
+# an empty scene and the camera anchor 'sun' did not resolve.
+# This actor carries the same tracked stars and r0 as subjects;
+# its bake registers the Sun anchor at the mapped galactocentric
+# Sun position the classic film's camera holds.
+actors:
+- id: stars
+  kind: star_field_6d
+  tracked_stars:
+    - Sirius
+    - Alpha Centauri
+    - Vega
+    - Arcturus
+    - Deneb
+    - Capella
+    - Rigel
+    - Procyon
+    - Achernar
+    - Betelgeuse
+    - Altair
+    - Aldebaran
+    - Hadar
+    - Acrux
+    - Antares
+    - Spica
+    - Pollux
+    - Kochab
+  r0_kpc: 8.2
+
 # Rig v6 re-cut shot: home anchor horizon widening, 6.0x pullback
 # from the Sun and its nearby stars to the galactic neighbourhood.
 # Hero extent radius 6.94 units frames the local star neighbourhood

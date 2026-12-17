@@ -965,7 +965,7 @@ def _phrase_caption_layers(phrases: list, spec: Any, cards: list, t_sec: float,
                            frame_idx: int, width: int, height: int,
                            sparkline: Any = None,
                            truth: dict | None = None,
-                           placed_box=None) -> list:
+                           placed_box=None, hud_boxes=None) -> list:
     """Draw the active phrase pill, collision-solved against cards.
 
     Returns [] when no phrase is active or no clear slot exists (the
@@ -987,10 +987,10 @@ def _phrase_caption_layers(phrases: list, spec: Any, cards: list, t_sec: float,
         boxes.append(resolved_card_box(
             card, truth or {}, size=(width, height),
             sparkline=sparkline, card_index=card_index))
-    from hud_overlay.hud_boxes import resolve_frame_hud_boxes
-    boxes.extend(
-        b for k, b in resolve_frame_hud_boxes(
-            spec, size=(width, height)).items() if k != "card")
+    if hud_boxes is None:
+        from hud_overlay.hud_boxes import resolve_frame_hud_boxes
+        hud_boxes = resolve_frame_hud_boxes(spec, size=(width, height))
+    boxes.extend(b for k, b in hud_boxes.items() if k != "card")
     placed = placed_box if placed_box is not None else \
         place_caption(boxes, width=width, height=height)
     if placed is None:
@@ -1012,7 +1012,7 @@ def _phrase_caption_layers(phrases: list, spec: Any, cards: list, t_sec: float,
 
 
 def _mission_segment_layer(spec: Any, truth_arrays: dict, frame_idx: int,
-                           width: int, height: int):
+                           width: int, height: int, box=None):
     """Active mission segment pill (Rig v5): the bake segment index
     drives this overlay, so mission_segments has a render consumer
     and the segment on screen cannot drift from the bake truth."""
@@ -1033,8 +1033,21 @@ def _mission_segment_layer(spec: Any, truth_arrays: dict, frame_idx: int,
     draw = ImageDraw.Draw(layer)
     font = _load_font(int(26 * scale), bold=True)
     tw = draw.textlength(label, font=font)
-    from hud_overlay.hud_boxes import mission_segment_box
-    x0, y0, x1, y1 = mission_segment_box(tw, size=(width, height))
+    if box is not None:
+        # Fixed film slot from hud_boxes (clear of the hook card,
+        # sized for the widest segment); this segment's pill draws
+        # at its origin with its own text width.
+        x0, y0 = float(box[0]), float(box[1])
+        x1, y1 = x0 + tw + 36.0 * scale, y0 + 52.0 * scale
+    else:
+        from hud_overlay.hud_boxes import mission_segment_placement
+        slot = mission_segment_placement(spec, size=(width, height))
+        if slot is not None:
+            x0, y0 = float(slot[0]), float(slot[1])
+            x1, y1 = x0 + tw + 36.0 * scale, y0 + 52.0 * scale
+        else:
+            from hud_overlay.hud_boxes import mission_segment_box
+            x0, y0, x1, y1 = mission_segment_box(tw, size=(width, height))
     hexcol = str(getattr(seg, "color_hex", "#4CC9F0") or "#4CC9F0").lstrip("#")
     try:
         rgb = tuple(int(hexcol[i:i + 2], 16) for i in (0, 2, 4))
@@ -1360,15 +1373,22 @@ def _localized_card_layer(card: dict, truth: dict, locale: str,
                       (y1 - y0) - float(sparkline_height) - 44 * scale)
     lines_h = sum(line_h for _, _, line_h in raw)
     factor = min(1.0, text_budget / lines_h) if lines_h > 0 else 1.0
-    rendered = render_lines(factor)
-    widest = 0.0
-    for imgs, _ in rendered:
-        line_w = sum(img.width for img, _ in imgs)
-        if len(imgs) > 1:
-            line_w += 24 * scale
-        widest = max(widest, line_w)
-    box_w = min(width - 2 * 64 * scale,
-                max(x1 - x0, widest + 68 * scale))
+    # Safe right edge for the band the pill ends in (890 below the
+    # icon split, 1016 above it): shrink lines to fit it instead
+    # of growing the pill into the icon stack.
+    cap_w = ((890.0 if y1 > 920 * scale else 1016.0) - 64.0) * scale
+    for _ in range(3):
+        rendered = render_lines(factor)
+        widest = 0.0
+        for imgs, _ in rendered:
+            line_w = sum(img.width for img, _ in imgs)
+            if len(imgs) > 1:
+                line_w += 24 * scale
+            widest = max(widest, line_w)
+        if widest + 68 * scale <= cap_w:
+            break
+        factor *= cap_w / (widest + 68 * scale)
+    box_w = min(cap_w, max(x1 - x0, widest + 68 * scale))
     box_h = y1 - y0
 
     layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
@@ -1509,67 +1529,98 @@ def _composite_five_cards(args, spec) -> int:
             "length_px": float(getattr(_look, "star_glare_length_px", 64.0)),
         }
 
-    def overlay_for(frame_idx, t_sec):
-        if wordless:
-            return []
+    # Static HUD slots (mission pill, Lissajous panel) resolved
+    # once, laid out clear of every card box (hud_boxes BL-5).
+    from hud_overlay.hud_boxes import resolve_frame_hud_boxes
+    hud_boxes = resolve_frame_hud_boxes(spec, size=(width, height))
+
+    _context_cache: dict = {}
+
+    def frame_context(frame_idx, t_sec):
+        """Per-frame card/phrase/avoid geometry, cached.
+
+        The label placement sequence precomputes every frame's
+        avoid boxes up front (BL-5 lookahead), and overlay_for
+        reuses the same context when the frame renders.
+        """
+        if frame_idx in _context_cache:
+            return _context_cache[frame_idx]
         truth = frame_truth(truth_summary, truth_arrays, frame_idx, cards)
-        layers = []
         card = active_card(cards, t_sec, spec.duration_sec)
         card_idx = next((i for i, c in enumerate(cards) if c is card), None)
         spark_h = sparkline_height_for_card(
             spark_cfg, card_idx, (width, height))
+        card_box = (resolved_card_box(
+            card, truth, size=(width, height),
+            sparkline=spark_cfg, card_index=card_idx)
+            if card is not None else None)
         # Phrase caption box first (card + static HUD avoided), so
         # labels/pin dodge the exact pill composite draws.
         phrase_box = None
         if phrases:
             from hud_overlay.phrase_captions import active_phrase
             if active_phrase(phrases, float(t_sec)) is not None:
-                from hud_overlay.hud_boxes import (
-                    phrase_caption_box, resolve_frame_hud_boxes)
-                _avoid_p = []
-                if card is not None:
-                    _avoid_p.append(resolved_card_box(
-                        card, truth, size=(width, height),
-                        sparkline=spark_cfg, card_index=card_idx))
+                from hud_overlay.hud_boxes import phrase_caption_box
+                _avoid_p = [card_box] if card_box is not None else []
                 _avoid_p.extend(
-                    b for k, b in resolve_frame_hud_boxes(
-                        spec, size=(width, height)).items()
+                    b for k, b in hud_boxes.items()
                     if k != "phrase_caption")
                 phrase_box = phrase_caption_box(
                     size=(width, height), avoid_boxes=_avoid_p)
+        avoid = [card_box] if card_box is not None else []
+        # Labels and the home pin dodge the Lissajous panel slot
+        # for the whole film, not only while it is faded in:
+        # reserving the slot keeps labels from flipping when the
+        # panel appears (Gate B2 measures the same box).
+        if lissajous_cfg is not None and not card_locale:
+            if "lissajous" in hud_boxes:
+                avoid.append(hud_boxes["lissajous"])
+        if "mission_segment" in hud_boxes and not card_locale:
+            avoid.append(hud_boxes["mission_segment"])
+        if phrase_box is not None:
+            avoid.append(phrase_box)
+        ctx = {"truth": truth, "card": card, "card_idx": card_idx,
+               "spark_h": spark_h, "phrase_box": phrase_box,
+               "avoid": avoid}
+        _context_cache[frame_idx] = ctx
+        return ctx
+
+    # BL-5: label/pin placement for the whole sequence up front,
+    # hysteresis/slew smoothed with card lookahead. Gate B2 runs
+    # the same sequence helper on the same avoid boxes.
+    placements = None
+    if (show_labels or home_pin.get("enabled")) and anchors_frames \
+            and not wordless:
+        from hud_overlay.five_cards import (
+            label_and_pin_placement_sequence)
+        fps = float(spec.fps)
+        avoid_per_frame = [
+            frame_context(idx, idx / fps)["avoid"]
+            for idx in range(len(anchors_frames))]
+        placements = label_and_pin_placement_sequence(
+            anchors_frames, avoid_per_frame=avoid_per_frame,
+            size=(width, height),
+            max_labels=max_labels if show_labels else 0,
+            home_pin=home_pin)
+
+    def overlay_for(frame_idx, t_sec):
+        if wordless:
+            return []
+        ctx = frame_context(frame_idx, t_sec)
+        truth, card = ctx["truth"], ctx["card"]
+        card_idx, spark_h = ctx["card_idx"], ctx["spark_h"]
+        phrase_box = ctx["phrase_box"]
+        layers = []
         if show_labels or home_pin.get("enabled"):
-            # Rig v6: pin placed first, dodging the active card box
-            # (grown for the in-card sparkline when this is its host);
-            # labels then dodge the pin. Zero label/pin overlaps.
-            avoid = [resolved_card_box(
-                card, truth, size=(width, height),
-                sparkline=spark_cfg, card_index=card_idx)] \
-                if card is not None else []
-            # Labels and the home pin also dodge the Lissajous
-            # inset panel while it is faded in (Gate B2 measures
-            # the same panel box).
-            if lissajous_cfg is not None and not card_locale:
-                from hud_overlay.lissajous import lissajous_panel_box
-                alpha_arr = truth_arrays.get(lissajous_cfg["alpha_key"])
-                if alpha_arr is not None and len(alpha_arr):
-                    idx = min(max(int(frame_idx), 0), len(alpha_arr) - 1)
-                    if float(alpha_arr[idx]) > 0.01:
-                        avoid.append(lissajous_panel_box(
-                            len(lissajous_cfg["curves"]),
-                            size=(width, height)))
-            from hud_overlay.hud_boxes import resolve_frame_hud_boxes
-            avoid.extend(
-                b for k, b in resolve_frame_hud_boxes(
-                    spec, size=(width, height)).items()
-                if k == "mission_segment")
-            if phrase_box is not None:
-                avoid.append(phrase_box)
-            avoid = avoid or None
             anchors_frame = anchors_frames[frame_idx] if frame_idx < len(anchors_frames) else None
+            placement = (placements[frame_idx]
+                         if placements is not None
+                         and frame_idx < len(placements) else None)
             layers.append(render_labels_image(
                 anchors_frame, size=(width, height),
                 max_labels=max_labels if show_labels else 0,
-                home_pin=home_pin, avoid_boxes=avoid))
+                home_pin=home_pin, avoid_boxes=ctx["avoid"] or None,
+                placement=placement))
         if card is not None:
             overlay = (_localized_card_layer(
                 card, truth, card_locale, size=(width, height),
@@ -1591,14 +1642,15 @@ def _composite_five_cards(args, spec) -> int:
                     layer.putalpha(a)
                 layers.append(layer)
         seg_layer = None if card_locale else _mission_segment_layer(
-            spec, truth_arrays, frame_idx, width, height)
+            spec, truth_arrays, frame_idx, width, height,
+            box=hud_boxes.get("mission_segment"))
         if seg_layer is not None:
             layers.append(seg_layer)
         if lissajous_cfg is not None and not card_locale:
             from hud_overlay.lissajous import render_lissajous_layer
             lis_layer = render_lissajous_layer(
                 lissajous_cfg, truth_arrays, frame_idx,
-                size=(width, height))
+                size=(width, height), box=hud_boxes.get("lissajous"))
             if lis_layer is not None:
                 layers.append(lis_layer)
         # Phrase captions: narrated exceptions only (Rig v5). Silent
@@ -1607,7 +1659,7 @@ def _composite_five_cards(args, spec) -> int:
             layers.extend(_phrase_caption_layers(
                 phrases, spec, cards, t_sec, frame_idx, width, height,
                 sparkline=spark_cfg, truth=truth,
-                placed_box=phrase_box))
+                placed_box=phrase_box, hud_boxes=hud_boxes))
         return layers
 
     if args.preview:

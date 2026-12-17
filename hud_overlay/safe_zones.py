@@ -144,3 +144,54 @@ def clamp_box_to_safe_zone(
     x0 = max(b["left_x"] + padding, min(box.x0, max_right - bw))
     x1 = x0 + bw
     return BBox(x0=x0, y0=y0, x1=x1, y1=y1, kind=box.kind, label_id=box.label_id)
+
+
+def place_box_avoiding(
+    box_w: float,
+    box_h: float,
+    preferred: tuple[float, float],
+    avoid_boxes=(),
+    width: int = 1080,
+    height: int = 1920,
+    margin: float = 10.0,
+) -> tuple[float, float, float, float] | None:
+    """Place a box near preferred (x0, y0), clear of avoid boxes.
+
+    Candidate origins are the preferred point plus slots just past
+    each avoid box edge; every candidate is clamped into the safe
+    zone (right edge depends on the band the box ends in) and must
+    clear every avoid box by margin. The clean candidate with the
+    smallest displacement from preferred wins, so a static HUD
+    element (mission pill, Lissajous panel) keeps one fixed slot
+    for the whole film instead of colliding with the hook card at
+    its legacy top position. None when no candidate fits clean.
+    """
+    b = safe_bounds_for_resolution(width=width, height=height)
+    avoids = [tuple(float(v) for v in box) for box in avoid_boxes or ()]
+    xs = {float(preferred[0])}
+    ys = {float(preferred[1])}
+    for ax0, ay0, ax1, ay1 in avoids:
+        xs.add(ax1 + margin)
+        xs.add(ax0 - margin - box_w)
+        ys.add(ay1 + margin)
+        ys.add(ay0 - margin - box_h)
+    best = None
+    for cand_y in ys:
+        y0 = max(b["top_y"], min(cand_y, b["bottom_y"] - box_h))
+        y1 = y0 + box_h
+        right = max_right_x_for_band(y0, y1, width=width, height=height)
+        for cand_x in xs:
+            x0 = max(b["left_x"], min(cand_x, right - box_w))
+            x1 = x0 + box_w
+            if x1 > right + 1e-6 or y1 > b["bottom_y"] + 1e-6:
+                continue
+            box = (x0, y0, x1, y1)
+            if any(not (x1 + margin <= a[0] or a[2] + margin <= x0
+                        or y1 + margin <= a[1] or a[3] + margin <= y0)
+                   for a in avoids):
+                continue
+            disp = (abs(x0 - preferred[0]) + abs(y0 - preferred[1]),
+                    abs(y0 - preferred[1]), abs(x0 - preferred[0]))
+            if best is None or disp < best[0]:
+                best = (disp, box)
+    return best[1] if best is not None else None

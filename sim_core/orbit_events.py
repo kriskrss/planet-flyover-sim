@@ -12,9 +12,13 @@ phase crossing (phi passing an integer plus the declared trigger
 phase) is one orbit event. The bake emits every crossing while the
 rate is in the drum regime as a single event list with one film
 timestamp per event. The audio stem stamps a drum burst on that
-timestamp and the runner flashes the hit marker on the frame that
-contains it, so sound and picture share the same clock by
-construction, not by later alignment.
+timestamp and the runner blinks the beat-marker line on the frame
+that contains it, so sound and picture share the same clock by
+construction, not by later alignment. The marker is one radial
+line in the orbital plane at the trigger phase, crossing every
+orbit at the point where that body's beat is generated; the
+segment centred on a body's orbit blinks slightly when the body
+reaches the line. There is no whole-ring flash.
 
 As S(t) ramps up, the same phase integral becomes the tone: the
 audio voice is sin(2 pi phi(t)) with phi from this module, so drum
@@ -341,6 +345,8 @@ class OrbitEventBake:
     rate_hz: np.ndarray              # (frames, bodies)
     speedup: np.ndarray              # (frames,)
     hit_strength: np.ndarray         # (frames, bodies) 0..1
+    marker_line_xyz: np.ndarray      # (bodies, 2, 3) radial segments
+    marker_blink: np.ndarray         # (frames, bodies) 0..1
     dot_alpha: np.ndarray            # (frames, bodies) 0..1
     lissajous_alpha: np.ndarray      # (frames,) 0..1
     events: list[OrbitEvent] = field(default_factory=list)
@@ -366,7 +372,7 @@ def bake_orbit_events(
     lissajous_fade_start_sec: float | None = None,
     lissajous_fade_end_sec: float | None = None,
 ) -> OrbitEventBake:
-    """Bake positions, phase, events and hit markers for one actor.
+    """Bake positions, phase, events and the beat-marker line.
 
     The primary sits at the barycenter offset of the declared mass
     ratios: primary_pos = -sum(m_i r_i) / (1 + sum m_i) in display
@@ -409,9 +415,11 @@ def bake_orbit_events(
         trigger_phase_cycles=trigger_phase_cycles,
         drum_max_rate_hz=drum_max_rate_hz)
 
-    # Hit marker strength: exponential decay from the most recent
-    # event of the same body. The frame containing the event reads
-    # near 1, so the flash and the drum burst share a timestamp.
+    # Hit / marker-blink strength: exponential decay from the most
+    # recent event of the same body. The frame containing the event
+    # reads near 1, so the line blink and the drum burst share a
+    # timestamp. The runner maps this 0..1 envelope to a slight
+    # alpha lift over the line's resting alpha, never a full flash.
     hit = np.zeros((n_frames, len(bodies)), dtype=np.float64)
     # A frame displays over [t, t + 1/fps), so age is measured to
     # the frame end: the frame containing the event flashes, even
@@ -424,6 +432,24 @@ def bake_orbit_events(
             hit[live, ev.body_index] = np.maximum(
                 hit[live, ev.body_index],
                 np.exp(-age[live] / hit_decay_sec))
+
+    # Beat-marker line: one radial line at the trigger phase. Each
+    # body gets the collinear segment centred on its own orbit
+    # crossing (the point where its beat is generated), so the
+    # runner can blink only that segment while the segments still
+    # read as a single line across all orbits. Slight z lift keeps
+    # the line clear of the orbit-ring tubes.
+    marker_angle = 2.0 * math.pi * float(trigger_phase_cycles)
+    marker_dir = np.array([math.cos(marker_angle),
+                           math.sin(marker_angle), 0.0])
+    marker_line = np.empty((len(bodies), 2, 3), dtype=np.float64)
+    for i, body in enumerate(bodies):
+        half = min(0.45, max(0.28, 2.2 * body.radius_units))
+        inner = max(0.05, body.orbit_radius_units - half)
+        outer = body.orbit_radius_units + half
+        marker_line[i, 0] = inner * marker_dir + [0.0, 0.0, 0.03]
+        marker_line[i, 1] = outer * marker_dir + [0.0, 0.0, 0.03]
+    marker_blink = hit.copy()
 
     # Dot alpha: full while the orbit rate is sampleable at fps,
     # fading to 0 as the rate passes fps/2 (Nyquist for the dot).
@@ -451,6 +477,10 @@ def bake_orbit_events(
         "orbit_speedup_final": float(tempo.speedup_final),
         "orbit_drum_max_rate_hz": float(drum_max_rate_hz),
         "orbit_drum_event_count": len(events),
+        "orbit_marker_trigger_phase_cycles": float(
+            trigger_phase_cycles),
+        "orbit_marker_line_angle_deg": float(
+            math.degrees(marker_angle) % 360.0),
         "orbit_barycenter_offset_units_max": float(
             np.max(np.linalg.norm(primary_pos, axis=1))),
         "orbit_sim_days_total": float(sim[-1] / SECONDS_PER_DAY)
@@ -518,6 +548,8 @@ def bake_orbit_events(
         rate_hz=rate,
         speedup=speedup,
         hit_strength=hit,
+        marker_line_xyz=marker_line,
+        marker_blink=marker_blink,
         dot_alpha=np.asarray(dot_alpha, dtype=np.float64),
         lissajous_alpha=np.asarray(lissajous_alpha, dtype=np.float64),
         events=events,

@@ -2,8 +2,12 @@
 # Rig v6 sonification unit proof. Io, Europa and Ganymede orbit in
 # the Laplace resonance, near 4:2:1. The orbit_event_trigger actor
 # bakes one event per phase crossing; each event stamps a drum
-# burst in the audio stem and flashes the hit marker on the same
-# frame. Tempo holds at 302,400x (1 film second = 3.5 days), then
+# burst in the audio stem and blinks the beat-marker line on the
+# same frame. Marker (Sai spec): one radial line at the trigger
+# phase crossing all three orbits where each beat is generated;
+# the segment on a moon's orbit blinks slightly when that moon
+# reaches the line. No whole-ring flash. Tempo holds at
+# 302,400x (1 film second = 3.5 days), then
 # ramps to 50,930,000x, where the repetition rates are 82.4,
 # 166.0 and 333.2 Hz. The periods are not exact integer ratios, so
 # the notes are not exact octaves: Europa runs about 13 cents
@@ -153,6 +157,10 @@ actors:
   speedup_final: 50930000
   hold_until_sec: 14.0
   ramp_end_sec: 34.0
+  # Beat point: phase 0, the +x radial line. Each moon crossing
+  # this line generates its drum; that orbit's line segment
+  # blinks slightly on the drum frame (alpha 0.34 resting to
+  # 0.64 peak in the runner, decaying over hit_decay_sec).
   trigger_phase_cycles: 0.0
   drum_max_rate_hz: 24.0
   hit_decay_sec: 0.35
@@ -272,6 +280,7 @@ look:
   bg_hex: '#05070B'
   occupancy_waiver_reason: >-
     Line-art orbit system: Jupiter disc is about 0.5 percent of
-    frame area at the solved distance, rings, moons, hit flashes
-    and the Lissajous inset carry the frame. Same waiver class as
+    frame area at the solved distance, rings, moons, the radial
+    beat-marker line and the Lissajous inset carry the frame.
+    Same waiver class as
     voyager-light-day-v3.

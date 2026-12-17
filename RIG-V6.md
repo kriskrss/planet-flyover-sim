@@ -60,7 +60,11 @@ away: at 50,930,000x, Ganymede 82.4 Hz, Europa 166.0 Hz
 
 - Actor orbit_event_trigger (sim_core/orbit_events.py): one
   baked phase-crossing event list drives the drum audio sample,
-  the hit ring flash and pulse dot flare in the runner, and the
+  the radial beat-marker line in the runner (one line at the
+  trigger phase crossing every orbit where its beat is generated;
+  that orbit's segment blinks slightly, alpha 0.34 to 0.64, when
+  its moon reaches the line; no whole-ring flash), a muted pulse
+  dot flare, and the
   truth claims. Tempo holds 302,400x to 14 s, ramps in log
   speedup to 50,930,000x at 34 s. 247 drum events at or under
   24 Hz (Io 95, Europa 79, Ganymede 73). Laplace angle held at
@@ -78,7 +82,7 @@ away: at 50,930,000x, Ganymede 82.4 Hz, Europa 166.0 Hz
   top_down_reason required by schema and Gate A2.
 - Schema and Gate A2 mirror guards pair the actor with the stem
   mode both ways. Tests: tests/test_sonification_jupiter_v6.py.
-- Deferred to Mac: rendered hit flashes and Lissajous inset,
+- Deferred to Mac: rendered marker-line blink and Lissajous inset,
   FluidSynth house score render (VM has no fluidsynth; the
   45 s stem rendered and measured -12.8 LUFS, peak -1.0 dBTP),
   proof preview and Sai's listen. The Ode to Joy section of the

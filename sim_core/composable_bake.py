@@ -957,7 +957,7 @@ def bake_composable_film(
             actors_meta.append(record)
         elif actor.kind == "orbit_event_trigger":
             # Sonification unit: phase crossings baked once here
-            # drive the runner hit flashes, the HUD Lissajous
+            # drive the runner beat-marker line blink, the HUD Lissajous
             # inset and the audio drum stamps. One event list,
             # one timestamp per crossing, no later alignment.
             from sim_core.orbit_events import (
@@ -1003,6 +1003,10 @@ def bake_composable_film(
             npz_payload[f"{prefix}_speedup"] = baked.speedup
             npz_payload[f"{prefix}_hit_strength"] = \
                 baked.hit_strength
+            npz_payload[f"{prefix}_marker_line_xyz"] = \
+                baked.marker_line_xyz
+            npz_payload[f"{prefix}_marker_blink"] = \
+                baked.marker_blink
             npz_payload[f"{prefix}_dot_alpha"] = baked.dot_alpha
             npz_payload[f"{prefix}_lissajous_alpha"] = \
                 baked.lissajous_alpha
@@ -1073,6 +1077,11 @@ def bake_composable_film(
                     "speedup_key": f"{prefix}_speedup",
                     "hit_strength_key":
                         f"{prefix}_hit_strength",
+                    "marker_style": "radial_line_slight_blink",
+                    "marker_line_key":
+                        f"{prefix}_marker_line_xyz",
+                    "marker_blink_key":
+                        f"{prefix}_marker_blink",
                     "dot_alpha_key": f"{prefix}_dot_alpha",
                     "lissajous_alpha_key":
                         f"{prefix}_lissajous_alpha",
@@ -1090,9 +1099,12 @@ def bake_composable_film(
                     "and final pitch are true values from the "
                     "declared periods. Body sizes and orbit radii "
                     "are display units scaled for visibility. "
-                    "Moon dots fade when the orbit rate passes "
-                    "what the frame rate can sample; the phase "
-                    "and the audio never slow down.")})
+                    "A radial line at the trigger phase marks "
+                    "where each beat is generated and blinks "
+                    "slightly as a moon reaches it. Moon dots "
+                    "fade when the orbit rate passes what the "
+                    "frame rate can sample; the phase and the "
+                    "audio never slow down.")})
         elif actor.kind == "ephemeris_bodies" and (
                 getattr(actor, "layout_mode", None) == "comparative_lineup"
                 or script_shape_decl.get("layout_mode")

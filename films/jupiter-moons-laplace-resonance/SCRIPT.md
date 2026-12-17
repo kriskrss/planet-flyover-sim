@@ -1,6 +1,6 @@
 # Jupiter's Three Moons Become One Note
 
-Jupiter's 3 moons drum in a 4:2:1 rhythm. Io laps in 1.769 days. Europa laps in 3.551 days. Ganymede laps in 7.155 days. Each lap triggers one drum hit. The ring flashes and the moon flares on the same frame the drum sounds. Then time speeds up and the drum strokes merge into pitch.
+Jupiter's 3 moons drum in a 4:2:1 rhythm. Io laps in 1.769 days. Europa laps in 3.551 days. Ganymede laps in 7.155 days. A thin line crosses all three orbits at the point where each beat is generated. Each lap triggers one drum hit when the moon reaches that line. The line segment on that moon's orbit blinks slightly on the same frame the drum sounds. Then time speeds up and the drum strokes merge into pitch.
 
 Time speed rises from 302,400 times faster than real time to 50,930,000 times faster than real time. At the start, 1 film second is 3.5 days. Io drums about twice a second, Europa about once a second, and Ganymede about once every 2 seconds. At the end, Ganymede repeats at 82.4 Hz, Europa at 166.0 Hz, and Io at 333.2 Hz. Those pitches sit near E2, E3 and E4.
 
@@ -14,7 +14,7 @@ frames is under 0.001 degrees across the 9,578 simulated
 days. Three-decimal rounded periods would drift the angle
 57 degrees and break the lock the film claims. That angle is the resonance lock: the three moons never line up on the same side of Jupiter. The camera starts over the orbital plane, where the rings read as a clock face. It tilts to a side view while locked on Jupiter at the barycentre. From the side, circular motion reads as a wave. The Lissajous inset pairs Io with Europa and Europa with Ganymede at their true period ratios, 2.007 to 1 and 2.015 to 1. The small gap where each figure fails to close is the same sharpness the ear hears.
 
-Sound is the content of this film. Card 1 says sound on. The drum and pitch stem is synthesized from the baked phase crossings and the same phase integral, so a drum and its flash share one timestamp. The house score sits under the stem in E minor. Licensed music must not be laid over this film at full volume, because it would bury the drums. This film is the named exception to the licensed audio route.
+Sound is the content of this film. Card 1 says sound on. The drum and pitch stem is synthesized from the baked phase crossings and the same phase integral, so a drum and its line blink share one timestamp. The house score sits under the stem in E minor. Licensed music must not be laid over this film at full volume, because it would bury the drums. This film is the named exception to the licensed audio route.
 
 Display scaling is compressed for visibility. Body sizes and orbit radii on screen are scaled for visibility, with Jupiter and the moons enlarged. Orbit radius ratios follow the real spacing ratios. Periods, phases, event times, drum rates and final pitches are true values from the declared full-precision JPL periods; cards round the periods to 0.001 days for display. Moon dots fade when the orbit rate passes what 30 frames per second can sample. The rings and the Lissajous figure carry the ratio after that point. The phase and the audio never slow down for the camera. The barycentre offset from the three moons is under 0.001 display units, so Jupiter sits at the frame centre and the camera lock target and the barycentre differ by less than a pixel.
 

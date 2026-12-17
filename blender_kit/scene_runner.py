@@ -1441,11 +1441,14 @@ def render_scene_package(
 
         elif kind == "orbit_event_trigger":
             # Sonification unit: primary plus orbiting bodies from
-            # the bake, orbit rings, and per-body hit markers. The
+            # the bake, orbit rings, and the beat-marker line: one
+            # radial line at the trigger phase crossing every orbit
+            # where its beat is generated. The marker_blink /
             # hit_strength / dot_alpha arrays are baked from the
             # same phase crossings the audio stem stamps drums on,
-            # so the ring flash and dot flare land on the drum
-            # frame. The Lissajous figure rides the actor record
+            # so the line segment blinks slightly on the drum frame
+            # when its moon reaches the line. No whole-ring flash.
+            # The Lissajous figure rides the actor record
             # to the HUD inset (hud_overlay.lissajous), where it
             # stays readable through the side-view tilt.
             oe = actor.get("orbit_events") or {}
@@ -1454,7 +1457,8 @@ def render_scene_package(
                 raise RuntimeError(
                     f"orbit_event_trigger[{aid}] has no baked "
                     f"positions ({pos_key!r}); re-bake")
-            for key_name in ("hit_strength_key", "dot_alpha_key"):
+            for key_name in ("hit_strength_key", "dot_alpha_key",
+                             "marker_line_key", "marker_blink_key"):
                 if oe.get(key_name) not in truth_data:
                     raise RuntimeError(
                         f"orbit_event_trigger[{aid}] missing "
@@ -1468,14 +1472,40 @@ def render_scene_package(
                 np.float64)
             dot_arr = truth_data[oe["dot_alpha_key"]].astype(
                 np.float64)
+            marker_line_arr = truth_data[
+                oe["marker_line_key"]].astype(np.float64)
+            marker_blink_arr = truth_data[
+                oe["marker_blink_key"]].astype(np.float64)
+            if marker_line_arr.ndim != 3 \
+                    or marker_line_arr.shape[1:] != (2, 3) \
+                    or marker_blink_arr.shape != hit_arr.shape:
+                raise RuntimeError(
+                    f"orbit_event_trigger[{aid}] marker line bake "
+                    f"shapes {marker_line_arr.shape} / "
+                    f"{marker_blink_arr.shape} do not match hit "
+                    f"{hit_arr.shape}; re-bake")
+            # Resting line under the per-orbit blink segments: one
+            # faint radial line from the innermost segment start to
+            # the outermost segment end, so the beat point reads
+            # before any moon reaches it.
+            _ends = marker_line_arr.reshape(-1, 3)
+            _radii = np.linalg.norm(_ends[:, :2], axis=1)
+            base_line_mat = _make_translucent_emissive_material(
+                f"Mat_{aid}_BeatMarkerLine", "#F4F7FA",
+                alpha=0.30, strength=1.1)
+            build_curve_object(
+                name=f"{aid}_BeatMarkerLine",
+                points=np.vstack([
+                    _ends[int(np.argmin(_radii))],
+                    _ends[int(np.argmax(_radii))]]),
+                camera_obj=cam, fov_x_deg=fov_x_deg,
+                width_px=float(width), target_px=2.0,
+                r_min=0.004, r_max=0.03, profile_segments=6,
+                material=base_line_mat, taper_tail_ratio=1.0)
             b_names = list(actor.get("names", []))
             radii_map = actor.get("radii_units", {})
             colors_map = actor.get("colors", {})
             ell_keys = actor.get("ellipse_keys", {})
-            decl_bodies = {
-                str(b.get("name")): b
-                for b in (actor.get("declaration") or {}).get(
-                    "bodies", []) if isinstance(b, dict)}
             for b_i, b_name in enumerate(b_names):
                 rad = float(radii_map.get(b_name, 0.22))
                 col = colors_map.get(
@@ -1514,22 +1544,22 @@ def render_scene_package(
                         taper_tail_ratio=1.0)
                 moon_idx = b_i - 1  # names[0] is the primary
                 if moon_idx >= 0 and moon_idx < hit_arr.shape[1]:
-                    orbit_r = float(decl_bodies.get(
-                        b_name, {}).get("orbit_radius_units", 0.0))
-                    # Ring flash: a flat torus on the orbit that
-                    # brightens and swells on the drum frame.
-                    flash_mat = _make_translucent_emissive_material(
-                        f"Mat_{aid}_{b_name}_HitRing", col,
-                        alpha=0.0, strength=2.6)
-                    bpy.ops.mesh.primitive_torus_add(
-                        major_segments=96, minor_segments=8,
-                        major_radius=max(orbit_r, rad),
-                        minor_radius=0.035,
-                        location=(0.0, 0.0, 0.0))
-                    ring_flash = bpy.context.active_object
-                    ring_flash.name = f"{aid}_{b_name}_HitRing"
-                    ring_flash.scale = (1.0, 1.0, 0.35)
-                    ring_flash.data.materials.append(flash_mat)
+                    # Beat-marker segment: the collinear piece of
+                    # the radial line centred on this orbit's beat
+                    # point. Resting alpha matches the base line;
+                    # per frame it lifts only slightly (see the
+                    # frame loop), in this moon's colour.
+                    marker_mat = _make_translucent_emissive_material(
+                        f"Mat_{aid}_{b_name}_BeatMarker", col,
+                        alpha=0.34, strength=1.8)
+                    build_curve_object(
+                        name=f"{aid}_{b_name}_BeatMarker",
+                        points=marker_line_arr[moon_idx],
+                        camera_obj=cam, fov_x_deg=fov_x_deg,
+                        width_px=float(width), target_px=3.2,
+                        r_min=0.004, r_max=0.035,
+                        profile_segments=6, material=marker_mat,
+                        taper_tail_ratio=1.0)
                     # Pulse dot flare: an emissive halo sphere on
                     # the moon, scaled by hit strength per frame.
                     flare_mat = _make_translucent_emissive_material(
@@ -1544,11 +1574,12 @@ def render_scene_package(
                     flare.data.materials.append(flare_mat)
                     track.update({
                         "hit": hit_arr[:, moon_idx],
+                        "marker_blink":
+                            marker_blink_arr[:, moon_idx],
                         "dot_alpha": dot_arr[:, moon_idx],
                         "flare_obj": flare,
                         "flare_mat": flare_mat,
-                        "ring_flash_obj": ring_flash,
-                        "ring_flash_mat": flash_mat,
+                        "marker_line_mat": marker_mat,
                     })
                 body_tracks.append(track)
 
@@ -2390,27 +2421,28 @@ def render_scene_package(
                 bt["obj"].rotation_mode = "QUATERNION"
                 bt["obj"].rotation_quaternion = Quaternion((float(q[0]), float(q[1]), float(q[2]), float(q[3])))
             if "hit" in bt:
-                # Orbit-event hit marker, baked from the same
-                # phase crossings as the audio drums: ring flash
-                # plus dot flare on the event frame, dot fading
+                # Orbit-event beat marker, baked from the same
+                # phase crossings as the audio drums: the radial
+                # line segment on this orbit blinks slightly on
+                # the event frame (resting alpha 0.34, peak 0.64,
+                # no swell), with a muted dot flare; the dot fades
                 # out when the orbit rate outruns the frame rate.
                 hit_v = float(bt["hit"][min(f_idx, len(bt["hit"]) - 1)])
+                blink_v = float(bt["marker_blink"][
+                    min(f_idx, len(bt["marker_blink"]) - 1)])
                 dot_v = float(bt["dot_alpha"][
                     min(f_idx, len(bt["dot_alpha"]) - 1)])
-                scale_v = max(dot_v, 0.001) * (1.0 + 0.35 * hit_v)
+                scale_v = max(dot_v, 0.001) * (1.0 + 0.18 * hit_v)
                 bt["obj"].scale = (scale_v, scale_v, scale_v)
                 flare = bt["flare_obj"]
                 flare.location = (float(p[0]), float(p[1]),
                                   float(p[2]))
-                flare_s = 0.25 + 1.75 * hit_v
+                flare_s = 0.25 + 1.15 * hit_v
                 flare.scale = (flare_s, flare_s, flare_s)
                 _set_translucent_alpha(
-                    bt["flare_mat"], 0.55 * hit_v * max(dot_v, 0.15))
-                ring_flash = bt["ring_flash_obj"]
-                ring_s = 1.0 + 0.03 * hit_v
-                ring_flash.scale = (ring_s, ring_s, 0.35)
+                    bt["flare_mat"], 0.35 * hit_v * max(dot_v, 0.15))
                 _set_translucent_alpha(
-                    bt["ring_flash_mat"], 0.85 * hit_v)
+                    bt["marker_line_mat"], 0.34 + 0.30 * blink_v)
             if bt["name"].strip().lower() != "sun":
                 # True per-body direction when the Sun is drawn, else
                 # the baked heliocentric sun_dir_scene for this frame.

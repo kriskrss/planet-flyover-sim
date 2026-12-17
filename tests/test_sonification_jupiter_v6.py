@@ -1,7 +1,8 @@
 """Rig v6 sonification unit: Jupiter moons Laplace resonance proof.
 
-One phase-crossing event list drives the drum audio, the hit
-marker flash and the Lissajous figure. These tests pin the shared
+One phase-crossing event list drives the drum audio, the radial
+beat-marker line blink and the Lissajous figure. These tests pin
+the shared
 timestamp, the drum-to-pitch frequencies with their honest cents
 offset, the top-down to side-view shot, and the schema, bake,
 Gate A and Gate A2 wiring of the proof film.
@@ -115,7 +116,8 @@ def test_phase_crossings_are_exact_and_shared() -> None:
         assert phase == pytest.approx(ev.cycle, abs=1e-6)
         assert ev.rate_hz <= 24.0
         assert ev.frame == math.floor(ev.t_sec * 30)
-        # Hit marker peaks on the event frame.
+        # Marker line blink peaks on the drum event frame.
+        assert baked.marker_blink[ev.frame, ev.body_index] > 0.9
         assert baked.hit_strength[ev.frame, ev.body_index] > 0.9
     # First hits: Io, then Europa, then Ganymede.
     first = {name: min(e.t_sec for e in baked.events
@@ -123,6 +125,65 @@ def test_phase_crossings_are_exact_and_shared() -> None:
              for name in counts}
     assert first["Io"] < first["Europa"] < first["Ganymede"]
     assert first["Io"] == pytest.approx(0.126, abs=0.01)
+
+
+def test_marker_line_at_beat_point_blinks_on_drum_frame() -> None:
+    """Sai spec: a line at the beat generation point, slight blink
+    when a moon reaches it. One radial line at the trigger phase
+    crosses every orbit; each body's segment is centred on its
+    orbit crossing, and its blink frame equals its drum event
+    frame for every baked event."""
+    baked = _bake()
+    bodies = _bodies()
+    line = baked.marker_line_xyz
+    assert line.shape == (3, 2, 3)
+    # Trigger phase 0: the line is the +x radial, segments
+    # collinear, centred on each orbit radius, lifted off z=0.
+    for i, body in enumerate(bodies):
+        seg = line[i]
+        assert np.allclose(seg[:, 1], 0.0)
+        assert np.allclose(seg[:, 2], 0.03)
+        centre_r = float(np.mean(seg[:, 0]))
+        assert centre_r == pytest.approx(body.orbit_radius_units)
+        assert seg[0, 0] < body.orbit_radius_units < seg[1, 0]
+    assert baked.truth["orbit_marker_line_angle_deg"] == 0.0
+    # Every drum event: blink peaks in the frame containing the
+    # event timestamp, the same frame the drum sample lands in,
+    # and the moon is on the line (phase = integer + trigger).
+    tempo = _tempo()
+    for ev in baked.events:
+        assert ev.frame == math.floor(ev.t_sec * 30)
+        assert baked.marker_blink[ev.frame, ev.body_index] > 0.9
+        body = bodies[ev.body_index]
+        phase = body.phase0_cycles + tempo.sim_seconds(ev.t_sec) \
+            / body.period_seconds
+        frac = phase % 1.0
+        assert min(frac, 1.0 - frac) < 1e-6
+    # First reach per moon: dark before, blink on the event frame.
+    for name in ("Io", "Europa", "Ganymede"):
+        first = min((e for e in baked.events if e.body == name),
+                    key=lambda e: e.t_sec)
+        col = first.body_index
+        assert baked.marker_blink[first.frame - 1, col] < 0.1
+        assert baked.marker_blink[first.frame, col] > 0.9
+        assert first.frame == int(np.argmax(
+            baked.marker_blink[:first.frame + 1, col]))
+    # Runner draws the line, not a ring flash, and maps the
+    # envelope to a slight alpha lift only.
+    runner = (REPO_ROOT / "blender_kit"
+              / "scene_runner.py").read_text(encoding="utf-8")
+    assert "BeatMarkerLine" in runner
+    assert "HitRing" not in runner
+    assert "ring_flash" not in runner
+    assert "0.34 + 0.30 * blink_v" in runner
+    # Spec and script state the marker in Sai's terms.
+    spec_text = SPEC_PATH.read_text(encoding="utf-8")
+    script = SCRIPT_PATH.read_text(encoding="utf-8")
+    assert "beat-marker line" in spec_text
+    assert "blinks slightly" in spec_text
+    assert "line crosses all three orbits" in script
+    assert "blinks slightly on the same frame" in script
+    assert "ring flashes" not in script
 
 
 def test_drum_bursts_land_on_event_samples_and_pitch_merges() -> None:
@@ -140,6 +201,10 @@ def test_drum_bursts_land_on_event_samples_and_pitch_merges() -> None:
     first_io = min((e for e in baked.events if e.body == "Io"),
                    key=lambda e: e.t_sec)
     start = int(round(first_io.t_sec * sr))
+    # Line blink frame equals the drum event frame: the drum
+    # sample and the blink peak fall in the same 30 fps frame.
+    assert math.floor(start / sr * 30) == first_io.frame
+    assert baked.marker_blink[first_io.frame, 0] > 0.9
     assert np.max(np.abs(stem.samples[:start])) < 1e-6
     burst = stem.samples[start:start + int(0.05 * sr)]
     assert np.max(np.abs(burst)) > 0.1
@@ -265,15 +330,27 @@ def test_proof_film_bake_gate_a_and_a2() -> None:
     assert actor["names"] == ["Jupiter", "Io", "Europa",
                               "Ganymede"]
     assert len(actor["orbit_events"]["events"]) == 247
+    assert actor["orbit_events"]["marker_style"] == \
+        "radial_line_slight_blink"
+    assert actor["orbit_events"]["marker_line_key"] == \
+        "actor_jupiter_moons_marker_line_xyz"
+    assert actor["orbit_events"]["marker_blink_key"] == \
+        "actor_jupiter_moons_marker_blink"
     assert len(actor["orbit_events"]["lissajous"]) == 2
     with np.load(tmp_path / "truth_frames.npz") as truth:
         for key in ("actor_jupiter_moons_scene_xyz",
                     "actor_jupiter_moons_hit_strength",
+                    "actor_jupiter_moons_marker_line_xyz",
+                    "actor_jupiter_moons_marker_blink",
                     "actor_jupiter_moons_dot_alpha",
                     "actor_jupiter_moons_speedup",
                     "actor_jupiter_moons_phase_cycles"):
             assert key in truth.files
             assert np.all(np.isfinite(truth[key]))
+        assert truth["actor_jupiter_moons_marker_line_xyz"].shape \
+            == (3, 2, 3)
+        assert truth["actor_jupiter_moons_marker_blink"].shape \
+            == truth["actor_jupiter_moons_hit_strength"].shape
 
     raw = yaml.safe_load(SPEC_PATH.read_text(encoding="utf-8"))
     errors, _warnings = check_packaging(raw["packaging"], summary)

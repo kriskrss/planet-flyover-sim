@@ -3338,9 +3338,10 @@ class OrbitEventTriggerActorSpec(BaseModel):
     """Phase-crossing trigger actor (Rig v6 sonification unit).
 
     The bake (sim_core.orbit_events) emits one event per phase
-    crossing in the drum regime, hit-marker strength per frame,
-    orbit rings, and Lissajous figures for the declared pairs.
-    The runner draws bodies, rings and hit flashes from that
+    crossing in the drum regime, beat-marker line geometry and
+    blink strength per frame, orbit rings, and Lissajous figures
+    for the declared pairs. The runner draws bodies, rings and the
+    radial marker line (slight blink on each crossing) from that
     record; the audio stem stamps drums on the same event
     timestamps and integrates the same phase into pitch. Tempo:
     hold at speedup_start until hold_until_sec, smoothstep-log

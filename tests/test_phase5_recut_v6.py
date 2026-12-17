@@ -253,13 +253,13 @@ def test_halley_recut_numbers() -> None:
     assert spec.camera.shot.preset == "periapsis_skim_to_system_reveal"
     # 24x log-cruise pullback from the reframed focus close-up
     # (Dec 17, 2026 Mac occupancy fix); preset unchanged.
-    assert spec.camera.shot.zoom_ratio == pytest.approx(24.0)
+    assert spec.camera.shot.zoom_ratio == pytest.approx(20.0)
     assert spec.packaging.hero_object == "Halley"
     assert spec.packaging.hero_number == 2061
     headline = " ".join(spec.hud.cards[0].headline)
     assert headline == "Halley returns to the Sun in 2061"
     dists = [k.dist for k in spec.camera.keyframes]
-    assert dists[-1] == pytest.approx(85.0, abs=2.0)  # ellipse reveal
+    assert dists[-1] == pytest.approx(59.0, abs=2.0)  # ellipse reveal
     script = _script("halley-turns-around-recut-v6")
     assert "1.50x" in script and "427.0 views/day" in script
     assert "INSUFFICIENT" in script  # no-ledger honesty, stated
@@ -274,14 +274,14 @@ def test_same_stars_recut_numbers() -> None:
     assert spec.camera.shot.preset == "home_anchor_horizon_widening"
     # 24x pullback from the reframed star-cluster close-up
     # (Dec 17, 2026 preview occupancy 0.32 percent at 18 units).
-    assert spec.camera.shot.zoom_ratio == pytest.approx(24.0)
+    assert spec.camera.shot.zoom_ratio == pytest.approx(16.0)
     assert spec.packaging.hero_object == "Sun"
     assert spec.packaging.hero_number == pytest.approx(6.8)
     headline = " ".join(spec.hud.cards[0].headline)
     assert headline == "Sun carries stars for 6.8 million years"
     dists = [k.dist for k in spec.camera.keyframes]
-    assert dists[0] == pytest.approx(4.1, abs=0.5)    # cluster close-up
-    assert dists[-1] == pytest.approx(99.0, abs=3.0)  # classic wide
+    assert dists[0] == pytest.approx(2.7, abs=0.5)    # cluster close-up
+    assert dists[-1] == pytest.approx(44.0, abs=3.0)  # neighbourhood wide
     script = _script("same-stars-every-night-recut-v6")
     assert "1.48x" in script and "421.2 views/day" in script
     assert "3,370 views" in script

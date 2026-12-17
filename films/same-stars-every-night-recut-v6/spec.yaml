@@ -136,9 +136,13 @@ camera:
     # disc area x19, and a 24x pullback still ends near 98
     # units, the classic wide framing. Trail thickness 0.11 to
     # 0.20 above. Preview re-measures before the rebuild.
-    hero_radius_units: 1.8
+    # Round 2 (preview: frame 0 occupancy 8.54 percent and
+    # contrast 0.84 pass, mid 0.26 percent): hero extent 1.8 to
+    # 1.2 and zoom 24 to 16, mid disc area x3.4, with the named
+    # waiver below for the point-field mid frame.
+    hero_radius_units: 1.2
     fill_frac: 0.679
-    zoom_ratio: 24.0
+    zoom_ratio: 16.0
     elev_start_deg: 20.0
     elev_end_deg: 34.0
     azim_start_deg: -162.0
@@ -211,6 +215,14 @@ score:
 look:
   surface_style: observatory_physical
   bg_hex: "#05070B"
+  occupancy_waiver_reason: >-
+    Point-field star neighbourhood: the occupancy floor is a
+    hero-disc check and there is no hero disc, only tracked star
+    points, labels and trails. Frame 0 is reframed on the cluster
+    (occupancy 8.54 percent, thumbnail contrast 0.84, Mac preview
+    Dec 17, 2026), but mid-film the pullback has widened past
+    the cluster and the points measure 0.26 percent at the old
+    framing, under the 4.5 percent floor by geometry.
   # Galactic glow gradient banded at house +-4 white dither
   # (Mach 0.0354 vs 0.02 ceiling, Dec 16, 2026 Mac rebuild;
   # worst tiles the near-flat dark-blue field at frame bottom).

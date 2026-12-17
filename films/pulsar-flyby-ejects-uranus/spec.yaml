@@ -140,7 +140,9 @@ camera:
     # Round 2 (preview Dec 17, 2026: contrast 0.141): azimuth
     # start -132 to -124, on the baked sun azimuth, and the
     # pulsar display marker 0.50 to 0.65 below.
-    azim_start_deg: -124.0
+    # Round 3 (preview: azimuth -124 measured worse, 0.137):
+    # back to -132, hero world texture on below for disc read.
+    azim_start_deg: -132.0
     orbit_deg: 110.0
     foreground_element: Uranus ring edge and pulsar trail
 hud:
@@ -212,6 +214,7 @@ hud:
     takeaway: HYPOTHETICAL · NO PULSAR IS COMING
 look:
   surface_style: observatory_physical
+  hero_world_texture: true
   # House ambient 0.01 (schema default): occupancy is not bought
   # by lifting the night side over the luma floor. Bloom spreads
   # the ring/atmosphere glow at the widened framing.

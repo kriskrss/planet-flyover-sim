@@ -236,3 +236,8 @@ look:
   # lens disc, companion discs and trails, not night-side fill.
   # Bloom spreads the photon-ring glow.
   bg_hex: "#05070B"
+  # Vignette 0.15 default to 0.05 Dec 17, 2026: rebuild Mach
+  # banding 0.0212 against the 0.02 ceiling after the disc
+  # enlargement; dither already at the 4.0 house cap. A weaker
+  # radial gradient leaves fewer iso-terraces in the dark field.
+  vignette_strength: 0.05

@@ -106,7 +106,13 @@ camera:
     # frame 0 15.0): fill 0.60 to 0.52, disc area x0.75, mid to
     # about 51 percent, frame 0 to about 11.3.
     fill_frac: 0.52
-    zoom_ratio: 7.0
+    # Zoom 7.0 to 9.0 Dec 17, 2026: elev 15 fixed the black
+    # stretch but mid occupancy rose to 67.4 percent (cap 58).
+    # Zoom scales mid disc area by 7/9 = 0.78, to about 52
+    # percent, and pulls the camera out faster through the
+    # disc-plane crossing. Frame 0 distance is fill-set and
+    # unchanged.
+    zoom_ratio: 9.0
     zoom_curve: periapsis_hyperbolic
     # Elev start 11 to 15 Dec 17, 2026: at fill 0.52 the raw
     # render is pure shadow black frames 313-358 (disc plane

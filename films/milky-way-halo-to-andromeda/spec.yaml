@@ -116,13 +116,21 @@ camera:
     # gross ellipse near 13 percent of frame to near 16 percent,
     # inside the band with the thumbnail. Bloom stays at house
     # caps; occupancy is not bought with bloom or ambient.
+    # Round 4 (Mac build Dec 17, 2026: frame_mid still 4.39
+    # percent, floor 4.5): zoom 4.05 to 4.01 and periapsis_u
+    # 0.148 to 0.150 move mid-film distance 8.92 to 8.81 units
+    # (area x1.024, dip fill 0.946 under the 0.95 pin);
+    # elevation 34/40 to 38/39.9 and azimuth start -110 to -102
+    # face the disk normal (elev 61, azim -63) closer at mid
+    # (projected area x1.02). Combined about x1.045, mid to
+    # about 4.6 percent. Preview re-measures before the rebuild.
     fill_frac: 0.679
-    zoom_ratio: 4.05
+    zoom_ratio: 4.01
     zoom_curve: periapsis_hyperbolic
-    periapsis_u: 0.148
-    elev_start_deg: 34.0
-    elev_end_deg: 40.0
-    azim_start_deg: -110.0
+    periapsis_u: 0.150
+    elev_start_deg: 38.0
+    elev_end_deg: 39.9
+    azim_start_deg: -102.0
     orbit_deg: 80.0
     foreground_element: Milky Way disk edge
 hud:

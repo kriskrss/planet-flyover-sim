@@ -53,6 +53,14 @@ packaging:
     expected: 262.2
     tol: 0.2
 series_id: meteor_shower_season
+# Occupancy fix (Mac build Dec 17, 2026: frame_mid 4.35 percent,
+# floor 4.5): fill 0.60 to 0.65 over the series base scales disc
+# and stream area by (0.65/0.60)^2 = 1.17, mid to about 5.1
+# percent, frame 0 23.3 to about 27 percent. Zoom and geometry
+# unchanged; preview re-measures before the rebuild.
+camera:
+  shot:
+    fill_frac: 0.65
 timeline:
   kind: calendar_utc
   start_yr: 2026.0

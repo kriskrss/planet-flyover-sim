@@ -127,11 +127,17 @@ camera:
     hero: Uranus
     secondary: Pulsar
     hero_radius_units: 0.602
-    fill_frac: 0.675
+    # Thumbnail contrast fix (Mac build Dec 17, 2026: 0.118
+    # against the 0.15 floor): azimuth start -145 to -132 puts
+    # the frame-0 camera 9 deg off the baked sun azimuth (-123)
+    # instead of 22, so the lit face carries the thumbnail;
+    # fill 0.675 to 0.679 is the band edge. Preview re-measures
+    # at the sun-key fix head before the rebuild.
+    fill_frac: 0.679
     zoom_ratio: 8.5
     elev_start_deg: 24.0
     elev_end_deg: 32.0
-    azim_start_deg: -145.0
+    azim_start_deg: -132.0
     orbit_deg: 110.0
     foreground_element: Uranus ring edge and pulsar trail
 hud:

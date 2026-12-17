@@ -76,13 +76,29 @@ actors:
     inclination_deg: 0.0
     radius_units: 0.22
     color_hex: '#FFD166'
+  # Sun disc added Dec 17, 2026 (Mac build: frame-0 thumbnail
+  # contrast 0.008 against the 0.15 floor; the origin anchor
+  # drew no disc and the line-art trails dilute below p98 at
+  # 270px wide). Display radius 0.70 units inside the Earth
+  # orbit ring at 2.08 units, scaled for visibility like the
+  # other discs. Appended last so counter_index 2 still reads
+  # Voyager 1. Preview re-measures contrast before the rebuild.
+  - name: Sun
+    semi_major_au: 1.0e-12
+    eccentricity: 0.0
+    period_yr: 1.0
+    m0_deg: 0.0
+    inclination_deg: 0.0
+    orbit_ring: false
+    radius_units: 0.70
+    color_hex: '#FFC94D'
   trails: true
   # Frame-0 thumbnail contrast measured 0.145 against the 0.15
   # floor on the Mac build (Dec 16 2026): at the 3.0px default the
   # line-art trails dilute below read at 270px wide. 4.0px trails
   # plus the wider fill below raise the hero read; ambient and
   # bloom stay at their house caps.
-  trail_px: 4.0
+  trail_px: 6.0
 scale_map:
   scheme: solar_system_log_v1
   inner_scale: 3.0
@@ -100,7 +116,7 @@ camera:
     # 0.65, inside the preset fill band (0.54..0.68): frame-0
     # thumbnail contrast 0.145 vs the 0.15 floor at 0.60 (Mac,
     # Dec 16 2026). Closer hero extent, same pullback ratio.
-    fill_frac: 0.65
+    fill_frac: 0.679
     zoom_ratio: 4.2
     elev_start_deg: 26.0
     elev_end_deg: 34.0

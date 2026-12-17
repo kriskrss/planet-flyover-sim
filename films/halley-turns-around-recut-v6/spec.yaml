@@ -113,21 +113,35 @@ actors:
     period_yr: 1.0
     m0_deg: 0.0
     orbit_ring: false
-    radius_units: 0.42
+    # Display radius 0.42 to 0.55 Dec 17, 2026 with the reframe
+    # below; still inside the 0.586 AU perihelion, so the comet
+    # passes outside the drawn disc. Scaled for visibility.
+    radius_units: 0.55
     color_hex: "#FFC94D"
   - name: Halley
     semi_major_au: 17.834
     eccentricity: 0.967143
     period_yr: 75.32
     m0_deg: 180.0
-    radius_units: 0.15
+    radius_units: 0.30
     color_hex: "#A8E6CF"
+  trails: true
+  trail_px: 7.0
 
-# Rig v6 re-cut shot: periapsis skim to system reveal, 4.8x pullback
-# from the inner orbit to the whole ellipse. Hero extent radius
-# 9.63 units frames the inner orbit at frame 0 (1 unit = 1 AU); the
-# solved end distance is about 155 units, the classic film's wide
-# framing, at an oblique elevation instead of near top-down.
+# Rig v6 re-cut shot, reframed Dec 17, 2026 after the Mac build
+# measured frame-0 occupancy 0.18 percent and thumbnail contrast
+# 0.000 (floors 4.5 percent and 0.15): hero extent 9.63 units at
+# fill 0.58 put the Sun disc at 2.5 percent of frame width in a
+# line-art ellipse. Hero extent is now the inner 1.2 AU around
+# the focus at fill 0.66 (frame width about 3.6 units, Sun disc
+# about 30 percent of width), and a 32x log-cruise pullback ends
+# near 113 units, the classic film's wide framing of the whole
+# ellipse. The hyperbolic periapsis curve cannot carry 32x
+# inside the card-read dex cap; log cruise peaks at 0.066 dex/s.
+# Elevation 28 to 35 deg keeps the ellipse loop readable instead
+# of flattening it to a line. Mid-film is line-art at about 20
+# units distance, so the occupancy floor is waived by name in
+# look below; frame 0 must pass unwaived on the preview.
 camera:
   rig: continuous_orbit_pullback
   dist_interp: log
@@ -142,14 +156,19 @@ camera:
     # ellipse focus (sun_at_focus), the disc the camera holds while
     # the comet runs the orbit. Hero extent stays the inner orbit.
     secondary: Sun
-    hero_radius_units: 9.63
-    fill_frac: 0.58
-    zoom_ratio: 4.8
-    elev_start_deg: 15.0
-    elev_end_deg: 32.0
-    azim_start_deg: -118.0
+    hero_radius_units: 1.2
+    fill_frac: 0.66
+    zoom_ratio: 32.0
+    zoom_curve: log_exp_cruise
+    elev_start_deg: 28.0
+    elev_end_deg: 35.0
+    # Azimuth -118 to -90 with the reframe: at -118 the aphelion
+    # trail arc (comet at -35 units on x) sits behind the close
+    # camera and Gate B3 measures trail_span_frac 0; side-on at
+    # -90 the pre-rolled arc crosses the frame.
+    azim_start_deg: -90.0
     orbit_deg: 54.0
-    foreground_element: Neptune orbit ring edge
+    foreground_element: Halley trail arc at the focus
 
 hud:
   format: five_cards_v1
@@ -214,3 +233,15 @@ score:
   key: E_minor
   bpm: 68
   pulse_tick: true
+
+look:
+  surface_style: observatory_physical
+  bg_hex: "#05070B"
+  occupancy_waiver_reason: >-
+    Line-art Kepler ellipse at 1 unit per AU; the occupancy floor
+    is a hero-disc check. Frame 0 is reframed on the Sun disc at
+    the focus (see camera note), but mid-film the camera is about
+    20 units out and the scene is the trail loop and two small
+    discs, under the 4.5 percent floor by geometry. Measured
+    0.18 percent frame 0 and 0.15 percent mid on the Mac Dec 17,
+    2026 at the old framing; preview re-measures the reframe.

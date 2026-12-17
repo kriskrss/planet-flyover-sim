@@ -67,6 +67,17 @@ actors:
   kind: nbody_group
   bodies: []
   method: ias15
+  # Trails off (Mac build Dec 17, 2026: Gate B3 frame-0
+  # trail_span_frac=None, the only failure; occupancy 10.6
+  # percent and thumbnail contrast 0.96 pass). The ensemble
+  # actor starts at its seeded initial conditions and has no
+  # past trajectory to pre-roll by design
+  # (ensemble_start_no_preroll in the bake), so declaring trails
+  # promised a frame-0 trail span the film cannot honestly
+  # show. The discs and the tidal stream carry the frame;
+  # preview re-measures occupancy without trails before the
+  # rebuild.
+  trails: false
   primary_physics:
     "0": {pn1: true}
   # Display disc radii, scaled for visibility per SCRIPT.md.

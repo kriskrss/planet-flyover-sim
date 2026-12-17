@@ -244,13 +244,15 @@ def test_halley_recut_numbers() -> None:
 
     spec = load_spec(REPO / "films/halley-turns-around-recut-v6/spec.yaml")
     assert spec.camera.shot.preset == "periapsis_skim_to_system_reveal"
-    assert spec.camera.shot.zoom_ratio == pytest.approx(4.8)
+    # 32x log-cruise pullback from the reframed focus close-up
+    # (Dec 17, 2026 Mac occupancy fix); preset unchanged.
+    assert spec.camera.shot.zoom_ratio == pytest.approx(32.0)
     assert spec.packaging.hero_object == "Halley"
     assert spec.packaging.hero_number == 2061
     headline = " ".join(spec.hud.cards[0].headline)
     assert headline == "Halley returns to the Sun in 2061"
     dists = [k.dist for k in spec.camera.keyframes]
-    assert dists[-1] == pytest.approx(155.0, abs=2.0)  # classic wide
+    assert dists[-1] == pytest.approx(113.0, abs=2.0)  # whole ellipse
     script = _script("halley-turns-around-recut-v6")
     assert "1.50x" in script and "427.0 views/day" in script
     assert "INSUFFICIENT" in script  # no-ledger honesty, stated

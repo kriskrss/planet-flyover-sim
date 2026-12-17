@@ -241,11 +241,12 @@ def test_proof_specs_compile_and_pass_gate_b0_shot_checks() -> None:
     assert metrics["shot_elev_start_deg"] == 26.0
     assert metrics["shot_sampled_dwell_dex_per_sec"] <= CARD_DEX_CAP
     # Frame-0 thumbnail contrast measured 0.145 vs the 0.15 floor
-    # at fill 0.60 / trail_px 3.0 (Mac build, Dec 16 2026). The
-    # hero read is raised inside the preset fill band and with
-    # thicker line-art trails; ambient/bloom stay at house caps.
-    assert metrics["shot_fill_frac_frame0"] == pytest.approx(0.65)
-    assert voyager.actors[0].trail_px == pytest.approx(4.0)
+    # at fill 0.60 / trail_px 3.0 (Mac build, Dec 16 2026), then
+    # 0.008 at fill 0.65 / trail_px 4.0 (Dec 17, 2026). Fill is
+    # now the band edge, trails 6.0px, and a Sun disc is drawn at
+    # the origin; ambient/bloom stay at house caps.
+    assert metrics["shot_fill_frac_frame0"] == pytest.approx(0.679)
+    assert voyager.actors[0].trail_px == pytest.approx(6.0)
     assert voyager.look.ambient_emission <= 0.01
 
 

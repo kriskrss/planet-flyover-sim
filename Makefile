@@ -172,5 +172,10 @@ animatic:
 gate-record:
 	$(UV) run python -m tools.gate_record films/$(SLUG)/spec.yaml --out films/$(SLUG)/out
 
+# Preview-first batch calibration: METRICS=<json> or FRAMES=<dir>.
+# Dry run by default; APPLY=1 writes spec changes in one batch.
+calibrate:
+	$(UV) run python tools/calibrate_proofs.py $(if $(METRICS),--metrics $(METRICS),) $(if $(FRAMES),--frames-root $(FRAMES),) $(if $(APPLY),--apply,)
+
 verify-pixels:
 	$(UV) run python -m verify.verify_pixel_gate films/$(SLUG)/out/master.mp4 --spec films/$(SLUG)/spec.yaml

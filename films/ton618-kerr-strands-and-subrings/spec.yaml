@@ -96,7 +96,13 @@ camera:
     # TON 618 is ghost-visible from frame 0 (Phase 6 target rung).
     secondary: TON 618
     hero_radius_units: 2.598
-    fill_frac: 0.655
+    # Fill 0.655 to 0.60 Dec 17, 2026 (Mac build: frame_mid
+    # occupancy 66.0 percent, cap 58; frame 0 12.5 percent).
+    # Disc area scales x(0.60/0.655)^2 = 0.84, mid to about 55
+    # percent, frame 0 to about 10.5. The camera sits farther at
+    # every u, so the u=0.58 clipping margin above only grows.
+    # Preview re-measures before the rebuild.
+    fill_frac: 0.60
     zoom_ratio: 7.0
     zoom_curve: periapsis_hyperbolic
     elev_start_deg: 11.0

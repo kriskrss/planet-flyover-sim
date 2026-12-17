@@ -432,31 +432,44 @@ def _hud_exclude_boxes(spec_path, size, times=(), dirs=(),
                        truth=None) -> tuple[list[list], list[str]]:
     """HUD boxes excluded from occupancy, per sampled time.
 
-    Static mission/Lissajous/phrase boxes come from the real spec
-    through resolve_frame_hud_boxes, the same call composite and
-    the pixel gate make, so the boxes excluded are the boxes
-    drawn (laid out clear of every card). A spec stub without hud
-    placed them at legacy preferred slots the render never uses
-    (Spark closure Dec 16, 2026: Cassini mission pill excluded at
-    y180, drawn at y377; Jupiter Lissajous excluded x676..1016,
-    drawn x550..890, about 10.6% of frame area).
+    Mission/Lissajous/phrase boxes are the boxes drawn at that
+    time, through hud_boxes.drawn_hud_boxes_at: the Lissajous
+    panel only once its fade passes the composite draw
+    threshold, the phrase pill only while a phrase is active
+    and at its per-frame card-avoiding slot. Excluding the
+    static layout set at every time measured undrawn geometry
+    (Spark closure Dec 17, 2026: Jupiter panel excluded at
+    t=0/22.5 before its 25-32 s fade; phrase band excluded
+    where no pill draws). Earlier, a spec stub without hud
+    placed boxes at legacy slots the render never uses
+    (Dec 16, 2026: Cassini pill y180 vs drawn y377).
 
     Label/home-pin pills at each sampled frame are excluded too,
     from label_pin_boxes_by_frame over screen_anchors.json found
     in dirs, padded 8px like the pixel gate. Labels on with no
-    anchors is a loud warning, never silence: up to five pills
-    counted as scene is about 3.7% of frame area.
+    anchors, or a sampled frame past the anchors, is a loud
+    warning, never silence.
     """
     times = list(times)
     if not spec_path:
         return [[] for _ in times], []
     from hud_overlay.hud_boxes import (
-        label_pin_boxes_by_frame, resolve_frame_hud_boxes)
+        drawn_hud_boxes_at, label_pin_boxes_by_frame)
     from sim_core.spec_schema import load_spec
 
     spec = load_spec(spec_path)
-    static = list(resolve_frame_hud_boxes(spec, size=size).values())
-    per_time = [list(static) for _ in times]
+    phrases = []
+    captions = Path(spec_path).parent / "captions.json"
+    if (str(getattr(spec, "mode", "")) == "narrated_sim"
+            and captions.exists()):
+        from hud_overlay.phrase_captions import load_phrases
+
+        phrases = load_phrases(captions)
+    per_time = [
+        list(drawn_hud_boxes_at(spec, float(t), size=size,
+                                phrases=phrases,
+                                truth=truth).values())
+        for t in times]
     warnings: list[str] = []
     hud = getattr(spec, "hud", None)
     labels_on = (
@@ -483,13 +496,6 @@ def _hud_exclude_boxes(spec_path, size, times=(), dirs=(),
             "no screen_anchors.json with frames beside the master; "
             "drawn pills count as scene")
         return per_time, warnings
-    phrases = []
-    captions = Path(spec_path).parent / "captions.json"
-    if (str(getattr(spec, "mode", "")) == "narrated_sim"
-            and captions.exists()):
-        from hud_overlay.phrase_captions import load_phrases
-
-        phrases = load_phrases(captions)
     by_frame = label_pin_boxes_by_frame(
         spec, frames, truth=truth or {},
         size=(int(anchors.get("width", size[0])),
@@ -499,11 +505,18 @@ def _hud_exclude_boxes(spec_path, size, times=(), dirs=(),
     for i, t_sec in enumerate(times):
         f_idx = int(round(t_sec * fps))
         # Past the anchors, composite draws no labels; clamping to
-        # the last frame would exclude scene actually shown.
+        # the last frame would exclude scene actually shown. Warn:
+        # pills near the end may still be in the sampled frame.
         if 0 <= f_idx < len(by_frame):
             per_time[i] += [
                 (b[0] - 8.0, b[1] - 8.0, b[2] + 8.0, b[3] + 8.0)
                 for b in by_frame[f_idx]]
+        else:
+            warnings.append(
+                f"label/home-pin pill boxes not excluded at "
+                f"t={t_sec:.2f}s: frame {f_idx} past "
+                f"screen_anchors.json ({len(by_frame)} frames); "
+                f"drawn pills count as scene")
     return per_time, warnings
 
 

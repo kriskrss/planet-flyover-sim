@@ -2539,6 +2539,16 @@ def render_scene_package(
             _set_translucent_alpha(mat, 0.55 * frac)
         frame_updaters.append(_drive_jets)
 
+    # Hidden cast re-applied after the actor loop: horizon
+    # staging hides tracks built before it, so a horizon actor
+    # listed first in a spec would leave its cast drawn while
+    # anchors point at the stage (Spark closure Dec 17, 2026).
+    for bt in body_tracks:
+        if bt["name"].strip().lower() in hidden_anchor_names:
+            bt["obj"].hide_render = True
+            for _child in bt["obj"].children:
+                _child.hide_render = True
+
     # Limb foreground staging (earthset): the patch is a local POV
     # stage, not heliocentric geometry. Per frame it sits between
     # camera and Earth, clear of Earth's drawn sphere, offset

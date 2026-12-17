@@ -613,28 +613,33 @@ def test_panning_near_flat_sky_encode_under_banding_ceiling(tmp_path):
 
 
 def test_visual_craft_hud_boxes_are_drawn_boxes():
-    """Occupancy excludes the HUD boxes composite actually draws.
+    """Occupancy excludes the HUD boxes composite actually draws,
+    at the time it draws them.
 
     Spark closure Dec 16, 2026: visual craft built a spec stub
     without hud, so mission/Lissajous boxes sat at legacy slots
     (Cassini pill excluded y180, drawn y377; Jupiter Lissajous
-    excluded x676..1016, drawn x550..890). The exclusion set must
-    equal the real resolver output, and labels on with no anchors
-    must warn instead of counting pills as scene silently.
+    excluded x676..1016, drawn x550..890). Spark closure Dec 17,
+    2026: the static set was excluded at every time, including
+    Jupiter t=0/22.5 before the panel fades in at 25-32 s.
+    Assert drawn positions and timing, not resolver equality.
+    Labels on with no anchors must warn, not count pills as
+    scene silently.
     """
-    from hud_overlay.hud_boxes import resolve_frame_hud_boxes
-    from sim_core.spec_schema import load_spec
     from verify.verify_visual_craft import _hud_exclude_boxes
 
-    for slug in ("probes-saturn-cassini",
-                 "jupiter-moons-laplace-resonance"):
-        spec_path = REPO / "films" / slug / "spec.yaml"
-        spec = load_spec(spec_path)
-        drawn = list(resolve_frame_hud_boxes(
-            spec, size=(1080, 1920)).values())
-        assert drawn, slug
-        per_time, warnings = _hud_exclude_boxes(
-            spec_path, (1080, 1920), times=(0.0, 10.0), dirs=[])
-        assert per_time[0] == drawn, slug
-        assert per_time[1] == drawn, slug
-        assert any("screen_anchors" in w for w in warnings), slug
+    cassini = REPO / "films/probes-saturn-cassini/spec.yaml"
+    per_time, warnings = _hud_exclude_boxes(
+        cassini, (1080, 1920), times=(0.0, 10.0), dirs=[])
+    assert per_time[0] and per_time[0][0][1] == 377.0, per_time
+    assert per_time[1] == per_time[0]
+    assert any("screen_anchors" in w for w in warnings)
+
+    jupiter = REPO / "films/jupiter-moons-laplace-resonance/spec.yaml"
+    per_time, warnings = _hud_exclude_boxes(
+        jupiter, (1080, 1920), times=(0.0, 22.5, 36.0), dirs=[])
+    panel = (550.0, 423.0, 890.0, 1067.0)
+    assert panel not in per_time[0]
+    assert panel not in per_time[1]
+    assert panel in per_time[2]
+    assert any("screen_anchors" in w for w in warnings)

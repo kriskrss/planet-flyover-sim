@@ -457,8 +457,15 @@ def pixel_depth_metrics(path: Path, duration_sec: float,
             if label_exclude_boxes:
                 label_boxes = list(
                     label_exclude_boxes.get(index) or ())
+            # hud_exclude_boxes: mapping card index -> boxes drawn
+            # at that card midpoint, or a flat iterable for legacy
+            # callers. Drawn-at-time matters: the Lissajous panel
+            # fades in late and the phrase pill moves per card.
+            hud_at = (list(hud_exclude_boxes.get(index) or ())
+                      if isinstance(hud_exclude_boxes, dict)
+                      else list(hud_exclude_boxes or ()))
             band = mach_banding_score(
-                frame, exclude_boxes=[box, *hud_exclude_boxes,
+                frame, exclude_boxes=[box, *hud_at,
                                       *label_boxes])
             result["banding_frames"].append(
                 {"card": index + 1, "at_sec": round(at_sec, 3),
@@ -661,12 +668,36 @@ def main(argv=None) -> int:
     label_warning = None
     if args.spec is not None and args.spec.exists():
         try:
+            from hud_overlay.five_cards import card_window_u
             from hud_overlay.hud_boxes import (
-                label_pin_boxes_by_frame, resolve_frame_hud_boxes)
+                drawn_hud_boxes_at, label_pin_boxes_by_frame)
             from sim_core.spec_schema import load_spec
 
             spec = load_spec(args.spec)
-            hud_boxes = tuple(resolve_frame_hud_boxes(spec).values())
+            phrases = []
+            captions = args.spec.parent / "captions.json"
+            if (str(getattr(spec, "mode", "")) == "narrated_sim"
+                    and captions.exists()):
+                from hud_overlay.phrase_captions import load_phrases
+
+                phrases = load_phrases(captions)
+            # HUD boxes drawn at each card midpoint, not the static
+            # layout set: the Lissajous panel fades in at 25-32 s
+            # on Jupiter and the phrase pill moves per card, so a
+            # static set excludes undrawn scene (Spark closure
+            # Dec 17, 2026).
+            dur0 = float(duration or spec.duration_sec)
+            if cards:
+                hud_boxes = {}
+                for index, card in enumerate(cards):
+                    u0, u1 = card_window_u(card)
+                    hud_boxes[index] = list(drawn_hud_boxes_at(
+                        spec, (u0 + u1) / 2.0 * dur0,
+                        phrases=phrases, truth=truth).values())
+            else:
+                hud_boxes = tuple(drawn_hud_boxes_at(
+                    spec, dur0 / 2.0, phrases=phrases,
+                    truth=truth).values())
             # Label/home-pin pill boxes at each card midpoint, from
             # the same placement sequence composite draws. Without
             # them a flat label pill scores as scene Mach banding
@@ -689,15 +720,6 @@ def main(argv=None) -> int:
                     anchors = load_screen_anchors(anchors_path)
                     frames = anchors.get("frames", []) or []
                 if frames:
-                    from hud_overlay.five_cards import card_window_u
-
-                    phrases = []
-                    captions = args.spec.parent / "captions.json"
-                    if (str(getattr(spec, "mode", ""))
-                            == "narrated_sim" and captions.exists()):
-                        from hud_overlay.phrase_captions import (
-                            load_phrases)
-                        phrases = load_phrases(captions)
                     by_frame = label_pin_boxes_by_frame(
                         spec, frames, truth=truth,
                         size=(int(anchors.get("width", 1080)),
@@ -713,11 +735,21 @@ def main(argv=None) -> int:
                         # Past the anchors, composite draws no
                         # labels; clamping to the last frame would
                         # exclude scene the master actually shows.
-                        label_boxes[index] = [
-                            (b[0] - 8.0, b[1] - 8.0,
-                             b[2] + 8.0, b[3] + 8.0)
-                            for b in by_frame[f_idx]] \
-                            if 0 <= f_idx < len(by_frame) else []
+                        if 0 <= f_idx < len(by_frame):
+                            label_boxes[index] = [
+                                (b[0] - 8.0, b[1] - 8.0,
+                                 b[2] + 8.0, b[3] + 8.0)
+                                for b in by_frame[f_idx]]
+                        else:
+                            label_boxes[index] = []
+                            label_warning = (
+                                "label/home-pin pill boxes not "
+                                f"excluded from Mach banding at "
+                                f"card {index + 1} midpoint: frame "
+                                f"{f_idx} past screen_anchors.json "
+                                f"({len(by_frame)} frames); a flat "
+                                "label pill tile can score as "
+                                "scene banding")
                 elif labels_on:
                     label_warning = (
                         "label/home-pin pill boxes not excluded "

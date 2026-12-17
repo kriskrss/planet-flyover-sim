@@ -168,14 +168,95 @@ def resolve_frame_hud_boxes(spec: Any,
                                   if "mission_segment" in boxes else []))
     if lis is not None:
         boxes["lissajous"] = lis
-    # Narrated exceptions draw phrase captions in the reserved
-    # band; pixel/visual gates exclude that band even when the
-    # caller does not know the active phrase timing.
-    if phrase_active or str(getattr(spec, "mode", "")) == "narrated_sim":
+    # Static layout only: the phrase slot here avoids static HUD,
+    # never cards, so it is NOT the drawn pill (composite places
+    # the pill per frame avoiding the active card). Gates must
+    # exclude drawn_hud_boxes_at(), not this box. Kept for label
+    # avoid layout when phrase_active is explicitly requested.
+    if phrase_active:
         avoid = [b for k, b in boxes.items()]
         pbox = phrase_caption_box(size=size, avoid_boxes=avoid)
         if pbox is not None:
             boxes["phrase_caption"] = pbox
+    return boxes
+
+
+def lissajous_alpha_at(spec: Any, t_sec: float) -> float:
+    """Baked Lissajous fade alpha at t_sec (orbit_events smoothstep).
+
+    Composite draws the panel only when alpha > 0.01
+    (render_lissajous_layer), so gates exclude its box only then.
+    """
+    actor = next(
+        (a for a in (getattr(spec, "actors", []) or [])
+         if getattr(a, "kind", "") == "orbit_event_trigger"
+         and getattr(a, "lissajous_pairs", None)), None)
+    if actor is None:
+        return 0.0
+    start = getattr(actor, "lissajous_fade_start_sec", None)
+    end = getattr(actor, "lissajous_fade_end_sec", None)
+    start = float(actor.hold_until_sec if start is None else start)
+    end = float(actor.ramp_end_sec if end is None else end)
+    if end <= start:
+        raise ValueError("lissajous fade end must exceed fade start")
+    x = min(1.0, max(0.0, (float(t_sec) - start) / (end - start)))
+    return x * x * (3.0 - 2.0 * x)
+
+
+def drawn_hud_boxes_at(spec: Any, t_sec: float,
+                       size: tuple[int, int] = (1080, 1920),
+                       phrases=(), truth: dict | None = None,
+                       ) -> dict[str, Box]:
+    """Static HUD boxes actually drawn at t_sec, keyed by element.
+
+    Mission pill: fixed slot. Lissajous panel: only once its fade
+    alpha passes the composite draw threshold 0.01. Phrase pill:
+    only while a phrase is active, placed per frame avoiding the
+    active card and static HUD, exactly as composite places it.
+    Pixel/visual gates exclude these boxes; excluding the static
+    layout set at every time measured undrawn geometry (Spark
+    closure Dec 17, 2026: Jupiter panel excluded at t=0/22.5
+    before its 25-32 s fade; phrase band excluded where no pill
+    draws).
+    """
+    static = resolve_frame_hud_boxes(spec, size=size)
+    boxes: dict[str, Box] = {}
+    if "mission_segment" in static:
+        boxes["mission_segment"] = static["mission_segment"]
+    if ("lissajous" in static
+            and lissajous_alpha_at(spec, t_sec) > 0.01):
+        boxes["lissajous"] = static["lissajous"]
+    if phrases:
+        from hud_overlay.phrase_captions import active_phrase
+
+        if active_phrase(list(phrases), float(t_sec)) is not None:
+            avoid = [b for k, b in static.items()
+                     if k != "phrase_caption"]
+            hud = getattr(spec, "hud", None)
+            cards = [
+                (c.model_dump() if hasattr(c, "model_dump")
+                 else dict(c))
+                for c in (getattr(hud, "cards", None) or [])]
+            if cards:
+                from hud_overlay.five_cards import (
+                    active_card, resolved_card_box)
+
+                duration = float(getattr(spec, "duration_sec", 0) or 0)
+                card = active_card(cards, float(t_sec), duration)
+                if card is not None:
+                    card_idx = next(
+                        (i for i, c in enumerate(cards)
+                         if c is card), None)
+                    avoid.append(tuple(float(v) for v in
+                                       resolved_card_box(
+                                           card, truth or {},
+                                           size=size,
+                                           sparkline=getattr(
+                                               hud, "sparkline", None),
+                                           card_index=card_idx)))
+            pbox = phrase_caption_box(size=size, avoid_boxes=avoid)
+            if pbox is not None:
+                boxes["phrase_caption"] = pbox
     return boxes
 
 

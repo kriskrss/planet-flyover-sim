@@ -93,3 +93,41 @@ def test_prefixed_sun_scene_xyz_resolves_hero() -> None:
     positions, radii, *_ = _extract_hero_targets(Spec(), Truth(), {})
     assert "sun" in positions
     assert positions["sun"].shape == (4, 3)
+
+
+def test_sun_key_selection_deterministic() -> None:
+    """Exact sun_scene_xyz wins over daily_/dense_ cadence arrays;
+    actor_* fallback takes the last, matching anchor overwrite."""
+    import numpy as np
+
+    from verify.verify_visibility import _extract_hero_targets
+
+    class Spec:
+        template = "solar_orbit"
+        subjects = type("S", (), {"ladder": []})()
+
+    def run(files, data):
+        class Truth:
+            pass
+        t = Truth(); t.files = files
+        t.__getitem__ = lambda self, k: data[k]
+        return _extract_hero_targets(Spec(), t, {})[0]
+
+    pos = run(
+        ["daily_sun_scene_xyz", "sun_scene_xyz", "t_sec"],
+        {"daily_sun_scene_xyz": np.zeros((2, 3)),
+         "sun_scene_xyz": np.ones((4, 3)), "t_sec": np.arange(4.0)})
+    assert pos["sun"].shape == (4, 3) and pos["sun"][0, 0] == 1.0
+
+    pos = run(
+        ["dense_sun_scene_xyz", "t_sec"],
+        {"dense_sun_scene_xyz": np.zeros((4, 3)),
+         "t_sec": np.arange(4.0)})
+    assert "sun" not in pos
+
+    pos = run(
+        ["actor_a_sun_scene_xyz", "actor_b_sun_scene_xyz", "t_sec"],
+        {"actor_a_sun_scene_xyz": np.zeros((4, 3)),
+         "actor_b_sun_scene_xyz": np.full((4, 3), 2.0),
+         "t_sec": np.arange(4.0)})
+    assert pos["sun"][0, 0] == 2.0

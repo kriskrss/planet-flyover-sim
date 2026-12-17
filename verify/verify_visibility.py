@@ -214,10 +214,13 @@ def _extract_hero_targets(
         # Composable star_field_6d bakes write <actor>_sun_scene_xyz
         # (same-stars re-cut: hero 'sun' failed to resolve while the
         # bake had registered the Sun anchor under the prefixed key).
-        sun_key = next(
-            (k for k in truth.files
-             if k == "sun_scene_xyz" or k.endswith("_sun_scene_xyz")),
-            None)
+        # Deterministic: exact key wins; else only actor_* keys
+        # (daily_/dense_ are cadence/origin arrays, not the drawn
+        # Sun), last one to match anchor_map overwrite semantics.
+        sun_key = "sun_scene_xyz" if "sun_scene_xyz" in truth.files else next(
+            (k for k in reversed(list(truth.files))
+             if k.startswith("actor_")
+             and k.endswith("_sun_scene_xyz")), None)
         if sun_key is not None:
             positions["sun"] = truth[sun_key].astype(np.float64)
             radii["sun"] = float(truth["sun_radius_units"]) if "sun_radius_units" in truth.files else 0.6

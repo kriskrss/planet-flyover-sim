@@ -87,11 +87,13 @@ scale_map:
 camera:
   rig: continuous_orbit
   shot:
-    preset: scale_engulf_pullback
+    preset: home_anchor_horizon_widening
     hero: origin
     secondary: Sun
-    rung_radii: [1.2, 2.4, 4.8, 9.6]
-    fill_frac: 0.58
+    hero_radius_units: 1.2
+    zoom_ratio: 4.2
+    foreground_element: Fermi bubble shell edge
+    fill_frac: 0.60
     orbit_deg: 70.0
     fov_start_deg: 30.0
     fov_end_deg: 44.0

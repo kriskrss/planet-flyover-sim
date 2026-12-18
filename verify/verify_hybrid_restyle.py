@@ -12,4 +12,5 @@ def check(base,restyled,anchors=()):
         c=anchor_contrast(restyled,anchor['center'],anchor['r_px']);metrics[anchor['name']]=c
         if c<0.12:errors.append(f"Neptune Guard {anchor['name']} contrast {c:.3f}")
     metrics['lobe_occupancy']=float((_as_luma(restyled)>10).mean())
+    if metrics['lobe_occupancy']<0.10:errors.append('lobe occupancy <0.10')
     return {'passed':not errors,'errors':errors,'metrics':metrics}

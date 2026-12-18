@@ -23,8 +23,10 @@ def check_v7(frames, anchors=(), exclude_boxes=(), banding=None, wcag=None):
             if ac<0.12: errors.append(f"V6 anchor contrast {a.get('name')}")
     l=_as_luma(frames[len(frames)//2]); keep=_keep_mask(l.shape,exclude_boxes); vals=l[keep]
     metrics['p995']=float(np.percentile(vals,99.5)/255); metrics['white_frac']=float((vals>=250).mean())
+    if metrics['p995']<0.62: errors.append('V5 p995 <0.62')
     if metrics['white_frac']>0.06: errors.append('V5 white_frac >0.06')
     if banding is not None and banding>0.02: errors.append('V7 banding >0.02')
     if wcag is not None and wcag<4.5: errors.append('V7 WCAG <4.5')
     jumps=[abs(occ[i]-occ[i-1]) for i in range(1,len(occ))]; metrics['occupancy_jumps']=jumps
+    if jumps and max(jumps)>0.08: errors.append('V7 occupancy jump >0.08')
     return {'passed':not errors,'errors':errors,'metrics':metrics}

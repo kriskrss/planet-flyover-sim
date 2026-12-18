@@ -90,7 +90,7 @@ camera:
     preset: scale_engulf_pullback
     hero: origin
     secondary: Sun
-    rung_radii: [2.0, 4.0, 8.0, 16.0]
+    rung_radii: [1.2, 2.4, 4.8, 9.6]
     fill_frac: 0.58
     orbit_deg: 70.0
     fov_start_deg: 30.0

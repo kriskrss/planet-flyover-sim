@@ -204,4 +204,4 @@ look:
   grade_shadow_lift: 0.02
   grade_saturation: 1.08
   volumetric_glow_strength: 0.5
-  dither_amplitude_lsb: 5.0
+  dither_amplitude_lsb: 4.0

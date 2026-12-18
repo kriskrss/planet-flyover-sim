@@ -32,6 +32,7 @@ COVERAGE: dict[str, list[str]] = {
     "limb_foreground": ["limb POV foregrounds", "surface horizon plates"],
     "horizon_landmark": ["sky-scale horizon plates", "engulfment reveals"],
     "orbit_event_trigger": ["resonance drum triggers", "phase-crossing events"],
+    "moon_systems_stack": ["stacked moon systems with exact counts"],
 }
 
 # Shared engine modules: not per-film bespoke code. Everything else
@@ -50,7 +51,7 @@ SHARED_ENGINE = {
     "phase2_truth", "pulsar_perturber",
     "capture", "ensemble", "geodesics", "horizon_landmark", "kerr",
     "limb_foreground", "pulsar_magnetosphere", "script_shapes",
-    "tidal_disruption", "vector_field", "orbit_events",
+    "tidal_disruption", "vector_field", "orbit_events", "moon_systems",
 }
 
 

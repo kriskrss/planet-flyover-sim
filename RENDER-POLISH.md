@@ -60,9 +60,8 @@ geometry only, no placed foreground layer.
 - Final color grade: apply_final_grade (shadow lift, gamma,
   gain, saturation), identity by default, wired into
   composite_layers_float from look.grade_* on the 3D base only,
-  before HUD. Dither amplitude cap raised to 8 LSB; the old
-  schema capped at 4 while its own comment told films to declare
-  5 to 6.
+  before HUD. Dither stays at the house 4 LSB cap (closure
+  round 2 contract test); proof specs declare 4.0.
 - Mac Blender render pass: proof previews rendered on the Mac
   (Blender 5.3.0) in a separate clone,
   ~/workspace/planet-flyover-sim-polish, so the rig-v6 tree and

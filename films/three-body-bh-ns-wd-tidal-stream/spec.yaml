@@ -1,0 +1,243 @@
+# Rig v6 Phase 6 P6.4 proof: BH + NS + WD chaotic encounter.
+# Base rate first (T6.4): ensemble_ledger.json beside this spec is
+# the committed 246-start pre-screen (sim_core.ensemble). 20 in 246
+# random starts tore the white dwarf apart; the film shows selected
+# seed 6103, whose outcome is invariant under +/-1e-11 velocity
+# jitter. Physics order declared: 1PN (pairwise, truncated form in
+# sim_core.ensemble). Length unit 1,000,000 km; BH 10, NS 1.4,
+# WD 0.6 solar masses; WD tidal radius 17,881 km.
+schema_version: 3
+slug: three-body-bh-ns-wd-tidal-stream
+template: composable
+mode: silent_sim
+duration_sec: 54.0
+fps: 30
+resolution: [1080, 1920]
+packaging:
+  title: 20 in 246 Starts Tear the White Dwarf
+  topic_class: compact_objects
+  is_news_peg: false
+  script_contract: v6
+  hero_object: white dwarf
+  hero_number: 20
+  comparison: false
+  hypothetical: true
+  hypothetical_basis: >-
+    Staged encounter with typical compact-object masses (10, 1.4 and
+    0.6 solar masses). No observed triple is depicted. The 20 in 246
+    base rate is from the seeded ensemble in ensemble_ledger.json.
+  time_compression:
+    factor: 508.3
+    disclosure: Time runs 508.3 times faster than real time.
+  claims:
+  - label: Ensemble disruptions
+    truth_key: ensemble_k
+    expected: 20
+    tol: 0
+  - label: Ensemble starts
+    truth_key: ensemble_n
+    expected: 246
+    tol: 0
+  - label: White dwarf tidal radius km
+    truth_key: tidal_radius_km
+    expected: 17881
+    tol: 5
+  - label: Tidal stream particles
+    truth_key: tidal_stream_count
+    expected: 40000
+    tol: 0
+  # Non-opt-in Gate A2 guard: the script bound share is checked
+  # against the baked stream on every bake. The white dwarf arrives
+  # unbound about the hole in this selected start, so the bound
+  # share is a minority, not the near-parabolic half.
+  - label: Bound debris fraction
+    truth_key: tidal_bound_fraction
+    expected: 0.37
+    tol: 0.04
+hook_opening:
+  mode: payoff_frame_zero
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+  - {t_sec: 0.0, rate_yr_per_sec: 0.0000161, label: "ENCOUNTER CLOCK"}
+  - {t_sec: 54.0, rate_yr_per_sec: 0.0000161, label: "ENCOUNTER CLOCK"}
+actors:
+- id: triple
+  kind: nbody_group
+  bodies: []
+  method: ias15
+  # Trails off (Mac build Dec 17, 2026: Gate B3 frame-0
+  # trail_span_frac=None, the only failure; occupancy 10.6
+  # percent and thumbnail contrast 0.96 pass). The ensemble
+  # actor starts at its seeded initial conditions and has no
+  # past trajectory to pre-roll by design
+  # (ensemble_start_no_preroll in the bake), so declaring trails
+  # promised a frame-0 trail span the film cannot honestly
+  # show. The discs and the tidal stream carry the frame;
+  # preview re-measures occupancy without trails before the
+  # rebuild.
+  trails: false
+  primary_physics:
+    "0": {pn1: true}
+  # Display disc radii, scaled for visibility per SCRIPT.md.
+  # Enlarged again Dec 17, 2026 (preview mid occupancy 3.3
+  # percent with trails off, floor 4.5; frame 0 11.1 percent):
+  # 0.80/0.75/0.85 to 1.00/0.95/1.05, disc area x1.56, hero
+  # radius and camera unchanged. Enlarged from 0.55/0.30/0.34: at the old sizes the three discs
+  # plus trails measured 0.30 percent scene occupancy on the Mac
+  # (floor 4.5), because the black-hole disc is mostly black
+  # shadow and only its photon-ring annulus counts as scene.
+  extra_bodies:
+  - {name: "Black hole", mass_msun: 10.0, radius_units: 1.0, color_hex: "#05070B"}
+  - {name: "Neutron star", mass_msun: 1.4, radius_units: 0.95, color_hex: "#4CC9F0"}
+  - {name: "White dwarf", mass_msun: 0.6, radius_units: 1.05, color_hex: "#FFF6E5"}
+  # Phase 6 declaration (schema wiring pending): ensemble ledger,
+  # selected seed, PN order. sim_core.ensemble owns the numbers.
+  ensemble:
+    ledger: ensemble_ledger.json
+    selected_seed: 6103
+    pn_order: "1PN"
+    gw_25pn: false
+- id: stream
+  kind: particle_swarm
+  count: 40000
+  seed: 6103
+  parent_body: "White dwarf"
+  massive_bodies: ["Black hole", "Neutron star"]
+  distribution: tidal_envelope
+  pos_dtype: float16
+  color_hex: "#FFD27D"
+  point_radius: 0.045
+  emission_strength: 2.6
+  # Phase 6 declaration: dynamic Roche-breach trigger. The stream
+  # spawns at t_breach, not at frame 0, and is hidden before the
+  # crossing (sim_core.tidal_disruption find_breach +
+  # spawn_tidal_stream, wired in the composable bake). Spawn
+  # energies use the integrated white-dwarf velocity at breach.
+  # That pass is unbound about the hole, so the baked bound share
+  # is about 37 percent, not the near-parabolic half. The fallback
+  # exponent describes the bound-debris return rate, not the drawn
+  # particle count.
+  tidal_disruption:
+    donor_body: "White dwarf"
+    bh_body: "Black hole"
+    roche_eta: 1.0
+    donor_radius_km: 7000
+    donor_mass_msun: 0.6
+    bh_mass_msun: 10.0
+    tidal_radius_km: 17881
+    seed: 6103
+    count: 40000
+    spawn_trigger: tidal_radius_crossing
+    spawn_at: t_breach
+    visible_before_breach: false
+    energy_spread: frozen_in_delta_eps
+    bound_fraction: about_37_percent_baked_unbound_pass
+    donor_orbit: integrated
+    fallback_exponent: -1.6666667
+    fallback_applies_to: bound_debris_return_rate
+    wiring_status: wired
+    drawn_by_current_actor: true
+scale_map:
+  scheme: solar_system_log_v1
+  inner_scale: 3.0
+camera:
+  rig: continuous_orbit_pullback
+  dist_interp: log
+  shot:
+    preset: periapsis_skim_to_system_reveal
+    hero: "Black hole"
+    secondary: "White dwarf"
+    # Occupancy fix (Mac 0.30 percent, floor 4.5): the lens disc
+    # material never drew its photon ring at the old 0.55-unit
+    # radius (ramp coordinate was in scene units, fixed in
+    # blender_kit.materials), the 12x zoom put mid-film 5.7x
+    # farther than frame 0, and the flat disc seen at 16 deg
+    # elevation projects to 0.28 of its face-on area. Hero radius
+    # is the drawn disc (0.8 units), zoom is 4.05x (periapsis_u
+    # 0.10; a later periapsis makes the hyperbolic dip drive the
+    # camera into the disc, Gate B0 clipping), elevation 28 to
+    # 32 deg (disc area factor about 0.5), and azimuth -140 deg
+    # brings the neutron star and white dwarf into frame at both
+    # gate frames. Geometric projection (ring annulus with bloom,
+    # companion discs, trails): frame 0 about 6.3 percent, mid
+    # about 5.2 percent before card exclusion. End distance is
+    # about 9.6 units, wide enough to reveal the triple and the
+    # tidal stream after the 42 s breach.
+    hero_radius_units: 0.8
+    fill_frac: 0.655
+    zoom_ratio: 4.05
+    periapsis_u: 0.10
+    elev_start_deg: 28.0
+    elev_end_deg: 32.0
+    azim_start_deg: -140.0
+    orbit_deg: 105.0
+    foreground_element: tidal stream filament edge
+hud:
+  format: five_cards_v1
+  max_visible_labels: 4
+  min_card_gap_sec: 1.8
+  cards:
+  - id: c1_hook
+    preset: hook_payoff_card
+    u_start: 0.0
+    u_end: 0.16
+    headline:
+    - "Hypothetical: 20 starts tear"
+    - white dwarf apart
+  - id: c2_beat
+    preset: beat_card
+    u_start: 0.21
+    u_end: 0.36
+    header: THE TRIPLE
+    rows:
+    - {label: "Black hole", value: "10 Suns"}
+    - {label: "Neutron star", value: "1.4 Suns"}
+    - {label: "White dwarf", value: "0.6 Suns"}
+  - id: c3_beat
+    preset: beat_card
+    u_start: 0.41
+    u_end: 0.56
+    header: BASE RATE
+    rows:
+    - {label: "Torn apart", truth_key: ensemble_k, fmt: "{:.0f}"}
+    - {label: "Random starts", truth_key: ensemble_n, fmt: "{:.0f}"}
+  - id: c4_beat
+    preset: beat_card
+    # Spans the baked tidal breach at 42.06 s (u = 0.779).
+    u_start: 0.66
+    u_end: 0.80
+    header: TIDAL BREACH
+    rows:
+    - {label: "Tidal radius km", truth_key: tidal_radius_km, fmt: "{:,.0f}"}
+    - {label: "Stream pieces", truth_key: tidal_stream_count, fmt: "{:,.0f}"}
+  - id: c5_ref
+    preset: reference_end_card
+    u_start: 0.84
+    u_end: 0.98
+    header: SELECTED, NOT TYPICAL
+    rows:
+    - {label: "Base rate", value: "20 in 246"}
+    - {label: "Physics", value: "1PN"}
+    takeaway: 20 IN 246 RANDOM STARTS
+score:
+  style: pericenter_ostinato
+  key: D_minor
+  bpm: 72
+  pulse_tick: true
+  sonification:
+    mode: orbital_true_pitch
+    gain_db_below_score: 6.0
+    pitch_transpose_octaves: 0
+look:
+  surface_style: observatory_physical
+  # House ambient 0.01 (schema default): occupancy comes from the
+  # lens disc, companion discs and trails, not night-side fill.
+  # Bloom spreads the photon-ring glow.
+  bg_hex: "#05070B"
+  # Vignette 0.15 default to 0.05 Dec 17, 2026: rebuild Mach
+  # banding 0.0212 against the 0.02 ceiling after the disc
+  # enlargement; dither already at the 4.0 house cap. A weaker
+  # radial gradient leaves fewer iso-terraces in the dark field.
+  vignette_strength: 0.05

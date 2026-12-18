@@ -1,0 +1,42 @@
+# Flagship Hindi variant (Rig v6 Phase 5). Same bake, same frames:
+# only the five cards change language. Every figure stays exactly as
+# authored in spec.yaml (numeric parity, hud_overlay/localize.py);
+# counters and truth rows still render Latin digits. Build with:
+#   python tools/build_variant.py films/voyager-light-day-v3/spec.yaml \
+#     --variant-config films/voyager-light-day-v3/variants/hi.yaml \
+#     --out films/voyager-light-day-v3/out/hi/spec.yaml
+# or composite the English spec directly with --variant-config.
+variant: hi
+locale: hi
+duration_sec: 45
+wordless: false
+awe_ab: carded
+home_pin_label: "आप यहाँ हैं"
+translations:
+  c1_hook:
+    headline:
+      - "वॉयेजर 1"
+      - "24 प्रकाश-घंटे दूर है"
+    counter_label: "वॉयेजर 1 की दूरी"
+    counter_unit: "AU"
+  c2_beat:
+    header: "1. चंद्रमा"
+    "row:Signal time": "संकेत का समय"
+    "value:Signal time": "1.3 सेकंड"
+  c3_beat:
+    header: "2. सूर्य"
+    "row:Signal time": "संकेत का समय"
+    "value:Signal time": "8.3 मिनट"
+  c4_beat:
+    header: "3. नेपच्यून"
+    "row:Signal time": "संकेत का समय"
+    "value:Signal time": "4.1 घंटे"
+  c5_ref:
+    header: "एक प्रकाश-दिन"
+    "row:Distance": "दूरी"
+    "unit:Distance": "AU"
+    "row:One-way light": "एकतरफ़ा प्रकाश"
+    "value:One-way light": "24 घंटे"
+    "row:Voyager speed": "वॉयेजर की गति"
+    "value:Voyager speed": "लगभग 17 km/s"
+    takeaway: "वॉयेजर 1 · एक प्रकाश-दिन"

@@ -7,11 +7,385 @@ from pathlib import Path
 from typing import Annotated, Any, Literal, Union
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (BaseModel, ConfigDict, Field, PrivateAttr,
+                      field_validator, model_validator)
 
 from sim_core.scale_maps import AVAILABLE_SCALE_MAPS
+from sim_core.shot_design import ANGULAR_CAP_DEG_S, compile_shot as _compile_shot
 
 _HEX_COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
+
+# Rig v6 Phase 2 (proposal Phase 2 + D2/D6): the Milky Way band is
+# opt-in with a hard peak-luma cap, star glare is awe films only, and
+# black-hole jets / dust torus exist only on the pinned active
+# objects. Dormant holes and Sgr A* never get cosmetic jets.
+MILKY_WAY_BAND_PEAK_LUMA_MAX = 0.045
+ACTIVE_JET_BLACK_HOLES = ("M87*", "TON 618")
+
+# Rig v6 Phase 3 (hero worlds + DEM): every feature is opt-in and
+# defaults to the pre-Phase-3 render. Authors declare a feature on
+# its actor (interior / eclipse / magnetosphere) or in look; the
+# FilmSpec validator syncs actor declarations into look, because
+# look is the block the scene package carries to the runner (the
+# bake's actor records are explicit and would drop new fields).
+# dem_slope_gain 1.0 is neutral; any other value is display
+# exaggeration and must be disclosed in SCRIPT.md (Gate A2 mirror
+# in verify.verify_claims.check_phase3_look_guards).
+DEM_SLOPE_GAIN_MAX = 4.0
+PHASE3_BOOL_FEATURES = (
+    "hero_world_texture",
+    "solid_cutaway_walls",
+    "aurora_ovals",
+    "dipole_loops",
+    "magnetopause_bow_edge",
+    "solar_wind_streaks",
+    "eclipse_umbra_track",
+)
+# Feature -> actor kind that draws it. hero_world_texture and
+# dem_slope_gain also apply to ephemeris hero bodies, so they carry
+# no kind requirement.
+PHASE3_FEATURE_ACTOR_KINDS = {
+    "solid_cutaway_walls": "interior",
+    "aurora_ovals": "magnetosphere",
+    "dipole_loops": "magnetosphere",
+    "magnetopause_bow_edge": "magnetosphere",
+    "solar_wind_streaks": "magnetosphere",
+    "eclipse_umbra_track": "eclipse",
+}
+# Rig v6 Phase 4 (pulsar perturber + Geminids, part C declarations):
+# a hypothetical encounter is declared, never implied. The word
+# "hypothetical" must sit on Card 1 (Gate A2 guard in
+# verify.verify_claims.check_hypothetical_card1_guard), the basis is
+# stated in packaging, and the part A PulsarPerturberSpec on an
+# nbody_group forces the packaging declaration at load. Earth night lights and
+# pulsar beams are opt-in look declarations; beams are cited physics
+# (D6), not decoration. A meteor_stream particle swarm carries the
+# shower's published peak, rate, speed and radiant so the seasonal
+# template (series/meteor_shower_season.yaml) reuses one shape for
+# the Geminids, Perseids and Quadrantids.
+HYPOTHETICAL_CARD1_WORD = "hypothetical"
+PHASE4_BOOL_FEATURES = ("earth_night_lights", "pulsar_beams")
+_MONTH_DAY_RE = re.compile(r"^(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$")
+
+
+class MeteorStreamSpec(BaseModel):
+    """Published meteor-shower declaration on a particle swarm.
+
+    Dates are month-day (the shower recurs yearly; the film's
+    calendar timeline pins the year). zhr is the IMO zenithal hourly
+    rate at peak, entry_speed_km_s the IMO V-infinity, radiant the
+    IMO peak radiant. citation names the calendar the numbers came
+    from; an uncited shower does not load.
+    """
+
+    shower_name: str = Field(min_length=1)
+    parent_body: str = Field(min_length=1)
+    peak_month_day: str
+    active_start_month_day: str
+    active_end_month_day: str
+    zhr: float = Field(gt=0.0)
+    entry_speed_km_s: float = Field(gt=0.0)
+    radiant_ra_deg: float = Field(ge=0.0, lt=360.0)
+    radiant_dec_deg: float = Field(ge=-90.0, le=90.0)
+    solar_longitude_deg: float | None = Field(default=None, ge=0.0, lt=360.0)
+    citation: str = Field(min_length=1)
+
+    @field_validator("peak_month_day", "active_start_month_day",
+                     "active_end_month_day")
+    @classmethod
+    def check_month_day(cls, v: str) -> str:
+        if not _MONTH_DAY_RE.match(str(v).strip()):
+            raise ValueError(
+                f"meteor stream dates are month-day 'MM-DD', got {v!r}")
+        return str(v).strip()
+
+
+# Rig v6 Phase 6 declarations (P6.1-P6.6). Every block below was
+# previously dropped at load (look.phase6_*, scale_map.phase6, and
+# the ensemble / capture / tidal_disruption / vector_field /
+# sonification sub-blocks on actors and score), so the bake, the
+# runner and Gate A2 could not see what the proof specs declared.
+# They are typed here, extra keys fail loud, and FilmSpec runs the
+# T6.1-T6.8 guards from the owning sim_core modules at load. The
+# same declarations are mirrored raw in verify.verify_claims
+# (check_phase6_guards) and re-checked from the scene package in
+# blender_kit.scene_runner (_phase6_config), so a hand-edited spec
+# or package cannot bypass them.
+PHASE6_SCRIPT_SHAPES = (
+    "scale_ambiguity_reveal",
+    "existential_physics_question",
+    "misconception_flip",
+    "simultaneous_spin_race",
+)
+# Builder-fixed pulsar magnetosphere counts (morphology.
+# build_pulsar_magnetosphere draws exactly these); a declaration
+# naming other counts would silently not be what renders.
+PHASE6_PULSAR_CLOSED_LOOPS = 12
+PHASE6_PULSAR_OPEN_LINES = 16
+PHASE6_FOREGROUND_CONTEXTS = (
+    "planetary_ring", "asteroid_belt", "kuiper_belt",
+    "meteor_stream", "tidal_stream", "debris_stream",
+)
+
+
+class _Phase6Decl(BaseModel):
+    """Base for Phase 6 declaration blocks: no silent extra keys."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # Honest carrier state a spec may state while wiring lands.
+    # Once wired these stay readable; they never gate rendering.
+    wiring_status: str | None = None
+    drawn_by_current_actor: bool | None = None
+
+
+class CaptionEssaySpec(_Phase6Decl):
+    """Two-block caption essay (D16, truth rule T6.7)."""
+
+    established_physics: str = Field(min_length=1)
+    theoretical_interpretation: str = Field(min_length=1)
+
+
+class ScriptShapeSpec(_Phase6Decl):
+    """One of the four Phase 6 script shapes (P6.2)."""
+
+    script_shape: Literal[
+        "scale_ambiguity_reveal",
+        "existential_physics_question",
+        "misconception_flip",
+        "simultaneous_spin_race",
+    ]
+    layout_mode: str | None = None
+    bodies: list[str] = Field(default_factory=list)
+    clock_hours_per_sec: float | None = Field(default=None, gt=0.0)
+    reference_grid: bool = False
+    fill_frac: float | None = Field(default=None, gt=0.0, le=1.0)
+    card1_text: str | None = None
+    pullback_zoom: float | None = Field(default=None, gt=1.0)
+    reveal_u: float | None = Field(default=None, gt=0.0, lt=1.0)
+    flip_u: float | None = Field(default=None, gt=0.0, lt=1.0)
+    contrast_frames: list[str] = Field(default_factory=list)
+    source_note: str | None = None
+    source_note_card_index: int | None = Field(default=None, ge=0, le=4)
+    caption_essay: CaptionEssaySpec | None = None
+
+
+class ReferenceGridCellSpec(_Phase6Decl):
+    label: str = Field(min_length=1)
+    value: str = Field(min_length=1)
+    sub: str = ""
+
+
+class ReferenceGridSpec(_Phase6Decl):
+    """Companion reference grid declaration (D12)."""
+
+    title: str = Field(min_length=1)
+    footer: str = ""
+    cells: list[ReferenceGridCellSpec] = Field(min_length=2)
+
+
+class CalendarPegSpec(_Phase6Decl):
+    name: str = Field(min_length=1)
+    date: str = Field(min_length=1)
+    basis: str = Field(min_length=1)
+
+
+class LimbForegroundSpec(_Phase6Decl):
+    """Displaced limb foreground patch (P6.1, T6.8 relief honesty)."""
+
+    opening_mode: Literal[
+        "limb_pov", "horizon_plate", "terminator_track"] = "limb_pov"
+    dem_product: str | None = None
+    albedo_pair: str | None = None
+    claim_real_topography: bool = False
+    centre_lat_deg: float = Field(default=0.0, ge=-90.0, le=90.0)
+    centre_lon_deg: float = Field(default=0.0, ge=-180.0, le=180.0)
+    sector_deg: float = Field(default=35.0, gt=0.0, le=120.0)
+    grid_n: int = Field(default=160, ge=16, le=256)
+    vertical_exaggeration: float = Field(default=1.0, gt=0.0)
+    camera_altitude_km: float = Field(default=18.0, gt=0.0)
+    scene_radius_units: float = Field(default=6.0, gt=0.0)
+    body_radius_km: float | None = Field(default=None, gt=0.0)
+    elev_start_deg: float = 3.5
+    lift_u: float = Field(default=0.42, gt=0.0, lt=1.0)
+    zoom_ratio: float = Field(default=4.6, gt=1.0)
+    foreground_parallax: bool = False
+    context: str | None = None
+    near_clip_units: float | None = Field(default=None, gt=0.0)
+    dof_fstop: float | None = Field(default=None, ge=1.0, le=16.0)
+
+    @model_validator(mode="after")
+    def _no_phantom_dem(self) -> LimbForegroundSpec:
+        if self.dem_product is not None:
+            raise ValueError(
+                "limb_foreground.dem_product has no pinned DEM "
+                "consumer; the patch is procedural and must not "
+                "name a product it does not draw")
+        return self
+
+
+class HorizonLandmarkSpec(_Phase6Decl):
+    """Horizon landmark plate + exact-angular discs (P6.1, T6.1)."""
+
+    landmark: str = Field(min_length=1)
+    centre_distance_km: float = Field(default=384400.0, gt=0.0)
+    bodies: list[str] = Field(min_length=1)
+    sun_engulfment_reveal: bool = False
+    opening_mode: str = "horizon_plate"
+    dwell_stops: list[float] = Field(default_factory=list)
+    plate_distance_units: float = Field(default=30.0, gt=0.0)
+    plate_width_units: float = Field(default=20.0, gt=0.0)
+    disc_distance_units: float = Field(default=26.0, gt=0.0)
+    source_note: str | None = None
+    source_note_card_index: int | None = Field(default=None, ge=0, le=4)
+    foreground_parallax: bool = False
+    context: str | None = None
+    near_clip_units: float | None = Field(default=None, gt=0.0)
+    dof_fstop: float | None = Field(default=None, ge=1.0, le=16.0)
+
+    @model_validator(mode="after")
+    def _no_phantom_dwell(self) -> HorizonLandmarkSpec:
+        if self.dwell_stops:
+            raise ValueError(
+                "horizon_landmark.dwell_stops has no camera "
+                "consumer; disc windows are equal shares")
+        if self.disc_distance_units >= self.plate_distance_units:
+            raise ValueError(
+                "horizon discs must sit in front of the plate "
+                "(disc_distance_units < plate_distance_units); "
+                "coplanar discs z-fight the plate")
+        return self
+
+
+class Phase6ScaleMapSpec(_Phase6Decl):
+    """scale_map.phase6 carrier for the P6.1/P6.2 declarations."""
+
+    limb_foreground: LimbForegroundSpec | None = None
+    horizon_landmark: HorizonLandmarkSpec | None = None
+    script_shape: ScriptShapeSpec | None = None
+    reference_grid: ReferenceGridSpec | None = None
+    foreground_parallax: bool = False
+    context: str | None = None
+    near_clip_units: float | None = Field(default=None, gt=0.0)
+    dof_fstop: float | None = Field(default=None, ge=1.0, le=16.0)
+
+
+class EnsembleSpec(_Phase6Decl):
+    """Chaotic-encounter ensemble ledger declaration (P6.4, T6.4)."""
+
+    ledger: str = Field(min_length=1)
+    selected_seed: int
+    pn_order: Literal["Newtonian", "1PN", "1PN + 2.5PN"] = "1PN"
+    gw_25pn: bool = False
+
+
+class CaptureSpec(_Phase6Decl):
+    """Horizon capture sink + dual counters (P6.4, T6.5)."""
+
+    capture_radius_rs: float = Field(gt=0.0)
+    counter_keys: list[str] = Field(
+        default_factory=lambda: ["swallowed_count", "survived_count"])
+    period_source: str = Field(min_length=1)
+    # Seeded ensemble parameters (sim_core.capture.
+    # simulate_capture_ensemble); defaults are that function's.
+    seed: int | None = None
+    n: int | None = Field(default=None, ge=1)
+    start_radius_rs: float = Field(default=45.0, gt=0.0)
+    speed_min_c: float = Field(default=0.30, gt=0.0, lt=1.0)
+    speed_max_c: float = Field(default=0.60, gt=0.0, lt=1.0)
+    impact_param_max_rs: float = Field(default=9.0, gt=0.0)
+    frames: int = Field(default=240, ge=2)
+    duration: float = Field(default=220.0, gt=0.0)
+    expected_final: dict[str, int] | None = None
+
+
+class TidalDisruptionSpec(_Phase6Decl):
+    """Roche-breach stream trigger + fallback (P6.4)."""
+
+    donor_body: str = Field(min_length=1)
+    bh_body: str = Field(min_length=1)
+    roche_eta: float = Field(default=1.0, gt=0.0)
+    donor_radius_km: float | None = Field(default=None, gt=0.0)
+    donor_mass_msun: float | None = Field(default=None, gt=0.0)
+    bh_mass_msun: float | None = Field(default=None, gt=0.0)
+    tidal_radius_km: float | None = Field(default=None, gt=0.0)
+    seed: int | None = None
+    count: int | None = Field(default=None, ge=1)
+    spawn_trigger: Literal["tidal_radius_crossing"] | None = None
+    spawn_at: Literal["t_breach"] | None = None
+    visible_before_breach: bool = False
+    energy_spread: str | None = None
+    bound_fraction: str | None = None
+    # Donor centre-of-mass orbit about the hole at spawn.
+    # near_parabolic: staged TDE donor scattered onto a parabolic
+    # pass, spawn velocity set to escape speed at breach so the
+    # frozen-in spread straddles zero energy. integrated: donor
+    # velocity comes from the film integration as baked (the
+    # three-body encounter), and the bound fraction is whatever
+    # that energy gives. Undeclared keeps the baked velocity.
+    donor_orbit: Literal["near_parabolic", "integrated"] | None = None
+    fallback_exponent: float = -5.0 / 3.0
+    fallback_applies_to: Literal["bound_debris_return_rate"] | None = None
+    jet_class_citation: str | None = None
+
+
+class VectorFieldSpec(_Phase6Decl):
+    """PREM g(r) vector field + crossing planes (P6.5)."""
+
+    shell_radii_re: list[float] = Field(
+        default_factory=lambda: [1.0, 1.4, 1.9, 2.8])
+    arrows_per_shell: int = Field(default=160, ge=1, le=2000)
+    cutaway_radii_km: list[float] = Field(default_factory=list)
+    crossing_planes: list[Literal["xy", "xz", "yz"]] = Field(
+        default_factory=list)
+    source_note: str = Field(min_length=1)
+
+
+class SonificationSpec(_Phase6Decl):
+    """Calibrated sonification stem declaration (P6.4).
+
+    orbit_event_drum_pitch (sonification unit) needs exactly one
+    orbit_event_trigger actor: its baked phase crossings are the
+    drum timestamps and its tempo integral is the tone phase.
+    FilmSpec enforces the pairing at load.
+    """
+
+    mode: Literal["orbital_true_pitch", "pulsar_doppler_gr",
+                  "orbit_event_drum_pitch"]
+    gain_db_below_score: float = Field(default=8.0, ge=-12.0, le=24.0)
+    pitch_transpose_octaves: int = 0
+
+
+
+_JET_NAME_ALIASES = {
+    "m87*": "M87*",
+    "m87": "M87*",
+    "messier 87*": "M87*",
+    "ton 618": "TON 618",
+    "ton618": "TON 618",
+}
+
+
+def normalize_black_hole_name(name: str) -> str:
+    """Canonical pinned name for a black hole, alias-resolved."""
+    text = " ".join(str(name).strip().split())
+    return _JET_NAME_ALIASES.get(text.lower(), text)
+
+
+def check_active_jet_names(names: list[str], field: str) -> list[str]:
+    """Normalized jet/dust-torus names, or ValueError naming the guard."""
+    out: list[str] = []
+    for name in names or []:
+        canon = normalize_black_hole_name(name)
+        if canon not in ACTIVE_JET_BLACK_HOLES:
+            raise ValueError(
+                f"look.{field} names {name!r}: jets and dust torus are "
+                f"only allowed on the pinned active black holes "
+                f"{list(ACTIVE_JET_BLACK_HOLES)} (Rig v6 D6); dormant "
+                "black holes and Sgr A* get no jets")
+        if canon not in out:
+            out.append(canon)
+    return out
 
 
 class HookSpec(BaseModel):
@@ -1783,6 +2157,20 @@ class ScaleMapSpec(BaseModel):
     inner_scale: float = Field(default=4.0, gt=0.0)
     log_base: float = Field(default=1.0, gt=0.0)
     units_per_phys: float = Field(default=1.0, gt=0.0)
+    # Declared per-scheme parameters (cosmic_zoom_v1 and display
+    # radii). Typed so they ride model_dump() instead of surviving
+    # only through extra="allow".
+    r_ref: float | None = Field(default=None, gt=0.0)
+    log_field_radius_au: float | None = Field(default=None, gt=0.0)
+    alpha: float | None = Field(default=None, gt=0.0)
+    sphere_radius_units: float | None = Field(default=None, gt=0.0)
+    r_min_clear: float | None = Field(default=None, gt=0.0)
+    moon_offset_exaggeration: float | None = Field(default=None, ge=1.0)
+    band_radius_units: float | None = Field(default=None, gt=0.0)
+    # Rig v6 Phase 6 P6.1/P6.2 declarations. Typed and validated;
+    # the bake reads them for truth keys and actor records, the
+    # runner reads them from the package scale_map block.
+    phase6: Phase6ScaleMapSpec | None = None
 
     @field_validator("scheme")
     @classmethod
@@ -1813,6 +2201,55 @@ class CameraKeyframe(BaseModel):
         return (u, v_coord)
 
 
+class ShotSpec(BaseModel):
+    """Declarative named camera shot (Rig v6 Phase 1).
+
+    The author names the shot, the hero target, and how large the hero
+    extent should be at frame 0 (fill_frac of frame width). Distance is
+    solved, never authored. hero_radius_units is the hero extent radius
+    in scene units, rings included. It may be omitted when the hero is a
+    named actor body with radius_units, and FilmSpec resolves it then.
+    duration_sec is filled from the film on load. Authors omit it.
+    """
+
+    preset: Literal[
+        "periapsis_skim_to_system_reveal",
+        "scale_engulf_pullback",
+        "home_anchor_horizon_widening",
+        "oblique_cutaway_orbit",
+        "impact_corotating_lock",
+        "top_down_to_side_tracking",
+        "observer_sky_to_space_handoff",
+    ]
+    hero: str = Field(min_length=1)
+    secondary: str | None = None
+    hero_radius_units: float | None = Field(default=None, gt=0.0)
+    fill_frac: float | None = Field(default=None, gt=0.0, le=1.0)
+    zoom_ratio: float | None = Field(default=None, gt=1.0)
+    zoom_curve: Literal[
+        "log_exp_cruise", "periapsis_hyperbolic", "stepped_rung_log"
+    ] | None = None
+    orbit_deg: float | None = Field(default=None, gt=0.0, le=360.0)
+    azim_start_deg: float | None = None
+    elev_start_deg: float | None = None
+    elev_end_deg: float | None = None
+    handedness: Literal["left", "right"] = "left"
+    rung_radii: list[float] = Field(default_factory=list)
+    periapsis_u: float = Field(default=0.08, gt=0.0, lt=0.5)
+    dwell_sec: float = Field(default=2.0, ge=1.5, le=2.5)
+    top_down_reason: str | None = None
+    # Foreground edge rule (Rig v6): hero/awe presets
+    # (periapsis_skim_to_system_reveal, home_anchor_horizon_widening,
+    # observer_sky_to_space_handoff) must declare the foreground element
+    # that crosses the frame edge, or state why there is none. Enforced
+    # in sim_core.shot_design.compile_shot and Gate B0 check_shot_spec,
+    # not here, so a tampered spec still loads far enough for the gate
+    # to report the missing declaration.
+    foreground_element: str | None = None
+    foreground_none_reason: str | None = None
+    duration_sec: float | None = Field(default=None, gt=0.0)
+
+
 class CameraSpec(BaseModel):
     """Camera rig and continuous shot keyframes.
 
@@ -1823,10 +2260,23 @@ class CameraSpec(BaseModel):
     (blender_kit.camera_rigs.resolve_effective_lens_mm) therefore resolves the
     effective lens to 53.333 mm for portrait specs that do not set fov_x_deg
     or lens_mm explicitly; the resolved value is what the manifest records.
+
+    Rig v6: an optional shot block compiles to keyframes at load. Raw
+    keyframes stay valid on their own. When both are present the shot
+    wins and replaces the keyframes, so a series base can carry raw
+    keyframes and a film can override with a named shot.
     """
 
     rig: str = Field(min_length=1)
-    keyframes: list[CameraKeyframe] = Field(min_length=2)
+    keyframes: list[CameraKeyframe] = Field(default_factory=list)
+    shot: ShotSpec | None = None
+    # Explicit waiver for the Gate B0 generic raw-keyframe floors on
+    # schema >= 3 films with no shot block (zoom, elevation, dex and
+    # angular caps in verify.verify_visibility.check_shot_spec). When
+    # set, the floors are reported as metrics with raw_waiver_count=1
+    # instead of errors. Legacy v3 raw films carry this until re-shot
+    # as named shots; new raw films must not use it to skip the floors.
+    raw_keyframe_waiver_reason: str | None = None
     dist_interp: Literal["linear", "log"] = "linear"
     sensor_fit: Literal["HORIZONTAL", "VERTICAL", "AUTO"] = "HORIZONTAL"
     fov_x_deg: float | None = Field(default=None, gt=5.0, lt=140.0)
@@ -1838,8 +2288,37 @@ class CameraSpec(BaseModel):
     motion_blur_shutter: float = Field(default=0.35, gt=0.0, le=1.0)
     max_ang_vel_deg_s: float = Field(default=25.0, gt=0.0)
 
+    def compile_shot(
+        self, duration_sec: float, resolution: tuple[int, int] = (1080, 1920)
+    ) -> None:
+        """Compile the shot block into keyframes, lens, and rate caps."""
+        if self.shot is None:
+            return
+        self.shot.duration_sec = float(duration_sec)
+        lens_explicit = "lens_mm" in self.model_fields_set
+        compiled = _compile_shot(
+            self.shot.model_dump(),
+            duration_sec=float(duration_sec),
+            resolution=resolution,
+            lens_mm=float(self.lens_mm) if lens_explicit else None,
+            fov_x_deg=self.fov_x_deg,
+        )
+        self.keyframes = [CameraKeyframe(**kf) for kf in compiled.keyframes]
+        self.dist_interp = "log"
+        if not lens_explicit and self.fov_x_deg is None:
+            # Preset lens is a real lens choice. Mark it explicit so the
+            # portrait rule does not rescale it to preserve the v1 FOV.
+            self.lens_mm = float(compiled.lens_mm)
+            self.model_fields_set.add("lens_mm")
+        if "max_ang_vel_deg_s" not in self.model_fields_set:
+            self.max_ang_vel_deg_s = ANGULAR_CAP_DEG_S
+
     @model_validator(mode="after")
     def check_keyframes_sorted(self) -> CameraSpec:
+        if self.shot is not None and self.shot.duration_sec is not None:
+            self.compile_shot(self.shot.duration_sec)
+        if self.shot is None and len(self.keyframes) < 2:
+            raise ValueError("camera needs at least 2 keyframes or a shot block")
         for idx in range(len(self.keyframes) - 1):
             if self.keyframes[idx + 1].t_sec < self.keyframes[idx].t_sec:
                 raise ValueError("camera.keyframes t_sec must be sorted ascending")
@@ -1900,6 +2379,26 @@ class HudCardSpec(BaseModel):
     counter_unit_key: str | None = None
     counter_fmt: str = "{}"
     counter_index: int | None = Field(default=None, ge=0)
+    # Rig v6 Phase 4 date counter: counter_kind "date" reads the
+    # counter_key truth array as Julian dates and renders each frame
+    # with counter_date_format (strftime), so a seasonal film shows
+    # "DEC 04" ticking to "DEC 20" instead of a raw JD number.
+    counter_kind: Literal["number", "date"] = "number"
+    counter_date_format: str = "%b %d"
+
+    @model_validator(mode="after")
+    def check_date_counter(self) -> HudCardSpec:
+        if self.counter_kind == "date":
+            if not self.counter_key:
+                raise ValueError(
+                    "counter_kind 'date' needs counter_key naming the "
+                    "per-frame Julian-date truth array")
+            fmt = self.counter_date_format or ""
+            if "%d" not in fmt or not any(t in fmt for t in ("%b", "%B", "%m")):
+                raise ValueError(
+                    "counter_date_format must carry a month and day, "
+                    f"e.g. '%b %d', got {fmt!r}")
+        return self
     takeaway: str = ""
     u_start: float | None = Field(default=None, ge=0.0, le=1.0)
     u_end: float | None = Field(default=None, ge=0.0, le=1.0)
@@ -1984,15 +2483,273 @@ class ScoreSpec(BaseModel):
     warmth: bool = False
     loop_turnaround: bool = False
     swell: SwellSpec | None = None
+    # Rig v6 Phase 6 sonification stem (audio_kit.sonification).
+    sonification: SonificationSpec | None = None
 
 
 class LookSpec(BaseModel):
-    """House look profile and shader style configuration (Option 3B default)."""
+    """House look profile and shader style configuration (Option 3B default).
+
+    Rig v6 Phase 1 look defaults: HYG starfield on for space films,
+    ambient emission down to 0.01 so the terminator carries the shape,
+    two-tier bloom (tight core + wide halo), and a slight vignette.
+    ``bloom_threshold`` / ``bloom_strength`` stay as legacy aliases for
+    the core tier so pre-v6 specs keep their authored values.
+    """
+
+    # Extra keys fail loud: a look declaration the schema does not
+    # know is a declaration nothing draws (the Phase 6 look.phase6_*
+    # drop). Every key live specs and series bases declare is typed
+    # above/below, so this is safe.
+    model_config = ConfigDict(extra="forbid")
 
     surface_style: Literal["observatory_physical", "schematic_matte"] = "observatory_physical"
-    bloom_threshold: float = Field(default=0.85, gt=0.0)
-    bloom_strength: float = Field(default=0.65, ge=0.0)
+    starfield: bool = True
+    ambient_emission: float = Field(default=0.01, ge=0.0, le=0.01)
+    bloom_threshold: float = Field(default=0.7, gt=0.0)
+    bloom_strength: float = Field(default=0.5, ge=0.0)
+    bloom_core_threshold: float = Field(default=0.7, gt=0.0)
+    bloom_core_strength: float = Field(default=0.5, ge=0.0)
+    bloom_halo_threshold: float = Field(default=0.9, gt=0.0)
+    bloom_halo_strength: float = Field(default=0.35, ge=0.0)
+    vignette_strength: float = Field(default=0.15, ge=0.0, le=0.6)
+    # Rig v6 Phase 2, all opt-in so existing films render unchanged.
+    # Milky Way band (D2): off by default, peak luma hard-capped.
+    milky_way_band: bool = False
+    milky_way_band_peak_luma: float = Field(
+        default=0.04, gt=0.0, le=MILKY_WAY_BAND_PEAK_LUMA_MAX)
+    milky_way_band_width_deg: float = Field(default=12.0, gt=0.0, le=45.0)
+    # Star glare: streaks applied to the 3D base before the HUD
+    # (hud_overlay.composite), awe films only. FilmSpec enforces the
+    # awe declaration; the parameters only shape the streaks.
+    star_glare: bool = False
+    star_glare_threshold: float = Field(default=0.85, ge=0.0, le=1.0)
+    star_glare_strength: float = Field(default=0.35, ge=0.0, le=2.0)
+    star_glare_length_px: float = Field(default=64.0, gt=0.0, le=512.0)
+    # Black-hole jets / dust torus (D6): names of pinned active
+    # objects only (M87*, TON 618), citation required for jets.
+    # Declared here, not on the actor, so the declaration rides the
+    # scene package look block to blender_kit.scene_runner.
+    black_hole_jets: list[str] = Field(default_factory=list)
+    black_hole_dust_torus: list[str] = Field(default_factory=list)
+    black_hole_jets_citation: str = ""
+    # Rig v6 Phase 3 hero-world features, all opt-in. Actor-level
+    # declarations sync into these fields at load (see FilmSpec);
+    # declaring here directly is equivalent.
+    hero_world_texture: bool = False
+    dem_slope_gain: float = Field(default=1.0, gt=0.0, le=DEM_SLOPE_GAIN_MAX)
+    solid_cutaway_walls: bool = False
+    aurora_ovals: bool = False
+    dipole_loops: bool = False
+    magnetopause_bow_edge: bool = False
+    solar_wind_streaks: bool = False
+    eclipse_umbra_track: bool = False
+    # Rig v6 Phase 4, opt-in. earth_night_lights declares the Earth
+    # night-side city-lights map as a story element (the runner
+    # fails loud if no Earth body is drawn or the surface style
+    # would disable it). pulsar_beams draws the two emission cones
+    # on a body named as a pulsar; citation required (D6).
+    earth_night_lights: bool = False
+    pulsar_beams: bool = False
+    pulsar_beams_citation: str = ""
+    # Rig v6 Phase 6 black-hole look (P6.3, T6.2/T6.3): MRI disc
+    # strands, assumed/measured spin, Einstein lensing halo,
+    # geodesic winding orders and subring count, field-width
+    # readout range. Consumed by morphology.build_black_hole via
+    # the runner; defaults off so existing films render unchanged.
+    phase6_disc_strands: Literal["mri_filaments"] | None = None
+    phase6_spin_a_star: float | None = Field(default=None, ge=-1.0, le=1.0)
+    phase6_spin_status: Literal["assumed_model", "measured"] | None = None
+    phase6_lensing_halo: bool = False
+    phase6_geodesic_orders: list[int] = Field(default_factory=list)
+    phase6_subring_orders_declared: int | None = Field(
+        default=None, ge=0, le=6)
+    phase6_field_width_start_rs: float | None = Field(default=None, gt=0.0)
+    phase6_field_width_end_rs: float | None = Field(default=None, gt=0.0)
+    # Rig v6 Phase 6 pulsar magnetosphere look (P6.6, T6.6):
+    # oblique rotator declaration consumed by
+    # morphology.build_pulsar_magnetosphere via the runner.
+    phase6_pulsar_magnetosphere: bool = False
+    phase6_alpha_mag_deg: float | None = Field(
+        default=None, gt=0.0, lt=90.0)
+    phase6_period_s: float | None = Field(default=None, gt=0.0)
+    phase6_spin_mode: Literal["true", "damped_visual"] | None = None
+    phase6_visual_rev_per_sec: float | None = Field(default=None, gt=0.0)
+    phase6_display_r_lc_star_radii: float | None = Field(
+        default=None, gt=0.0)
+    phase6_beam_half_angle_deg: float | None = Field(
+        default=None, gt=0.0, lt=90.0)
+    phase6_closed_loops: int | None = Field(default=None, ge=0)
+    phase6_open_lines: int | None = Field(default=None, ge=0)
+    phase6_multi_angle_arcs: bool = False
+    # Honest carrier state a spec may state while wiring lands.
+    phase6_wiring_status: str | None = None
+    phase6_drawn_by_current_actor: bool | None = None
+    phase6_builder: str | None = None
+    # Series-base palette declarations (series/*.yaml look blocks).
+    # Wired (closure round 4): background syncs to bg_hex below,
+    # home_pin_color/home_ghost_color colour the HUD home pin,
+    # trail_color colours runner trails. palette names the house
+    # palette only; any other value fails loud instead of
+    # silently rendering observatory_dark.
+    palette: Literal["observatory_dark"] | None = None
+    background: str | None = None
+    home_pin_color: str | None = None
+    home_ghost_color: str | None = None
+    trail_color: str | None = None
     bg_hex: str = "#05070B"
+    # Explicit visual-craft occupancy waiver (line-art orbit systems
+    # cannot meet the hero-disc floor); counted in gate metrics.
+    occupancy_waiver_reason: str | None = None
+    # TPDF dither amplitude at master encode, in 8-bit LSB. House
+    # default +-4 (hud_overlay.composite encode contract). A film
+    # whose dark gradient still bands at +-4 declares a stronger
+    # amplitude here; the composite reads it, nothing else does.
+    dither_amplitude_lsb: float = Field(default=4.0, ge=0.0, le=4.0)
+
+    @model_validator(mode="after")
+    def sync_legacy_bloom_alias(self) -> LookSpec:
+        # A spec that authored only the legacy single-tier fields gets
+        # those values on the core tier; a spec that authored the core
+        # tier explicitly wins and the legacy fields mirror it.
+        fields = self.model_fields_set
+        if "bloom_core_threshold" in fields:
+            self.bloom_threshold = self.bloom_core_threshold
+        elif "bloom_threshold" in fields:
+            self.bloom_core_threshold = self.bloom_threshold
+        if "bloom_core_strength" in fields:
+            self.bloom_strength = self.bloom_core_strength
+        elif "bloom_strength" in fields:
+            self.bloom_core_strength = self.bloom_strength
+        # Phase 1 look contract is a cap, not a suggestion: bloom
+        # thresholds below the house tiers or strengths above them
+        # buy occupancy the geometry did not earn (9cb759c lowered
+        # six proof specs to 0.3/0.4 to clear the occupancy floor).
+        if self.bloom_core_threshold < 0.7 or self.bloom_threshold < 0.7:
+            raise ValueError(
+                "look bloom core threshold below house 0.7; "
+                "occupancy is not bought with bloom")
+        if self.bloom_halo_threshold < 0.9:
+            raise ValueError(
+                "look bloom halo threshold below house 0.9; "
+                "occupancy is not bought with bloom")
+        if self.bloom_core_strength > 0.5 or self.bloom_strength > 0.5:
+            raise ValueError("look bloom core strength above house 0.5")
+        if self.bloom_halo_strength > 0.35:
+            raise ValueError("look bloom halo strength above house 0.35")
+        # Series background is the world bg: sync it onto bg_hex
+        # (the runner consumer) or refuse a contradiction.
+        if self.background is not None:
+            if "bg_hex" in fields and \
+                    self.bg_hex.lower() != self.background.lower():
+                raise ValueError(
+                    "look.background and look.bg_hex disagree: "
+                    f"{self.background!r} vs {self.bg_hex!r}")
+            self.bg_hex = self.background
+        for _field in ("home_pin_color", "home_ghost_color",
+                       "trail_color", "background"):
+            _val = getattr(self, _field)
+            if _val is not None and not _HEX_COLOR_RE.match(str(_val)):
+                raise ValueError(
+                    f"look.{_field} must be #RRGGBB, got {_val!r}")
+        # Phantom fields: validated-but-unwired declarations fail
+        # loud instead of silently doing nothing (ARCH-06).
+        if self.phase6_field_width_start_rs is not None or \
+                self.phase6_field_width_end_rs is not None:
+            raise ValueError(
+                "look.phase6_field_width_* has no camera consumer; "
+                "declare the shot zoom instead")
+        if self.phase6_builder is not None:
+            raise ValueError(
+                "look.phase6_builder has no runner consumer; the "
+                "actor kind selects the builder, remove it")
+        if self.phase6_wiring_status is not None or \
+                self.phase6_drawn_by_current_actor is not None:
+            raise ValueError(
+                "look.phase6_wiring_status / "
+                "phase6_drawn_by_current_actor are scaffolding, "
+                "not declarations; remove them")
+        # Rig v6 Phase 2 guards (also mirrored in verify_claims for
+        # raw specs and in scene_runner for hand-edited packages).
+        self.black_hole_jets = check_active_jet_names(
+            self.black_hole_jets, "black_hole_jets")
+        self.black_hole_dust_torus = check_active_jet_names(
+            self.black_hole_dust_torus, "black_hole_dust_torus")
+        if self.black_hole_jets and not self.black_hole_jets_citation.strip():
+            raise ValueError(
+                "look.black_hole_jets needs look.black_hole_jets_citation: "
+                "jets are cited active-AGN physics, not decoration (D6)")
+        if self.pulsar_beams and not self.pulsar_beams_citation.strip():
+            raise ValueError(
+                "look.pulsar_beams needs look.pulsar_beams_citation: "
+                "beams are cited pulsar physics, not decoration (D6)")
+        # Rig v6 Phase 6 guards (T6.2/T6.3/T6.6), mirrored raw in
+        # verify_claims.check_phase6_guards and in the runner.
+        if self.phase6_disc_strands is not None:
+            if self.phase6_spin_a_star is None or \
+                    self.phase6_spin_status is None:
+                raise ValueError(
+                    "look.phase6_disc_strands needs "
+                    "phase6_spin_a_star and phase6_spin_status: an "
+                    "animated disc declares its spin (T6.2)")
+        if (self.phase6_spin_a_star is None) != \
+                (self.phase6_spin_status is None):
+            raise ValueError(
+                "look.phase6_spin_a_star and phase6_spin_status "
+                "declare together (T6.2)")
+        orders = self.phase6_geodesic_orders
+        if orders:
+            if sorted(set(orders)) != sorted(orders) or \
+                    any(o < 0 or o > 3 for o in orders):
+                raise ValueError(
+                    "look.phase6_geodesic_orders must be unique "
+                    f"winding orders in 0..3, got {orders}")
+            if self.phase6_spin_a_star is None:
+                raise ValueError(
+                    "look.phase6_geodesic_orders needs the declared "
+                    "spin (phase6_spin_a_star/status, T6.2/T6.3)")
+        fw_start, fw_end = (self.phase6_field_width_start_rs,
+                            self.phase6_field_width_end_rs)
+        if (fw_start is None) != (fw_end is None):
+            raise ValueError(
+                "look.phase6_field_width_start_rs and "
+                "phase6_field_width_end_rs declare together")
+        if fw_start is not None and fw_end is not None and \
+                not fw_start > fw_end:
+            raise ValueError(
+                "look.phase6_field_width_start_rs must exceed "
+                "phase6_field_width_end_rs (the shot zooms in)")
+        if self.phase6_pulsar_magnetosphere:
+            if self.phase6_period_s is None:
+                raise ValueError(
+                    "look.phase6_pulsar_magnetosphere needs "
+                    "phase6_period_s (T6.6)")
+            true_hz = 1.0 / float(self.phase6_period_s)
+            visual = self.phase6_visual_rev_per_sec
+            if true_hz > 5.0:
+                if self.phase6_spin_mode != "damped_visual" or \
+                        visual is None or visual >= true_hz:
+                    raise ValueError(
+                        f"pulsar spin {true_hz:g} Hz above 5 Hz must "
+                        "declare phase6_spin_mode damped_visual with "
+                        "a slower phase6_visual_rev_per_sec (T6.6)")
+            if visual is not None and visual > 5.0:
+                raise ValueError(
+                    "look.phase6_visual_rev_per_sec exceeds fps/6 "
+                    "at 30 fps; the sweep would strobe (T6.6)")
+            if self.phase6_closed_loops is not None and \
+                    self.phase6_closed_loops != PHASE6_PULSAR_CLOSED_LOOPS:
+                raise ValueError(
+                    "look.phase6_closed_loops must be "
+                    f"{PHASE6_PULSAR_CLOSED_LOOPS}, the count "
+                    "morphology.build_pulsar_magnetosphere draws")
+            if self.phase6_open_lines is not None and \
+                    self.phase6_open_lines != PHASE6_PULSAR_OPEN_LINES:
+                raise ValueError(
+                    "look.phase6_open_lines must be "
+                    f"{PHASE6_PULSAR_OPEN_LINES}, the count "
+                    "morphology.build_pulsar_magnetosphere draws")
+        return self
 
     @field_validator("bg_hex")
     @classmethod
@@ -2065,6 +2822,11 @@ class EphemerisBodiesActorSpec(BaseModel):
     epoch_jd: float = 2451545.0
     orientation: Literal["static", "iau_2018"] = "static"
     spin_mode: Literal["true", "damped_visual"] | None = None
+    # Rig v6 Phase 6 P6.2: comparative_lineup stages the bodies in
+    # the spin-race lineup (script_shapes.comparative_lineup rows
+    # baked as truth, phase6_builders.build_comparative_lineup in
+    # the runner) instead of heliocentric ephemeris positions.
+    layout_mode: Literal["comparative_lineup"] | None = None
     trails: bool = True
     trail_px: float = Field(default=3.2, gt=0.0, le=20.0)
     radii_units: dict[str, float] = Field(default_factory=dict)
@@ -2082,6 +2844,58 @@ class KeplerBodiesActorSpec(BaseModel):
     trail_px: float = Field(default=3.0, gt=0.0, le=20.0)
 
 
+class PulsarPerturberSpec(BaseModel):
+    """Declarative pulsar perturber inside an nbody_group (Phase 4).
+
+    Heliocentric state at the actor epoch; the bake appends it as a
+    real integrated body. The flyby is invented, so hypothetical
+    must be true and card1_text must say so: there is no declaration
+    for a real catalogue pulsar approaching the Solar System. The
+    physics and ATNF pin live in sim_core.pulsar_perturber.
+    """
+
+    name: str = Field(default="Pulsar", min_length=1)
+    mass_msun: float = Field(ge=0.5, le=3.0)
+    pos_au: tuple[float, float, float]
+    vel_au_yr: tuple[float, float, float]
+    hypothetical: Literal[True] = True
+    card1_text: str = Field(min_length=1)
+    tracked_bodies: list[str] = Field(min_length=1)
+    radius_units: float = Field(default=0.30, gt=0.0)
+    color_hex: str = "#A8E6CF"
+
+    @model_validator(mode="after")
+    def validate_perturber(self) -> PulsarPerturberSpec:
+        import math as _math
+
+        for field_name, vec in (("pos_au", self.pos_au),
+                                ("vel_au_yr", self.vel_au_yr)):
+            if not all(_math.isfinite(v) for v in vec):
+                raise ValueError(f"perturber {field_name} must be finite")
+            if _math.sqrt(sum(v * v for v in vec)) <= 0.0:
+                raise ValueError(f"perturber {field_name} must be non-zero")
+        if not re.search(r"\bhypothetical\b", self.card1_text,
+                         re.IGNORECASE):
+            raise ValueError(
+                "perturber card1_text must contain the word "
+                "'Hypothetical' (Rig v6 Phase 4: hypothetical stated "
+                "on Card 1)")
+        tracked = [str(b).strip() for b in self.tracked_bodies]
+        if any(not b for b in tracked):
+            raise ValueError("perturber tracked_bodies must not be blank")
+        lowered = [b.lower() for b in tracked]
+        if len(set(lowered)) != len(lowered):
+            raise ValueError("perturber tracked_bodies must be unique")
+        if "sun" in lowered or self.name.strip().lower() in lowered:
+            raise ValueError(
+                "perturber tracked_bodies must not include the Sun or "
+                "the perturber itself")
+        self.tracked_bodies = tracked
+        if not _HEX_COLOR_RE.match(self.color_hex):
+            raise ValueError(f"Invalid hex color '{self.color_hex}'")
+        return self
+
+
 class NBodyGroupActorSpec(BaseModel):
     """Self-consistent N-body integrated solar/planetary/small-body group."""
 
@@ -2097,6 +2911,16 @@ class NBodyGroupActorSpec(BaseModel):
     primary_physics: dict[str, dict[str, Any]] = Field(default_factory=dict)
     trails: bool = True
     extra_bodies: list[dict[str, Any]] = Field(default_factory=list)
+    # Rig v6 Phase 4 part A: absent means the group integrates exactly
+    # as before. Present appends the perturber and records escape
+    # truth (eccentricity series, live/cumulative escape counters).
+    perturber: PulsarPerturberSpec | None = None
+    # Rig v6 Phase 6 P6.4: ensemble declaration. Present means the
+    # group is the selected seed of a committed ensemble ledger:
+    # extra_bodies carry the masses, the bake seeds initial
+    # conditions from sim_core.ensemble and records the base rate
+    # (T6.4). No Sun is prepended for an ensemble group.
+    ensemble: EnsembleSpec | None = None
 
 
 class ParticleSwarmActorSpec(BaseModel):
@@ -2116,6 +2940,9 @@ class ParticleSwarmActorSpec(BaseModel):
         "lagrange",
         "shell",
         "ring",
+        # Rig v6 Phase 4: debris stream along the parent body's
+        # orbit (Geminids/Perseids/Quadrantids seasonal template).
+        "meteor_stream",
     ] = "ring"
     inner_radius_units: float = Field(default=1.0, gt=0.0)
     outer_radius_units: float = Field(default=2.0, gt=0.0)
@@ -2138,6 +2965,60 @@ class ParticleSwarmActorSpec(BaseModel):
     substeps_per_interval: int = Field(default=8, ge=1, le=256)
     method: Literal["ias15", "dop853"] = "dop853"
     pos_dtype: Literal["float16", "float32"] = "float32"
+    # Rig v6 Phase 4 seasonal declaration. Required exactly when
+    # distribution is meteor_stream: the stream's published shower
+    # numbers travel with the actor, not in card text alone.
+    meteor_stream: MeteorStreamSpec | None = None
+    # Rig v6 Phase 6 P6.4 declarations: horizon capture sink with
+    # dual counters (T6.5), and the Roche-breach tidal stream
+    # trigger with t^-5/3 fallback. The bake computes both from
+    # sim_core.capture / sim_core.tidal_disruption.
+    capture: CaptureSpec | None = None
+    tidal_disruption: TidalDisruptionSpec | None = None
+
+    @model_validator(mode="after")
+    def check_meteor_stream_declaration(self) -> ParticleSwarmActorSpec:
+        if self.distribution == "meteor_stream" and self.meteor_stream is None:
+            raise ValueError(
+                f"particle_swarm[{self.id}] distribution meteor_stream "
+                "needs a meteor_stream declaration (shower, parent, "
+                "peak, ZHR, speed, radiant, citation)")
+        if self.meteor_stream is not None and \
+                self.distribution != "meteor_stream":
+            raise ValueError(
+                f"particle_swarm[{self.id}] declares meteor_stream "
+                f"but distribution is {self.distribution!r}; the "
+                "declaration and the drawn stream must agree")
+        if self.capture is not None:
+            if list(self.capture.counter_keys) != \
+                    ["swallowed_count", "survived_count"]:
+                raise ValueError(
+                    f"particle_swarm[{self.id}] capture.counter_keys "
+                    "must be [swallowed_count, survived_count] "
+                    "(T6.5 dual counters)")
+        if self.tidal_disruption is not None:
+            td = self.tidal_disruption
+            if abs(float(td.fallback_exponent) - (-5.0 / 3.0)) > 1e-3:
+                raise ValueError(
+                    f"particle_swarm[{self.id}] "
+                    "tidal_disruption.fallback_exponent must be "
+                    f"-5/3, got {td.fallback_exponent:g}")
+            if td.visible_before_breach:
+                raise ValueError(
+                    f"particle_swarm[{self.id}] tidal stream must "
+                    "not be visible before breach; it spawns at "
+                    "t_breach")
+            if td.count is not None and td.count != self.count:
+                raise ValueError(
+                    f"particle_swarm[{self.id}] "
+                    f"tidal_disruption.count {td.count} disagrees "
+                    f"with swarm count {self.count}")
+            if td.seed is not None and td.seed != self.seed:
+                raise ValueError(
+                    f"particle_swarm[{self.id}] "
+                    f"tidal_disruption.seed {td.seed} disagrees "
+                    f"with swarm seed {self.seed}")
+        return self
 
 
 class StarField6DActorSpec(BaseModel):
@@ -2221,10 +3102,33 @@ class PackagingSpec(BaseModel):
 
     title: str = ""
     topic_class: str = ""
+    # Rig v6 Phase 2: an awe film is declared, not inferred. It is
+    # the only class allowed look.star_glare.
+    awe_film: bool = False
     is_news_peg: bool = False
     peg_lag_hours: float | None = None
     series_id: str = ""
     claims: list[ClaimSpec] = Field(default_factory=list)
+    # Rig v6 Phase 1 script contract (hard gate in verify_claims
+    # for opted-in and camera.shot films).
+    script_contract: Literal["", "v6"] = ""
+    hero_object: str = ""
+    hero_number: float | list[float] | None = None
+    comparison: bool = False
+    time_compression: dict[str, Any] = Field(default_factory=dict)
+    # Rig v6 Phase 4 hypothetical declaration. True means the film
+    # stages an invented encounter: Card 1 must carry the word
+    # "Hypothetical" (Gate A2 guard), and hypothetical_basis states
+    # in one place what is invented and what is typical/measured.
+    hypothetical: bool = False
+    hypothetical_basis: str = ""
+    # Rig v6 Phase 6 P6.2: script shape, caption essay (T6.7) and
+    # calendar peg declarations. The spin-race proof carries its
+    # shape under scale_map.phase6 today; packaging is the
+    # canonical home and both are validated the same way.
+    script_shape: ScriptShapeSpec | None = None
+    caption_essay: CaptionEssaySpec | None = None
+    calendar_peg: CalendarPegSpec | None = None
 
 
 class HookOpeningSpec(BaseModel):
@@ -2318,32 +3222,204 @@ class MissionSegmentSpec(BaseModel):
 
 
 class InteriorActorSpec(BaseModel):
-    """Planetary interior cutaway (Rig v5 Phase 3)."""
+    """Planetary interior cutaway (Rig v5 Phase 3, Rig v6 Phase 3).
+
+    Phase 3 declarations, all opt-in: solid_cutaway_walls draws real
+    cross-section walls on the wedge cut, hero_world_texture puts
+    the pinned surface mosaic on the outer shell, dem_slope_gain
+    scales DEM normal-map slopes (1.0 neutral, disclosed in SCRIPT
+    when not 1.0).
+    """
 
     kind: Literal["interior"]
     id: str = Field(min_length=1)
     body: Literal["europa", "earth"] = "europa"
     wedge_deg: float = Field(default=105.0, ge=0.0, le=180.0)
     radius_units: float = Field(default=6.0, gt=0.0)
+    solid_cutaway_walls: bool = False
+    hero_world_texture: bool = False
+    dem_slope_gain: float = Field(default=1.0, gt=0.0, le=DEM_SLOPE_GAIN_MAX)
+    # Rig v6 Phase 6 P6.5: PREM g(r) vector field on the cutaway.
+    vector_field: VectorFieldSpec | None = None
 
 
 class EclipseActorSpec(BaseModel):
-    """Analytic eclipse shadow cone (Rig v5 Phase 3)."""
+    """Analytic eclipse shadow cone (Rig v5 Phase 3, Rig v6 Phase 3).
+
+    eclipse_umbra_track draws the umbra ground track on the hero
+    Earth texture; hero_world_texture / dem_slope_gain as on the
+    interior actor.
+    """
 
     kind: Literal["eclipse"]
     id: str = Field(min_length=1)
     moon_distance_km: float = Field(default=384400.0, gt=0.0)
     sun_distance_km: float = Field(default=149597870.7, gt=0.0)
+    eclipse_umbra_track: bool = False
+    hero_world_texture: bool = False
+    dem_slope_gain: float = Field(default=1.0, gt=0.0, le=DEM_SLOPE_GAIN_MAX)
 
 
 class MagnetosphereActorSpec(BaseModel):
-    """Shue 1998 magnetosphere (Rig v5 Phase 3)."""
+    """Shue 1998 magnetosphere (Rig v5 Phase 3, Rig v6 Phase 3).
+
+    Phase 3 declarations, all opt-in: aurora_ovals, glowing
+    dipole_loops, magnetopause_bow_edge, solar_wind_streaks, plus
+    hero_world_texture / dem_slope_gain for the Earth at the centre.
+    """
 
     kind: Literal["magnetosphere"]
     id: str = Field(min_length=1)
     density_cm3: float = Field(default=5.0, ge=0.0)
     speed_km_s: float = Field(default=400.0, ge=0.0)
     bz_nt: float = 0.0
+    aurora_ovals: bool = False
+    dipole_loops: bool = False
+    magnetopause_bow_edge: bool = False
+    solar_wind_streaks: bool = False
+    hero_world_texture: bool = False
+    dem_slope_gain: float = Field(default=1.0, gt=0.0, le=DEM_SLOPE_GAIN_MAX)
+
+
+class LimbForegroundActorSpec(LimbForegroundSpec):
+    """Limb foreground terrain patch actor (Rig v6 Phase 6 P6.1).
+
+    The earthset proof declares the same block under
+    scale_map.phase6.limb_foreground; either carrier bakes the
+    same truth keys and actor record for the runner.
+    """
+
+    kind: Literal["limb_foreground"]
+    id: str = Field(min_length=1)
+
+
+class HorizonLandmarkActorSpec(HorizonLandmarkSpec):
+    """Horizon landmark plate actor (Rig v6 Phase 6 P6.1, T6.1).
+
+    The planets-at-moon-distance proof declares the same block
+    under scale_map.phase6.horizon_landmark; either carrier is
+    engulfment-checked at load and bakes the same truth keys.
+    """
+
+    kind: Literal["horizon_landmark"]
+    id: str = Field(min_length=1)
+
+
+class OrbitEventBodySpec(BaseModel):
+    """One orbiting body in an orbit_event_trigger actor.
+
+    period_days is the true orbital period the phase, drum rate
+    and final pitch all derive from. orbit_radius_units and
+    radius_units are display sizes, disclosed in SCRIPT.md.
+    phase0_cycles sets the starting phase; a resonant trio states
+    its Laplace angle through these values. mass_ratio_to_primary
+    places the primary at the barycenter offset.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1)
+    period_days: float = Field(gt=0.0)
+    orbit_radius_units: float = Field(gt=0.0)
+    radius_units: float = Field(gt=0.0)
+    color_hex: str = "#FFD27D"
+    phase0_cycles: float = 0.0
+    mass_ratio_to_primary: float = Field(default=0.0, ge=0.0)
+
+    @field_validator("color_hex")
+    @classmethod
+    def check_color(cls, v: str) -> str:
+        if not _HEX_COLOR_RE.match(v):
+            raise ValueError(f"Invalid hex color '{v}'")
+        return v
+
+
+class OrbitEventTriggerActorSpec(BaseModel):
+    """Phase-crossing trigger actor (Rig v6 sonification unit).
+
+    The bake (sim_core.orbit_events) emits one event per phase
+    crossing in the drum regime, beat-marker line geometry and
+    blink strength per frame, orbit rings, and Lissajous figures
+    for the declared pairs. The runner draws bodies, rings and the
+    radial marker line (slight blink on each crossing) from that
+    record; the audio stem stamps drums on the same event
+    timestamps and integrates the same phase into pitch. Tempo:
+    hold at speedup_start until hold_until_sec, smoothstep-log
+    ramp to speedup_final at ramp_end_sec, then hold. Speedup is
+    simulated seconds per film second, stated on a card and in
+    SCRIPT.md through packaging.time_compression.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["orbit_event_trigger"]
+    id: str = Field(min_length=1)
+    primary_name: str = Field(default="Jupiter", min_length=1)
+    primary_radius_units: float = Field(default=1.05, gt=0.0)
+    primary_color_hex: str = "#D8A46E"
+    bodies: list[OrbitEventBodySpec] = Field(min_length=2)
+    speedup_start: float = Field(gt=0.0)
+    speedup_final: float = Field(gt=0.0)
+    hold_until_sec: float = Field(ge=0.0)
+    ramp_end_sec: float = Field(gt=0.0)
+    trigger_phase_cycles: float = 0.0
+    drum_max_rate_hz: float = Field(default=24.0, gt=0.0, le=60.0)
+    hit_decay_sec: float = Field(default=0.35, gt=0.0, le=2.0)
+    lissajous_pairs: list[list[str]] = Field(default_factory=list)
+    lissajous_fade_start_sec: float | None = Field(
+        default=None, ge=0.0)
+    lissajous_fade_end_sec: float | None = Field(default=None, gt=0.0)
+    trails: bool = False
+    trail_px: float = Field(default=3.0, gt=0.0, le=20.0)
+
+    @field_validator("primary_color_hex")
+    @classmethod
+    def check_primary_color(cls, v: str) -> str:
+        if not _HEX_COLOR_RE.match(v):
+            raise ValueError(f"Invalid hex color '{v}'")
+        return v
+
+    @model_validator(mode="after")
+    def check_orbit_event_declaration(self) -> OrbitEventTriggerActorSpec:
+        names = [b.name.strip() for b in self.bodies]
+        if len(set(n.lower() for n in names)) != len(names):
+            raise ValueError(
+                f"orbit_event_trigger[{self.id}] body names must "
+                f"be unique, got {names}")
+        if self.primary_name.strip().lower() in \
+                {n.lower() for n in names}:
+            raise ValueError(
+                f"orbit_event_trigger[{self.id}] primary "
+                f"{self.primary_name!r} also appears as a body")
+        if self.ramp_end_sec <= self.hold_until_sec:
+            raise ValueError(
+                f"orbit_event_trigger[{self.id}] ramp_end_sec "
+                "must exceed hold_until_sec")
+        if self.speedup_final <= self.speedup_start:
+            raise ValueError(
+                f"orbit_event_trigger[{self.id}] speedup_final "
+                "must exceed speedup_start (drums merge into "
+                "pitch by speeding up, not slowing down)")
+        known = {n.lower() for n in names}
+        for pair in self.lissajous_pairs:
+            if len(pair) != 2 or any(
+                    str(p).strip().lower() not in known for p in pair):
+                raise ValueError(
+                    f"orbit_event_trigger[{self.id}] lissajous "
+                    f"pair {pair!r} must name two of its bodies "
+                    f"{names}")
+        fade_start = self.lissajous_fade_start_sec
+        fade_end = self.lissajous_fade_end_sec
+        if (fade_start is None) != (fade_end is None):
+            raise ValueError(
+                f"orbit_event_trigger[{self.id}] lissajous fade "
+                "start and end declare together")
+        if fade_start is not None and fade_end is not None \
+                and fade_end <= fade_start:
+            raise ValueError(
+                f"orbit_event_trigger[{self.id}] lissajous fade "
+                "end must exceed fade start")
+        return self
 
 
 ActorSpec = Annotated[
@@ -2364,6 +3440,9 @@ ActorSpec = Annotated[
         InteriorActorSpec,
         EclipseActorSpec,
         MagnetosphereActorSpec,
+        LimbForegroundActorSpec,
+        HorizonLandmarkActorSpec,
+        OrbitEventTriggerActorSpec,
     ],
     Field(discriminator="kind"),
 ]
@@ -2400,6 +3479,10 @@ class FilmSpec(BaseModel):
     series_id: str = ''
     sky_dome: SkyDomeSpec | None = None
     mission_segments: list[MissionSegmentSpec] = Field(default_factory=list)
+    # Directory the spec was loaded from (load_spec sets it). The
+    # bake resolves spec-relative declarations such as the ensemble
+    # ledger against it. Not serialized.
+    _source_dir: Path | None = PrivateAttr(default=None)
 
     @field_validator("resolution")
     @classmethod
@@ -2409,7 +3492,329 @@ class FilmSpec(BaseModel):
         return v
 
     @model_validator(mode="after")
+    def check_phase2_look_guards(self) -> FilmSpec:
+        # Star glare is awe films only (Rig v6 Phase 2). The band
+        # luma cap and the jets active guard live on LookSpec.
+        if self.look.star_glare and not self.packaging.awe_film:
+            raise ValueError(
+                "look.star_glare is awe films only: declare "
+                "packaging.awe_film: true or turn star_glare off")
+        return self
+
+    @model_validator(mode="after")
+    def sync_phase3_actor_declarations(self) -> FilmSpec:
+        # Rig v6 Phase 3: actor declarations sync into look, the
+        # block the scene package carries to the runner. A feature
+        # declared with no actor kind that draws it is an error, not
+        # a silent no-op. Conflicting slope gains are an error.
+        kinds = {getattr(a, "kind", "") for a in self.actors}
+        for actor in self.actors:
+            for feature in PHASE3_BOOL_FEATURES:
+                if getattr(actor, feature, False):
+                    setattr(self.look, feature, True)
+            gain = float(getattr(actor, "dem_slope_gain", 1.0) or 1.0)
+            if gain != 1.0:
+                if self.look.dem_slope_gain not in (1.0, gain):
+                    raise ValueError(
+                        f"dem_slope_gain declared as both "
+                        f"{self.look.dem_slope_gain:g} (look) and "
+                        f"{gain:g} (actor {actor.id}); declare one value")
+                self.look.dem_slope_gain = gain
+        for feature, kind in PHASE3_FEATURE_ACTOR_KINDS.items():
+            if getattr(self.look, feature) and kind not in kinds:
+                raise ValueError(
+                    f"{feature} needs a {kind} actor to draw it; "
+                    f"this film has actor kinds {sorted(kinds)}")
+        return self
+
+    @model_validator(mode="after")
+    def check_phase4_declarations(self) -> FilmSpec:
+        # Rig v6 Phase 4: a hypothetical perturber forces the
+        # packaging declaration, a hypothetical film states its
+        # basis, and the opt-in look features need the body they
+        # draw on. Card 1 wording itself is Gate A2's guard
+        # (verify_claims.check_hypothetical_card1_guard), mirrored
+        # here only for the declaration chain.
+        body_names: set[str] = set()
+        for actor in self.actors:
+            for body in getattr(actor, "bodies", []) or []:
+                if isinstance(body, dict):
+                    if body.get("name"):
+                        body_names.add(str(body["name"]).strip().lower())
+                elif isinstance(body, str):
+                    body_names.add(body.strip().lower())
+            for eb in getattr(actor, "extra_bodies", []) or []:
+                if isinstance(eb, dict) and eb.get("name"):
+                    body_names.add(str(eb["name"]).strip().lower())
+            perturber = getattr(actor, "perturber", None)
+            if perturber is not None:
+                body_names.add(perturber.name.strip().lower())
+                if perturber.hypothetical and not self.packaging.hypothetical:
+                    raise ValueError(
+                        "perturber is hypothetical but "
+                        "packaging.hypothetical is not declared; a "
+                        "hypothetical encounter is declared in "
+                        "packaging and stated on Card 1")
+        if self.packaging.hypothetical and \
+                not self.packaging.hypothetical_basis.strip():
+            raise ValueError(
+                "packaging.hypothetical needs "
+                "packaging.hypothetical_basis stating what is "
+                "invented and what is typical or measured")
+        if self.look.earth_night_lights and "earth" not in body_names:
+            raise ValueError(
+                "look.earth_night_lights needs an Earth body to draw "
+                f"on; this film has bodies {sorted(body_names)}")
+        if self.look.pulsar_beams and not any(
+                "pulsar" in name for name in body_names):
+            raise ValueError(
+                "look.pulsar_beams needs a body named as a pulsar; "
+                f"this film has bodies {sorted(body_names)}")
+        return self
+
+    @model_validator(mode="after")
+    def check_phase6_declarations(self) -> FilmSpec:
+        # Rig v6 Phase 6 truth rules T6.1-T6.8 at load, using the
+        # owning modules' validators so schema, bake and Gate A2
+        # cannot drift. Imports are lazy: horizon_landmark /
+        # limb_foreground / script_shapes are pure but pull numpy.
+        errors: list[str] = []
+        card_texts: list[str] = []
+        for card in self.hud.cards:
+            parts = list(card.headline or [])
+            if card.header:
+                parts.append(card.header)
+            if card.takeaway:
+                parts.append(card.takeaway)
+            for row in card.rows or []:
+                parts.extend(str(v) for v in
+                             (row.label, row.value, row.unit)
+                             if v is not None)
+            card_texts.append(" ".join(parts))
+        card_blob = " ".join(card_texts).lower()
+
+        phase6 = self.scale_map.phase6
+        limb_decl = None
+        horizon_decl = None
+        shape_decl = None
+        if phase6 is not None:
+            limb_decl = phase6.limb_foreground
+            horizon_decl = phase6.horizon_landmark
+            shape_decl = phase6.script_shape
+            if phase6.foreground_parallax:
+                from sim_core.limb_foreground import (
+                    validate_foreground_parallax)
+                errors.extend(validate_foreground_parallax(
+                    phase6.model_dump()))
+        for actor in self.actors:
+            if actor.kind == "limb_foreground":
+                limb_decl = actor
+            elif actor.kind == "horizon_landmark":
+                horizon_decl = actor
+        if limb_decl is not None:
+            from sim_core.limb_foreground import validate_limb_declaration
+            errors.extend(validate_limb_declaration(
+                limb_decl.model_dump()))
+        if horizon_decl is not None:
+            from sim_core.horizon_landmark import (
+                validate_horizon_declaration)
+            from sim_core.script_shapes import validate_source_note
+            errors.extend(validate_horizon_declaration(
+                horizon_decl.model_dump()))
+            errors.extend(validate_source_note(
+                horizon_decl.source_note,
+                horizon_decl.source_note_card_index))
+        shapes = [d for d in (shape_decl, self.packaging.script_shape)
+                  if d is not None]
+        essays = [self.packaging.caption_essay] if \
+            self.packaging.caption_essay is not None else []
+        for decl in shapes:
+            from sim_core.script_shapes import (
+                validate_caption_essay, validate_script_shape,
+                validate_source_note)
+            errors.extend(validate_script_shape(
+                decl.model_dump(), card_texts=card_texts))
+            errors.extend(validate_source_note(
+                decl.source_note, decl.source_note_card_index))
+            if decl.caption_essay is not None:
+                essays.append(decl.caption_essay)
+        for essay in essays:
+            from sim_core.script_shapes import validate_caption_essay
+            errors.extend(validate_caption_essay(
+                essay.model_dump(), card_texts=card_texts))
+        if self.packaging.calendar_peg is not None:
+            from sim_core.script_shapes import validate_calendar_peg
+            errors.extend(validate_calendar_peg(
+                self.packaging.calendar_peg.model_dump()))
+
+        # T6.2/T6.3: assumed spin and the speedup reach a card; the
+        # 23x subring figure is labelled the non-spinning baseline
+        # whenever the hole spins.
+        look = self.look
+        if look.phase6_spin_status == "assumed_model" and \
+                "assumed" not in card_blob:
+            errors.append(
+                "look.phase6_spin_status is assumed_model but no "
+                "card says 'assumed' (T6.2)")
+        if look.phase6_subring_orders_declared:
+            if look.phase6_spin_a_star and \
+                    "non-spinning baseline" not in card_blob:
+                errors.append(
+                    "subring demagnification on a spinning hole "
+                    "must be labelled 'non-spinning baseline' on a "
+                    "card (T6.3)")
+        # T6.6 multi-angle arcs: the default arc plan must satisfy
+        # the sweep/rate/loop caps at this film's duration.
+        if look.phase6_multi_angle_arcs:
+            from sim_core.pulsar_magnetosphere import (
+                check_multi_angle_arcs)
+            errors.extend(check_multi_angle_arcs(
+                float(self.duration_sec)))
+
+        body_names: set[str] = set()
+        for actor in self.actors:
+            for body in getattr(actor, "bodies", []) or []:
+                if isinstance(body, dict) and body.get("name"):
+                    body_names.add(str(body["name"]).strip().lower())
+                elif isinstance(body, str):
+                    body_names.add(body.strip().lower())
+            for eb in getattr(actor, "extra_bodies", []) or []:
+                if isinstance(eb, dict) and eb.get("name"):
+                    body_names.add(str(eb["name"]).strip().lower())
+        for actor in self.actors:
+            ensemble = getattr(actor, "ensemble", None)
+            if ensemble is not None:
+                # T6.4: a selected chaotic trajectory carries its
+                # base rate and states its PN order; the encounter
+                # is hypothetical and declared as such.
+                if not self.packaging.hypothetical:
+                    errors.append(
+                        f"nbody_group[{actor.id}] ensemble selected "
+                        "seed needs packaging.hypothetical: a "
+                        "selected trajectory is declared, with its "
+                        "base rate (T6.4)")
+                want_pn = "1PN + 2.5PN" if ensemble.gw_25pn else "1PN"
+                if ensemble.pn_order != want_pn:
+                    errors.append(
+                        f"nbody_group[{actor.id}] ensemble.pn_order "
+                        f"{ensemble.pn_order!r} disagrees with "
+                        f"gw_25pn={ensemble.gw_25pn} (want "
+                        f"{want_pn!r}, T6.4)")
+                extras = getattr(actor, "extra_bodies", []) or []
+                if len(extras) != 3 or any(
+                        not isinstance(eb, dict)
+                        or float(eb.get("mass_msun", 0.0) or 0.0) <= 0.0
+                        for eb in extras):
+                    errors.append(
+                        f"nbody_group[{actor.id}] ensemble needs "
+                        "exactly three extra_bodies with positive "
+                        "mass_msun (BH, NS, WD)")
+            td = getattr(actor, "tidal_disruption", None)
+            if td is not None:
+                for role, name in (("donor_body", td.donor_body),
+                                   ("bh_body", td.bh_body)):
+                    if name.strip().lower() not in body_names:
+                        errors.append(
+                            f"particle_swarm[{actor.id}] "
+                            f"tidal_disruption.{role} {name!r} is "
+                            f"not a film body {sorted(body_names)}")
+            vf = getattr(actor, "vector_field", None)
+            if vf is not None:
+                if any(r < 1.0 for r in vf.shell_radii_re):
+                    errors.append(
+                        f"interior[{actor.id}] vector_field "
+                        "shell_radii_re are exterior shells, >= 1.0")
+                if any(not 0.0 < r <= 6371.0
+                       for r in vf.cutaway_radii_km):
+                    errors.append(
+                        f"interior[{actor.id}] vector_field "
+                        "cutaway_radii_km must sit inside Earth "
+                        "(0, 6371]")
+        if errors:
+            raise ValueError("; ".join(errors))
+        return self
+
+    @model_validator(mode="after")
+    def check_sonification_pairing(self) -> FilmSpec:
+        # Sonification unit: the orbit_event_trigger actor and the
+        # orbit_event_drum_pitch stem are one mechanism. Either
+        # alone would render a silent flash or an untriggered
+        # tone, so they declare together, exactly one actor.
+        # Fail-closed gate routing (ARCH-04): a v6/shot/five-card
+        # film may not omit schema_version and default to 1,
+        # evading Gates A/A2/B0/B3. v3 films must carry the hook
+        # or loop claim Gate B3 measures.
+        v6 = getattr(self.packaging, "script_contract", "") == "v6"
+        if (v6 or self.camera.shot is not None
+                or self.hud.format == "five_cards_v1") \
+                and self.schema_version < 3:
+            raise ValueError(
+                "camera.shot / script_contract v6 / five_cards_v1 "
+                "requires schema_version: 3 (gate routing is "
+                "fail-closed, not opt-in by omission)")
+        if self.schema_version >= 3 and not (
+                self.hook_opening.mode == "payoff_frame_zero"
+                or self.loop.seamless):
+            raise ValueError(
+                "schema_version 3 requires hook_opening mode "
+                "payoff_frame_zero or loop.seamless for Gate B3")
+        orbit_actors = [a for a in self.actors
+                        if a.kind == "orbit_event_trigger"]
+        son = self.score.sonification
+        orbit_mode = son is not None and \
+            son.mode == "orbit_event_drum_pitch"
+        if orbit_mode and len(orbit_actors) != 1:
+            raise ValueError(
+                "score.sonification orbit_event_drum_pitch needs "
+                f"exactly one orbit_event_trigger actor, got "
+                f"{len(orbit_actors)}")
+        if orbit_actors and not orbit_mode:
+            raise ValueError(
+                "orbit_event_trigger actor needs "
+                "score.sonification mode orbit_event_drum_pitch: "
+                "its phase crossings are drum triggers, and a "
+                "silent trigger actor would flash without sound")
+        for actor in orbit_actors:
+            if actor.ramp_end_sec > self.duration_sec:
+                raise ValueError(
+                    f"orbit_event_trigger[{actor.id}] "
+                    f"ramp_end_sec {actor.ramp_end_sec:g} exceeds "
+                    f"film duration {self.duration_sec:g}")
+            if actor.lissajous_fade_end_sec is not None and \
+                    actor.lissajous_fade_end_sec > self.duration_sec:
+                raise ValueError(
+                    f"orbit_event_trigger[{actor.id}] lissajous "
+                    "fade end exceeds film duration")
+        shot = self.camera.shot
+        if shot is not None and \
+                shot.preset == "top_down_to_side_tracking" and \
+                not (shot.top_down_reason or "").strip():
+            raise ValueError(
+                "top_down_to_side_tracking opens over the orbital "
+                "plane; camera.shot.top_down_reason must state "
+                "why the plane view opens the film")
+        return self
+
+    @model_validator(mode="after")
     def check_timeline_coverage(self) -> FilmSpec:
+        if self.camera.shot is not None:
+            shot = self.camera.shot
+            if shot.hero_radius_units is None and not shot.rung_radii:
+                # Resolve the hero extent radius from a named actor body.
+                for actor in self.actors:
+                    for body in getattr(actor, "bodies", []) or []:
+                        if isinstance(body, dict):
+                            name = body.get("name")
+                            radius = body.get("radius_units")
+                        else:
+                            name = getattr(body, "name", None)
+                            radius = getattr(body, "radius_units", None)
+                        if name == shot.hero and radius is not None:
+                            shot.hero_radius_units = float(radius)
+                    if getattr(actor, "kind", "") == "interior":
+                        if getattr(actor, "body", None) == shot.hero:
+                            shot.hero_radius_units = float(actor.radius_units)
+            self.camera.compile_shot(self.duration_sec, resolution=self.resolution)
         if self.schema_version == 1:
             if self.epoch is None:
                 raise ValueError("v1 spec requires epoch")
@@ -2518,4 +3923,6 @@ def load_spec(path: Path | str) -> FilmSpec:
         merged["extends"] = base.get("extends")
         raw = merged
     raw.pop("extends", None)
-    return FilmSpec.model_validate(raw)
+    spec = FilmSpec.model_validate(raw)
+    spec._source_dir = spec_path.resolve().parent
+    return spec

@@ -86,7 +86,9 @@ def test_pixel_gate_missing_and_synthetic(tmp_path):
          "-c:v", "libx264", "-pix_fmt", "yuv420p", str(master)],
         check=True, timeout=120)
     report = verify_pixels(master, expect_duration_sec=2, expect_fps=30)
-    assert report["passed"], report
+    # Flat dark synthetic: banding unscored on a dark frame fails.
+    assert not report["passed"]
+    assert any("dark-sky" in e for e in report["errors"])
     assert report["metrics"]["probe"]["frames"] == 60
     bad = verify_pixels(master, expect_width=720, expect_height=1280)
     assert not bad["passed"]

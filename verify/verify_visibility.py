@@ -12,9 +12,34 @@ from typing import Any
 
 import numpy as np
 
-from blender_kit.camera_rigs import compute_fov_xy, project_points_numpy, resolve_effective_lens_mm
+from blender_kit.camera_rigs import (
+    ContinuousOrbitRig,
+    compute_fov_xy,
+    project_points_numpy,
+    resolve_effective_lens_mm,
+)
 from sim_core.gravity_sheet import evaluate_sheet_height_and_normals, well_eps, well_weight
+from sim_core.shot_design import (
+    ANGULAR_CAP_DEG_S,
+    CARD_DEX_CAP,
+    CRUISE_DEX_CAP,
+    FOREGROUND_REQUIRED_PRESETS,
+    SHOT_PRESETS,
+    check_shot_keyframes,
+    shot_metrics,
+)
 from sim_core.spec_schema import load_spec
+
+# Generic floors for schema >= 3 raw-keyframe films (no shot block).
+# Raw keyframes used to get no gate floors at all, so a 1.2x drift at
+# any elevation passed B0. The floors are deliberately generic (the
+# weakest named-shot discipline): a real zoom, no top-down elevation,
+# and the same dex/angular caps named shots obey. The only exemption
+# is an explicit camera.raw_keyframe_waiver_reason, counted in metrics.
+RAW_KEYFRAME_ZOOM_FLOOR = 2.0
+RAW_KEYFRAME_ELEV_MAX_DEG = 60.0
+RAW_KEYFRAME_DEX_CAP = CRUISE_DEX_CAP
+RAW_KEYFRAME_ANGULAR_CAP_DEG_S = ANGULAR_CAP_DEG_S
 
 
 @dataclass
@@ -67,6 +92,7 @@ def _extract_hero_targets(
     truth: Any,
     summary: dict[str, Any],
     scene_package: dict[str, Any] | None = None,
+    cam_distances: list[float] | None = None,
 ) -> tuple[dict[str, np.ndarray], dict[str, float], dict[str, float], dict[str, tuple[list[str], str]], dict[str, np.ndarray]]:
     """Return (positions_by_name, radii_by_name, min_px_override_by_name, aliases, presence).
 
@@ -184,9 +210,20 @@ def _extract_hero_targets(
             positions[name.lower()] = xyz[:, idx, :]
             radii[name.lower()] = 0.25
 
-    if "sun_scene_xyz" in truth.files and "sun" not in positions:
-        positions["sun"] = truth["sun_scene_xyz"].astype(np.float64)
-        radii["sun"] = float(truth["sun_radius_units"]) if "sun_radius_units" in truth.files else 0.6
+    if "sun" not in positions:
+        # Composable star_field_6d bakes write <actor>_sun_scene_xyz
+        # (same-stars re-cut: hero 'sun' failed to resolve while the
+        # bake had registered the Sun anchor under the prefixed key).
+        # Deterministic: exact key wins; else only actor_* keys
+        # (daily_/dense_ are cadence/origin arrays, not the drawn
+        # Sun), last one to match anchor_map overwrite semantics.
+        sun_key = "sun_scene_xyz" if "sun_scene_xyz" in truth.files else next(
+            (k for k in reversed(list(truth.files))
+             if k.startswith("actor_")
+             and k.endswith("_sun_scene_xyz")), None)
+        if sun_key is not None:
+            positions["sun"] = truth[sun_key].astype(np.float64)
+            radii["sun"] = float(truth["sun_radius_units"]) if "sun_radius_units" in truth.files else 0.6
 
     # --- Fix 14 coverage: array conventions of the remaining Brief 45 bakes ---
     n_frames_hint = None
@@ -214,6 +251,23 @@ def _extract_hero_targets(
             radii[key] = float(truth["star_radius_units"]) if "star_radius_units" in truth.files else 0.24
             aliases.setdefault("focus", ([key], "group"))
             aliases.setdefault("center", ([key], "group"))
+            # Sun-at-focus variant (Halley): the focus point carries
+            # the drawn Sun disc, so "focus" resolves to the Sun at
+            # focus_scene_xyz with its baked radius, not to the
+            # comet. The comet disc (0.15 units at dist ~150) is
+            # under the hero floor by design; the Sun at the focus
+            # is the featured disc the camera holds.
+            if (
+                "sun_at_focus" in truth.files
+                and float(np.asarray(truth["sun_at_focus"]).reshape(-1)[0]) > 0.5
+                and "sun_radius_units" in truth.files
+            ):
+                if "focus_scene_xyz" in truth.files:
+                    positions["sun"] = truth["focus_scene_xyz"].astype(np.float64)
+                else:
+                    positions["sun"] = np.zeros_like(positions[key])
+                radii["sun"] = float(truth["sun_radius_units"])
+                aliases["focus"] = (["sun"], "group")
 
     # pluto_charon: Pluto + Charon around their barycenter
     if "pluto_scene_xyz" in truth.files and "charon_scene_xyz" in truth.files:
@@ -439,7 +493,7 @@ def _extract_hero_targets(
     if int(getattr(spec, "schema_version", 1)) >= 2 or (scene_package and int(scene_package.get("schema_version", 1)) >= 2):
         for actor in _v2_actors_list(spec, scene_package):
             kind = actor.get("kind")
-            if kind not in ("ephemeris_bodies", "kepler_bodies", "nbody_group", "star_field_6d", "trajectory_bodies", "scale_journey"):
+            if kind not in ("ephemeris_bodies", "kepler_bodies", "nbody_group", "star_field_6d", "trajectory_bodies", "scale_journey", "orbit_event_trigger"):
                 continue
             aid = str(actor.get("id", ""))
             pos_key = actor.get("pos_key") or f"actor_{aid}_scene_xyz"
@@ -460,15 +514,135 @@ def _extract_hero_targets(
             else:
                 names = [f"body_{i}" for i in range(xyz.shape[1])]
             radii_map = actor.get("radii_units", {})
+            # Scale-journey rungs draw at the baked log-compressed
+            # radii in the actor record (1.5..11 units), not the
+            # 0.22 default, and each rung is visible only in its
+            # runner window: middle rungs for two segments, last
+            # rung from u 0.58, ghost rungs (first, home, Sgr A*)
+            # from their beat to the end, hidden before it and
+            # while the camera sits inside their shell. The
+            # intervals come from the runner's own helper, so B0
+            # measures the disc actually drawn, when it is drawn,
+            # and never credits a ghost rung that encloses the
+            # opening subject.
+            rung_radii = actor.get("radii") if kind == "scale_journey" else None
+            is_home = actor.get("is_home") or []
+            rung_intervals: list[list[tuple[int, int]]] = []
+            if kind == "scale_journey" and n_frames_hint:
+                from blender_kit.scene_runner import (
+                    scale_journey_rung_intervals,
+                )
+
+                _look = (scene_package or {}).get("look") or {}
+                _phase6_declared = any(
+                    _look.get(k) or getattr(
+                        getattr(spec, "look", None), k, None)
+                    for k in (
+                        "phase6_disc_strands",
+                        "phase6_geodesic_orders",
+                        "phase6_subring_orders_declared",
+                        "phase6_lensing_halo"))
+                _phase6_target = (
+                    (actor.get("phase6_black_hole") or {})
+                    .get("target_rung")
+                    if _phase6_declared else None)
+                _cards = []
+                for _card in getattr(
+                        getattr(spec, "hud", None), "cards", []) or []:
+                    if isinstance(_card, dict):
+                        _cards.append((
+                            _card.get("header", ""),
+                            float(_card.get("u_start") or 0.0)))
+                    else:
+                        _cards.append((
+                            getattr(_card, "header", ""),
+                            float(getattr(_card, "u_start", 0.0) or 0.0)))
+                rung_intervals = scale_journey_rung_intervals(
+                    list(names),
+                    [float(rung_radii[i])
+                     if rung_radii and i < len(rung_radii) else 0.22
+                     for i in range(len(names))],
+                    list(is_home),
+                    str(actor.get("ladder", "galaxies")),
+                    int(n_frames_hint),
+                    cam_distances=cam_distances,
+                    featured_cards=_cards,
+                    phase6_target=_phase6_target)
             for idx, name in enumerate(names):
                 if idx >= xyz.shape[1]:
                     break
                 key = name.lower()
                 if key not in positions:
                     positions[key] = xyz[:, idx, :]
-                if key not in radii:
+                if rung_radii and idx < len(rung_radii):
+                    radii[key] = float(rung_radii[idx])
+                elif key not in radii:
                     r_val = radii_map.get(name, radii_map.get(key, 0.22))
                     radii[key] = float(r_val)
+                if kind == "scale_journey" and n_frames_hint:
+                    mask = np.zeros(n_frames_hint, dtype=bool)
+                    if idx < len(rung_intervals):
+                        for start_f, end_f in rung_intervals[idx]:
+                            if end_f >= start_f:
+                                mask[start_f : end_f + 1] = True
+                    presence[key] = mask
+
+    # Horizon landmark stage (Phase 6 P6.1): the drawn bodies are
+    # the sky discs and the Sun engulfment shell at the stage
+    # centre, each in its baked visibility window. The ephemeris
+    # cast with the same names is hidden by the runner, so the
+    # stage record overrides it here; measuring the heliocentric
+    # Jupiter while the camera aims at the stage disc centre
+    # failed every frame as clipped (planets-at-moon-distance-
+    # horizon, Dec 16, 2026). Disc radius is the baked stage
+    # radius, recomputed from the exact angular diameter and
+    # disc distance for packages baked before the record carried
+    # it. Presence is the runner window exactly: a disc is
+    # checked on every frame it is drawn, and only those.
+    _n_horizon = n_frames_hint or int(round(
+        float(getattr(spec, "duration_sec", 0) or 0)
+        * float(getattr(spec, "fps", 30) or 30))) or 1
+    for actor in _v2_actors_list(spec, scene_package):
+        if actor.get("kind") != "horizon_landmark":
+            continue
+        stage_keys: list[str] = []
+        stage_rows: list[tuple[str, Any, float, Any, Any]] = []
+        for disc in actor.get("discs") or []:
+            radius = disc.get("disc_radius_units")
+            if radius is None:
+                radius = float(disc["disc_distance_units"]) * math.tan(
+                    math.radians(
+                        float(disc["angular_diameter_deg"])) / 2.0)
+            stage_rows.append((
+                str(disc["body"]), disc["centre"], float(radius),
+                disc.get("start_frame"), disc.get("end_frame")))
+        reveal = actor.get("sun_engulfment_reveal")
+        if reveal:
+            stage_rows.append((
+                str(reveal.get("body") or "Sun"), reveal["centre"],
+                float(reveal["sun_radius_units"]),
+                reveal.get("start_frame"), reveal.get("end_frame")))
+        for body, centre, radius, start_f, end_f in stage_rows:
+            key = body.strip().lower()
+            positions[key] = np.tile(
+                np.asarray(centre, dtype=np.float64), (_n_horizon, 1))
+            radii[key] = float(radius)
+            # A body can hold two stage windows (Jupiter opens and
+            # returns in planets-at-moon-distance-horizon). Union
+            # the windows: overwriting the mask would check only
+            # the last window and credit the first unchecked.
+            mask = presence.get(key)
+            if mask is None or len(mask) != _n_horizon:
+                mask = np.zeros(_n_horizon, dtype=bool)
+            lo = max(0, int(start_f or 0))
+            hi = min(_n_horizon - 1,
+                     int(end_f) if end_f is not None else _n_horizon - 1)
+            if hi >= lo:
+                mask[lo : hi + 1] = True
+            presence[key] = mask
+            stage_keys.append(key)
+        if stage_keys:
+            aliases["horizon stage"] = (stage_keys, "group")
 
     # Static v5 actors (interior, magnetosphere) draw at the origin
     # with no body track; without a hero target Gate B0 checked zero
@@ -489,6 +663,17 @@ def _extract_hero_targets(
             # Hero is the shield standoff disc: r0 RE at the builder
             # display scale 0.8 units per RE.
             radii.setdefault(key, float(actor.get("r0_re", 10.0)) * 0.8)
+        elif kind == "cosmic_structure" and actor.get("structure") == "local_group_field":
+            # The home galaxy draws at the origin with the baked
+            # disk radius (halo_scene_radii from the bake, tenfold
+            # disk exaggeration disclosed in the spec). Without
+            # this anchor an origin hero with a Milky Way secondary
+            # could never resolve, however honest the spec.
+            halo = actor.get("halo_scene_radii") or summary.get("halo_scene_radii") or {}
+            disk_radius = halo.get("disk_radius_units")
+            if disk_radius:
+                positions.setdefault("milky way", np.zeros((_n_static, 3)))
+                radii.setdefault("milky way", float(disk_radius))
 
     if int(getattr(spec, "schema_version", 1)) >= 3 and positions:
         # v3 proof films orbit the origin; featured heroes are the
@@ -680,6 +865,216 @@ def _sheet_occludes(spec: Any, scene_package: dict[str, Any] | None = None) -> b
     return palette != "neon"
 
 
+def _check_raw_keyframe_spec(spec: Any, cam: Any) -> tuple[list[str], dict[str, Any]]:
+    """Generic Gate B0 floors for schema >= 3 raw-keyframe films.
+
+    Floors: zoom max/min >= 2.0x, elevation <= 60 deg, segment dex
+    <= 0.55 dex/s, segment angular rate <= 12 deg/s. An explicit
+    camera.raw_keyframe_waiver_reason turns the floors into metrics
+    (raw_waiver_count=1 plus the reason) with no floor errors; there
+    is no other exemption. Schema < 3 raw specs keep the legacy pass.
+    """
+    if int(getattr(spec, "schema_version", 1)) < 3:
+        return [], {}
+    keyframes = list(getattr(cam, "keyframes", []) or [])
+    waiver = getattr(cam, "raw_keyframe_waiver_reason", None)
+    waiver = waiver.strip() if isinstance(waiver, str) and waiver.strip() else None
+    errors: list[str] = []
+    if len(keyframes) < 2:
+        return (
+            ["raw keyframe camera on a schema v3 film has fewer than 2 keyframes"],
+            {"raw_keyframe_count": len(keyframes), "raw_waiver_count": 1 if waiver else 0},
+        )
+    dists = [float(kf.dist) for kf in keyframes]
+    zoom = max(dists) / min(dists)
+    max_elev = max(float(kf.elev_deg) for kf in keyframes)
+    max_dex = 0.0
+    max_ang = 0.0
+    for idx, (a, b) in enumerate(zip(keyframes, keyframes[1:])):
+        dt = float(b.t_sec) - float(a.t_sec)
+        if dt <= 0.0:
+            # Structural, not a floor: a waiver does not cover it.
+            errors.append(f"raw keyframe times not strictly ascending at index {idx}")
+            continue
+        dex = abs(math.log10(float(b.dist) / float(a.dist))) / dt
+        ang = math.hypot(float(b.azim_deg) - float(a.azim_deg),
+                         float(b.elev_deg) - float(a.elev_deg)) / dt
+        max_dex = max(max_dex, dex)
+        max_ang = max(max_ang, ang)
+        if not waiver and dex > RAW_KEYFRAME_DEX_CAP:
+            errors.append(
+                f"raw keyframe zoom rate {dex:.3f} dex/s in segment {idx} "
+                f"over cap {RAW_KEYFRAME_DEX_CAP} dex/s"
+            )
+        if not waiver and ang > RAW_KEYFRAME_ANGULAR_CAP_DEG_S:
+            errors.append(
+                f"raw keyframe angular rate {ang:.1f} deg/s in segment {idx} "
+                f"over cap {RAW_KEYFRAME_ANGULAR_CAP_DEG_S} deg/s"
+            )
+    if not waiver and zoom < RAW_KEYFRAME_ZOOM_FLOOR - 1e-9:
+        errors.append(
+            f"raw keyframe zoom {zoom:.2f}x under floor {RAW_KEYFRAME_ZOOM_FLOOR:.2f}x "
+            "(name a shot, or declare camera.raw_keyframe_waiver_reason)"
+        )
+    if not waiver and max_elev > RAW_KEYFRAME_ELEV_MAX_DEG + 1e-9:
+        errors.append(
+            f"raw keyframe elevation {max_elev:.1f} deg over "
+            f"{RAW_KEYFRAME_ELEV_MAX_DEG:.0f} deg with no waiver"
+        )
+    metrics: dict[str, Any] = {
+        "raw_keyframe_count": len(keyframes),
+        "raw_zoom_ratio": round(zoom, 4),
+        "raw_max_elev_deg": round(max_elev, 4),
+        "raw_max_dex_per_sec": round(max_dex, 5),
+        "raw_max_angular_deg_per_sec": round(max_ang, 4),
+        "raw_waiver_count": 1 if waiver else 0,
+    }
+    if waiver:
+        metrics["raw_waiver_reason"] = waiver
+    return errors, metrics
+
+
+def _shot_anchor_resolution(
+    shot: Any, positions: dict[str, Any]
+) -> tuple[bool, list[str]]:
+    """Hero/secondary anchor resolution against extracted body positions.
+
+    The hero name must resolve in positions. The one exception is a
+    geometric-anchor hero (home-anchor widening orbits the origin,
+    not a body; a periapsis skim holds the ellipse focus, where the
+    drawn Sun sits in the sun_at_focus variant): it resolves only
+    via a secondary that itself resolves. A declared secondary must
+    always resolve. Without this, the shot_featured
+    diameter/clipping filter could silently check nothing when a hero
+    or secondary name matched no baked body.
+    """
+    errors: list[str] = []
+    hero_key = str(getattr(shot, "hero", "")).lower()
+    secondary = getattr(shot, "secondary", None)
+    secondary_key = str(secondary).lower() if secondary else None
+    secondary_resolved = secondary_key is None or secondary_key in positions
+    if secondary_key is not None and not secondary_resolved:
+        errors.append(
+            f"shot secondary '{secondary}' does not resolve in baked body positions"
+        )
+    hero_resolved = hero_key in positions or (
+        hero_key in ("origin", "centre", "center", "focus")
+        and secondary_key is not None
+        and secondary_key in positions
+    )
+    if not hero_resolved:
+        errors.append(
+            f"shot hero '{getattr(shot, 'hero', '')}' does not resolve in baked "
+            "body positions (an origin/focus hero resolves only via a "
+            "resolved secondary)"
+        )
+    return bool(hero_resolved and secondary_resolved), errors
+
+
+def check_shot_spec(spec: Any) -> tuple[list[str], dict[str, Any]]:
+    """Gate B0 camera contract (Rig v6), spec only, no bake.
+
+    Named-shot specs get the full shot contract. Schema >= 3
+    raw-keyframe specs get the generic raw floors in
+    _check_raw_keyframe_spec, waivable only by an explicit
+    camera.raw_keyframe_waiver_reason counted in metrics.
+    Segment checks run in sim_core.shot_design. This layer adds sampled
+    rates through the real ContinuousOrbitRig spline, so a PCHIP peak
+    between keyframes cannot hide over the caps.
+    """
+    cam = getattr(spec, "camera", None)
+    shot = getattr(cam, "shot", None)
+    if shot is None:
+        return _check_raw_keyframe_spec(spec, cam)
+    width, height = int(spec.resolution[0]), int(spec.resolution[1])
+    eff_lens = resolve_effective_lens_mm(
+        float(cam.lens_mm),
+        str(cam.sensor_fit),
+        cam.fov_x_deg,
+        width,
+        height,
+        lens_explicit="lens_mm" in getattr(cam, "model_fields_set", set()),
+    )
+    fov_x_rad, _ = compute_fov_xy(
+        lens_mm=eff_lens, width=width, height=height,
+        sensor_fit=str(cam.sensor_fit), fov_x_deg=cam.fov_x_deg,
+    )
+    fov_x_deg = math.degrees(fov_x_rad)
+    hero_radius = shot.hero_radius_units
+    if hero_radius is None and shot.rung_radii:
+        hero_radius = float(shot.rung_radii[0])
+    foreground_element = getattr(shot, "foreground_element", None)
+    foreground_none_reason = getattr(shot, "foreground_none_reason", None)
+    if hero_radius is None:
+        errors = [f"shot {shot.preset} has no hero_radius_units for Gate B0"]
+        if shot.preset in FOREGROUND_REQUIRED_PRESETS and not (
+            (isinstance(foreground_element, str) and foreground_element.strip())
+            or (isinstance(foreground_none_reason, str) and foreground_none_reason.strip())
+        ):
+            errors.append(
+                f"shot {shot.preset} requires foreground_element or "
+                "foreground_none_reason (foreground edge rule)"
+            )
+        return errors, {}
+    keyframes = [kf.model_dump() for kf in cam.keyframes]
+    duration = float(spec.duration_sec)
+    errors = check_shot_keyframes(
+        shot.preset,
+        keyframes,
+        duration_sec=duration,
+        hero_radius_units=float(hero_radius),
+        fov_x_deg=fov_x_deg,
+        lens_mm=eff_lens if cam.fov_x_deg is None else None,
+        top_down_reason=shot.top_down_reason,
+        resolution=(width, height),
+        zoom_curve=shot.zoom_curve,
+        foreground_element=foreground_element,
+        foreground_none_reason=foreground_none_reason,
+    )
+    metrics = shot_metrics(keyframes, duration, float(hero_radius), fov_x_deg)
+    metrics = {f"shot_{k}": v for k, v in metrics.items()}
+    metrics["shot_preset"] = shot.preset
+    metrics["shot_lens_mm"] = round(eff_lens, 3)
+    metrics["shot_foreground_element"] = foreground_element
+    metrics["shot_foreground_none_reason"] = foreground_none_reason
+
+    rig = ContinuousOrbitRig.from_spec_camera(cam, width=width, height=height)
+    n = max(90, int(duration * 10))
+    ts = [duration * i / n for i in range(n + 1)]
+    poses = [rig.evaluate_spherical(t) for t in ts]
+    max_dex = 0.0
+    max_ang = 0.0
+    max_dwell_dex = 0.0
+    dwell = float(shot.dwell_sec)
+    for i in range(n):
+        dt = ts[i + 1] - ts[i]
+        dex = abs(math.log10(poses[i + 1][0] / poses[i][0])) / dt
+        ang = math.hypot(poses[i + 1][2] - poses[i][2],
+                         poses[i + 1][1] - poses[i][1]) / dt
+        max_dex = max(max_dex, dex)
+        max_ang = max(max_ang, ang)
+        if ts[i] < dwell or ts[i] >= 0.82 * duration:
+            max_dwell_dex = max(max_dwell_dex, dex)
+    metrics["shot_sampled_max_dex_per_sec"] = round(max_dex, 5)
+    metrics["shot_sampled_max_angular_deg_per_sec"] = round(max_ang, 4)
+    metrics["shot_sampled_dwell_dex_per_sec"] = round(max_dwell_dex, 5)
+    if max_dex > CRUISE_DEX_CAP:
+        errors.append(
+            f"sampled zoom rate {max_dex:.3f} dex/s over cap {CRUISE_DEX_CAP} dex/s"
+        )
+    if max_ang > ANGULAR_CAP_DEG_S:
+        errors.append(
+            f"sampled angular rate {max_ang:.1f} deg/s over cap {ANGULAR_CAP_DEG_S} deg/s"
+        )
+    curve = shot.zoom_curve or SHOT_PRESETS[shot.preset].zoom_curve
+    if curve == "log_exp_cruise" and max_dwell_dex > CARD_DEX_CAP + 1e-9:
+        errors.append(
+            f"sampled dwell zoom rate {max_dwell_dex:.3f} dex/s "
+            f"over card read cap {CARD_DEX_CAP} dex/s"
+        )
+    return errors, metrics
+
+
 def verify_visibility(
     out_dir: Path | str,
     spec_or_path: Any | Path | str,
@@ -759,9 +1154,29 @@ def verify_visibility(
 
     errors: list[str] = []
     warnings: list[str] = []
+    # Rig v6 named-shot contract. A reveal shot starts tight on the
+    # hero, so bodies outside hero and secondary are allowed off frame
+    # until the pullback brings them in: the shot_featured filter keeps
+    # the diameter and clipping checks on hero and secondary only (the
+    # secondary diameter check is what holds the home anchor readable).
+    # The filter must not become a silent pass, so below the hero and
+    # secondary anchors are checked against the baked positions
+    # (_shot_anchor_resolution, metric shot_anchor_resolved) and the
+    # zero-featured error applies to shot films too. Non-hero alias
+    # members get no finite/behind-camera check here; reveal framing
+    # legitimately starts them off frame.
+    shot_errors, shot_metrics_out = check_shot_spec(spec)
+    errors.extend(shot_errors)
+    shot = getattr(cam_spec, "shot", None)
+    shot_featured: set[str] | None = None
+    if shot is not None:
+        shot_featured = {str(shot.hero).lower()}
+        if shot.secondary:
+            shot_featured.add(str(shot.secondary).lower())
     min_diam_px = float("inf")
     occluded_frames = 0
     clipped_frames = 0
+    skim_clipped_exempt_frames = 0
     has_sheet = (
         str(getattr(spec, "template", "")) in ("gravity_grid", "gravity_sheet", "rogue_well")
         or any(a.get("kind") == "potential_sheet" for a in _v2_actors_list(spec, scene_package))
@@ -774,8 +1189,17 @@ def verify_visibility(
     # Read only the truth arrays needed by Gate B0 (avoids decompressing huge unused arrays)
     with np.load(truth_path, allow_pickle=False) as truth:
         positions, radii, min_px_override, aliases, presence = _extract_hero_targets(
-            spec, truth, summary, scene_package=scene_package
+            spec, truth, summary, scene_package=scene_package,
+            cam_distances=[
+                float(np.linalg.norm(np.asarray(
+                    fr.get("cam_pos") or (0.0, 0.0, 0.0),
+                    dtype=np.float64)))
+                for fr in frames],
         )
+        if shot is not None:
+            anchor_resolved, anchor_errors = _shot_anchor_resolution(shot, positions)
+            shot_metrics_out["shot_anchor_resolved"] = anchor_resolved
+            errors.extend(anchor_errors)
         truth_view = _TruthView({k: truth[k] for k in truth.files})
 
         # Ring extent per hero, when the bake states what it draws:
@@ -786,6 +1210,19 @@ def verify_visibility(
         if "body_names" in truth_view.files and "body_ring_outer_factor" in truth_view.files:
             for _i, _n in enumerate([str(n) for n in truth_view["body_names"]]):
                 ring_factor[str(_n).lower()] = float(truth_view["body_ring_outer_factor"][_i])
+        # Horizon stage discs already carry their drawn extent:
+        # the Saturn globe disc plus its separate rings annulus.
+        # The ephemeris ring factor would double-count the rings
+        # on the globe disc, so the stage cast measures at 1.0.
+        for _actor in _v2_actors_list(spec, scene_package):
+            if _actor.get("kind") != "horizon_landmark":
+                continue
+            for _disc in _actor.get("discs") or []:
+                ring_factor[str(_disc["body"]).strip().lower()] = 1.0
+            _reveal = _actor.get("sun_engulfment_reveal")
+            if _reveal:
+                ring_factor[
+                    str(_reveal.get("body") or "Sun").strip().lower()] = 1.0
 
         # Keyframe-stop frames per target for the row-extent check. The check
         # applies at SETTLED wide stops only: a row segment opens with a
@@ -812,6 +1249,7 @@ def verify_visibility(
         feat_indices: list[int] = []
         feat_tgts: list[str] = []
         feat_modes: list[str] = []
+        feat_wide: list[bool] = []
         feat_body_pos: list[np.ndarray] = []
         feat_radii: list[float] = []
         feat_cam_pos: list[np.ndarray] = []
@@ -829,13 +1267,21 @@ def verify_visibility(
                 members = [(k, alias_mode) for k in member_keys if k in positions]
             else:
                 continue
+            if shot_featured is not None:
+                members = [(k, "single") for k, _ in members if k in shot_featured]
             if not members:
                 continue
             row_only = all(mode == "row" for _, mode in members)
             if row_only and f_idx not in kf_frames_by_target.get(tgt_key, set()):
                 continue
-            if not row_only and float(fr.get("cam_dist", 0.0)) >= wide_exempt_dist:
-                continue
+            # Wide shots (cam_dist >= wide_exempt_dist) are exempt
+            # from the hero diameter floor and sheet occlusion: a
+            # system-wide frame legitimately draws the hero small.
+            # They are not exempt from clipping. Skipping wide
+            # frames outright checked zero frames on Halley
+            # (dist 148..160 for the whole orbit), so the focus
+            # target resolved to nothing B0 ever measured.
+            wide = not row_only and float(fr.get("cam_dist", 0.0)) >= wide_exempt_dist
             for member_key, mode in members:
                 pmask = presence.get(member_key)
                 if pmask is not None and not bool(pmask[min(f_idx, len(pmask) - 1)]):
@@ -845,6 +1291,7 @@ def verify_visibility(
                 feat_indices.append(f_idx)
                 feat_tgts.append(member_key)
                 feat_modes.append(mode)
+                feat_wide.append(wide)
                 feat_body_pos.append(body_pos)
                 feat_radii.append(float(radii.get(member_key, 0.2)))
                 feat_cam_pos.append(np.asarray(fr["cam_pos"], dtype=np.float64))
@@ -922,22 +1369,41 @@ def verify_visibility(
                         )
                 continue
 
-            min_diam_px = min(min_diam_px, d_px)
+            wide_k = feat_wide[k]
+            if not wide_k:
+                min_diam_px = min(min_diam_px, d_px)
             eff_min_px = float(min_px_override.get(tgt_key, min_hero_px))
-            if d_px < eff_min_px:
+            if not wide_k and d_px < eff_min_px:
                 if len(errors) < 20:
                     errors.append(
                         f"Frame {f_idx} ({frames[f_idx]['t_sec']:.2f}s): hero '{tgt_key}' diameter {d_px:.2f} px < {eff_min_px} px"
                     )
 
             if u - r_extent_px < 0.0 or u + r_extent_px > float(width) or v - r_px < 0.0 or v + r_px > float(height):
-                clipped_frames += 1
-                if len(errors) < 20:
-                    errors.append(
-                        f"Frame {f_idx} ({frames[f_idx]['t_sec']:.2f}s): hero '{tgt_key}' clipped at ({u:.1f}, {v:.1f}, r={r_px:.1f} px)"
-                    )
+                # Periapsis skim: the hero disc overfills the frame
+                # by design until the reveal pullback, foreground
+                # edge in frame, disc centre off it. Presence is
+                # honest (drawn from frame 0, Phase 6 target), so
+                # clipping is exempt in the skim phase before the
+                # u 0.58 reveal point and checked as usual after
+                # it, which is what catches a reveal disc clipping
+                # an edge. Counted in metrics, never silent. This
+                # keeps the old gate's effective check window: the
+                # presence mask used to start at u 0.58 and hid
+                # the skim frames instead of exempting them.
+                if shot is not None \
+                        and str(getattr(shot, "preset", "")) == \
+                        "periapsis_skim_to_system_reveal" \
+                        and f_idx < int(0.58 * n_frames):
+                    skim_clipped_exempt_frames += 1
+                else:
+                    clipped_frames += 1
+                    if len(errors) < 20:
+                        errors.append(
+                            f"Frame {f_idx} ({frames[f_idx]['t_sec']:.2f}s): hero '{tgt_key}' clipped at ({u:.1f}, {v:.1f}, r={r_px:.1f} px)"
+                        )
 
-            if sheet_occludes:
+            if sheet_occludes and not wide_k:
                 # Sight line runs to the sphere's crown (centre + r * z),
                 # not its centre: a body is visible when any part of it is
                 # visible, and a body seated in its own funnel always has
@@ -991,6 +1457,8 @@ def verify_visibility(
                             f"Frame {f_idx} ({t_s:.2f}s): funnel rim occludes '{tgt_key}' by {-float(mc):.3f} scene units"
                         )
 
+    # No shot exemption: a named-shot film that features zero frames
+    # checked nothing, whatever its shot contract says.
     if int(getattr(spec, "schema_version", 1)) >= 3 and len(feat_indices) == 0:
         errors.append(
             "Gate B0 checked zero featured frames for a schema v3 film; "
@@ -1011,7 +1479,9 @@ def verify_visibility(
         "min_hero_diameter_px": round(min_diam_px, 2),
         "occluded_frames": occluded_frames,
         "clipped_frames": clipped_frames,
+        "skim_clipped_exempt_frames": skim_clipped_exempt_frames,
         "fov_x_deg": round(math.degrees(fov_x_rad), 2),
+        **shot_metrics_out,
     }
     return GateB0Result(passed=len(errors) == 0, errors=errors, warnings=warnings, metrics=metrics)
 

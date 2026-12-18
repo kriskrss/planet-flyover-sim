@@ -267,7 +267,7 @@ def make_planet_pbr_material(
     planet_name: str,
     textures_dir: Path | str | None = None,
     roughness: float = 0.88,
-    ambient_emission: float = 0.05,
+    ambient_emission: float = 0.01,
     sun_emission_strength: float = 6.5,
     use_normal_map: bool = True,
     normal_strength: float = 0.35,
@@ -399,6 +399,7 @@ def make_planet_pbr_material(
             sun_vec = tuple(v / norm for v in sun_vec)
             geo = nt.nodes.new("ShaderNodeNewGeometry")
             sun_xyz = nt.nodes.new("ShaderNodeCombineXYZ")
+            sun_xyz.name = "SunDirection"
             sun_xyz.inputs["X"].default_value = sun_vec[0]
             sun_xyz.inputs["Y"].default_value = sun_vec[1]
             sun_xyz.inputs["Z"].default_value = sun_vec[2]
@@ -435,7 +436,8 @@ def make_planet_pbr_material(
 def _build_ring_material(
     mat_name: str,
     tex_path: Path,
-    ambient_emission: float = 0.04,
+    ambient_emission: float = 0.01,
+    backscatter_emission: float = 0.12,
     sun_direction: tuple[float, float, float] | None = None,
     planet_radius: float | None = None,
     umbra_min_factor: float = 0.04,
@@ -449,7 +451,7 @@ def _build_ring_material(
 
     out = nt.nodes.new("ShaderNodeOutputMaterial")
     bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
-    bsdf.inputs["Roughness"].default_value = 0.90
+    bsdf.inputs["Roughness"].default_value = 0.65
 
     tex_node = nt.nodes.new("ShaderNodeTexImage")
     tex_node.image = b.data.images.load(str(tex_path), check_existing=True)
@@ -532,18 +534,20 @@ def _build_ring_material(
 
         emit_mul = nt.nodes.new("ShaderNodeMath")
         emit_mul.operation = "MULTIPLY"
-        emit_mul.inputs[1].default_value = float(ambient_emission)
+        # Ambient (<=0.01) plus declared ring backscatter, both umbra-cut.
+        emit_mul.inputs[1].default_value = float(ambient_emission) + float(backscatter_emission)
         nt.links.new(lit_fac.outputs["Result"], emit_mul.inputs[0])
         emit_strength_socket = emit_mul.outputs["Value"]
 
     nt.links.new(color_socket, bsdf.inputs["Base Color"])
     nt.links.new(tex_node.outputs["Alpha"], bsdf.inputs["Alpha"])
-    if ambient_emission > 0.0:
+    ring_emission = float(ambient_emission) + float(backscatter_emission)
+    if ring_emission > 0.0:
         nt.links.new(color_socket, bsdf.inputs["Emission Color"])
         if emit_strength_socket is not None:
             nt.links.new(emit_strength_socket, bsdf.inputs["Emission Strength"])
         else:
-            bsdf.inputs["Emission Strength"].default_value = float(ambient_emission)
+            bsdf.inputs["Emission Strength"].default_value = ring_emission
     nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
     set_material_render_method(mat, "DITHERED")
     return mat
@@ -551,7 +555,8 @@ def _build_ring_material(
 
 def make_saturn_ring_material(
     textures_dir: Path | str | None = None,
-    ambient_emission: float = 0.04,
+    ambient_emission: float = 0.01,
+    backscatter_emission: float = 0.12,
     sun_direction: tuple[float, float, float] | None = None,
     planet_radius: float | None = None,
 ) -> Any:
@@ -563,6 +568,7 @@ def make_saturn_ring_material(
         "Mat_SaturnRing",
         tex_path,
         ambient_emission=ambient_emission,
+        backscatter_emission=backscatter_emission,
         sun_direction=sun_direction,
         planet_radius=planet_radius,
     )
@@ -570,7 +576,8 @@ def make_saturn_ring_material(
 
 def make_uranus_ring_material(
     textures_dir: Path | str | None = None,
-    ambient_emission: float = 0.03,
+    ambient_emission: float = 0.01,
+    backscatter_emission: float = 0.06,
     sun_direction: tuple[float, float, float] | None = None,
     planet_radius: float | None = None,
 ) -> Any:
@@ -580,6 +587,7 @@ def make_uranus_ring_material(
         "Mat_UranusRing",
         tex_root / "2k_uranus_ring_radial.png",
         ambient_emission=ambient_emission,
+        backscatter_emission=backscatter_emission,
         sun_direction=sun_direction,
         planet_radius=planet_radius,
     )
@@ -660,8 +668,41 @@ def make_hero_planet(
     surface_style: str | None = None,
     insolation_factor: float = 1.0,
     sun_direction: tuple[float, float, float] | None = None,
+    ambient_emission: float = 0.01,
+    hero_world_texture: bool | None = None,
+    dem_slope_gain: float = 1.0,
 ) -> Any:
-    """Build a 2K-textured smooth UV sphere planet/moon with real axial tilt and optional rings."""
+    """Build a 2K-textured smooth UV sphere planet/moon with real axial tilt and optional rings.
+
+    ``sun_direction`` is the unit vector toward the Sun in scene space
+    (bake ``sun_dir_scene``); the declared fallback is +X. It drives the
+    atmosphere-rim NdotL mask, the ring umbra, and Earth's night mask,
+    and scene_runner rewrites every ``SunDirection`` node per frame.
+
+    ``hero_world_texture`` is the Rig v6 Phase 3 declaration
+    scene_runner passes for every known body. This builder is the
+    textured hero body by construction, so True, False (explicit
+    undeclared) and None all keep the legacy texture stack; False
+    must not strip textures from films that never declared the
+    feature. The Sun keeps its star surface material either way:
+    in the eclipse film the declaration is for the Earth hero, and
+    the Sun body built first must not fail on the kwarg.
+    ``dem_slope_gain`` scales the relief normal strength
+    (0.35 at gain 1.0) where a normal map exists.
+    """
+    if hero_world_texture is not None and not isinstance(
+            hero_world_texture, bool):
+        raise ValueError(
+            f"hero_world_texture must be true or false, "
+            f"got {hero_world_texture!r}")
+    if isinstance(dem_slope_gain, bool) or not isinstance(
+            dem_slope_gain, (int, float)) \
+            or not math.isfinite(float(dem_slope_gain)) \
+            or float(dem_slope_gain) <= 0.0:
+        raise ValueError(
+            f"dem_slope_gain must be a positive number, "
+            f"got {dem_slope_gain!r}")
+    normal_strength = 0.35 * float(dem_slope_gain)
     b = _require_bpy()
     b.ops.mesh.primitive_uv_sphere_add(
         segments=int(segments),
@@ -680,32 +721,43 @@ def make_hero_planet(
 
     tex_root = Path(textures_dir) if textures_dir is not None else default_textures_dir()
     aux = PLANET_AUX_TEXTURES.get(canonical, {})
+    eff_sun_dir = sun_direction if sun_direction is not None else (
+        (1.0, 0.0, 0.0) if surface_style == "observatory_physical" else None)
 
     if surface_style == "observatory_physical":
         if canonical == "Sun":
-            mat = make_star_surface_material(f"Mat_{canonical}_Star", teff_k=5778.0, strength=6.5)
+            mat = make_star_surface_material(
+                f"Mat_{canonical}_Star", teff_k=5778.0,
+                radius_units=float(radius))
         elif canonical in AIRLESS_REGOLITH_BODIES:
             tex_file = tex_root / PLANET_TEXTURES[canonical]
             norm_file = (tex_root / aux["normal"]) if "normal" in aux else None
+            if not tex_file.exists():
+                raise FileNotFoundError(
+                    f"Missing regolith albedo {tex_file}")
             mat = make_regolith_material(
                 f"Mat_{canonical}_Regolith",
-                albedo_path=tex_file if tex_file.exists() else None,
+                albedo_path=tex_file,
                 normal_path=norm_file if (norm_file is not None and norm_file.exists()) else None,
+                normal_strength=normal_strength,
                 insolation_factor=insolation_factor,
+                ambient_emission=ambient_emission,
             )
         else:
             mat = make_planet_pbr_material(
                 canonical,
                 textures_dir=textures_dir,
-                sun_direction=sun_direction,
+                sun_direction=eff_sun_dir,
                 insolation_factor=insolation_factor,
+                ambient_emission=ambient_emission,
+                normal_strength=normal_strength,
             )
     elif surface_style == "schematic_matte":
         mat = make_planet_pbr_material(
             canonical,
             textures_dir=textures_dir,
             roughness=0.96,
-            ambient_emission=0.18,
+            ambient_emission=ambient_emission,
             use_normal_map=False,
             use_night_lights=False,
             insolation_factor=insolation_factor,
@@ -714,7 +766,10 @@ def make_hero_planet(
         mat = make_planet_pbr_material(
             canonical,
             textures_dir=textures_dir,
+            sun_direction=eff_sun_dir,
             insolation_factor=insolation_factor,
+            ambient_emission=ambient_emission,
+            normal_strength=normal_strength,
         )
     obj.data.materials.append(mat)
 
@@ -739,15 +794,11 @@ def make_hero_planet(
                 color_hex=ATMOSPHERE_RIM_COLORS[canonical],
                 power=3.0,
                 strength=1.2,
+                sun_direction=eff_sun_dir,
             )
         )
         rim_obj.parent = obj
         rim_obj.location = (0.0, 0.0, 0.0)
-
-    ring_sun_dir = sun_direction if (sun_direction is not None or surface_style == "observatory_physical") else None
-    if ring_sun_dir is None and surface_style == "observatory_physical":
-        ring_sun_dir = (1.0, 0.0, 0.0)
-    eff_sun_dir = sun_direction if sun_direction is not None else ((1.0, 0.0, 0.0) if surface_style == "observatory_physical" else None)
 
     if canonical == "Saturn" and add_saturn_ring:
         ring_obj = _build_saturn_ring_object(
@@ -1351,7 +1402,7 @@ def make_black_hole_throat_material() -> Any:
 def make_moon_material(
     moon_name: str,
     textures_dir: Path | str | None = None,
-    ambient_emission: float = 0.04,
+    ambient_emission: float = 0.01,
 ) -> Any:
     """Textured NASA/USGS PBR material for hero moons, with albedo fallback for unmapped bodies."""
     b = _require_bpy()
@@ -1429,21 +1480,269 @@ def night_side_mask(dot_normal_sun: float, softness: float = 0.08) -> float:
     return night_side_factor((1.0, 0.0, 0.0), (d, rest, 0.0), softness=softness)
 
 
+# ---------------------------------------------------------------------------
+# Rig v6 Phase 2 part A: HDR stars, corona, relativistic disc, jets,
+# dust torus and luminous spiral galaxies. Pure helpers first so every
+# number the shaders use is testable without Blender; bpy stays lazy
+# through _require_bpy in the material builders below.
+# ---------------------------------------------------------------------------
+
+#: Corona shell radius in star radii (Carbon Phase 2: 1.45x R).
+CORONA_RADIUS_FACTOR = 1.45
+
+#: Display emission strength band for star surfaces. This is an
+#: exposure, not a flux ratio: colour carries T_eff, strength only
+#: rises mildly with it. The old 5.5..8.5 band clipped every disc to
+#: white under AgX High Contrast plus Fog Glow bloom (star-types-
+#: ladder Mac gate: 92.0% and 38.9% whiteout against a 16% ceiling;
+#: even the limb at 0.34 * 6.5 stayed above the white threshold, so
+#: limb darkening, granulation and tint were all invisible). The
+#: band below was measured headless (Blender 5.3, AgX High Contrast,
+#: house bloom, ladder framings): centre strength 2.0 still gave 0%
+#: whiteout and 3.0 gave 91%, so the whole band sits under 1.5 with
+#: margin for granulation peaks and HUD star glare. Every rung stays
+#: above the 0.7 bloom core threshold at disc centre, so stars still
+#: glow; the limb lands near 0.3..0.5 and reads dark against it.
+STAR_HDR_STRENGTH_RANGE = (0.85, 1.45)
+
+#: Granulation noise scale per star radius: object-space noise scale
+#: is this divided by the drawn radius, so cells stay near 0.07 R on
+#: screen at any rung size (inside the 0.015..0.08 R display band in
+#: sim_core.phase2_truth). A fixed scale of 7 made cells 0.013 R on
+#: the 11-unit Stephenson 2-18 rung and granulation vanished.
+STAR_GRANULATION_SCALE_PER_RADIUS = 14.0
+
+#: Corona shell emission strength. At the old 1.6 the shell rim was
+#: brighter than the limb-darkened photosphere and, with bloom,
+#: flooded the frame; 0.25 sits near the phase2_truth display value
+#: of 0.22 and reads as a halo past the limb, not a second disc.
+STAR_CORONA_STRENGTH = 0.25
+
+
+def star_hdr_strength(teff_k: float) -> float:
+    """Display emission strength for a star surface, 0.85 to 1.45.
+
+    Log-interpolated between a 2,400 K red dwarf (0.85) and a
+    12,000 K blue-white star (1.45), clamped outside that band. The
+    Sun at 5,778 K lands near 1.18: above the bloom core threshold,
+    below the AgX white clip, so tint, limb darkening and
+    granulation survive tone mapping. See STAR_HDR_STRENGTH_RANGE
+    for the whiteout measurement behind the band.
+    """
+    lo_k, hi_k = 2400.0, 12000.0
+    lo_s, hi_s = STAR_HDR_STRENGTH_RANGE
+    t = min(max(float(teff_k), lo_k), hi_k)
+    frac = math.log(t / lo_k) / math.log(hi_k / lo_k)
+    return lo_s + (hi_s - lo_s) * frac
+
+
+def limb_darkening_factor(mu: float, u1: float = 0.40, u2: float = 0.26) -> float:
+    """Quadratic limb-darkening factor I(mu) / I(1).
+
+    I(mu) = 1 - u1 (1 - mu) - u2 (1 - mu)^2 with mu = N.V clamped to
+    [0, 1]: 1 at disc centre, 1 - u1 - u2 = 0.34 at the limb with the
+    default solar coefficients.
+    """
+    m = min(max(float(mu), 0.0), 1.0)
+    one_minus = 1.0 - m
+    return max(0.0, 1.0 - float(u1) * one_minus - float(u2) * one_minus * one_minus)
+
+
+def granulation_factor(noise_value: float, contrast: float = 0.18) -> float:
+    """Photospheric granulation multiplier from a [0, 1] noise sample.
+
+    Maps noise to 1 +/- contrast (0.82..1.18 by default): bright
+    granule tops against darker intergranular lanes, never a flat
+    emissive ball.
+    """
+    n = min(max(float(noise_value), 0.0), 1.0)
+    c = min(max(float(contrast), 0.0), 0.9)
+    return 1.0 + c * (2.0 * n - 1.0)
+
+
+def corona_shell_profile(
+    r_frac: float, outer_factor: float = CORONA_RADIUS_FACTOR
+) -> float:
+    """Corona brightness profile in star radii.
+
+    1 at the photosphere (r = 1 R), falling quadratically to 0 at the
+    shell edge (1.45 R by default) and 0 beyond it. The shell shader
+    uses the same falloff shape through its Fresnel power.
+    """
+    outer = float(outer_factor)
+    if outer <= 1.0:
+        raise ValueError("corona outer_factor must exceed 1 star radius")
+    r = float(r_frac)
+    if r <= 1.0:
+        return 1.0
+    if r >= outer:
+        return 0.0
+    return ((outer - r) / (outer - 1.0)) ** 2
+
+
+def accretion_disc_temperature(r_over_isco: float, t_isco_k: float = 9000.0) -> float:
+    """Disc temperature T(r) = T_ISCO * (r / r_ISCO)^(-3/4), in kelvin.
+
+    The standard thin-disc profile (Carbon Phase 2). ``t_isco_k`` is
+    the visual temperature scale at the ISCO, not a claim about a
+    named object's plasma temperature.
+    """
+    r = float(r_over_isco)
+    if r <= 0.0:
+        raise ValueError("r_over_isco must be positive")
+    return float(t_isco_k) * r ** (-0.75)
+
+
+#: Visual disc colour ramp, inner (hot) to outer (cool), linear RGB.
+#: Stops follow the blackbody sequence white-blue, white-gold, amber,
+#: deep red-brown so the temperature falloff reads at phone size.
+ACCRETION_DISC_RAMP_STOPS: tuple[tuple[float, tuple[float, float, float]], ...] = (
+    (0.00, (0.85, 0.90, 1.00)),
+    (0.22, (1.00, 0.92, 0.78)),
+    (0.55, (1.00, 0.62, 0.28)),
+    (0.82, (0.72, 0.32, 0.12)),
+    (1.00, (0.38, 0.16, 0.07)),
+)
+
+
+def accretion_disc_ramp_color(t_norm: float) -> tuple[float, float, float]:
+    """Disc colour at normalized radius t in [0, 1], 0 at the ISCO."""
+    t = min(max(float(t_norm), 0.0), 1.0)
+    stops = ACCRETION_DISC_RAMP_STOPS
+    for (p0, c0), (p1, c1) in zip(stops, stops[1:]):
+        if t <= p1:
+            frac = 0.0 if p1 == p0 else (t - p0) / (p1 - p0)
+            return tuple(c0[i] + (c1[i] - c0[i]) * frac for i in range(3))  # type: ignore[return-value]
+    return stops[-1][1]
+
+
+def disc_temperature_ramp(n_stops: int = 9) -> list[tuple[float, tuple[float, float, float], float]]:
+    """Sampled disc ramp: (position, linear RGB, T / T_ISCO) per stop.
+
+    Position maps log-radius between the ISCO and 1.5x ISCO (the drawn
+    disc span, 3 to 4.5 Schwarzschild radii), so the temperature ratio
+    at each stop is the physical (r / r_ISCO)^(-3/4) value.
+    """
+    if n_stops < 2:
+        raise ValueError("disc_temperature_ramp needs at least 2 stops")
+    ramp = []
+    for i in range(int(n_stops)):
+        pos = i / (int(n_stops) - 1)
+        r_over_isco = 1.5 ** pos
+        ramp.append(
+            (
+                pos,
+                accretion_disc_ramp_color(pos),
+                accretion_disc_temperature(r_over_isco, t_isco_k=1.0),
+            )
+        )
+    return ramp
+
+
+def doppler_disc_strength(
+    angle_rad: float,
+    beta: float = 0.55,
+    peak: float = 4.2,
+    floor: float = 0.35,
+) -> float:
+    """Doppler-beamed disc emission strength at an azimuth.
+
+    angle_rad is measured from the approaching direction (0 = material
+    moving straight at the camera). The relativistic delta^3 beaming
+    factor is log-normalized between its receding minimum and
+    approaching maximum, then mapped onto [floor, peak] so the
+    approaching wing emits at 4.2 and the receding wing at 0.35
+    (Carbon Phase 2), with the physical delta^3 shape in between.
+    beta = 0 returns the neutral strength 1.
+    """
+    if not 0.0 <= beta < 1.0:
+        raise ValueError("beta must be in [0, 1)")
+    if peak <= 0.0 or floor <= 0.0 or floor > peak:
+        raise ValueError("require 0 < floor <= peak")
+    if beta == 0.0:
+        return min(max(1.0, float(floor)), float(peak))
+    gamma = 1.0 / math.sqrt(1.0 - beta * beta)
+
+    def delta_cubed(cos_angle: float) -> float:
+        return (1.0 / (gamma * (1.0 - beta * cos_angle))) ** 3
+
+    lo = math.log(delta_cubed(-1.0))
+    hi = math.log(delta_cubed(1.0))
+    frac = (math.log(delta_cubed(math.cos(float(angle_rad)))) - lo) / (hi - lo)
+    return float(floor) * (float(peak) / float(floor)) ** frac
+
+
+def spiral_shear_factor(r_norm: float, theta_rad: float, arms: int = 2) -> float:
+    """Procedural spiral-shear turbulence multiplier for disc plasma.
+
+    A seeded-free analytic streak pattern: brightness ridges wind
+    tighter with radius, amplitude +/-14 percent, so the disc reads
+    as shearing plasma rather than a smooth washer.
+    """
+    r = min(max(float(r_norm), 0.0), 1.0)
+    return 1.0 + 0.14 * math.sin(int(arms) * float(theta_rad) - 6.0 * r)
+
+
+def lensing_arch_fade(t_norm: float) -> float:
+    """Brightness fade along a lensing arch, t in [0, 1] end to end.
+
+    Zero where the arch meets the disc at both sides, peak at the
+    apex over the shadow.
+    """
+    t = min(max(float(t_norm), 0.0), 1.0)
+    return math.sin(math.pi * t) ** 0.7
+
+
+def spiral_arm_factor(
+    r_norm: float,
+    theta_rad: float,
+    arms: int = 2,
+    pitch_deg: float = 18.0,
+) -> float:
+    """Logarithmic spiral-arm brightness at polar (r_norm, theta).
+
+    1 on an arm ridge, 0 between arms. The ridge follows
+    theta = ln(r) / tan(pitch), the same log-spiral the point-cloud
+    generator scatters stars along, so shader disk and star cloud
+    reinforce one spiral instead of fighting.
+    """
+    r = min(max(float(r_norm), 0.03), 1.0)
+    winding = int(arms) / max(math.tan(math.radians(float(pitch_deg))), 0.05)
+    phase = int(arms) * float(theta_rad) - winding * math.log(r)
+    return ((math.sin(phase) + 1.0) * 0.5) ** 3
+
+
 def make_star_surface_material(
     name: str,
     teff_k: float = 5778.0,
     u1: float = 0.40,
     u2: float = 0.26,
-    strength: float = 6.5,
+    strength: float | None = None,
+    granulation_contrast: float = 0.25,
+    granulation_scale: float | None = None,
+    limb_teff_factor: float = 0.82,
+    radius_units: float | None = None,
 ) -> Any:
-    """Star surface with quadratic limb darkening and granulation.
+    """Star surface: granulation, limb darkening, Planck limb hue.
 
+    Emission strength is star_hdr_strength(teff_k) (0.85..1.45
+    display exposure) unless ``strength`` overrides it, modulated
+    by quadratic limb darkening
     I(mu) = I0 * (1 - u1 (1 - mu) - u2 (1 - mu)^2), mu = N.V from a
-    Layer Weight node, modulates the emission strength; a 3D noise
-    texture adds +-10% photospheric granulation. The tint comes from
-    blackbody_rgb(teff_k).
+    Layer Weight node, and by 3D noise plus Voronoi granulation at
+    +/- granulation_contrast. Colour mixes from the core blackbody
+    tint to the cooler limb tint blackbody(teff * limb_teff_factor)
+    toward the edge, so the limb reads deeper gold/red, not just dim.
+    Granulation scale defaults to STAR_GRANULATION_SCALE_PER_RADIUS
+    over ``radius_units`` when the drawn radius is known, else 7.
     """
     b = _require_bpy()
+    if strength is None:
+        strength = star_hdr_strength(teff_k)
+    if granulation_scale is None:
+        granulation_scale = (
+            STAR_GRANULATION_SCALE_PER_RADIUS / float(radius_units)
+            if radius_units else 7.0)
     mat = b.data.materials.new(name)
     mat.use_nodes = True
     nt = mat.node_tree
@@ -1451,8 +1750,13 @@ def make_star_surface_material(
         nt.nodes.remove(node)
     out = nt.nodes.new("ShaderNodeOutputMaterial")
     emit = nt.nodes.new("ShaderNodeEmission")
-    tint = blackbody_rgb(teff_k)
-    emit.inputs["Color"].default_value = (tint[0], tint[1], tint[2], 1.0)
+    core_tint = blackbody_rgb(teff_k)
+    limb_tint = blackbody_rgb(float(teff_k) * float(limb_teff_factor))
+    tint_mix = nt.nodes.new("ShaderNodeMix")
+    tint_mix.data_type = "RGBA"
+    tint_mix.inputs[6].default_value = (core_tint[0], core_tint[1], core_tint[2], 1.0)
+    tint_mix.inputs[7].default_value = (limb_tint[0], limb_tint[1], limb_tint[2], 1.0)
+    nt.links.new(tint_mix.outputs[2], emit.inputs["Color"])
 
     layer = nt.nodes.new("ShaderNodeLayerWeight")
     layer.inputs["Blend"].default_value = 0.5
@@ -1481,14 +1785,47 @@ def make_star_surface_material(
     limb.inputs[0].default_value = 1.0
     nt.links.new(total.outputs["Value"], limb.inputs[1])
 
+    # Limb hue shift: Facing drives core tint to cooler limb tint.
+    tint_fac = nt.nodes.new("ShaderNodeMath")
+    tint_fac.operation = "MULTIPLY"
+    tint_fac.use_clamp = True
+    tint_fac.inputs[1].default_value = 0.85
+    nt.links.new(one_minus_mu, tint_fac.inputs[0])
+    nt.links.new(tint_fac.outputs["Value"], tint_mix.inputs["Factor"])
+
+    # Granulation: 3D noise blended with Voronoi cells in object space
+    # so the pattern sticks to the star as the camera moves.
+    tex_coord = nt.nodes.new("ShaderNodeTexCoord")
     noise = nt.nodes.new("ShaderNodeTexNoise")
-    noise.inputs["Scale"].default_value = 6.0
-    noise.inputs["Detail"].default_value = 4.0
+    noise.inputs["Scale"].default_value = float(granulation_scale)
+    noise.inputs["Detail"].default_value = 5.0
+    if "Roughness" in noise.inputs:
+        noise.inputs["Roughness"].default_value = 0.65
+    nt.links.new(tex_coord.outputs["Object"], noise.inputs["Vector"])
+    voronoi = nt.nodes.new("ShaderNodeTexVoronoi")
+    voronoi.inputs["Scale"].default_value = float(granulation_scale) * 0.7
+    nt.links.new(tex_coord.outputs["Object"], voronoi.inputs["Vector"])
+    cell = nt.nodes.new("ShaderNodeMath")
+    cell.operation = "SUBTRACT"
+    cell.use_clamp = True
+    cell.inputs[0].default_value = 1.0
+    nt.links.new(voronoi.outputs["Distance"], cell.inputs[1])
+    gran_mix = nt.nodes.new("ShaderNodeMath")
+    gran_mix.operation = "MULTIPLY_ADD"
+    gran_mix.use_clamp = True
+    gran_mix.inputs[1].default_value = 0.65
+    nt.links.new(noise.outputs["Fac"], gran_mix.inputs[0])
+    cell_term = nt.nodes.new("ShaderNodeMath")
+    cell_term.operation = "MULTIPLY"
+    cell_term.inputs[1].default_value = 0.35
+    nt.links.new(cell.outputs["Value"], cell_term.inputs[0])
+    nt.links.new(cell_term.outputs["Value"], gran_mix.inputs[2])
+    contrast = min(max(float(granulation_contrast), 0.0), 0.9)
     gran = nt.nodes.new("ShaderNodeMath")
     gran.operation = "MULTIPLY_ADD"
-    gran.inputs[1].default_value = 0.2
-    gran.inputs[2].default_value = 0.9
-    nt.links.new(noise.outputs["Fac"], gran.inputs[0])
+    gran.inputs[1].default_value = 2.0 * contrast
+    gran.inputs[2].default_value = 1.0 - contrast
+    nt.links.new(gran_mix.outputs["Value"], gran.inputs[0])
 
     strg = nt.nodes.new("ShaderNodeMath")
     strg.operation = "MULTIPLY"
@@ -1509,7 +1846,7 @@ def make_regolith_material(
     albedo_path: Path | str | None = None,
     normal_path: Path | str | None = None,
     normal_strength: float = 0.35,
-    ambient_emission: float = 0.03,
+    ambient_emission: float = 0.01,
     insolation_factor: float = 1.0,
 ) -> Any:
     """Airless-body surface: Oren-Nayar diffuse (Blender's Diffuse BSDF) at full roughness.
@@ -1568,12 +1905,22 @@ def make_regolith_material(
     return mat
 
 
-def make_atmosphere_rim_material(name: str, color_hex: str = "#4CC9F0", power: float = 3.0, strength: float = 2.0) -> Any:
+def make_atmosphere_rim_material(
+    name: str,
+    color_hex: str = "#4CC9F0",
+    power: float = 3.0,
+    strength: float = 2.0,
+    sun_direction: tuple[float, float, float] | None = None,
+) -> Any:
     """Fresnel/LayerWeight rim shell material for atmosphere-bearing worlds.
 
     Apply to a sphere scaled ~1.025x the body. Emission strength is
-    LayerWeight.Facing raised to ``power`` over transparency with BLENDED
-    surface alpha so the center stays 0.0 and only the limb glows.
+    LayerWeight.Facing raised to ``power``, masked by sun incidence
+    NdotL (smooth day/terminator band, Rig v6 Phase 1) so the crescent
+    glows on the sunlit limb only, never as a fake 360-degree ring
+    around the night side. ``sun_direction`` is the unit vector toward
+    the Sun; the CombineXYZ node is named ``SunDirection`` so
+    scene_runner can rewrite it per frame from ``sun_dir_scene``.
     """
     b = _require_bpy()
     mat = b.data.materials.new(name)
@@ -1589,12 +1936,40 @@ def make_atmosphere_rim_material(name: str, color_hex: str = "#4CC9F0", power: f
     pow_node.operation = "POWER"
     pow_node.inputs[1].default_value = float(power)
     nt.links.new(layer.outputs["Facing"], pow_node.inputs[0])
+
+    # Sun-incidence mask: NdotL mapped through a smooth terminator band
+    # (full day at NdotL >= 0.35, zero on the night side below -0.15).
+    sun_vec = tuple(float(v) for v in sun_direction) if sun_direction is not None else (1.0, 0.0, 0.0)
+    sun_len = math.sqrt(sum(v * v for v in sun_vec)) or 1.0
+    sun_vec = tuple(v / sun_len for v in sun_vec)
+    geo = nt.nodes.new("ShaderNodeNewGeometry")
+    sun_xyz = nt.nodes.new("ShaderNodeCombineXYZ")
+    sun_xyz.name = "SunDirection"
+    sun_xyz.inputs["X"].default_value = sun_vec[0]
+    sun_xyz.inputs["Y"].default_value = sun_vec[1]
+    sun_xyz.inputs["Z"].default_value = sun_vec[2]
+    ndotl = nt.nodes.new("ShaderNodeVectorMath")
+    ndotl.operation = "DOT_PRODUCT"
+    nt.links.new(geo.outputs["Normal"], ndotl.inputs[0])
+    nt.links.new(sun_xyz.outputs["Vector"], ndotl.inputs[1])
+    day_mask = nt.nodes.new("ShaderNodeMapRange")
+    day_mask.clamp = True
+    day_mask.inputs["From Min"].default_value = -0.15
+    day_mask.inputs["From Max"].default_value = 0.35
+    day_mask.inputs["To Min"].default_value = 0.0
+    day_mask.inputs["To Max"].default_value = 1.0
+    nt.links.new(ndotl.outputs["Value"], day_mask.inputs["Value"])
+    rim_masked = nt.nodes.new("ShaderNodeMath")
+    rim_masked.operation = "MULTIPLY"
+    nt.links.new(pow_node.outputs["Value"], rim_masked.inputs[0])
+    nt.links.new(day_mask.outputs["Result"], rim_masked.inputs[1])
+
     emit = nt.nodes.new("ShaderNodeEmission")
     emit.inputs["Color"].default_value = hex_to_linear_rgba(color_hex, alpha=1.0)
     strg = nt.nodes.new("ShaderNodeMath")
     strg.operation = "MULTIPLY"
     strg.inputs[1].default_value = float(strength)
-    nt.links.new(pow_node.outputs["Value"], strg.inputs[0])
+    nt.links.new(rim_masked.outputs["Value"], strg.inputs[0])
     nt.links.new(strg.outputs["Value"], emit.inputs["Strength"])
     transparent = nt.nodes.new("ShaderNodeBsdfTransparent")
     add = nt.nodes.new("ShaderNodeAddShader")
@@ -1609,11 +1984,20 @@ def make_black_hole_lens_material(name: str) -> Any:
 
     A camera-facing disc whose radial ramp paints the honest picture:
     a pure black shadow disc (impact parameter below about 2.6
-    Schwarzschild radii, here the inner 0.84 of the disc radius), a
-    thin bright photon ring just outside it, and a fading glow to the
-    disc edge. This is a 2D billboard approximation of the lensing
-    picture, not a ray-traced deflection; the docstring and the film
-    scripts must describe it as such.
+    Schwarzschild radii, here the inner 0.80 of the disc radius; the
+    disc edge is the lens-glow extent past the shadow), a thin bright
+    photon ring just outside it, and a fading glow to the disc edge.
+    This is a 2D billboard approximation of the lensing picture, not
+    a ray-traced deflection; the docstring and the film scripts must
+    describe it as such.
+
+    The ramp coordinate is the Generated XY radius normalized to the
+    disc bounding box, so the shadow/ring fractions hold at any disc
+    radius. Object coordinates are in scene units: a 0.55-unit disc
+    never reached the 0.84 ramp stop and rendered as a plain black
+    disc with no photon ring (three-body film, Mac occupancy 0.30
+    percent), and a 2.6-unit disc put the ring at 0.9 units instead
+    of 0.9 of the radius.
     """
     b = _require_bpy()
     mat = b.data.materials.new(name)
@@ -1625,22 +2009,23 @@ def make_black_hole_lens_material(name: str) -> Any:
     out = nt.nodes.new("ShaderNodeOutputMaterial")
     tex = nt.nodes.new("ShaderNodeTexCoord")
     sep = nt.nodes.new("ShaderNodeSeparateXYZ")
-    nt.links.new(tex.outputs["Object"], sep.inputs["Vector"])
-    len2 = nt.nodes.new("ShaderNodeMath")
-    len2.operation = "ADD"
-    xx = nt.nodes.new("ShaderNodeMath")
-    xx.operation = "MULTIPLY"
-    nt.links.new(sep.outputs["X"], xx.inputs[0])
-    nt.links.new(sep.outputs["X"], xx.inputs[1])
-    yy = nt.nodes.new("ShaderNodeMath")
-    yy.operation = "MULTIPLY"
-    nt.links.new(sep.outputs["Y"], yy.inputs[0])
-    nt.links.new(sep.outputs["Y"], yy.inputs[1])
-    nt.links.new(xx.outputs["Value"], len2.inputs[0])
-    nt.links.new(yy.outputs["Value"], len2.inputs[1])
-    radius = nt.nodes.new("ShaderNodeMath")
-    radius.operation = "SQRT"
-    nt.links.new(len2.outputs["Value"], radius.inputs[0])
+    # Generated coords span the disc bounding box [0, 1] in X/Y at
+    # any radius; q = 2 * |(x, y) - 0.5| is 0 at the centre and 1
+    # at the rim, which is what the ramp stops below are fractions
+    # of.
+    nt.links.new(tex.outputs["Generated"], sep.inputs["Vector"])
+    dx = _math_node(nt, "SUBTRACT", [sep.outputs["X"], 0.5])
+    dy = _math_node(nt, "SUBTRACT", [sep.outputs["Y"], 0.5])
+    len2 = _math_node(
+        nt, "ADD",
+        [_math_node(nt, "MULTIPLY", [dx, dx]),
+         _math_node(nt, "MULTIPLY", [dy, dy])],
+    )
+    radius = _math_node(
+        nt, "MULTIPLY",
+        [_math_node(nt, "SQRT", [len2]), 2.0],
+        clamp=True,
+    )
 
     ramp = nt.nodes.new("ShaderNodeValToRGB")
     elems = ramp.color_ramp.elements
@@ -1648,14 +2033,14 @@ def make_black_hole_lens_material(name: str) -> Any:
     elems[0].color = (0.0, 0.0, 0.0, 1.0)
     elems[1].position = 1.0
     elems[1].color = (0.0, 0.0, 0.0, 0.0)
-    e_shadow = elems.new(0.84)
+    e_shadow = elems.new(0.80)
     e_shadow.color = (0.0, 0.0, 0.0, 1.0)
     e_ring = elems.new(0.90)
     e_ring.color = (1.0, 0.95, 0.85, 1.0)
-    e_halo = elems.new(0.96)
+    e_halo = elems.new(0.97)
     e_halo.color = (0.55, 0.40, 0.25, 0.45)
 
-    nt.links.new(radius.outputs["Value"], ramp.inputs["Fac"])
+    nt.links.new(radius, ramp.inputs["Fac"])
     emit = nt.nodes.new("ShaderNodeEmission")
     emit.inputs["Strength"].default_value = 3.0
     nt.links.new(ramp.outputs["Color"], emit.inputs["Color"])
@@ -1666,3 +2051,899 @@ def make_black_hole_lens_material(name: str) -> Any:
     nt.links.new(emit.outputs["Emission"], mix.inputs[2])
     nt.links.new(mix.outputs["Shader"], out.inputs["Surface"])
     return mat
+
+
+def _math_node(nt: Any, operation: str, inputs: Any, clamp: bool = False) -> Any:
+    """One ShaderNodeMath; inputs are sockets or float constants."""
+    node = nt.nodes.new("ShaderNodeMath")
+    node.operation = operation
+    node.use_clamp = bool(clamp)
+    for i, value in enumerate(inputs):
+        if isinstance(value, (int, float)):
+            node.inputs[i].default_value = float(value)
+        else:
+            nt.links.new(value, node.inputs[i])
+    return node.outputs["Value"]
+
+
+def _transparent_emission_mix(
+    nt: Any, out: Any, color_socket: Any, strength_socket: Any, alpha_socket: Any
+) -> None:
+    """Emission mixed over transparency by alpha; shared shell finish."""
+    emit = nt.nodes.new("ShaderNodeEmission")
+    if isinstance(color_socket, tuple):
+        emit.inputs["Color"].default_value = color_socket
+    else:
+        nt.links.new(color_socket, emit.inputs["Color"])
+    if isinstance(strength_socket, (int, float)):
+        emit.inputs["Strength"].default_value = float(strength_socket)
+    else:
+        nt.links.new(strength_socket, emit.inputs["Strength"])
+    transparent = nt.nodes.new("ShaderNodeBsdfTransparent")
+    mix = nt.nodes.new("ShaderNodeMixShader")
+    nt.links.new(alpha_socket, mix.inputs["Fac"])
+    nt.links.new(transparent.outputs["BSDF"], mix.inputs[1])
+    nt.links.new(emit.outputs["Emission"], mix.inputs[2])
+    nt.links.new(mix.outputs["Shader"], out.inputs["Surface"])
+
+
+def make_corona_shell_material(
+    name: str,
+    teff_k: float = 5778.0,
+    strength: float = STAR_CORONA_STRENGTH,
+    power: float = 2.6,
+    alpha_scale: float = 0.85,
+) -> Any:
+    """Translucent corona shell material for a 1.45x R sphere.
+
+    LayerWeight.Facing raised to ``power`` makes the shell transparent
+    face-on (the granulated photosphere stays crisp) and luminous at
+    the limb, matching corona_shell_profile's quadratic falloff.
+    Colour is the slightly cooled blackbody tint of the star.
+    """
+    b = _require_bpy()
+    mat = b.data.materials.new(name)
+    mat.use_nodes = True
+    set_material_render_method(mat, "BLENDED")
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    layer = nt.nodes.new("ShaderNodeLayerWeight")
+    layer.inputs["Blend"].default_value = 0.5
+    rim = _math_node(nt, "POWER", [layer.outputs["Facing"], float(power)], clamp=True)
+    alpha = _math_node(nt, "MULTIPLY", [rim, float(alpha_scale)], clamp=True)
+    tint = blackbody_rgb(float(teff_k) * 0.92)
+    _transparent_emission_mix(
+        nt, out, (tint[0], tint[1], tint[2], 1.0), float(strength), alpha
+    )
+    return mat
+
+
+def make_accretion_disc_material(name: str, strength_scale: float = 1.0) -> Any:
+    """Attribute-driven relativistic accretion disc material.
+
+    Per-vertex attributes carry the physics computed by the pure
+    helpers: ``disc_color`` (temperature ramp), ``disc_strength``
+    (T(r) falloff times delta^3 Doppler beaming times spiral shear)
+    and ``disc_alpha`` (soft inner/outer edges). The shader only
+    multiplies by ``strength_scale`` and mixes over transparency, so
+    headless tests assert the exact numbers the render uses.
+    """
+    b = _require_bpy()
+    mat = b.data.materials.new(name)
+    mat.use_nodes = True
+    set_material_render_method(mat, "BLENDED")
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    attr_color = nt.nodes.new("ShaderNodeAttribute")
+    attr_color.attribute_name = "disc_color"
+    attr_color.attribute_type = "GEOMETRY"
+    attr_strength = nt.nodes.new("ShaderNodeAttribute")
+    attr_strength.attribute_name = "disc_strength"
+    attr_strength.attribute_type = "GEOMETRY"
+    attr_alpha = nt.nodes.new("ShaderNodeAttribute")
+    attr_alpha.attribute_name = "disc_alpha"
+    attr_alpha.attribute_type = "GEOMETRY"
+    strength = _math_node(
+        nt, "MULTIPLY", [attr_strength.outputs["Fac"], float(strength_scale)]
+    )
+    _transparent_emission_mix(
+        nt, out, attr_color.outputs["Color"], strength, attr_alpha.outputs["Fac"]
+    )
+    return mat
+
+
+def make_lensing_arch_material(
+    name: str,
+    strength: float = 3.0,
+    color: tuple[float, float, float] = (1.0, 0.78, 0.48),
+    arch_half_span: float = 2.91,
+) -> Any:
+    """Lensed far-side disc arch material (upper/lower photon arch).
+
+    Fade is derived in-shader from object-space X: with arch points at
+    x = arch_half_span * cos(theta), sqrt(1 - (x / span)^2) equals
+    sin(theta), the lensing_arch_fade shape, so the arch fades where
+    it meets the disc and peaks over the shadow with no vertex
+    attribute needed on the bevelled curve. This is the standard
+    visual approximation of the lensed far side, not a ray-traced
+    deflection; film scripts must describe it as such.
+    """
+    b = _require_bpy()
+    if arch_half_span <= 0:
+        raise ValueError("arch_half_span must be positive")
+    mat = b.data.materials.new(name)
+    mat.use_nodes = True
+    set_material_render_method(mat, "BLENDED")
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    tex_coord = nt.nodes.new("ShaderNodeTexCoord")
+    sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+    nt.links.new(tex_coord.outputs["Object"], sep.inputs["Vector"])
+    x_norm = _math_node(nt, "DIVIDE", [sep.outputs["X"], float(arch_half_span)])
+    x_sq = _math_node(nt, "MULTIPLY", [x_norm, x_norm])
+    fade_base = _math_node(nt, "SUBTRACT", [1.0, x_sq], clamp=True)
+    fade = _math_node(
+        nt, "POWER", [_math_node(nt, "SQRT", [fade_base]), 0.7], clamp=True
+    )
+    strength_socket = _math_node(nt, "MULTIPLY", [fade, float(strength)])
+    _transparent_emission_mix(
+        nt,
+        out,
+        (float(color[0]), float(color[1]), float(color[2]), 1.0),
+        strength_socket,
+        fade,
+    )
+    return mat
+
+
+def make_relativistic_jet_material(
+    name: str,
+    strength: float = 3.2,
+    color: tuple[float, float, float] = (0.55, 0.75, 1.0),
+) -> Any:
+    """Collimated blue-white plasma jet cone material.
+
+    Bright through the cone axis, fading at the silhouette edge
+    ((1 - Facing)^1.5), with object-space noise streaks along the
+    cone. Only built for pinned active objects; the guard lives in
+    blender_kit.morphology.black_hole_jet_allowed.
+    """
+    b = _require_bpy()
+    mat = b.data.materials.new(name)
+    mat.use_nodes = True
+    set_material_render_method(mat, "BLENDED")
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    layer = nt.nodes.new("ShaderNodeLayerWeight")
+    layer.inputs["Blend"].default_value = 0.5
+    facing_inv = _math_node(
+        nt, "SUBTRACT", [1.0, layer.outputs["Facing"]], clamp=True
+    )
+    core = _math_node(nt, "POWER", [facing_inv, 1.5], clamp=True)
+    tex_coord = nt.nodes.new("ShaderNodeTexCoord")
+    noise = nt.nodes.new("ShaderNodeTexNoise")
+    noise.inputs["Scale"].default_value = 3.0
+    noise.inputs["Detail"].default_value = 3.0
+    nt.links.new(tex_coord.outputs["Object"], noise.inputs["Vector"])
+    streak = _math_node(
+        nt, "MULTIPLY_ADD", [noise.outputs["Fac"], 0.5, 0.75]
+    )
+    alpha = _math_node(nt, "MULTIPLY", [core, 0.8], clamp=True)
+    strength_socket = _math_node(
+        nt, "MULTIPLY", [streak, float(strength)]
+    )
+    _transparent_emission_mix(
+        nt,
+        out,
+        (float(color[0]), float(color[1]), float(color[2]), 1.0),
+        strength_socket,
+        alpha,
+    )
+    return mat
+
+
+def make_dust_torus_material(
+    name: str,
+    strength: float = 0.35,
+    color: tuple[float, float, float] = (0.45, 0.28, 0.14),
+) -> Any:
+    """Dusty torus material: dim warm brown, noise-broken alpha.
+
+    Only built for pinned active objects (M87*, TON 618); dormant
+    black holes and Sgr A* get no torus.
+    """
+    b = _require_bpy()
+    mat = b.data.materials.new(name)
+    mat.use_nodes = True
+    set_material_render_method(mat, "BLENDED")
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    tex_coord = nt.nodes.new("ShaderNodeTexCoord")
+    noise = nt.nodes.new("ShaderNodeTexNoise")
+    noise.inputs["Scale"].default_value = 4.0
+    noise.inputs["Detail"].default_value = 4.0
+    nt.links.new(tex_coord.outputs["Object"], noise.inputs["Vector"])
+    alpha = _math_node(
+        nt, "MULTIPLY_ADD", [noise.outputs["Fac"], 0.45, 0.2], clamp=True
+    )
+    _transparent_emission_mix(
+        nt,
+        out,
+        (float(color[0]), float(color[1]), float(color[2]), 1.0),
+        float(strength),
+        alpha,
+    )
+    return mat
+
+
+def make_luminous_spiral_disk_material(
+    name: str,
+    radius_units: float = 1.0,
+    arms: int = 2,
+    strength: float = 1.6,
+    pitch_deg: float = 18.0,
+) -> Any:
+    """Procedural luminous spiral galaxy disk material.
+
+    Replaces the flat cream oval: a radial colour/alpha ramp (gold
+    core to blue-white rim to transparent edge) modulated by the
+    logarithmic spiral-arm factor spiral_arm_factor, computed in the
+    shader from object-space polar coordinates. ``radius_units`` is
+    the disk plane half-size, used to normalize object coordinates.
+    Layered under the 3D bulge/spiral star cloud, the galaxy reads as
+    a glowing spiral from oblique angles with no texture dependency.
+    Production builds prefer the textured galaxy_disk plane; this
+    procedural material is the fallback when textures are absent,
+    and no occupancy claim may cite its alpha as the drawn path.
+    """
+    b = _require_bpy()
+    if radius_units <= 0:
+        raise ValueError("radius_units must be positive")
+    mat = b.data.materials.new(name)
+    mat.use_nodes = True
+    set_material_render_method(mat, "BLENDED")
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    tex_coord = nt.nodes.new("ShaderNodeTexCoord")
+    sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+    nt.links.new(tex_coord.outputs["Object"], sep.inputs["Vector"])
+    xx = _math_node(nt, "MULTIPLY", [sep.outputs["X"], sep.outputs["X"]])
+    yy = _math_node(nt, "MULTIPLY", [sep.outputs["Y"], sep.outputs["Y"]])
+    r_len = _math_node(nt, "SQRT", [_math_node(nt, "ADD", [xx, yy])])
+    r_norm = _math_node(
+        nt, "DIVIDE", [r_len, float(radius_units)], clamp=True
+    )
+    theta = _math_node(nt, "ARCTAN2", [sep.outputs["Y"], sep.outputs["X"]])
+    r_floor = _math_node(nt, "MAXIMUM", [r_norm, 0.03])
+    log_r = _math_node(nt, "LOGARITHM", [r_floor, math.e])
+    winding = int(arms) / max(math.tan(math.radians(float(pitch_deg))), 0.05)
+    phase = _math_node(
+        nt,
+        "SUBTRACT",
+        [
+            _math_node(nt, "MULTIPLY", [theta, float(int(arms))]),
+            _math_node(nt, "MULTIPLY", [log_r, winding]),
+        ],
+    )
+    wave = _math_node(
+        nt,
+        "MULTIPLY_ADD",
+        [_math_node(nt, "SINE", [phase]), 0.5, 0.5],
+        clamp=True,
+    )
+    arm_factor = _math_node(nt, "POWER", [wave, 3.0], clamp=True)
+
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    elems = ramp.color_ramp.elements
+    elems[0].position = 0.0
+    elems[0].color = (1.0, 0.86, 0.58, 1.0)  # gold core
+    elems[1].position = 1.0
+    elems[1].color = (0.45, 0.60, 0.95, 0.0)  # transparent blue rim
+    e_mid = elems.new(0.28)
+    e_mid.color = (0.98, 0.80, 0.58, 0.65)
+    # Outer alpha 0.36 (was 0.22): the disk edge past 0.62 of the
+    # radius fell under the visual-craft luma floor, so a widening
+    # shot measured only the inner disk (Milky Way halo film mid
+    # occupancy 2.17 percent). The stellar disk does extend to the
+    # drawn radius; this keeps its outer third readable, still
+    # fading to transparent at the rim.
+    e_outer = elems.new(0.62)
+    e_outer.color = (0.62, 0.72, 1.0, 0.36)
+    nt.links.new(r_norm, ramp.inputs["Fac"])
+
+    arm_mix = nt.nodes.new("ShaderNodeMix")
+    arm_mix.data_type = "RGBA"
+    arm_mix.inputs[7].default_value = (0.62, 0.76, 1.0, 1.0)
+    nt.links.new(
+        _math_node(nt, "MULTIPLY", [arm_factor, 0.55], clamp=True),
+        arm_mix.inputs["Factor"],
+    )
+    nt.links.new(ramp.outputs["Color"], arm_mix.inputs[6])
+
+    alpha = _math_node(
+        nt,
+        "MULTIPLY",
+        [
+            ramp.outputs["Alpha"],
+            _math_node(
+                nt, "MULTIPLY_ADD", [arm_factor, 0.75, 0.30], clamp=True
+            ),
+        ],
+        clamp=True,
+    )
+    strength_socket = _math_node(
+        nt,
+        "MULTIPLY",
+        [
+            _math_node(nt, "MULTIPLY_ADD", [arm_factor, 1.1, 0.6]),
+            float(strength),
+        ],
+    )
+    _transparent_emission_mix(
+        nt, out, arm_mix.outputs[2], strength_socket, alpha
+    )
+    return mat
+
+
+
+# ---------------------------------------------------------------------------
+# Rig v6 Phase 3 part B: hero worlds. Earth hero texture stack, Europa
+# cutaway surface and walls, aurora curtains, glowing dipole loops,
+# magnetopause bow edge, solar-wind streaks, eclipse umbra track.
+# Pure helpers first; bpy builders below stay lazy through _require_bpy.
+# ---------------------------------------------------------------------------
+
+#: Earth hero texture stack, role -> file in data/textures. Day map,
+#: cloud deck, ocean specular, relief normal and night lights are the
+#: five layers make_planet_pbr_material already composites; the hero
+#: material pins them on with hero roughness and reports any missing
+#: layer instead of silently dropping to a flat blue ball.
+EARTH_HERO_TEXTURE_ROLES: dict[str, str] = {
+    "day": PLANET_TEXTURES["Earth"],
+    "clouds": PLANET_AUX_TEXTURES["Earth"]["clouds"],
+    "specular": PLANET_AUX_TEXTURES["Earth"]["specular"],
+    "normal": PLANET_AUX_TEXTURES["Earth"]["normal"],
+    "night": PLANET_AUX_TEXTURES["Earth"]["night"],
+}
+
+#: Aurora curtain colours, linear RGB: green oxygen base, teal
+#: mid-curtain, violet nitrogen top.
+AURORA_COLOR_STOPS: tuple[tuple[float, tuple[float, float, float]], ...] = (
+    (0.00, (0.10, 1.00, 0.38)),
+    (0.45, (0.10, 0.85, 0.70)),
+    (1.00, (0.52, 0.28, 1.00)),
+)
+
+
+def earth_hero_texture_plan(
+    textures_dir: Path | str | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Role -> {file, path, exists} for the Earth hero texture stack."""
+    tex_root = Path(textures_dir) if textures_dir is not None \
+        else default_textures_dir()
+    return {
+        role: {"file": fname, "path": str(tex_root / fname),
+               "exists": (tex_root / fname).exists()}
+        for role, fname in EARTH_HERO_TEXTURE_ROLES.items()
+    }
+
+
+def earth_hero_missing_textures(
+    textures_dir: Path | str | None = None,
+) -> list[str]:
+    """Hero roles with no file on disk; empty means the stack is whole."""
+    return [role for role, info in earth_hero_texture_plan(textures_dir).items()
+            if not info["exists"]]
+
+
+def aurora_color(
+    height_frac: float, storm: float = 0.0,
+) -> tuple[float, float, float]:
+    """Aurora colour at curtain height 0 (base) to 1 (top).
+
+    Green base through teal to violet top. ``storm`` in [0, 1] pulls
+    the violet down the curtain (storm aurora shows more purple at
+    lower altitude) by remapping height before the ramp.
+    """
+    h = min(max(float(height_frac), 0.0), 1.0)
+    s = min(max(float(storm), 0.0), 1.0)
+    h = min(1.0, h * (1.0 + 0.45 * s))
+    stops = AURORA_COLOR_STOPS
+    for (p0, c0), (p1, c1) in zip(stops, stops[1:]):
+        if h <= p1:
+            frac = 0.0 if p1 == p0 else (h - p0) / (p1 - p0)
+            return tuple(c0[i] + (c1[i] - c0[i]) * frac  # type: ignore[return-value]
+                         for i in range(3))
+    return stops[-1][1]
+
+
+def aurora_alpha(height_frac: float) -> float:
+    """Curtain alpha profile: bright base, fading top.
+
+    Matches the per-vertex aurora_alpha morphology bakes (base ray
+    factor times this profile, top row at 0.12 of base).
+    """
+    h = min(max(float(height_frac), 0.0), 1.0)
+    return (1.0 - h) ** 1.5 * 0.88 + 0.12
+
+
+def dipole_glow_strength(l_shell: float) -> float:
+    """Emission strength for a dipole loop at L shell.
+
+    Inner loops glow brightest (2.6 at L 2, above the bloom core so
+    loops read as light, the Phase 3 fix for invisible dipole lines);
+    outer loops fall as 1/sqrt(L) so the cage does not white out.
+    """
+    if l_shell < 1.0:
+        raise ValueError("l_shell must be >= 1")
+    return min(2.8, max(0.7, 2.6 * math.sqrt(2.0 / float(l_shell))))
+
+
+def bow_edge_alpha(theta_deg: float) -> float:
+    """Magnetopause shell alpha by angle from the Sun-Earth line.
+
+    Faint at the nose (the Earth and loops stay readable through it),
+    brightest near the terminator flank where the bow edge ring sits,
+    fading down the tail.
+    """
+    theta = min(max(float(theta_deg), 0.0), 180.0)
+    return 0.06 + 0.30 * math.exp(-((theta - 82.0) / 38.0) ** 2)
+
+
+def solar_wind_streak_strength(speed_km_s: float) -> float:
+    """Streak emission by wind speed: 0.8 at 300 km/s, 2.2 at 900."""
+    v = min(max(float(speed_km_s), 300.0), 900.0)
+    return 0.8 + 1.4 * (v - 300.0) / 600.0
+
+
+def make_earth_hero_material(
+    name: str = "Mat_Earth_Hero",
+    textures_dir: Path | str | None = None,
+    sun_direction: tuple[float, float, float] | None = (1.0, 0.0, 0.0),
+    ambient_emission: float = 0.01,
+    night_emission_strength: float = 0.85,
+    normal_strength: float = 0.45,
+) -> Any:
+    """Textured hero Earth: day map, clouds, ocean spec, relief, night.
+
+    Raises FileNotFoundError naming every missing hero layer rather
+    than degrading to the flat blue sphere the magnetosphere builder
+    used before Phase 3. Ocean roughness comes from the specular map
+    (0.42 water, 0.90 land), clouds blend at 0.72, night lights mask
+    to the dark side of ``sun_direction``.
+    """
+    missing = earth_hero_missing_textures(textures_dir)
+    if missing:
+        raise FileNotFoundError(
+            f"Earth hero texture stack incomplete, missing roles: {missing}")
+    mat = make_planet_pbr_material(
+        "Earth", textures_dir=textures_dir, roughness=0.62,
+        ambient_emission=ambient_emission, use_normal_map=True,
+        normal_strength=float(normal_strength), use_cloud_layer=True,
+        use_night_lights=True,
+        night_emission_strength=night_emission_strength,
+        sun_direction=sun_direction)
+    mat.name = name
+    return mat
+
+
+def make_europa_cutaway_material(
+    name: str = "Mat_Europa_Cutaway",
+    textures_dir: Path | str | None = None,
+    ambient_emission: float = 0.03,
+) -> Any:
+    """Cracked-ice Europa surface for the cutaway's outer shell.
+
+    Uses the pinned 2k Europa mosaic through the planet PBR stack
+    when present; the cutaway mesh UVs keep the texture seam inside
+    the removed wedge. Falls back to pale emissive ice only when the
+    texture file is absent, so a missing asset never renders black.
+    """
+    tex_root = Path(textures_dir) if textures_dir is not None \
+        else default_textures_dir()
+    if (tex_root / PLANET_TEXTURES["Europa"]).exists():
+        mat = make_planet_pbr_material(
+            "Europa", textures_dir=textures_dir, roughness=0.55,
+            ambient_emission=ambient_emission, use_cloud_layer=False,
+            use_night_lights=False)
+        mat.name = name
+        return mat
+    return make_emissive_material(name, (0.82, 0.89, 1.0), strength=0.35)
+
+
+def make_cutaway_wall_material(
+    name: str,
+    rgba: tuple[float, float, float, float],
+    emission: float = 0.35,
+    roughness: float = 0.38,
+) -> Any:
+    """Cross-section wall material: lit solid with a low self-glow.
+
+    Walls are real planar faces, so they take the SunLight like any
+    surface; the small emission keeps the ocean and core readable
+    when the wall turns away from the Sun. Ocean walls pass a low
+    roughness for a wet glisten, core walls a higher emission.
+    """
+    b = _require_bpy()
+    mat = b.data.materials.new(name)
+    nt = ensure_node_tree(mat)
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    bsdf.inputs["Base Color"].default_value = tuple(float(v) for v in rgba)
+    bsdf.inputs["Roughness"].default_value = float(roughness)
+    bsdf.inputs["Emission Color"].default_value = tuple(float(v) for v in rgba)
+    bsdf.inputs["Emission Strength"].default_value = float(emission)
+    nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+    return mat
+
+
+def make_aurora_curtain_material(
+    name: str = "Mat_Aurora",
+    strength: float = 2.4,
+    storm: float = 0.0,
+) -> Any:
+    """Aurora curtain: green-to-violet emission by vertex height.
+
+    Reads morphology's aurora_height / aurora_alpha attributes. The
+    colour ramp stops are aurora_color's stops, with the storm remap
+    baked as a height scale before the ramp.
+    """
+    b = _require_bpy()
+    mat = b.data.materials.new(name)
+    mat.use_nodes = True
+    set_material_render_method(mat, "BLENDED")
+    if hasattr(mat, "use_backface_culling"):
+        mat.use_backface_culling = False
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    attr_height = nt.nodes.new("ShaderNodeAttribute")
+    attr_height.attribute_name = "aurora_height"
+    attr_height.attribute_type = "GEOMETRY"
+    attr_alpha = nt.nodes.new("ShaderNodeAttribute")
+    attr_alpha.attribute_name = "aurora_alpha"
+    attr_alpha.attribute_type = "GEOMETRY"
+    height = _math_node(
+        nt, "MULTIPLY",
+        [attr_height.outputs["Fac"], 1.0 + 0.45 * min(max(float(storm), 0.0), 1.0)],
+        clamp=True)
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    elems = ramp.color_ramp.elements
+    elems[0].position = AURORA_COLOR_STOPS[0][0]
+    elems[0].color = (*AURORA_COLOR_STOPS[0][1], 1.0)
+    elems[1].position = AURORA_COLOR_STOPS[-1][0]
+    elems[1].color = (*AURORA_COLOR_STOPS[-1][1], 1.0)
+    mid = elems.new(AURORA_COLOR_STOPS[1][0])
+    mid.color = (*AURORA_COLOR_STOPS[1][1], 1.0)
+    nt.links.new(height, ramp.inputs["Fac"])
+    alpha = _math_node(nt, "MULTIPLY", [attr_alpha.outputs["Fac"], 0.85],
+                       clamp=True)
+    _transparent_emission_mix(
+        nt, out, ramp.outputs["Color"], float(strength), alpha)
+    return mat
+
+
+def make_dipole_loop_material(
+    name: str,
+    l_shell: float = 2.0,
+    color: tuple[float, float, float] = (0.35, 0.80, 1.00),
+) -> Any:
+    """Glowing dipole loop emission, strength by L shell."""
+    return make_emissive_material(
+        name, color, strength=dipole_glow_strength(l_shell))
+
+
+def make_magnetopause_bow_material(
+    name: str = "Mat_MagnetopauseBow",
+    strength: float = 1.15,
+    color: tuple[float, float, float] = (0.30, 0.76, 0.94),
+) -> Any:
+    """Translucent magnetopause shell with a readable bow edge.
+
+    Fresnel-facing alpha: near-transparent face-on at the nose so
+    Earth and the dipole cage stay crisp, luminous at the silhouette
+    where the shell turns to the flank. The bow-edge ring curve drawn
+    on the surface carries the hard readable edge.
+
+    Alpha is Facing^2 with a 0.05 floor: the shell veil is real
+    scene content and counts toward occupancy. An earlier
+    Facing^8 / 0.0008 curve hid the veil under the visual-craft
+    luma floor to pass occupancy; that was gate gaming. Films
+    whose shell fills the frame carry a counted occupancy waiver
+    or frame wider instead.
+    """
+    b = _require_bpy()
+    mat = b.data.materials.new(name)
+    mat.use_nodes = True
+    set_material_render_method(mat, "BLENDED")
+    if hasattr(mat, "use_backface_culling"):
+        mat.use_backface_culling = False
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    layer = nt.nodes.new("ShaderNodeLayerWeight")
+    layer.inputs["Blend"].default_value = 0.5
+    rim = _math_node(nt, "POWER", [layer.outputs["Facing"], 2.0], clamp=True)
+    alpha = _math_node(nt, "MULTIPLY_ADD", [rim, 0.50, 0.05], clamp=True)
+    _transparent_emission_mix(
+        nt, out, (float(color[0]), float(color[1]), float(color[2]), 1.0),
+        float(strength), alpha)
+    return mat
+
+
+def make_solar_wind_streak_material(
+    name: str = "Mat_SolarWind",
+    speed_km_s: float = 400.0,
+    color: tuple[float, float, float] = (1.00, 0.86, 0.55),
+) -> Any:
+    """Solar-wind streak emission, brighter in a fast storm wind."""
+    return make_emissive_material(
+        name, color, strength=solar_wind_streak_strength(speed_km_s))
+
+
+def make_umbra_track_material(
+    name: str = "Mat_UmbraTrack",
+    darkness: float = 0.02,
+) -> Any:
+    """Eclipse shadow spot: near-black where umbra_alpha is 1.
+
+    Mixes transparency to a near-black emission by the spot mesh's
+    umbra_alpha attribute, so the spot darkens the textured Earth
+    under it with a hard umbra edge and a soft penumbra halo from the
+    wider cap.
+    """
+    b = _require_bpy()
+    mat = b.data.materials.new(name)
+    mat.use_nodes = True
+    set_material_render_method(mat, "BLENDED")
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    attr = nt.nodes.new("ShaderNodeAttribute")
+    attr.attribute_name = "umbra_alpha"
+    attr.attribute_type = "GEOMETRY"
+    d = min(max(float(darkness), 0.0), 0.2)
+    _transparent_emission_mix(
+        nt, out, (d, d, d * 1.4, 1.0), 1.0, attr.outputs["Fac"])
+    return mat
+
+
+# ------------------------------------------------- Rig v6 Phase 6 (P6.3/P6.6)
+# MRI disc strands, Einstein lensing halo, photon subrings, pulsar
+# beams. Pure factor helpers first (headless-testable, the numbers
+# the shaders use); builders stay lazy-bpy. Optically thin pieces
+# use additive emission (AddShader over transparency) so EEVEE
+# sorting between halo, strands and beams cannot depth-pop; only
+# the shadow core and neutron-star sphere write opaque depth.
+
+
+def mri_strand_factor(r_rs: float, theta_rad: float, shell: int = 0,
+                      phase_rad: float = 0.0) -> float:
+    """Anisotropic MRI filament brightness at (r, theta), 0..1.
+
+    Azimuthally stretched flux-tube pattern: high azimuthal
+    wavenumber, low radial wavenumber, so strands read as long
+    shearing filaments, not blobs. ``phase_rad`` is the advected
+    phase Omega(r, a*) * t the caller computed, so inner shells
+    shear ahead of outer ones. Each of the 5 shells carries its
+    own phase offset.
+    """
+    if r_rs <= 0:
+        raise ValueError("r_rs must be positive")
+    stretched = math.sin(
+        14.0 * (float(theta_rad) - float(phase_rad))
+        + 2.2 * math.log(float(r_rs))
+        + 1.7 * int(shell))
+    fine = math.sin(
+        31.0 * (float(theta_rad) - float(phase_rad))
+        - 4.0 * math.log(float(r_rs))
+        + 0.9 * int(shell))
+    return min(1.0, max(0.0, 0.62 + 0.30 * stretched + 0.16 * fine)) ** 1.6
+
+
+def einstein_halo_alpha(b_rs: float, shadow_rs: float = 2.598076211353316,
+                        halo_outer_rs: float = 6.5) -> float:
+    """Counter-image halo alpha at impact parameter b, 0..1.
+
+    Zero inside the shadow, peaks hard against the shadow edge
+    where the strong-field deflection diverges, then falls off
+    to zero at the halo shell radius. Mirrors the magnification
+    shape of sim_core.geodesics.einstein_halo_lookup.
+    """
+    b = float(b_rs)
+    if b <= shadow_rs or b >= halo_outer_rs:
+        return 0.0
+    x = (b - shadow_rs) / (float(halo_outer_rs) - shadow_rs)
+    return min(1.0, (1.0 - x) ** 1.8 * (0.35 + 0.65 * math.exp(-6.0 * x)))
+
+
+def subring_display_width_rs(width_rs: float,
+                             floor_rs: float = 0.004) -> float:
+    """Drawn subring width with a declared visibility floor.
+
+    True widths shrink 23.1x per order and vanish past n = 1;
+    the floor keeps orders 2..3 visible as hairlines. The floor
+    is a display value and the film script declares it.
+    """
+    if width_rs <= 0 or floor_rs <= 0:
+        raise ValueError("widths must be positive")
+    return max(float(width_rs), float(floor_rs))
+
+
+def pulsar_beam_fade(axial_frac: float, rim_frac: float = 0.0) -> float:
+    """Beam cone fade: bright core at the pole, soft sheath.
+
+    axial_frac 0 at the star, 1 at the cone tip; rim_frac 0 on the
+    cone axis, 1 at the silhouette edge. Axial falloff plus a
+    Fresnel-style rim term so the cone reads volumetric.
+    """
+    a = min(max(float(axial_frac), 0.0), 1.0)
+    r = min(max(float(rim_frac), 0.0), 1.0)
+    return (1.0 - a) ** 1.5 * (1.0 - 0.75 * r * r)
+
+
+def _additive_emission(nt: Any, out: Any, color: tuple,
+                       strength_socket: Any) -> None:
+    """AddShader emission over transparency: order-independent."""
+    emit = nt.nodes.new("ShaderNodeEmission")
+    emit.inputs["Color"].default_value = (
+        float(color[0]), float(color[1]), float(color[2]), 1.0)
+    if isinstance(strength_socket, (int, float)):
+        emit.inputs["Strength"].default_value = float(strength_socket)
+    else:
+        nt.links.new(strength_socket, emit.inputs["Strength"])
+    transparent = nt.nodes.new("ShaderNodeBsdfTransparent")
+    add = nt.nodes.new("ShaderNodeAddShader")
+    nt.links.new(transparent.outputs["BSDF"], add.inputs[0])
+    nt.links.new(emit.outputs["Emission"], add.inputs[1])
+    nt.links.new(add.outputs["Shader"], out.inputs["Surface"])
+
+
+def make_mri_strand_material(name: str, strength_scale: float = 1.0) -> Any:
+    """MRI strand shell material, attribute-driven like the disc.
+
+    Per-vertex disc_color / disc_strength / disc_alpha carry the
+    temperature ramp, delta^3 beaming, strand factor and edge
+    fades computed by morphology.mri_disc_strand_mesh_data.
+    Additive so the 5 shells stack without sorting pops.
+    """
+    b = _require_bpy()
+    mat = b.data.materials.new(name)
+    mat.use_nodes = True
+    set_material_render_method(mat, "BLENDED")
+    if hasattr(mat, "use_backface_culling"):
+        mat.use_backface_culling = False
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    attr_color = nt.nodes.new("ShaderNodeAttribute")
+    attr_color.attribute_name = "disc_color"
+    attr_color.attribute_type = "GEOMETRY"
+    attr_strength = nt.nodes.new("ShaderNodeAttribute")
+    attr_strength.attribute_name = "disc_strength"
+    attr_strength.attribute_type = "GEOMETRY"
+    attr_alpha = nt.nodes.new("ShaderNodeAttribute")
+    attr_alpha.attribute_name = "disc_alpha"
+    attr_alpha.attribute_type = "GEOMETRY"
+    emit = nt.nodes.new("ShaderNodeEmission")
+    nt.links.new(attr_color.outputs["Color"], emit.inputs["Color"])
+    strength = _math_node(
+        nt, "MULTIPLY",
+        [_math_node(nt, "MULTIPLY",
+                    [attr_strength.outputs["Fac"],
+                     attr_alpha.outputs["Fac"]]),
+         float(strength_scale)])
+    nt.links.new(strength, emit.inputs["Strength"])
+    transparent = nt.nodes.new("ShaderNodeBsdfTransparent")
+    add = nt.nodes.new("ShaderNodeAddShader")
+    nt.links.new(transparent.outputs["BSDF"], add.inputs[0])
+    nt.links.new(emit.outputs["Emission"], add.inputs[1])
+    nt.links.new(add.outputs["Shader"], out.inputs["Surface"])
+    return mat
+
+
+def make_einstein_halo_material(
+    name: str,
+    strength: float = 0.85,
+    color: tuple[float, float, float] = (0.82, 0.88, 1.0),
+) -> Any:
+    """Einstein star-lensing halo: additive, halo_alpha attribute.
+
+    The annulus mesh (morphology.einstein_halo_mesh_data) carries
+    per-vertex halo_alpha from einstein_halo_alpha and the
+    deflection lookup; the shader only scales it. Background
+    stars bend tangentially into the counter-image ring outside
+    the 2.598 r_s shadow.
+    """
+    b = _require_bpy()
+    mat = b.data.materials.new(name)
+    mat.use_nodes = True
+    set_material_render_method(mat, "BLENDED")
+    if hasattr(mat, "use_backface_culling"):
+        mat.use_backface_culling = False
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    attr = nt.nodes.new("ShaderNodeAttribute")
+    attr.attribute_name = "halo_alpha"
+    attr.attribute_type = "GEOMETRY"
+    strength_socket = _math_node(
+        nt, "MULTIPLY", [attr.outputs["Fac"], float(strength)])
+    _additive_emission(nt, out, color, strength_socket)
+    return mat
+
+
+def make_subring_material(
+    name: str,
+    order: int = 0,
+    strength: float = 5.0,
+    color: tuple[float, float, float] = (1.0, 0.82, 0.55),
+) -> Any:
+    """Photon subring hairline emission, dimmer per order.
+
+    Brightness follows the same demagnification as the width:
+    each order emits e^-pi of the last, floored so orders 2..3
+    stay visible. The floor is declared in the film script.
+    """
+    if int(order) < 0:
+        raise ValueError("order must be non-negative")
+    dimming = max(math.exp(-math.pi * int(order)), 0.02)
+    return make_emissive_material(
+        name, color, strength=float(strength) * dimming)
+
+
+def make_pulsar_beam_material(
+    name: str,
+    strength: float = 3.4,
+    color: tuple[float, float, float] = (0.62, 0.90, 1.0),
+) -> Any:
+    """Volumetric Fresnel beam cone, additive.
+
+    Bright through the cone axis, fading at the silhouette edge
+    ((1 - Facing)^1.5) and along the axis via the beam_axial
+    vertex attribute (0 at the pole, 1 at the tip), matching
+    pulsar_beam_fade. Core plus sheath in one cone.
+    """
+    b = _require_bpy()
+    mat = b.data.materials.new(name)
+    mat.use_nodes = True
+    set_material_render_method(mat, "BLENDED")
+    if hasattr(mat, "use_backface_culling"):
+        mat.use_backface_culling = False
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    layer = nt.nodes.new("ShaderNodeLayerWeight")
+    layer.inputs["Blend"].default_value = 0.5
+    facing_inv = _math_node(
+        nt, "SUBTRACT", [1.0, layer.outputs["Facing"]], clamp=True)
+    core = _math_node(nt, "POWER", [facing_inv, 1.5], clamp=True)
+    attr = nt.nodes.new("ShaderNodeAttribute")
+    attr.attribute_name = "beam_axial"
+    attr.attribute_type = "GEOMETRY"
+    axial = _math_node(
+        nt, "POWER",
+        [_math_node(nt, "SUBTRACT", [1.0, attr.outputs["Fac"]],
+                    clamp=True), 1.5],
+        clamp=True)
+    strength_socket = _math_node(
+        nt, "MULTIPLY",
+        [_math_node(nt, "MULTIPLY", [core, axial]), float(strength)])
+    _additive_emission(nt, out, color, strength_socket)
+    return mat
+
+
+def make_light_cylinder_material(
+    name: str,
+    strength: float = 0.9,
+    color: tuple[float, float, float] = (0.45, 0.75, 1.0),
+) -> Any:
+    """Dashed light-cylinder boundary ring emission (reference)."""
+    return make_emissive_material(name, color, strength=float(strength))

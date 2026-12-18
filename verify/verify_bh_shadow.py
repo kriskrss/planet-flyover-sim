@@ -28,6 +28,34 @@ COMPARISON_RINGS_AU = {
     "voyager_light_day_173au": 173.14,
 }
 
+# Rig v6 Phase 2 + D6: jets and dust torus only on the pinned active
+# objects. Dormant black holes and Sgr A* get no jets, however good
+# they would look. Mirrors sim_core.spec_schema.ACTIVE_JET_BLACK_HOLES;
+# kept local so this verifier stays dependency-free.
+ACTIVE_JET_BLACK_HOLES = ("M87*", "TON 618")
+_JET_NAME_ALIASES = {
+    "m87*": "M87*", "m87": "M87*", "messier 87*": "M87*",
+    "ton 618": "TON 618", "ton618": "TON 618",
+}
+
+
+def normalize_black_hole_name(name: str) -> str:
+    text = " ".join(str(name).strip().split())
+    return _JET_NAME_ALIASES.get(text.lower(), text)
+
+
+def check_jets_request(names, field: str = "black_hole_jets") -> list[str]:
+    """Errors for a jets/dust-torus name list. Empty means allowed."""
+    errors: list[str] = []
+    for name in names or []:
+        if normalize_black_hole_name(name) not in ACTIVE_JET_BLACK_HOLES:
+            errors.append(
+                f"{field} names {name!r}: jets and dust torus are only "
+                f"allowed on the pinned active black holes "
+                f"{list(ACTIVE_JET_BLACK_HOLES)} (Rig v6 D6); dormant "
+                "black holes and Sgr A* get no jets")
+    return errors
+
 
 def schwarzschild_radius_km(mass_msun: float) -> float:
     """Horizon radius r_s = 2GM/c^2 in km. One Sun gives 2.953 km."""
@@ -110,11 +138,66 @@ def check_bh_record(record: dict) -> list[str]:
     rs = schwarzschild_radius_km(mass)
     if not rs < shadow_radius_km(mass) < isco_radius_km(mass):
         errors.append(f"{name}: radius ordering r_s < shadow < ISCO broken")
+    # Phase 2 jets guard on the pinned record itself: a record that
+    # claims jets/dust_torus must be a pinned active object, cited.
+    for field in ("jets", "dust_torus"):
+        if record.get(field):
+            errors.extend(check_jets_request([name], field=field))
+            if not record.get("citation"):
+                errors.append(f"{name}: {field} claimed without a citation")
     return errors
 
 
+_BH_BODY_NAMES = {
+    "black hole", "ton 618", "ton618", "m87*", "m87", "sgr a*",
+    "gaia bh1", "gaia bh2", "gaia bh3", "cygnus x-1",
+}
+
+
+def spec_has_black_hole(spec) -> bool:
+    """Any BH actor/body/parent in the spec, not only ladders."""
+    for actor in getattr(spec, "actors", []) or []:
+        if getattr(actor, "kind", "") == "scale_journey" and \
+                getattr(actor, "ladder", "") == "black_holes":
+            return True
+        td = getattr(actor, "tidal_disruption", None)
+        if td is not None and getattr(td, "bh_body", None):
+            return True
+        if getattr(actor, "capture", None) is not None:
+            return True
+        names = []
+        for body in getattr(actor, "bodies", []) or []:
+            names.append(body.get("name") if isinstance(body, dict)
+                         else getattr(body, "name", body))
+        names += [getattr(actor, "parent_body", None),
+                  getattr(actor, "hero", None)]
+        for name in names:
+            if name and str(name).strip().lower() in _BH_BODY_NAMES:
+                return True
+    return False
+
+
 def main(argv: list[str] | None = None) -> int:
-    argv = sys.argv[1:] if argv is None else argv
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if "--spec" in argv:
+        idx = argv.index("--spec")
+        spec_path = argv[idx + 1]
+        argv = argv[:idx] + argv[idx + 2:]
+        from sim_core.spec_schema import load_spec
+        spec = load_spec(spec_path)
+        if not spec_has_black_hole(spec):
+            print("FAIL: --spec has no black-hole actor",
+                  file=sys.stderr)
+            return 1
+        jets = list(getattr(spec.look, "black_hole_jets", []) or [])
+        torus = list(getattr(spec.look, "black_hole_dust_torus",
+                             []) or [])
+        errors = check_jets_request(jets) + check_jets_request(
+            torus, field="black_hole_dust_torus")
+        if errors:
+            for err in errors:
+                print(f"FAIL: {err}", file=sys.stderr)
+            return 1
     path = Path(argv[0]) if argv else (
         Path(__file__).resolve().parent.parent / "data" / "scale_ladders_pinned.json")
     data = json.loads(path.read_text())

@@ -1,0 +1,17 @@
+{
+  "slug": "jupiter-moons-laplace-resonance",
+  "size": [
+    270,
+    480
+  ],
+  "frames": {
+    "frame_0000": {
+      "occupancy": 0.0247,
+      "bytes": 15147
+    },
+    "frame_mid": {
+      "occupancy": 0.0323,
+      "bytes": 17041
+    }
+  }
+}

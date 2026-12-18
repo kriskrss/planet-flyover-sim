@@ -1,7 +1,15 @@
 UV ?= uv
 BLENDER ?= blender
-JOBS ?= 1
+JOBS ?= 4
 SLUG ?= same-stars-every-night
+# Dark-space master encode contract (hud_overlay/composite.py
+# MASTER_CRF / X264_PARAMS; keep in sync). crf 15 + aq-strength
+# 1.00 + psy-rd keeps two-scale sky grain alive in near-flat
+# panning gradients; crf 16 / aq 0.90 let x264 discard white
+# dither and three masters failed Mach banding (0.0493 / 0.0326 /
+# 0.0354 vs the 0.02 ceiling, Dec 16, 2026 Mac rebuild).
+MASTER_CRF ?= 15
+X264_PARAMS ?= aq-mode=3:aq-strength=1.00:psy-rd=1.5,0.15
 FILM_DIR := films/$(SLUG)
 SCRIPT_MD := $(FILM_DIR)/SCRIPT.md
 # VARIANT=<sec> builds that cut from a retimed spec into out/<sec>s/.
@@ -23,11 +31,13 @@ help:
 	@echo "  make verify-visibility SLUG=<slug>  Run Gate B0 NumPy visibility check"
 	@echo "  make bake SLUG=<slug>         Run Pass 1 physics truth bake + Gates B1/B0"
 	@echo "  make score SLUG=<slug>        Generate and loudness-normalize original score"
-	@echo "  make preview SLUG=<slug>      Run Gates A/B and keyframe-smart look preview"
+	@echo "  make preview SLUG=<slug>      Run Gates A/B, keyframe-smart look preview, visual craft gate"
 	@echo "  make build SLUG=<slug> [JOBS=1] [VARIANT=<sec>]  Render 3D, HUD, audio, MP4 (VARIANT builds that cut into out/<sec>s/)"
-	@echo "  make verify SLUG=<slug>       Run Gate C/D + B3 verification on out/master.mp4"
+	@echo "  make verify SLUG=<slug>       Run Gate C/D + B3 + visual craft verification on out/master.mp4"
 	@echo "  make verify-hook SLUG=<slug>  Gate B3 hook/loop (v3 hook films; legacy skips)"
 	@echo "  make verify-bh SLUG=<slug>    BH shadow verifier (black-hole ladder specs; others skip)"
+	@echo "  make verify-data              Verify pinned data + DEM manifest (prints UNPINNED products)"
+	@echo "  make compilation EPISODES=<episodes.json> [COMPILATION_OUT=<mp4>] [ASPECT=9:16] [EXECUTE=1]  Compilation dry-run plan (EXECUTE=1 concats)"
 	@echo "  make sync SLUG=<slug>         Sync verified deliverables to Muse VM"
 	@echo "  make clean SLUG=<slug>        Remove intermediate PNG sequence directories"
 
@@ -55,7 +65,7 @@ bake: $(if $(VARIANT),$(SPEC))
 	@$(MAKE) --no-print-directory verify-bh SLUG=$(SLUG) $(if $(VARIANT),VARIANT=$(VARIANT),)
 
 score:
-	$(UV) run python -m audio_kit.score_gen --spec $(SPEC) --out $(OUT_DIR)/score_raw.wav
+	$(UV) run python -m audio_kit.score_gen --spec $(SPEC) --out $(OUT_DIR)/score_raw.wav --truth $(OUT_DIR)/truth_frames.npz --summary $(OUT_DIR)/truth_summary.json --out-dir $(OUT_DIR)
 	$(UV) run python -m audio_kit.loudness $(OUT_DIR)/score_raw.wav $(OUT_DIR)/score.wav --target-lufs -16.0 --true-peak -1.2
 
 preview: verify-spec verify-data bake
@@ -63,17 +73,21 @@ preview: verify-spec verify-data bake
 	PYTHONPATH=. $(BLENDER) -b --python-use-system-env --python $${RUNNER} -- --spec $(SPEC) --truth $(OUT_DIR)/truth_frames.npz --out $(OUT_DIR) --preview --force
 	$(UV) run python -m verify.verify_hud_bounds $(OUT_DIR)/screen_anchors.json --spec $(SPEC) --truth $(OUT_DIR)/truth_frames.npz
 	$(UV) run python -m hud_overlay.composite --spec $(SPEC) --truth $(OUT_DIR)/truth_frames.npz --anchors $(OUT_DIR)/screen_anchors.json --out $(OUT_DIR) --preview --force
+	$(UV) run python -m verify.verify_visual_craft --out-dir $(OUT_DIR) --spec $(SPEC)
 	@$(MAKE) --no-print-directory verify-hook SLUG=$(SLUG) $(if $(VARIANT),VARIANT=$(VARIANT),)
 
 build: verify-spec verify-data bake score
+	@# frames_3d cache is hash-stamped (blender_kit/render_stamp.py):
+	@# render_sharded purges stale frames when inputs changed.
 	@TEMPLATE=$$($(UV) run python -c "from sim_core.spec_schema import load_spec; s=load_spec('$(SPEC)'); print('composable' if (s.schema_version>=2 or s.template=='composable') else s.template)"); \
 	$(UV) run python tools/render_sharded.py --template $${TEMPLATE} --spec $(SPEC) --truth $(OUT_DIR)/truth_frames.npz --out $(OUT_DIR) --jobs $(JOBS) --blender $(BLENDER)
 	$(UV) run python -m verify.verify_hud_bounds $(OUT_DIR)/screen_anchors.json --spec $(SPEC) --truth $(OUT_DIR)/truth_frames.npz
-	$(UV) run python -m hud_overlay.composite --spec $(SPEC) --truth $(OUT_DIR)/truth_frames.npz --anchors $(OUT_DIR)/screen_anchors.json --audio $(OUT_DIR)/score.wav --out $(OUT_DIR)
+	$(UV) run python -m hud_overlay.composite --spec $(SPEC) --truth $(OUT_DIR)/truth_frames.npz --anchors $(OUT_DIR)/screen_anchors.json --audio $(OUT_DIR)/score.wav --out $(OUT_DIR) --crf $(MASTER_CRF) --x264-params "$(X264_PARAMS)"
 	@FRAMES_FLAG=""; \
 	if [ -d "$(OUT_DIR)/frames_comp" ]; then FRAMES_FLAG="--frames-dir $(OUT_DIR)/frames_comp"; fi; \
 	$(UV) run python -m verify.verify_film $(OUT_DIR)/master.mp4 --spec $(SPEC) $$FRAMES_FLAG --ig-mp4 $(OUT_DIR)/ig.mp4 --extract-dir $(OUT_DIR)/gate_frames
 	$(UV) run python -m verify.verify_pixel_gate $(OUT_DIR)/master.mp4 --spec $(SPEC)
+	$(UV) run python -m verify.verify_visual_craft --out-dir $(OUT_DIR) --spec $(SPEC) --master $(OUT_DIR)/master.mp4
 	@$(MAKE) --no-print-directory verify-hook SLUG=$(SLUG) $(if $(VARIANT),VARIANT=$(VARIANT),)
 	$(UV) run python -m tools.scratch_gc --slug $(SLUG) --apply
 
@@ -83,6 +97,7 @@ verify:
 	if [ -d "$(OUT_DIR)/frames_comp" ]; then FRAMES_FLAG="--frames-dir $(OUT_DIR)/frames_comp"; fi; \
 	$(UV) run python -m verify.verify_film $(OUT_DIR)/master.mp4 --spec $(SPEC) $$IG_FLAG $$FRAMES_FLAG --extract-dir $(OUT_DIR)/gate_frames
 	$(UV) run python -m verify.verify_pixel_gate $(OUT_DIR)/master.mp4 --spec $(SPEC)
+	$(UV) run python -m verify.verify_visual_craft --out-dir $(OUT_DIR) --spec $(SPEC) --master $(OUT_DIR)/master.mp4
 	@$(MAKE) --no-print-directory verify-hook SLUG=$(SLUG) $(if $(VARIANT),VARIANT=$(VARIANT),)
 
 sync:
@@ -92,14 +107,29 @@ clean:
 	rm -rf $(OUT_DIR)/frames_3d $(OUT_DIR)/frames_comp $(OUT_DIR)/score_raw.wav
 
 # Rig v3 targets (Dec 15, 2026)
-.PHONY: bootstrap-data verify-data verify-claims variants slate new-peg
+.PHONY: bootstrap-data verify-data verify-claims variants slate new-peg compilation
 
 bootstrap-data:
 	$(UV) run python tools/bootstrap_data.py
 
+# DEM leg: fetch_dem status validates data/dem_manifest.json against
+# its schema and prints each product's pin state. UNPINNED products
+# are reported, not hidden, but do not fail the build: no spec may
+# claim a real surface map for them until a derived 2K product is
+# pinned (see data/DEM_SOURCES.md). A malformed manifest fails here.
 verify-data:
 	$(UV) run python tools/bootstrap_data.py --verify-only
 	$(UV) run python tools/check_catalogue_consistency.py
+	$(UV) run python tools/fetch_dem.py status
+
+# Rig v6 Phase 5 compilation: dry-run plan + bridge cards by default,
+# EXECUTE=1 concats under one continuous score. EPISODES is a JSON
+# list of {slug, master, duration_sec?, title?}.
+COMPILATION_OUT ?= out/compilation/master.mp4
+ASPECT ?= 9:16
+compilation:
+	@test -n "$(EPISODES)" || { echo "usage: make compilation EPISODES=<episodes.json> [COMPILATION_OUT=<mp4>] [ASPECT=9:16|16:9] [EXECUTE=1]"; exit 2; }
+	$(UV) run python tools/build_compilation.py --episodes $(EPISODES) --out $(COMPILATION_OUT) --aspect $(ASPECT) $(if $(EXECUTE),--execute,)
 
 verify-claims:
 	$(UV) run python -m verify.verify_claims $(SPEC) $(OUT_DIR)/truth_summary.json
@@ -113,20 +143,22 @@ slate:
 new-peg:
 	$(UV) run python tools/new_peg.py --franchise $(FRANCHISE) --slug $(SLUG) --title "$(TITLE)"
 
-# Gate B3: v3 films with a hook opening or seamless loop claim are
-# gated. Legacy films (schema < 3, no hook, no loop claim) skip clean.
+# Gate B3: unconditional for schema_version >= 3 / v6 films. The
+# schema requires the hook or loop claim, so a v3 film cannot opt
+# out by omitting it. Legacy schema < 3 films skip.
 verify-hook:
-	@GATE=$$($(UV) run python -c "from sim_core.spec_schema import load_spec; s=load_spec('$(SPEC)'); print(1 if s.schema_version>=3 and (s.hook_opening.mode=='payoff_frame_zero' or s.loop.seamless) else 0)"); \
+	@GATE=$$($(UV) run python -c "from sim_core.spec_schema import load_spec; s=load_spec('$(SPEC)'); print(1 if s.schema_version>=3 or s.packaging.script_contract=='v6' else 0)"); \
 	if [ "$$GATE" = "1" ]; then \
 		$(UV) run python -m tools.hook_report --spec $(SPEC) --out-dir $(OUT_DIR) && \
 		$(UV) run python -m verify.verify_hook_and_loop $(OUT_DIR)/hook_report.json; \
 	else echo "Gate B3 skip: legacy film, no hook or loop claim"; fi
 
-# BH shadow truth: runs only for black-hole ladder specs.
+# BH shadow truth: runs for every spec with a black-hole actor,
+# body, tidal/capture parent or ladder, not only ladders.
 verify-bh:
-	@BH=$$($(UV) run python -c "from sim_core.spec_schema import load_spec; s=load_spec('$(SPEC)'); print(1 if any(getattr(a,'kind','')=='scale_journey' and getattr(a,'ladder','')=='black_holes' for a in s.actors) else 0)"); \
-	if [ "$$BH" = "1" ]; then $(UV) run python -m verify.verify_bh_shadow; \
-	else echo "BH verifier skip: not a black-hole ladder spec"; fi
+	@BH=$$($(UV) run python -c "from sim_core.spec_schema import load_spec; from verify.verify_bh_shadow import spec_has_black_hole; print(1 if spec_has_black_hole(load_spec('$(SPEC)')) else 0)"); \
+	if [ "$$BH" = "1" ]; then $(UV) run python -m verify.verify_bh_shadow --spec $(SPEC); \
+	else echo "BH verifier skip: no black-hole actor in spec"; fi
 
 gc:
 	$(UV) run python -m tools.scratch_gc $(if $(APPLY),--apply,)

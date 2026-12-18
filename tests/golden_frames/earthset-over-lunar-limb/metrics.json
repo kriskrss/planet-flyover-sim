@@ -1,0 +1,17 @@
+{
+  "slug": "earthset-over-lunar-limb",
+  "size": [
+    270,
+    480
+  ],
+  "frames": {
+    "frame_0000": {
+      "occupancy": 0.2593,
+      "bytes": 27798
+    },
+    "frame_mid": {
+      "occupancy": 0.0557,
+      "bytes": 11505
+    }
+  }
+}

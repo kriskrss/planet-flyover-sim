@@ -1,0 +1,17 @@
+{
+  "slug": "ton618-vs-1000-pulsars",
+  "size": [
+    270,
+    480
+  ],
+  "frames": {
+    "frame_0000": {
+      "occupancy": 0.0964,
+      "bytes": 22394
+    },
+    "frame_mid": {
+      "occupancy": 0.1804,
+      "bytes": 47998
+    }
+  }
+}

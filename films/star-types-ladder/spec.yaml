@@ -13,8 +13,16 @@ variants:
 packaging:
   title: This Star Is 136 Million Times Wider
   topic_class: superlative_scale
+  awe_film: true
   is_news_peg: false
   series_id: scale_journey
+  script_contract: v6
+  hero_object: Stephenson 2-18
+  hero_number: 136
+  comparison: false
+  time_compression:
+    factor: 1577880
+    disclosure: Time runs 1,577,880 times faster than real time.
   claims:
   - label: Crab Pulsar radius about 11 km
     truth_key: stars_first_rung_size
@@ -55,22 +63,35 @@ scale_map:
 camera:
   rig: continuous_orbit
   dist_interp: log
-  keyframes:
-  - t_sec: 0.0
-    target: origin
-    dist: 30.0
-    elev_deg: 20.0
-    azim_deg: -40.0
-  - t_sec: 27.0
-    target: origin
-    dist: 36.0
-    elev_deg: 14.0
-    azim_deg: 0.0
-  - t_sec: 54.0
-    target: origin
-    dist: 32.0
-    elev_deg: 24.0
-    azim_deg: 40.0
+  # Rig v6 Phase 2 proof: scale engulf pullback across the drawn
+  # rung radius band, 1.5 to 11 scene units (scale_journey_radii).
+  # Zoom 7.33x is that band ratio, so the largest rung ends at the
+  # same fill the smallest starts at. Continuous log cruise, not
+  # stepped stops: the Crab to Sirius B radius step would break
+  # the card-read dex cap as a stepped move.
+  shot:
+    preset: scale_engulf_pullback
+    hero: origin
+    # Resolved secondary anchor for Gate B0: the opening ladder
+    # rung, ghost-visible all film at its drawn radius (1.5 units).
+    # Stephenson 2-18 itself enters late as the engulf reveal.
+    secondary: Crab Pulsar
+    hero_radius_units: 1.5
+    # Occupancy fix (Mac build Dec 17, 2026: frame_mid 77.3
+    # percent, cap 58): fill 0.58 to 0.521 (band floor edge) and
+    # zoom 7.33 to 8.4 put the mid-film camera 8.4^0.5/7.33^0.5
+    # = 1.07x farther with a 0.90x start fill, mid disc area
+    # x(0.521/0.58)^2 x (7.33/8.4) = 0.70, about 54 percent
+    # before the glare cut below. End fill settles at 0.521 x
+    # 7.33/8.4 = 0.45 of frame width. Preview re-measures.
+    fill_frac: 0.521
+    zoom_ratio: 8.4
+    zoom_curve: log_exp_cruise
+    elev_start_deg: 20.0
+    elev_end_deg: 24.0
+    azim_start_deg: -35.0
+    orbit_deg: 86.4
+    foreground_element: Crab Pulsar disc edge
 hud:
   format: five_cards_v1
   sparkline:
@@ -89,8 +110,8 @@ hud:
     u_start: 0.0
     u_end: 0.16
     headline:
-    - The smallest star here is 22 kilometres wide
-    - The largest would swallow Saturn orbit
+    - Stephenson 2-18 spans 136
+    - million Crab Pulsars
   - id: c2_beat
     preset: beat_card
     u_start: 0.21
@@ -98,7 +119,7 @@ hud:
     header: CRAB PULSAR
     rows:
     - label: Width
-      value: about 22 km wide
+      value: about 20 to 24 km wide
   - id: c3_beat
     preset: beat_card
     u_start: 0.41000000000000003
@@ -114,7 +135,7 @@ hud:
     header: STEPHENSON 2-18
     rows:
     - label: Width
-      value: about 3 billion km
+      value: about 2.6 to 3.0 billion km wide
   - id: c5_ref
     preset: reference_end_card
     u_start: 0.82
@@ -122,11 +143,11 @@ hud:
     header: STAR SIZES
     rows:
     - label: Crab Pulsar
-      value: about 22 km wide
+      value: about 20 to 24 km wide
     - label: Sun
       value: 1.39 million km wide
     - label: Stephenson 2-18
-      value: about 3 billion km
+      value: about 2.6 to 3.0 billion km wide
     takeaway: SCALE JOURNEY · STARS
 score:
   style: pedal_drone_swell
@@ -139,4 +160,8 @@ score:
     peak_u: 0.82
 look:
   surface_style: observatory_physical
+  star_glare: true
+  # 0.35 to 0.22 with the occupancy fix above: glare streaks
+  # were part of the 77.3 percent mid-film blowout.
+  star_glare_strength: 0.22
   bg_hex: '#05070B'

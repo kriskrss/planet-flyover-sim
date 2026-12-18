@@ -1,0 +1,17 @@
+{
+  "slug": "black-holes-bh1-to-ton618",
+  "size": [
+    270,
+    480
+  ],
+  "frames": {
+    "frame_0000": {
+      "occupancy": 0.1025,
+      "bytes": 15156
+    },
+    "frame_mid": {
+      "occupancy": 0.2601,
+      "bytes": 24584
+    }
+  }
+}

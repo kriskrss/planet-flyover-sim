@@ -1,0 +1,20 @@
+{
+  "catalogue": "ATNF Pulsar Catalogue (PSRCAT)",
+  "citation": "Manchester, R. N., Hobbs, G. B., Teoh, A., & Hobbs, M. 2005, AJ, 129, 1993",
+  "distance": {
+    "caveat": "Most ATNF distances are not measured distances. They are dispersion-measure estimates: the pulse delay counts free electrons along the line of sight, and the YMW16 electron-density model turns that count into a distance. A different electron model (for example NE2001) can move the same pulsar by a large factor, especially nearby, where small-scale electron structure is poorly modelled. Parallax distances, where they exist, outrank the dispersion-measure value. Never print an ATNF distance as exact, and never rank a nearest pulsar from dispersion-measure distances without naming the model and catalogue version.",
+    "default_method": "Dispersion-measure distance through the YMW16 Galactic free-electron model (Yao, Manchester & Wang 2017), unless a parallax, kinematic, or association distance takes precedence in the catalogue.",
+    "display_rule": "Any on-screen pulsar distance or count names ATNF version 2.9.0. Any dispersion-measure distance is labelled a model estimate, not a measurement."
+  },
+  "doi": "10.1086/428488",
+  "hypothetical_flyby": {
+    "is_catalogue_object": false,
+    "note": "The Phase 4 pulsar perturber is an invented flyby trajectory with a neutron-star mass. It is not a catalogue pulsar, it is not approaching the Solar System, and no ATNF distance applies to it. Card 1 of any proof film must state that the flyby is hypothetical."
+  },
+  "pin_scope": "Catalogue metadata pin only: version, count, citation, and distance caveat. This file is not a dump of the full PSRCAT table and carries no per-pulsar rows.",
+  "pinned_date": "2026-12-16",
+  "pulsar_count": 4503,
+  "source_url": "https://www.atnf.csiro.au/research/pulsar/psrcat/",
+  "version": "2.9.0",
+  "version_date": "2026-10"
+}

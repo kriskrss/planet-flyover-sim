@@ -12,6 +12,13 @@ packaging:
   topic_class: franchise_episode
   is_news_peg: false
   series_id: space_this_week
+  script_contract: v6
+  hero_object: Earth
+  hero_number: 5.7
+  comparison: false
+  time_compression:
+    factor: 1577880
+    disclosure: Time runs 1,577,880 times faster than real time.
   claims:
   - label: Storm pressure about 28 nPa
     truth_key: magnetosphere_shield_p_dyn_npa
@@ -21,6 +28,18 @@ packaging:
     truth_key: magnetosphere_shield_r0_re
     expected: 5.672864061965951
     tol: 0.1
+  # Card 4 prints this oval latitude; the bake forwards the same
+  # value to the drawn oval (actors_meta oval_lat_deg), so card
+  # and geometry cannot split (they differed by 9.45 deg when the
+  # runner fell back to its own estimate).
+  - label: Auroral oval latitude degrees
+    truth_key: magnetosphere_shield_oval_lat_deg
+    expected: 51.06
+    tol: 0.1
+  - label: Solar wind speed km/s
+    truth_key: magnetosphere_shield_solar_wind_speed_km_s
+    expected: 750
+    tol: 0
 hook_opening:
   mode: payoff_frame_zero
   trail_preroll_yr: 1.0
@@ -43,26 +62,50 @@ actors:
   density_cm3: 30.0
   speed_km_s: 750.0
   bz_nt: -35.0
+  # Rig v6 Phase 3 hero Earth: aurora ovals, glowing dipole loops,
+  # magnetopause bow edge, solar wind streaks, hero texture.
+  aurora_ovals: true
+  dipole_loops: true
+  magnetopause_bow_edge: true
+  solar_wind_streaks: true
+  hero_world_texture: true
+  dem_slope_gain: 1.5
 scale_map:
   scheme: solar_system_log_v1
   inner_scale: 3.0
 camera:
   rig: continuous_orbit
   dist_interp: log
+  # Camera holds 40..45 units. Occupancy fix (Mac 86.76 percent,
+  # ceiling 58): two causes. The shell material's face-on alpha
+  # floor veiled the whole projected shell over the luma floor
+  # (fixed in blender_kit.materials.make_magnetopause_bow_material,
+  # alpha now silhouette-only), and this raw shot renders at the
+  # portrait-resolved 53.3 mm lens (fov_x 37.3 deg), so at the old
+  # 22 units the frame was only 14.8 units wide against a shell
+  # flank diameter of 16.8 units and streaks spanning 33 units.
+  # At 40 units the frame is 27 units wide, the flank disc fills
+  # about 0.62 of frame width, and geometric projection of shell
+  # silhouette, bow rings, dipole loops, streaks and Earth gives
+  # roughly 30 percent occupancy before bloom, about 40 percent
+  # with the Mac calibration factor from the old model. Zoom stays
+  # 1.125x by design: the shell is drawn at its storm state
+  # (static geometry, 750 km/s wind); camera drift is the motion.
+  raw_keyframe_waiver_reason: "Earth shield hold shot re-shot in Rig v6 Phase 2/3, zoom 1.125x by design; distance set so shell occupancy stays under the visual-craft ceiling"
   keyframes:
   - t_sec: 0.0
     target: origin
-    dist: 14.0
+    dist: 40.0
     elev_deg: 20.0
     azim_deg: -40.0
   - t_sec: 22.5
     target: origin
-    dist: 16.0
+    dist: 45.0
     elev_deg: 14.0
     azim_deg: 0.0
   - t_sec: 45.0
     target: origin
-    dist: 14.0
+    dist: 40.0
     elev_deg: 24.0
     azim_deg: 40.0
 hud:
@@ -75,8 +118,8 @@ hud:
     u_start: 0.0
     u_end: 0.16
     headline:
-    - The strongest storms push
-    - our magnetic shield inward
+    - Earth shield shrinks
+    - to 5.7 radii
   - id: c2_beat
     preset: beat_card
     u_start: 0.21

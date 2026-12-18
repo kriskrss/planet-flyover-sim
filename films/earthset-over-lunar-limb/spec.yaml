@@ -1,0 +1,176 @@
+schema_version: 3
+slug: earthset-over-lunar-limb
+template: composable
+mode: silent_sim
+duration_sec: 45.0
+fps: 30
+resolution: [1080, 1920]
+packaging:
+  title: Earth Sets Over the Moon's Edge
+  topic_class: sky_scale
+  awe_film: true
+  is_news_peg: false
+  series_id: horizon_scale
+  script_contract: v6
+  hero_object: Earth
+  hero_number: 3.67
+  comparison: false
+  time_compression:
+    factor: 1
+    disclosure: Staged geometry at mean lunar distance, not a dated event.
+  claims:
+  - label: Earth angular width at mean lunar distance
+    truth_key: phase6_earth_angular_diameter_deg
+    expected: 1.8993
+    tol: 0.01
+  - label: Earth width in Moon widths
+    truth_key: phase6_earth_moon_widths
+    expected: 3.6671
+    tol: 0.01
+  - label: Limb camera altitude km
+    truth_key: phase6_limb_camera_altitude_km
+    expected: 18.0
+    tol: 0.1
+hook_opening:
+  mode: payoff_frame_zero
+loop:
+  seamless: false
+series_id: horizon_scale
+timeline:
+  kind: static_comparison
+  label: MEAN LUNAR DISTANCE
+actors:
+- id: sol
+  kind: ephemeris_bodies
+  # No trails: this is a limb point-of-view film. The claimed
+  # elements are the Earth disc over the crater ridge and its
+  # angular width. No orbit path is drawn or claimed for the
+  # Sun, Earth or Moon, and a trail ribbon through the limb
+  # foreground would read as a path the film never states.
+  # Trails were on only by the actor schema default, and Gate
+  # B3 measured trail_span_frac 0.0157 on the Mac.
+  trails: false
+  bodies: [Sun, Earth, Moon]
+  kernel: de440s
+  orientation: iau_2018
+  # Drawn Earth/Moon radii carry the Card 1 ratio: 22.0026 / 6.0
+  # = 3.6671, the claimed Earth width in Moon widths. The Moon
+  # radius stays 6.0, the limb patch scene radius. The Sun radius
+  # is a display-compressed marker and is not part of that ratio.
+  radii_units:
+    Sun: 0.35
+    Earth: 22.0026
+    Moon: 6.0
+scale_map:
+  scheme: solar_system_log_v1
+  inner_scale: 3.0
+  # Rig v6 Phase 6 P6.1 declaration. Interim carrier: scale_map is
+  # the one extra-allow block, so this rides the scene package
+  # today. Wiring needed: limb_foreground actor kind in
+  # spec_schema + coverage, bake truth keys phase6_*, scene_runner
+  # dispatch to blender_kit.phase6_builders.build_limb_foreground,
+  # and the LOLA LDEM fetch pin before any real-topography claim.
+  phase6:
+    limb_foreground:
+      opening_mode: limb_pov
+      albedo_pair: moon_wac_2k
+      claim_real_topography: false
+      centre_lat_deg: -20.0
+      centre_lon_deg: 0.0
+      sector_deg: 35.0
+      grid_n: 160
+      vertical_exaggeration: 1.0
+      camera_altitude_km: 18.0
+      scene_radius_units: 6.0
+      elev_start_deg: 3.5
+      lift_u: 0.42
+      zoom_ratio: 3.25
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  shot:
+    preset: observer_sky_to_space_handoff
+    hero: Earth
+    hero_radius_units: 22.0026
+    # Occupancy fix (Mac mid-film 1.90 percent, floor 4.5): at
+    # 4.6x zoom the mid-film Earth disc was 3.0 percent of frame
+    # area and the camera azimuth (-24 deg at mid) sat 55 deg off
+    # the baked sun azimuth (-79 deg), so a third of the disc was
+    # night side under the luma floor. Fill and zoom now sit at
+    # the preset band edges (0.695, 3.25x) and the orbit puts
+    # mid-film azimuth at -79 deg, facing the lit side. Geometric
+    # estimate with ambient fill below: frame 0 about 20 percent,
+    # mid about 5.2 percent.
+    fill_frac: 0.695
+    zoom_ratio: 3.25
+    zoom_curve: log_exp_cruise
+    elev_start_deg: 10.0
+    elev_end_deg: 18.0
+    azim_start_deg: -115.0
+    orbit_deg: 72.0
+    foreground_element: displaced lunar limb crater ridge
+hud:
+  format: five_cards_v1
+  max_visible_labels: 4
+  min_card_gap_sec: 1.8
+  home_pin:
+    enabled: true
+    target: earth
+    label: YOU ARE HERE
+  cards:
+  - id: c1_hook
+    preset: hook_payoff_card
+    u_start: 0.0
+    u_end: 0.16
+    headline: [Earth spans 3.67 Moon widths]
+  - id: c2_beat
+    preset: beat_card
+    u_start: 0.21
+    u_end: 0.36
+    header: FROM THE MOON
+    rows:
+    - label: Earth width
+      value: 1.90 degrees
+  - id: c3_beat
+    preset: beat_card
+    u_start: 0.41
+    u_end: 0.56
+    header: THE RULER
+    rows:
+    - label: Moon width
+      value: 0.518 degrees
+  - id: c4_beat
+    preset: beat_card
+    u_start: 0.61
+    u_end: 0.76
+    header: CAMERA
+    rows:
+    - label: Above the ridge
+      value: 18 km
+    - label: Earth distance
+      value: 384,400 km
+  - id: c5_ref
+    preset: reference_end_card
+    u_start: 0.82
+    u_end: 0.98
+    header: EARTHSET SCALE
+    rows:
+    - label: Earth
+      value: 1.90 degrees wide
+    - label: Moon
+      value: 0.518 degrees wide
+    - label: Ratio
+      value: 3.67 Moon widths
+    notes: ["Mean lunar distance 384,400 km"]
+    takeaway: EARTH OVER THE LUNAR LIMB
+score:
+  style: pedal_drone_swell
+  loop_turnaround: true
+look:
+  surface_style: observatory_physical
+  hero_world_texture: true
+  # Phase 1 ambient contract; sunlight is directional in the
+  # limb staging, so the terminator carries the shape.
+  ambient_emission: 0.01
+  earth_night_lights: true
+  bg_hex: '#05070B'

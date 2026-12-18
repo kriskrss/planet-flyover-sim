@@ -1,0 +1,17 @@
+{
+  "slug": "geminids-phaethon-stream",
+  "size": [
+    270,
+    480
+  ],
+  "frames": {
+    "frame_0000": {
+      "occupancy": 0.3087,
+      "bytes": 43885
+    },
+    "frame_mid": {
+      "occupancy": 0.0738,
+      "bytes": 18876
+    }
+  }
+}

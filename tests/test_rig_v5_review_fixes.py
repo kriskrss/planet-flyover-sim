@@ -159,7 +159,12 @@ def test_bridge_execute_fails_loud(tmp_path: Path):
 
     episodes = [{"slug": f"ep{i}", "master": f"/tmp/ep{i}.mp4",
                  "duration_sec": 40.0} for i in range(3)]
-    with pytest.raises(RuntimeError, match="bridge card segments"):
+    # Execute now checks its inputs before any ffmpeg run (the old
+    # RuntimeError about bridge card segments is obsolete: bridge
+    # cards are written by build itself, pinned above). Missing
+    # masters must fail loud by name, never concat around them.
+    with pytest.raises(FileNotFoundError,
+                       match="compilation execute inputs missing"):
         build(episodes, tmp_path / "comp/master.mp4", execute=True)
 
 

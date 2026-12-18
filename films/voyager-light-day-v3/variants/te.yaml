@@ -1,0 +1,42 @@
+# Flagship Telugu variant (Rig v6 Phase 5). Same bake, same frames:
+# only the five cards change language. Every figure stays exactly as
+# authored in spec.yaml (numeric parity, hud_overlay/localize.py);
+# counters and truth rows still render Latin digits. Build with:
+#   python tools/build_variant.py films/voyager-light-day-v3/spec.yaml \
+#     --variant-config films/voyager-light-day-v3/variants/te.yaml \
+#     --out films/voyager-light-day-v3/out/te/spec.yaml
+# or composite the English spec directly with --variant-config.
+variant: te
+locale: te
+duration_sec: 45
+wordless: false
+awe_ab: carded
+home_pin_label: "మీరు ఇక్కడ ఉన్నారు"
+translations:
+  c1_hook:
+    headline:
+      - "వాయేజర్ 1"
+      - "24 కాంతి-గంటల దూరంలో ఉంది"
+    counter_label: "వాయేజర్ 1 దూరం"
+    counter_unit: "AU"
+  c2_beat:
+    header: "1. చంద్రుడు"
+    "row:Signal time": "సిగ్నల్ సమయం"
+    "value:Signal time": "1.3 సెకన్లు"
+  c3_beat:
+    header: "2. సూర్యుడు"
+    "row:Signal time": "సిగ్నల్ సమయం"
+    "value:Signal time": "8.3 నిమిషాలు"
+  c4_beat:
+    header: "3. నెప్ట్యూన్"
+    "row:Signal time": "సిగ్నల్ సమయం"
+    "value:Signal time": "4.1 గంటలు"
+  c5_ref:
+    header: "ఒక కాంతి-రోజు"
+    "row:Distance": "దూరం"
+    "unit:Distance": "AU"
+    "row:One-way light": "ఒకవైపు కాంతి"
+    "value:One-way light": "24 గంటలు"
+    "row:Voyager speed": "వాయేజర్ వేగం"
+    "value:Voyager speed": "సుమారు 17 km/s"
+    takeaway: "వాయేజర్ 1 · ఒక కాంతి-రోజు"

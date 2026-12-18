@@ -304,6 +304,39 @@ def _eval_truth_row(row_spec: Any, truth: Any, frame_idx: int) -> str:
     return ""
 
 
+def _truth_value_at(truth: Any, key: str | None, frame_idx: int,
+                    index: int | None = None) -> Any:
+    """Raw per-frame truth value for a counter/unit key, or None.
+
+    Mirrors hud_overlay.five_cards.frame_truth array semantics
+    (dotted keys fall back to the last segment, counter_index picks
+    the column) so Gate B2 geometry resolves the same counter text
+    composite renders from frame_truth.
+    """
+    if not key or truth is None:
+        return None
+    name = key if key in truth.files else str(key).rsplit(".", 1)[-1]
+    if name not in truth.files:
+        return None
+    arr = truth[name]
+    if arr.ndim == 0:
+        val = arr.item()
+    elif arr.ndim == 1:
+        val = arr[max(0, min(len(arr) - 1, int(frame_idx)))]
+    else:
+        f_idx = max(0, min(arr.shape[0] - 1, int(frame_idx)))
+        c_idx = 0 if index is None else int(index)
+        if c_idx < 0 or c_idx >= arr.shape[1]:
+            raise ValueError(
+                f"counter_index {c_idx} out of range for truth array {key!r}")
+        val = arr[f_idx, c_idx]
+    if isinstance(val, (bytes, np.bytes_)):
+        return val.decode("utf-8", "replace")
+    if isinstance(val, (str, np.str_)):
+        return str(val)
+    return float(val)
+
+
 def _resolve_declarative_cards(
     spec: Any,
     truth: Any,
@@ -317,7 +350,8 @@ def _resolve_declarative_cards(
 
     five_cards = getattr(spec.hud, "format", "legacy") == "five_cards_v1"
     duration_sec = float(getattr(spec, "duration_sec", 0.0) or (n_frames / fps))
-    for card_spec in getattr(spec.hud, "cards", []) or []:
+    for card_index, card_spec in enumerate(
+            getattr(spec.hud, "cards", []) or []):
         for f_idx in range(n_frames):
             t_sec = f_idx / fps
             if five_cards:
@@ -353,15 +387,35 @@ def _resolve_declarative_cards(
             if five_cards:
                 # Gate B2 must measure the box composite actually draws:
                 # shared five_cards geometry, unclamped.
-                from hud_overlay.five_cards import card_box
+                from hud_overlay.five_cards import resolved_card_box
 
                 card_dict = card_spec.model_dump()
                 truth_dict = {
                     r.truth_key: _eval_truth_row(r, truth, f_idx)
                     for r in row_specs if getattr(r, "truth_key", None)
                 }
+                # Counter truth too: composite passes full frame_truth
+                # to card_box, and a live counter adds 78px to a hook
+                # card. Without this B2 measured Voyager Card 1 ending
+                # at y400 while render draws to y478, so B2 could pass
+                # a pin sitting in the counter band (Spark re-review).
+                for key_name in ("counter_key", "truth_key",
+                                 "counter_unit_key"):
+                    key = card_dict.get(key_name)
+                    if not key:
+                        continue
+                    index = (card_dict.get("counter_index")
+                             if key_name != "counter_unit_key" else None)
+                    value = _truth_value_at(truth, key, f_idx, index)
+                    if value is not None:
+                        truth_dict[key] = value
+                # Sparkline host growth included: B2 measures the
+                # grown pill composite draws, not the text-only box.
                 box = BBox(
-                    *card_box(card_dict, truth_dict, size=(width, height)),
+                    *resolved_card_box(
+                        card_dict, truth_dict, size=(width, height),
+                        sparkline=getattr(spec.hud, "sparkline", None),
+                        card_index=card_index),
                     kind="card", label_id=card_spec.id,
                 )
                 per_frame[f_idx].append(

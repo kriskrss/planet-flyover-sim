@@ -1,0 +1,196 @@
+# Rig v6 Phase 6 P6.4 proof: TDE jet from an Earth night-sky anchor.
+# Sun-like donor, 1,000,000-solar-mass black hole: tidal radius
+# 100 solar radii, most-bound debris returns in 41 days, fallback
+# and jet power decay as t^-5/3 (sim_core.tidal_disruption).
+# Jet class reference: Swift J1644+57 (Bloom et al. 2011; Burrows
+# et al. 2011). The staged event is not that source.
+schema_version: 3
+slug: tde-jet-from-earth-night-sky
+template: composable
+mode: silent_sim
+duration_sec: 48.0
+fps: 30
+resolution: [1080, 1920]
+packaging:
+  title: A Star Is Torn Apart and Jets Ignite
+  topic_class: compact_objects
+  is_news_peg: false
+  script_contract: v6
+  hero_object: star
+  hero_number: 41
+  comparison: false
+  hypothetical: true
+  hypothetical_basis: >-
+    Staged tidal disruption: Sun-like donor, million-solar-mass
+    black hole, Swift J1644+57 class jet. The event is invented;
+    the tidal radius, 41-day fallback time and t^-5/3 decay are
+    computed, not fitted.
+  time_compression:
+    factor: 417600
+    disclosure: Time runs 417,600 times faster than real time.
+  claims:
+  - label: Tidal radius in solar radii
+    truth_key: tidal_radius_solar_radii
+    expected: 100
+    tol: 0.5
+  - label: Most-bound fallback time days
+    truth_key: fallback_time_days
+    expected: 41.0
+    tol: 0.2
+  - label: Fallback decay exponent
+    truth_key: fallback_exponent
+    expected: -1.667
+    tol: 0.001
+  # Non-opt-in Gate A2 guard: the script half-bound line is checked
+  # against the baked stream on every bake, not only in the opt-in
+  # heavy particle test.
+  - label: Bound debris fraction
+    truth_key: tidal_bound_fraction
+    expected: 0.5
+    tol: 0.05
+hook_opening:
+  mode: payoff_frame_zero
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+  - {t_sec: 0.0, rate_yr_per_sec: 0.01323, label: "FALLBACK CLOCK"}
+  - {t_sec: 48.0, rate_yr_per_sec: 0.01323, label: "FALLBACK CLOCK"}
+actors:
+- id: sol
+  kind: ephemeris_bodies
+  bodies: [Earth]
+  kernel: de440s
+  epoch_jd: 2461378.5
+  orientation: iau_2018
+  radii_units:
+    Earth: 0.9
+- id: donor
+  kind: kepler_bodies
+  bodies:
+  - name: "Donor star"
+    semi_major_au: 2.0
+    eccentricity: 0.97
+    period_yr: 2.83
+    # Start inbound, before periapsis, so the donor crosses the
+    # tidal radius (0.465 AU) during the film instead of starting
+    # inside it. This ellipse is the display approach path only;
+    # spawn energies use the near-parabolic donor declared below.
+    m0_deg: -10.0
+    orbit_ring: false
+    radius_units: 0.42
+    color_hex: "#FFD27D"
+  - name: "Black hole"
+    semi_major_au: 0.001
+    eccentricity: 0.0
+    period_yr: 1000000.0
+    orbit_ring: false
+    radius_units: 0.8
+    color_hex: "#05070B"
+- id: stream
+  kind: particle_swarm
+  count: 40000
+  seed: 1644
+  parent_body: "Donor star"
+  massive_bodies: ["Black hole"]
+  distribution: tidal_envelope
+  pos_dtype: float16
+  color_hex: "#FFC94D"
+  point_radius: 0.03
+  emission_strength: 2.2
+  # Phase 6 declaration: breach trigger + fallback-coupled jet.
+  tidal_disruption:
+    donor_body: "Donor star"
+    bh_body: "Black hole"
+    roche_eta: 1.0
+    bh_mass_msun: 1000000
+    donor_mass_msun: 1.0
+    # Standard TDE staging: the donor arrives on a near-parabolic
+    # pass, so its centre-of-mass energy about the hole is near
+    # zero and the frozen-in spread gives roughly half bound. The
+    # display ellipse above orbits an implicit one-solar-mass
+    # centre; its speed at breach is far below escape from a
+    # million-solar-mass hole and would bind the whole stream.
+    donor_orbit: near_parabolic
+    bound_fraction: roughly_half_near_parabolic
+    fallback_exponent: -1.6666667
+    jet_class_citation: "Swift J1644+57 class (Bloom et al. 2011; Burrows et al. 2011)"
+scale_map:
+  scheme: solar_system_log_v1
+  inner_scale: 3.0
+camera:
+  rig: continuous_orbit_pullback
+  dist_interp: log
+  shot:
+    preset: home_anchor_horizon_widening
+    hero: Earth
+    secondary: "Black hole"
+    hero_radius_units: 0.9
+    fill_frac: 0.58
+    zoom_ratio: 6.0
+    elev_start_deg: 22.0
+    elev_end_deg: 30.0
+    azim_start_deg: -60.0
+    orbit_deg: 95.0
+    foreground_element: Earth night-side limb and city lights
+hud:
+  format: five_cards_v1
+  max_visible_labels: 4
+  min_card_gap_sec: 1.8
+  home_pin:
+    enabled: true
+    label: EARTH
+  cards:
+  - id: c1_hook
+    preset: hook_payoff_card
+    u_start: 0.0
+    u_end: 0.16
+    headline:
+    - "Hypothetical: star debris"
+    - returns in 41 days
+  - id: c2_beat
+    preset: beat_card
+    u_start: 0.21
+    u_end: 0.36
+    header: THE DONOR
+    rows:
+    - {label: "Star", value: "Sun-like"}
+    - {label: "Black hole", value: "1,000,000 Suns"}
+  - id: c3_beat
+    preset: beat_card
+    u_start: 0.41
+    u_end: 0.56
+    header: TIDAL RADIUS
+    rows:
+    - {label: "Torn apart at", truth_key: tidal_radius_solar_radii, fmt: "{:.0f}", unit: "solar radii"}
+    - {label: "Stream pieces", value: "40,000"}
+  - id: c4_beat
+    preset: beat_card
+    u_start: 0.61
+    u_end: 0.76
+    header: FALLBACK
+    rows:
+    - {label: "First debris back", truth_key: fallback_time_days, fmt: "{:.0f}", unit: "days"}
+    - {label: "Decay", value: "t^-5/3"}
+  - id: c5_ref
+    preset: reference_end_card
+    u_start: 0.82
+    u_end: 0.98
+    header: JET FADES AS t^-5/3
+    rows:
+    - {label: "Fallback peak", value: "41 days"}
+    - {label: "Jet class", value: "Swift J1644+57"}
+    takeaway: DEBRIS RETURNS IN 41 DAYS
+score:
+  style: pedal_drone_swell
+  key: E_minor
+  bpm: 64
+  pulse_tick: true
+  sonification:
+    mode: orbital_true_pitch
+    gain_db_below_score: 6.0
+    pitch_transpose_octaves: 0
+look:
+  surface_style: observatory_physical
+  bg_hex: "#05070B"
+  earth_night_lights: true

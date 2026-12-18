@@ -1,0 +1,17 @@
+{
+  "slug": "voyager-light-day-v3",
+  "size": [
+    270,
+    480
+  ],
+  "frames": {
+    "frame_0000": {
+      "occupancy": 0.0313,
+      "bytes": 13961
+    },
+    "frame_mid": {
+      "occupancy": 0.0162,
+      "bytes": 11230
+    }
+  }
+}

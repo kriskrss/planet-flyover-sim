@@ -1,0 +1,11 @@
+# Wordless awe A/B arm (Rig v6 Phase 5). Same bake, same frames, no
+# text at all: no cards, no labels, no home pin. The carded cut is
+# the A arm; this export is the B arm. Optional flag, never the
+# default: build with --variant-config .../wordless.yaml, or pass
+# --wordless / --awe-ab wordless to build_variant or composite.
+variant: wordless
+locale: null
+duration_sec: 45
+wordless: true
+awe_ab: wordless
+translations: {}

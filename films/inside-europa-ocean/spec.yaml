@@ -12,6 +12,13 @@ packaging:
   topic_class: franchise_episode
   is_news_peg: false
   series_id: inside_worlds
+  script_contract: v6
+  hero_object: Europa
+  hero_number: 80
+  comparison: false
+  time_compression:
+    factor: 1577880
+    disclosure: Time runs 1,577,880 times faster than real time.
   claims:
   - label: Europa radius about 1,561 km
     truth_key: interior_cut_body_radius_km
@@ -47,28 +54,33 @@ actors:
   body: europa
   wedge_deg: 105.0
   radius_units: 6.0
+  # Rig v6 Phase 3: solid cross-section walls, hero surface mosaic.
+  # Slope gain 1.0: Europa relief is not DEM-exaggerated (mosaic only).
+  solid_cutaway_walls: true
+  hero_world_texture: true
+  dem_slope_gain: 1.0
 scale_map:
   scheme: solar_system_log_v1
   inner_scale: 3.0
 camera:
   rig: continuous_orbit
   dist_interp: log
-  keyframes:
-  - t_sec: 0.0
-    target: origin
-    dist: 30.0
-    elev_deg: 20.0
-    azim_deg: -40.0
-  - t_sec: 22.5
-    target: origin
-    dist: 36.0
-    elev_deg: 14.0
-    azim_deg: 0.0
-  - t_sec: 45.0
-    target: origin
-    dist: 32.0
-    elev_deg: 24.0
-    azim_deg: 40.0
+  # Rig v6 Phase 3 proof: oblique cutaway orbit. Start azimuth 40 deg
+  # off the cut bisector and 28-32 deg elevation, so the cut walls
+  # never flatten to circles. Hero extent is the 6.0-unit globe.
+  shot:
+    preset: oblique_cutaway_orbit
+    # Hero target is the origin (the cutaway draws there); europa is
+    # the resolved secondary anchor for Gate B0.
+    hero: origin
+    secondary: europa
+    hero_radius_units: 6.0
+    fill_frac: 0.63
+    zoom_ratio: 1.65
+    elev_start_deg: 28.0
+    elev_end_deg: 30.0
+    azim_start_deg: 40.0
+    orbit_deg: 75.0
 hud:
   format: five_cards_v1
   max_visible_labels: 4
@@ -79,8 +91,8 @@ hud:
     u_start: 0.0
     u_end: 0.16
     headline:
-    - Cut Europa open and the ice
-    - gives way to a deep ocean
+    - Europa hides an ocean
+    - 80 km deep
   - id: c2_beat
     preset: beat_card
     u_start: 0.21

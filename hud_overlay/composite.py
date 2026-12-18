@@ -21,10 +21,223 @@ from hud_overlay.cards import draw_card_2x, resolve_cards_for_sequence
 from hud_overlay.draw_hud import (
     composite_hud_over_3d,
     format_star_clock,
+    read_png_float,
     render_hud_frame,
 )
 from hud_overlay.layout_solver import FrameLayout, HudLayoutSolver
 from sim_core.spec_schema import load_spec
+
+
+# Rig v6 dark-space encode contract (Carbon plan 2.4, revised
+# Dec 16, 2026 after the Mac rebuild): crf 15 with stronger
+# adaptive quantization and psy-rd so dithered dark gradients
+# survive H.264 instead of re-banding into Mach terraces.
+# The first contract (crf 16, aq-strength 0.90, +-4 LSB white
+# TPDF) passed static/moving synthetic glows (Mach 0.0005..0.004)
+# but three real masters still failed the 0.02 ceiling:
+# planets-at-moon-distance-horizon 0.0493,
+# ton618-kerr-strands-and-subrings 0.0326,
+# same-stars-every-night-recut-v6 0.0354. Their qualifying tiles
+# are near-flat sky fields (slope well under 1 LSB per 64px tile,
+# decoded RGB std ~0.3-1.0 LSB): with a bright disc/stars in frame
+# and a slow camera pan, x264 motion-compensates the gradient and
+# discards per-pixel white dither as noise. Reproduced on
+# synthetic panning near-flat gradients (dark blue luma ~10 and
+# warm luma ~47 plus disc/stars, 90 frames native res): white
+# +-4 at crf 16 scored 0.028..0.124. Fixes that passed but
+# exploded size (12-18 MB per 3 s vs 2.5-3.0 MB baseline):
+# white +-6, crf 14, aq-strength 1.30, mbtree=0. The shipped fix
+# is two-scale sky grain in tpdf_dither_rgb24 (half white TPDF,
+# half 4px bilinear correlated TPDF, which DCT codes cheaply and
+# motion prediction cannot average away) at +-5 LSB in the three
+# film specs, plus crf 15 / aq-strength 1.00 here: synthetic
+# worst score 0.0011 at 6.1-6.7 MB per 3 s. The gate ceiling is
+# unchanged at 0.02. Makefile MASTER_CRF / X264_PARAMS override
+# these via the composite --crf / --x264-params flags.
+MASTER_CRF = 15
+X264_PARAMS = "aq-mode=3:aq-strength=1.00:psy-rd=1.5,0.15"
+# House dither amplitude for films whose spec declares none.
+# Schema default (sim_core LookSpec) is also 4.0; a film whose
+# sky still bands declares 5.0-6.0 in look.dither_amplitude_lsb.
+DEFAULT_DITHER_AMPLITUDE_LSB = 4.0
+
+
+def _spec_dither_amplitude(spec) -> float:
+    """look.dither_amplitude_lsb from the spec, house default 4.0."""
+    return float(getattr(getattr(spec, "look", None),
+                         "dither_amplitude_lsb",
+                         DEFAULT_DITHER_AMPLITUDE_LSB)
+                 or DEFAULT_DITHER_AMPLITUDE_LSB)
+
+
+def _encode_settings(args) -> dict:
+    """Master crf / x264 params: CLI (Makefile) over house contract."""
+    return {
+        "crf": int(getattr(args, "crf", None) or MASTER_CRF),
+        "x264_params": getattr(args, "x264_params", None) or X264_PARAMS,
+    }
+
+# Vignette strength 0.15 (visual-look brainstorm). The scene owns
+# it: blender_kit/scene_runner.py applies look.vignette_strength in
+# the Blender compositor, so composite must NOT apply it again or
+# corners fall off twice. The helpers below stay for non-Blender
+# bases and explicit opt-in via look.vignette_composite_strength;
+# the five-card path defaults to 0.
+DEFAULT_VIGNETTE_STRENGTH = 0.15
+
+
+def vignette_gain(width: int, height: int,
+                  strength: float = DEFAULT_VIGNETTE_STRENGTH):
+    """Per-pixel vignette multiplier in (1-strength)..1, float32.
+
+    Gain is 1.0 across the central field and falls smoothly to
+    1-strength at the corners.
+    """
+    if strength <= 0:
+        return None
+    yy, xx = _np.mgrid[0:int(height), 0:int(width)]
+    nx = (xx - (width - 1) / 2.0) / max(width / 2.0, 1.0)
+    ny = (yy - (height - 1) / 2.0) / max(height / 2.0, 1.0)
+    r = _np.sqrt(nx * nx + ny * ny) / _np.sqrt(2.0)  # corner r = 1
+    t = _np.clip((r - 0.45) / 0.55, 0.0, 1.0)
+    return (1.0 - float(strength) * t * t).astype(_np.float32)
+
+
+def apply_vignette(rgb_f32, strength: float = DEFAULT_VIGNETTE_STRENGTH):
+    """Multiply a float32 RGB frame in [0, 1] by the vignette gain."""
+    arr = _np.asarray(rgb_f32, dtype=_np.float32)
+    gain = vignette_gain(arr.shape[1], arr.shape[0], strength)
+    if gain is None:
+        return arr
+    return arr * gain[..., None]
+
+
+def _sky_grain_noise(shape, seed: int, amplitude_lsb: float):
+    """Correlated TPDF grain on a 4px bilinear grid, HxWx1 float32.
+
+    One noise value shared by R, G and B (luma grain, no chroma
+    speckle), generated on a coarse grid and bilinearly upsampled
+    so its energy sits in low DCT frequencies. Per-pixel white
+    dither alone is discarded by x264 in near-flat panning sky
+    (see MASTER_CRF note); 4px grain survives motion compensation
+    and breaks 1-LSB terraces at a fraction of the bit cost of
+    stronger white noise. Amplitude is +-amplitude_lsb.
+    """
+    h, w = int(shape[0]), int(shape[1])
+    cell = 4
+    rng = _np.random.default_rng(int(seed) + 99991)
+    grid_shape = (int(_np.ceil(h / cell)) + 1,
+                  int(_np.ceil(w / cell)) + 1)
+    grid = (rng.random(grid_shape, dtype=_np.float32)
+            + rng.random(grid_shape, dtype=_np.float32) - 1.0) \
+        * float(amplitude_lsb) / 255.0
+    yy = _np.arange(h, dtype=_np.float32) / cell
+    xx = _np.arange(w, dtype=_np.float32) / cell
+    y0 = _np.floor(yy).astype(int)
+    x0 = _np.floor(xx).astype(int)
+    fy = (yy - y0)[:, None]
+    fx = (xx - x0)[None, :]
+    top = grid[y0][:, x0] * (1.0 - fx) + grid[y0][:, x0 + 1] * fx
+    bot = grid[y0 + 1][:, x0] * (1.0 - fx) \
+        + grid[y0 + 1][:, x0 + 1] * fx
+    return (top * (1.0 - fy) + bot * fy)[..., None].astype(_np.float32)
+
+
+def tpdf_dither_rgb24(rgb_f32, seed: int = 0, amplitude_lsb: float = 4.0):
+    """Float32 frame in [0, 1] to uint8 rgb24 with two-scale dither.
+
+    Half the amplitude is per-pixel, per-channel white TPDF noise
+    (quantization dither); half is correlated 4px sky grain
+    (_sky_grain_noise). Total stays within +-amplitude_lsb. The
+    grain is full strength in the dark band where Mach terraces
+    form (luma <= 0.35) and tapers to 35% in bright areas, so
+    planet discs and card text stay clean and bits go to the sky.
+    Measured Dec 16, 2026 on synthetic panning near-flat gradients
+    with disc/stars (90 frames, native res, decoded Mach score,
+    ceiling 0.02): white-only +-4 at crf 16 scored 0.028..0.124;
+    this two-scale grain at +-4 scored 0.010..0.016, and at the
+    +-5 the three failing film specs now declare, with the
+    crf 15 / aq-strength 1.00 contract, 0.0003..0.0011.
+    Deterministic per seed; callers pass the frame index so grain
+    moves frame to frame like film grain, never a fixed pattern.
+    """
+    arr = _np.asarray(rgb_f32, dtype=_np.float32)
+    amp = float(amplitude_lsb)
+    rng = _np.random.default_rng(int(seed))
+    white = (rng.random(arr.shape, dtype=_np.float32)
+             + rng.random(arr.shape, dtype=_np.float32) - 1.0) \
+        * (amp * 0.5) / 255.0
+    grain = _sky_grain_noise(arr.shape, int(seed), amp * 0.5)
+    luma = (arr[..., 0] * 0.299 + arr[..., 1] * 0.587
+            + arr[..., 2] * 0.114)
+    weight = _np.clip(1.0 - _np.maximum(luma - 0.35, 0.0)
+                      * (0.65 / 0.40), 0.35, 1.0).astype(_np.float32)
+    noise = white + grain * weight[..., None]
+    return _np.clip(_np.round((arr + noise) * 255.0), 0, 255).astype(_np.uint8)
+
+
+def _streak_axis(excess, axis: int, tau_px: float):
+    """Exponential streak of a threshold-excess image along one axis.
+
+    FFT convolution with exp(-|x|/tau), normalized so a uniform field
+    passes through unchanged; wrap-around is negligible at frame size
+    because the kernel decays to ~0 well inside the frame.
+    """
+    n = excess.shape[axis]
+    x = _np.arange(n, dtype=_np.float64)
+    dist = _np.minimum(x, n - x)
+    kernel = _np.exp(-dist / max(float(tau_px), 1e-6))
+    kernel /= kernel.sum()
+    spec = _np.fft.rfft(excess, axis=axis)
+    kspec = _np.fft.rfft(kernel)
+    kspec = kspec.reshape(-1, 1, 1) if axis == 0 else kspec.reshape(1, -1, 1)
+    return _np.fft.irfft(spec * kspec, n=n, axis=axis)
+
+
+def apply_star_glare(rgb_f32, threshold: float = 0.85,
+                     strength: float = 0.35, length_px: float = 64.0):
+    """Four-point star streaks from pixels above threshold (Rig v6 P2).
+
+    Applied to the 3D base BEFORE HUD layers blend, so cards and
+    labels stay crisp: glare belongs to the scene, never to the text.
+    Awe films only; the schema and the five-card path enforce that.
+    strength 0 or no pixel above threshold returns the base unchanged.
+    """
+    arr = _np.asarray(rgb_f32, dtype=_np.float32)
+    if float(strength) <= 0.0:
+        return arr
+    excess = _np.clip(arr - float(threshold), 0.0, None).astype(_np.float64)
+    if not excess.any():
+        return arr
+    streaks = (_streak_axis(excess, axis=1, tau_px=length_px)
+               + _streak_axis(excess, axis=0, tau_px=length_px))
+    out = arr.astype(_np.float64) + float(strength) * streaks
+    return _np.clip(out, 0.0, 1.0).astype(_np.float32)
+
+
+def composite_layers_float(base_rgb_f32, layers,
+                           vignette_strength: float = DEFAULT_VIGNETTE_STRENGTH,
+                           star_glare: dict | None = None):
+    """Vignette the 3D base, then alpha-blend RGBA HUD layers, float32.
+
+    base_rgb_f32 is HxWx3 in [0, 1] (16-bit PNG precision preserved
+    via read_png_float). layers are PIL RGBA images at frame size.
+    Returns HxWx3 float32 in [0, 1]; dither happens at rgb24 encode.
+    star_glare (awe films only) streaks the base before any HUD
+    layer blends; None, the default, is byte-identical to before.
+    """
+    out = apply_vignette(base_rgb_f32, vignette_strength).astype(_np.float32)
+    if star_glare:
+        out = apply_star_glare(
+            out,
+            threshold=float(star_glare.get("threshold", 0.85)),
+            strength=float(star_glare.get("strength", 0.35)),
+            length_px=float(star_glare.get("length_px", 64.0)))
+    for layer in layers:
+        hud = _np.asarray(layer.convert("RGBA"), dtype=_np.float32) / 255.0
+        alpha = hud[..., 3:4]
+        out = hud[..., :3] * alpha + out * (1.0 - alpha)
+    return out.astype(_np.float32)
 
 
 def _hero_px_from_truth(
@@ -126,7 +339,8 @@ def encode_master_mp4(
     fps: int = 30,
     width: int = 1080,
     height: int = 1920,
-    crf: int = 18,
+    crf: int = MASTER_CRF,
+    x264_params: str = X264_PARAMS,
     preset: str = "medium",
     audio_bitrate: str = "192k",
     frame_pattern: str = "frame_%04d.png",
@@ -162,7 +376,7 @@ def encode_master_mp4(
         "-preset",
         preset,
         "-x264-params",
-        "aq-mode=3:aq-strength=0.85",
+        x264_params,
         "-r",
         str(int(fps)),
         "-c:a",
@@ -188,6 +402,7 @@ def encode_ig_mp4(
     duration_sec: float,
     max_mb: float = 95.0,
     crf: int = 23,
+    x264_params: str = X264_PARAMS,
     audio_bitrate: str = "160k",
 ) -> Path:
     """Create an Instagram-sized (<95 MB) MP4 using exact-duration apad=whole_dur."""
@@ -217,7 +432,7 @@ def encode_ig_mp4(
             "-preset",
             "slow",
             "-x264-params",
-            "aq-mode=3:aq-strength=0.85",
+            x264_params,
             "-af",
             f"apad=whole_dur={dur_str}",
             "-t",
@@ -374,13 +589,23 @@ def _composite_no_hud(args: argparse.Namespace, spec: Any) -> int:
 
     width, height = spec.resolution
     n_frames = int(round(float(spec.duration_sec) * float(spec.fps)))
-    cards_per_frame = resolve_cards_for_sequence(
-        spec=spec,
-        truth_npz_path=args.truth,
-        n_frames=n_frames,
-        width=width,
-        height=height,
-    )
+    _no_hud_variant = _variant_options(args)
+    if _no_hud_variant["locale"]:
+        raise ValueError(
+            "locale variants need five cards to localize; this "
+            "hud.mode none film has no Indic card route")
+    if _no_hud_variant["wordless"]:
+        # Wordless export on a hud.mode none film: declarative
+        # cards are text too, so the export carries none of them.
+        cards_per_frame = [[] for _ in range(n_frames)]
+    else:
+        cards_per_frame = resolve_cards_for_sequence(
+            spec=spec,
+            truth_npz_path=args.truth,
+            n_frames=n_frames,
+            width=width,
+            height=height,
+        )
     has_cards = any(cards_per_frame)
     if has_cards:
         # Gate B2 checks all card safe-zone bounds even on hud.mode == 'none' films.
@@ -512,29 +737,40 @@ def _composite_no_hud(args: argparse.Namespace, spec: Any) -> int:
     if not audio_wav.exists():
         raise FileNotFoundError(f"Score WAV not found: {audio_wav}")
     master_mp4 = args.out / "master.mp4"
-    encode_master_mp4(
+    encode_frames_dir_dithered(
         frames_dir=frames_comp_dir,
         audio_wav=audio_wav,
         out_mp4=master_mp4,
         fps=spec.fps,
         width=width,
         height=height,
+        dither_amplitude_lsb=_spec_dither_amplitude(spec),
+        **_encode_settings(args),
     )
     ig_mp4 = args.out / "ig.mp4"
     encode_ig_mp4(
         master_mp4=master_mp4,
         out_ig_mp4=ig_mp4,
         duration_sec=spec.duration_sec,
+        x264_params=_encode_settings(args)["x264_params"],
     )
     print(f"Encoded {master_mp4} and {ig_mp4}")
     return 0
 
 
-def encode_master_pipe(frame_images, audio_wav, out_mp4, fps=30, width=1080, height=1920, crf=18):
-    """Direct-pipe compositor encode (Rig v3 F1.2).
+def encode_master_pipe(frame_images, audio_wav, out_mp4, fps=30, width=1080,
+                       height=1920, crf=MASTER_CRF, dither=True,
+                       dither_amplitude_lsb=DEFAULT_DITHER_AMPLITUDE_LSB,
+                       x264_params=X264_PARAMS):
+    """Direct-pipe compositor encode (Rig v3 F1.2, v6 Phase 1 depth).
 
-    Streams RGB24 frames into ffmpeg stdin. No intermediate PNG writes.
-    frame_images is an iterable of PIL Images at width x height.
+    Streams RGB24 frames into ffmpeg stdin. No intermediate PNG
+    writes. frame_images yields PIL Images, uint8 HxWx3 arrays, or
+    float32 HxWx3 arrays in [0, 1]. Float frames are TPDF-dithered
+    in float32 before rgb24 conversion (seed = frame index) so dark
+    gradients do not band; PIL/uint8 frames are already quantized
+    and pass through unchanged. Dark-space encode: crf 15,
+    aq-mode=3:aq-strength=1.00 (MASTER_CRF / X264_PARAMS).
     """
     import subprocess
 
@@ -547,7 +783,7 @@ def encode_master_pipe(frame_images, audio_wav, out_mp4, fps=30, width=1080, hei
         "-i", "-", "-i", str(audio_wav),
         "-c:v", "libx264", "-profile:v", "high", "-pix_fmt", "yuv420p",
         "-crf", str(int(crf)), "-preset", "medium",
-        "-x264-params", "aq-mode=3:aq-strength=0.85",
+        "-x264-params", x264_params,
         "-r", str(int(fps)), "-c:a", "aac", "-b:a", "192k",
         "-ar", "48000", "-ac", "2", "-movflags", "+faststart",
         "-shortest", str(out_path),
@@ -556,7 +792,17 @@ def encode_master_pipe(frame_images, audio_wav, out_mp4, fps=30, width=1080, hei
     count = 0
     try:
         for img in frame_images:
-            proc.stdin.write(img.convert("RGB").tobytes())
+            if isinstance(img, _np.ndarray) and img.dtype == _np.float32:
+                frame = (tpdf_dither_rgb24(
+                    img, seed=count,
+                    amplitude_lsb=float(dither_amplitude_lsb)) if dither
+                         else _np.clip(_np.round(img * 255.0), 0, 255)
+                         .astype(_np.uint8))
+                proc.stdin.write(frame.tobytes())
+            elif isinstance(img, _np.ndarray):
+                proc.stdin.write(img.astype(_np.uint8).tobytes())
+            else:
+                proc.stdin.write(img.convert("RGB").tobytes())
             count += 1
     finally:
         if proc.stdin:
@@ -566,6 +812,73 @@ def encode_master_pipe(frame_images, audio_wav, out_mp4, fps=30, width=1080, hei
         raise RuntimeError(f"ffmpeg pipe encode failed rc={proc.returncode}")
     print(f"Pipe-encoded {count} frames into {out_path}")
     return out_path
+
+
+def encode_frames_dir_dithered(frames_dir, audio_wav, out_mp4, fps=30,
+                               width=1080, height=1920,
+                               dither_amplitude_lsb=DEFAULT_DITHER_AMPLITUDE_LSB,
+                               crf=MASTER_CRF, x264_params=X264_PARAMS):
+    """Encode a composited PNG sequence through the dither pipe.
+
+    The legacy and no-HUD paths used to hand quantized PNGs straight
+    to ffmpeg, so dark gradients encoded as Mach terraces with no
+    TPDF dither at all (same-stars-every-night banding 0.0354
+    against the 0.02 ceiling). Reading each frame back as float
+    (16-bit depth preserved where the PNG carries it) and piping
+    through encode_master_pipe applies the house dither contract
+    on every path.
+    """
+    pngs = sorted(Path(frames_dir).glob("frame_*.png"))
+    if not pngs:
+        raise FileNotFoundError(f"No frame_*.png in {frames_dir}")
+
+    def frame_iter():
+        for png in pngs:
+            yield _base_float(png, width, height)
+
+    return encode_master_pipe(
+        frame_iter(), audio_wav, out_mp4, fps=fps, width=width,
+        height=height, crf=crf, x264_params=x264_params,
+        dither_amplitude_lsb=float(dither_amplitude_lsb))
+
+
+def _sha256_file(path: Path) -> str | None:
+    import hashlib
+
+    try:
+        h = hashlib.sha256()
+        with Path(path).open("rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                h.update(chunk)
+        return h.hexdigest()
+    except OSError:
+        return None
+
+
+def write_preview_stamp(out_dir: Path, spec_path, truth_path,
+                        source: str) -> Path:
+    """Stamp preview_comp with the spec/truth it was composited from.
+
+    Gate C2 SSIM compares the master mid frame against a preview
+    frame; without this stamp a preview from an older cut (Voyager
+    Dec 15 preview vs Dec 16 re-shot spec, SSIM 0.7137) fed the
+    gate and failed a good master. The gate now requires the stamp
+    spec hash to match the spec being verified.
+    """
+    report_dir = Path(out_dir) / "preview_comp"
+    report_dir.mkdir(parents=True, exist_ok=True)
+    report = {
+        "stale": False,
+        "reason": None,
+        "source": source,
+        "spec": str(spec_path) if spec_path else None,
+        "spec_sha256": _sha256_file(Path(spec_path)) if spec_path else None,
+        "truth": str(truth_path) if truth_path else None,
+        "truth_sha256": _sha256_file(Path(truth_path)) if truth_path else None,
+    }
+    path = report_dir / "preview_report.json"
+    path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    return path
 
 
 def preview_stale_reason(out_dir: Path, truth_path: Path) -> str | None:
@@ -649,13 +962,16 @@ def _load_phrases_for(spec: Any, args: Any) -> list:
 
 
 def _phrase_caption_layers(phrases: list, spec: Any, cards: list, t_sec: float,
-                           frame_idx: int, width: int, height: int) -> list:
+                           frame_idx: int, width: int, height: int,
+                           sparkline: Any = None,
+                           truth: dict | None = None,
+                           placed_box=None, hud_boxes=None) -> list:
     """Draw the active phrase pill, collision-solved against cards.
 
     Returns [] when no phrase is active or no clear slot exists (the
     phrase is dropped, never drawn over a card).
     """
-    from hud_overlay.five_cards import active_card, card_box
+    from hud_overlay.five_cards import active_card, resolved_card_box
     from hud_overlay.phrase_captions import active_phrase, place_caption
 
     if not phrases:
@@ -666,8 +982,17 @@ def _phrase_caption_layers(phrases: list, spec: Any, cards: list, t_sec: float,
     boxes = []
     card = active_card(cards, float(t_sec), float(spec.duration_sec))
     if card is not None:
-        boxes.append(card_box(card, {}, size=(width, height)))
-    placed = place_caption(boxes, width=width, height=height)
+        card_index = next((i for i, c in enumerate(cards) if c is card),
+                          None)
+        boxes.append(resolved_card_box(
+            card, truth or {}, size=(width, height),
+            sparkline=sparkline, card_index=card_index))
+    if hud_boxes is None:
+        from hud_overlay.hud_boxes import resolve_frame_hud_boxes
+        hud_boxes = resolve_frame_hud_boxes(spec, size=(width, height))
+    boxes.extend(b for k, b in hud_boxes.items() if k != "card")
+    placed = placed_box if placed_box is not None else \
+        place_caption(boxes, width=width, height=height)
     if placed is None:
         return []
     from PIL import ImageDraw
@@ -687,7 +1012,7 @@ def _phrase_caption_layers(phrases: list, spec: Any, cards: list, t_sec: float,
 
 
 def _mission_segment_layer(spec: Any, truth_arrays: dict, frame_idx: int,
-                           width: int, height: int):
+                           width: int, height: int, box=None):
     """Active mission segment pill (Rig v5): the bake segment index
     drives this overlay, so mission_segments has a render consumer
     and the segment on screen cannot drift from the bake truth."""
@@ -708,8 +1033,21 @@ def _mission_segment_layer(spec: Any, truth_arrays: dict, frame_idx: int,
     draw = ImageDraw.Draw(layer)
     font = _load_font(int(26 * scale), bold=True)
     tw = draw.textlength(label, font=font)
-    x0, y0 = 34 * scale, 34 * scale
-    x1, y1 = x0 + tw + 36 * scale, y0 + 52 * scale
+    if box is not None:
+        # Fixed film slot from hud_boxes (clear of the hook card,
+        # sized for the widest segment); this segment's pill draws
+        # at its origin with its own text width.
+        x0, y0 = float(box[0]), float(box[1])
+        x1, y1 = x0 + tw + 36.0 * scale, y0 + 52.0 * scale
+    else:
+        from hud_overlay.hud_boxes import mission_segment_placement
+        slot = mission_segment_placement(spec, size=(width, height))
+        if slot is not None:
+            x0, y0 = float(slot[0]), float(slot[1])
+            x1, y1 = x0 + tw + 36.0 * scale, y0 + 52.0 * scale
+        else:
+            from hud_overlay.hud_boxes import mission_segment_box
+            x0, y0, x1, y1 = mission_segment_box(tw, size=(width, height))
     hexcol = str(getattr(seg, "color_hex", "#4CC9F0") or "#4CC9F0").lstrip("#")
     try:
         rgb = tuple(int(hexcol[i:i + 2], 16) for i in (0, 2, 4))
@@ -721,15 +1059,400 @@ def _mission_segment_layer(spec: Any, truth_arrays: dict, frame_idx: int,
               fill=(*rgb, 255))
     return layer
 
+
+def _base_float(png: Path, width: int, height: int):
+    """3D render PNG as float32 HxWx3 in [0, 1] at frame size.
+
+    read_png_float preserves 16-bit depth when the render is 16-bit.
+    A size mismatch (preview renders) resizes through 8-bit PIL;
+    full masters render at frame size and keep full depth.
+    """
+    base_f = read_png_float(png)
+    if base_f.shape[0] != int(height) or base_f.shape[1] != int(width):
+        img = Image.fromarray(
+            _np.clip(_np.round(base_f * 255.0), 0, 255).astype(_np.uint8))
+        base_f = (_np.asarray(img.resize((int(width), int(height))),
+                              dtype=_np.float32) / 255.0)
+    return base_f.astype(_np.float32)
+
+
+
+_SPARKLINE_EXTRA_FIELDS = (
+    "unit", "value_unit", "threshold_unit", "fmt", "value_fmt",
+    "threshold", "escape_threshold", "threshold_value", "escape_speed",
+    "escape_speed_kms", "threshold_label", "escape_label",
+    "threshold_truth_key", "escape_truth_key", "threshold_key",
+    "escape_threshold_key", "show_axis", "axis", "show_ticks",
+    "vmin", "vmax", "ymin", "ymax", "min_value", "max_value",
+    "axis_min", "axis_max", "tick_count", "ticks",
+    "column_index", "value_index",
+)
+
+
+def _sparkline_config(spec: Any, truth_summary: dict | None = None,
+                      truth_arrays: dict | None = None,
+                      n_cards: int | None = None) -> dict | None:
+    """Normalised sparkline dict from the spec, validated up front.
+
+    Rig v6 Phase 4: accepts the schema model, a plain dict (hand-built
+    specs), and Phase 4 fields (unit, escape threshold scalar or
+    truth key, axis bounds) whether they arrive via model_dump or as
+    extra attributes, so the schema can grow them without a composite
+    change. A threshold_key naming a truth-summary scalar resolves to
+    that scalar; one naming a truth array stays a key for the layer.
+    Declared truth keys are checked here, before any frame renders,
+    instead of failing mid-film when the host card first appears.
+    """
+    spark = getattr(getattr(spec, "hud", None), "sparkline", None)
+    if spark is None:
+        return None
+    if isinstance(spark, dict):
+        cfg = dict(spark)
+    elif hasattr(spark, "model_dump"):
+        cfg = dict(spark.model_dump())
+        for name in _SPARKLINE_EXTRA_FIELDS:
+            if cfg.get(name) is None and getattr(spark, name, None) is not None:
+                cfg[name] = getattr(spark, name)
+    else:
+        cfg = {name: getattr(spark, name) for name in
+               ("truth_key", "card_index", "height_px")
+               + _SPARKLINE_EXTRA_FIELDS
+               if getattr(spark, name, None) is not None}
+    card_index = cfg.get("card_index")
+    if card_index is None or not 0 <= int(card_index) < (n_cards or 5):
+        raise ValueError(
+            f"sparkline card_index {card_index!r} outside 0..{(n_cards or 5) - 1}")
+    cfg["card_index"] = int(card_index)
+
+    def _known(key) -> bool:
+        if not truth_arrays:
+            return False
+        return key in truth_arrays or str(key).rsplit(".", 1)[-1] in truth_arrays
+
+    threshold_key = next(
+        (cfg[name] for name in ("threshold_truth_key", "escape_truth_key",
+                                "threshold_key", "escape_threshold_key")
+         if cfg.get(name)), None)
+    if threshold_key and truth_summary is not None:
+        summary_value = truth_summary.get(str(threshold_key))
+        if summary_value is None and "." in str(threshold_key):
+            summary_value = truth_summary.get(str(threshold_key).rsplit(".", 1)[-1])
+        if isinstance(summary_value, (int, float)) and not _known(threshold_key):
+            cfg.setdefault("threshold", float(summary_value))
+            for name in ("threshold_truth_key", "escape_truth_key",
+                         "threshold_key", "escape_threshold_key"):
+                cfg.pop(name, None)
+            threshold_key = None
+    if truth_arrays is not None:
+        if not _known(cfg.get("truth_key")):
+            raise ValueError(
+                f"sparkline truth key {cfg.get('truth_key')!r} "
+                "missing from truth arrays")
+        if threshold_key and cfg.get("threshold") is None                 and cfg.get("escape_threshold") is None                 and not _known(threshold_key):
+            raise ValueError(
+                f"sparkline threshold key {threshold_key!r} "
+                "missing from truth arrays")
+    return cfg
+
+
+
+# --- Rig v6 Phase 5: Indic locale cards + wordless awe A/B export ---
+#
+# A locale variant composites from the same bake and frames as the
+# English cut: --variant-config films/<slug>/variants/hi.yaml (or a
+# variant spec whose cards already carry Indic text, detected by
+# script) routes card text through hud_overlay.indic_render, whose
+# nonzero-winding fill keeps glyph counters as holes. Play has no
+# Indic glyphs, so the five-card renderer must never see these
+# strings. Tracked labels and the home pin turn off in a locale cut
+# for the same reason. --wordless (awe_ab wordless, the B arm)
+# suppresses every text layer and nothing else: base, vignette, and
+# star glare are identical to the carded A arm, so the pair differs
+# only in text. Both flags are opt-in; defaults are the old cut.
+
+_INDIC_TEXT_CACHE: dict = {}
+
+
+def _variant_options(args) -> dict:
+    """Resolve locale / wordless / awe arm from CLI or variant config."""
+    cfg = {}
+    config_path = getattr(args, "variant_config", None)
+    if config_path:
+        from hud_overlay.localize import load_variant_config
+
+        cfg = load_variant_config(config_path)
+    locale = getattr(args, "locale", None) or cfg.get("locale")
+    if cfg.get("locale") and getattr(args, "locale", None) \
+            and cfg["locale"] != args.locale:
+        raise ValueError(
+            f"--locale {args.locale} contradicts variant config "
+            f"locale {cfg['locale']}")
+    awe_ab = getattr(args, "awe_ab", None) or cfg.get("awe_ab")
+    if awe_ab is not None and awe_ab not in ("carded", "wordless"):
+        raise ValueError(f"awe_ab must be carded or wordless, got {awe_ab!r}")
+    wordless = bool(getattr(args, "wordless", False) or cfg.get("wordless"))
+    if awe_ab == "wordless":
+        wordless = True
+    if awe_ab == "carded" and wordless:
+        raise ValueError("awe_ab carded contradicts --wordless")
+    if wordless and locale:
+        raise ValueError(
+            "wordless export has no text to localize; drop the locale")
+    if locale and not cfg.get("translations"):
+        raise ValueError(
+            f"locale {locale} needs --variant-config with translations; "
+            "a pre-localized variant spec needs no locale flag")
+    return {"locale": locale, "translations": cfg.get("translations") or {},
+            "wordless": wordless, "awe_ab": awe_ab,
+            "home_pin_label": cfg.get("home_pin_label")}
+
+
+def _indic_text_image(text: str, locale: str, size_px: int, fill):
+    """Cached shaped-text image; counters tick, card lines repeat."""
+    key = (text, locale, int(size_px), tuple(fill))
+    img = _INDIC_TEXT_CACHE.get(key)
+    if img is None:
+        from hud_overlay.indic_render import render_text_image
+
+        img = render_text_image(text, locale, size_px=int(size_px),
+                                fill=tuple(fill))
+        if len(_INDIC_TEXT_CACHE) >= 512:
+            _INDIC_TEXT_CACHE.clear()
+        _INDIC_TEXT_CACHE[key] = img
+    return img
+
+
+def _line_image(text: str, locale: str, size_px: float, fill, bold=False):
+    """One card line as an image: Indic script via the shaper, pure
+    Latin/digits (counters, AU) in Play, matching the house cards."""
+    from hud_overlay.localize import text_locale
+
+    if text_locale(text) is not None:
+        return _indic_text_image(text, locale, max(10, int(round(size_px))),
+                                 fill)
+    from PIL import ImageDraw
+
+    from hud_overlay.five_cards import _load_font
+
+    font = _load_font(max(10, int(round(size_px))), bold=bold)
+    scratch = ImageDraw.Draw(Image.new("RGBA", (8, 8)))
+    bbox = scratch.textbbox((0, 0), text, font=font)
+    img = Image.new("RGBA", (max(2, bbox[2] - bbox[0] + 4),
+                             max(2, bbox[3] - bbox[1] + 4)), (0, 0, 0, 0))
+    ImageDraw.Draw(img).text((2 - bbox[0], 2 - bbox[1]), text,
+                             font=font, fill=tuple(fill))
+    return img
+
+
+def _wrap_line(text: str, locale: str, size_px: float, max_w: float,
+               fill, bold=False) -> list:
+    """Greedy word wrap by rendered width; authored lines stay lines
+    unless a line alone overflows the pill."""
+    if _line_image(text, locale, size_px, fill, bold).width <= max_w:
+        return [text]
+    lines, cur = [], ""
+    for word in str(text).split():
+        trial = f"{cur} {word}".strip()
+        if cur and _line_image(trial, locale, size_px, fill,
+                               bold).width > max_w:
+            lines.append(cur)
+            cur = word
+        else:
+            cur = trial
+    if cur:
+        lines.append(cur)
+    return lines or [str(text)]
+
+
+def _localized_card_layer(card: dict, truth: dict, locale: str,
+                          size=(1080, 1920), sparkline_height: float = 0.0):
+    """Five-card pill with Indic text (Rig v6 Phase 5).
+
+    Geometry starts from five_cards.card_box, so safe zones, the
+    sparkline reserve, and Gate B2 boxes keep their meaning; the
+    pill only grows wider for a longer translation, and line sizes
+    shrink to fit the authored box height instead of pushing the
+    pill into the subject. Colours and sizes mirror five_cards.
+    """
+    from PIL import ImageDraw
+
+    from hud_overlay.five_cards import card_box, counter_text, row_text
+
+    width, height = int(size[0]), int(size[1])
+    scale = width / 1080.0
+    white, gold = (244, 247, 250, 255), (255, 210, 125, 255)
+    mint, cyan, muted = (168, 230, 207, 255), (76, 201, 240, 255), \
+        (190, 202, 216, 255)
+    preset = card.get("preset", "beat_card")
+    x0, y0, x1, y1 = card_box(card, truth, size=size,
+                              sparkline_height=sparkline_height)
+    max_text_w = width - 2 * 64 * scale - 68 * scale
+
+    # Visual lines: (segments, size_px, line_h) where a segment is
+    # (text, fill, bold, align). Reference rows align value right.
+    raw: list[tuple[list, float, float]] = []
+    if preset == "hook_payoff_card":
+        headline = card.get("headline") or card.get("header") or ""
+        authored = [str(x) for x in headline] \
+            if isinstance(headline, (list, tuple)) else [str(headline)]
+        for line in authored:
+            for wrapped in _wrap_line(line, locale, 54 * scale,
+                                      max_text_w, white, bold=True):
+                raw.append(([(wrapped, white, True, "left")],
+                            54 * scale, 66 * scale))
+        if card.get("counter_label"):
+            raw.append(([(str(card["counter_label"]), mint, True, "left")],
+                        24 * scale, 34 * scale))
+        counter = counter_text(card, truth)
+        if counter:
+            raw.append(([(counter, gold, True, "left")],
+                        58 * scale, 78 * scale))
+    elif preset == "reference_end_card":
+        if card.get("header"):
+            for wrapped in _wrap_line(str(card["header"]), locale,
+                                      30 * scale, max_text_w, mint,
+                                      bold=True):
+                raw.append(([(wrapped, mint, True, "left")],
+                            30 * scale, 52 * scale))
+        for row in (card.get("rows") or [])[:3]:
+            label, value = row_text(row, truth)
+            raw.append(([(label, muted, False, "left"),
+                         (value, gold, True, "right")],
+                        34 * scale, 58 * scale))
+        for note in card.get("notes") or []:
+            for wrapped in _wrap_line(str(note), locale,
+                                      26 * scale, max_text_w, muted):
+                raw.append(([(wrapped, muted, False, "left")],
+                            26 * scale, 36 * scale))
+        if card.get("takeaway"):
+            raw.append(([(str(card["takeaway"]), cyan, True, "left")],
+                        24 * scale, 52 * scale))
+    else:
+        header = str(card.get("header") or "")
+        if not header and card.get("headline"):
+            headline = card["headline"]
+            header = " ".join(str(x) for x in headline) \
+                if isinstance(headline, (list, tuple)) else str(headline)
+        if header:
+            for wrapped in _wrap_line(header, locale, 36 * scale,
+                                      max_text_w, white, bold=True):
+                raw.append(([(wrapped, white, True, "left")],
+                            36 * scale, 48 * scale))
+        for row in card.get("rows") or []:
+            label, value = row_text(row, truth)
+            text = f"{label}: {value}" if label and value else (label or value)
+            if text:
+                for wrapped in _wrap_line(text, locale, 34 * scale,
+                                          max_text_w, gold):
+                    raw.append(([(wrapped, gold, False, "left")],
+                                34 * scale, 48 * scale))
+        counter = counter_text(card, truth)
+        if counter:
+            raw.append(([(counter, white, True, "left")],
+                        36 * scale, 48 * scale))
+
+    def render_lines(factor: float):
+        rendered = []
+        for segments, size_px, line_h in raw:
+            imgs = []
+            for text, fill, bold, align in segments:
+                if not text:
+                    continue
+                img = _line_image(text, locale, size_px * factor,
+                                  fill, bold)
+                if img.width > max_text_w:
+                    img = _line_image(
+                        text, locale,
+                        size_px * factor * max_text_w / img.width,
+                        fill, bold)
+                imgs.append((img, align))
+            rendered.append((imgs, line_h * factor))
+        return rendered
+
+    text_budget = max(40 * scale,
+                      (y1 - y0) - float(sparkline_height) - 44 * scale)
+    lines_h = sum(line_h for _, _, line_h in raw)
+    factor = min(1.0, text_budget / lines_h) if lines_h > 0 else 1.0
+    # Safe right edge for the band the pill ends in (890 below the
+    # icon split, 1016 above it): shrink lines to fit it instead
+    # of growing the pill into the icon stack.
+    cap_w = ((890.0 if y1 > 920 * scale else 1016.0) - 64.0) * scale
+    for _ in range(3):
+        rendered = render_lines(factor)
+        widest = 0.0
+        for imgs, _ in rendered:
+            line_w = sum(img.width for img, _ in imgs)
+            if len(imgs) > 1:
+                line_w += 24 * scale
+            widest = max(widest, line_w)
+        if widest + 68 * scale <= cap_w:
+            break
+        factor *= cap_w / (widest + 68 * scale)
+    box_w = min(cap_w, max(x1 - x0, widest + 68 * scale))
+    box_h = y1 - y0
+
+    layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(layer)
+    draw.rounded_rectangle([x0, y0, x0 + box_w, y0 + box_h],
+                           radius=28 * scale, fill=(8, 12, 20, 178),
+                           outline=(76, 201, 240, 120),
+                           width=max(1, int(2 * scale)))
+    if preset == "hook_payoff_card":
+        draw.rectangle([x0, y0 + 24 * scale, x0 + 8 * scale,
+                        y0 + box_h - 24 * scale], fill=cyan)
+    y = y0 + 24 * scale
+    for imgs, line_h in rendered:
+        for img, align in imgs:
+            x = x0 + box_w - 34 * scale - img.width if align == "right" \
+                else x0 + 34 * scale
+            layer.alpha_composite(
+                img, (int(round(x)),
+                      int(round(y + max(0.0, (line_h - img.height) / 2)))))
+        y += line_h
+    return layer
+
+
 def _composite_five_cards(args, spec) -> int:
     """Five-card sparse HUD path (Rig v3 Phase 1). Direct pipe, no PNGs."""
     from hud_overlay.five_cards import (
         active_card, card_alpha, frame_truth, render_card_image,
-        render_labels_image, sparkline_layer, validate_card_truth,
+        render_labels_image, resolved_card_box, sparkline_height_for_card,
+        sparkline_layer, validate_card_truth,
     )
 
     width, height = spec.resolution
     cards = [c.model_dump() for c in spec.hud.cards]
+    # Rig v6 Phase 5: locale cards / wordless awe arm from the same
+    # bake. A variant spec already carrying Indic card text routes
+    # by script detection with no flag at all.
+    variant = _variant_options(args)
+    wordless = variant["wordless"]
+    card_locale = None
+    if variant["locale"]:
+        from hud_overlay.localize import localize_cards
+
+        cards = localize_cards(cards, variant["locale"],
+                               variant["translations"])
+        for card in cards:
+            for helper in ("locale", "untranslated_fields",
+                           "shaping_required"):
+                card.pop(helper, None)
+        card_locale = variant["locale"]
+    elif not wordless:
+        from hud_overlay.localize import card_locale as _detect_locale
+
+        detected = {_detect_locale(card) for card in cards} - {None}
+        if len(detected) > 1:
+            raise ValueError(
+                f"cards mix Indic locales {sorted(detected)}; "
+                "one locale per cut")
+        card_locale = detected.pop() if detected else None
+    if card_locale:
+        # Preflight every card line through the shaper now, so a
+        # missing font fails before frame 0 instead of mid-encode.
+        for card in cards:
+            _localized_card_layer(card, {}, card_locale,
+                                  size=(width, height))
     truth_summary = {}
     summary_path = args.out / "truth_summary.json"
     if summary_path.exists():
@@ -744,6 +1467,15 @@ def _composite_five_cards(args, spec) -> int:
                 if _a.ndim >= 1 and _a.shape[0] > 1 and _a.dtype.kind in "fiu":
                     truth_arrays[_k] = _a
     validate_card_truth(cards, truth_summary, arrays=truth_arrays)
+    # Phase 4 sparkline: resolve/validate before rendering a frame.
+    spark_cfg = _sparkline_config(spec, truth_summary, truth_arrays,
+                                  n_cards=len(cards))
+    # Sonification unit: Lissajous inset from the orbit-event
+    # actor's baked alpha/phase arrays. Resolved up front so a
+    # missing bake fails before frame 0, not mid-encode.
+    from hud_overlay.lissajous import lissajous_config
+    lissajous_cfg = lissajous_config(spec, truth_summary,
+                                     truth_arrays)
 
     # Tracked labels and home pin from screen anchors.
     anchors_frames = []
@@ -754,44 +1486,180 @@ def _composite_five_cards(args, spec) -> int:
     if anchors_path is not None and Path(anchors_path).exists():
         anchors_frames = load_screen_anchors(anchors_path).get("frames", [])
     phrases = (_load_phrases_for(spec, args)
-               if getattr(spec, "mode", "silent_sim") == "narrated_sim" else [])
+               if getattr(spec, "mode", "silent_sim") == "narrated_sim"
+               and not wordless else [])
     home_pin = dict(getattr(spec.hud, "home_pin", {}) or {})
+    # Series look colours colour the pin (home_ghost_color is the
+    # scale-journey name for the same home marker).
+    _pin_color = (getattr(spec.look, "home_pin_color", None)
+                  or getattr(spec.look, "home_ghost_color", None))
+    if _pin_color and "color" not in home_pin:
+        home_pin["color"] = _pin_color
     show_labels = bool(getattr(spec.hud, "show_labels", True))
+    if wordless or card_locale:
+        # Wordless: no text layers at all. Locale: labels and the
+        # pin render in Play, which has no Indic glyphs.
+        show_labels = False
+        home_pin = {**home_pin, "enabled": False}
+    if card_locale and phrases:
+        raise ValueError(
+            "locale cut with English phrase captions would ship "
+            "mixed language; localize captions or drop the locale")
     max_labels = min(5, int(getattr(spec.hud, "max_visible_labels", 5)))
 
-    def overlay_for(frame_idx, t_sec):
+    # Scene-side vignette (look.vignette_strength in scene_runner)
+    # already darkened the base; composite vignette is opt-in only.
+    vignette_strength = float(getattr(
+        getattr(spec, "look", None), "vignette_composite_strength",
+        0.0) or 0.0)
+    # Rig v6 Phase 2 star glare: awe films only, streaks the 3D base
+    # before HUD layers blend. Schema enforces the awe declaration;
+    # re-check here so a hand-built spec object cannot skip it.
+    star_glare = None
+    _look = getattr(spec, "look", None)
+    if bool(getattr(_look, "star_glare", False)):
+        if not bool(getattr(getattr(spec, "packaging", None),
+                            "awe_film", False)):
+            raise ValueError(
+                "look.star_glare is awe films only: declare "
+                "packaging.awe_film: true or turn star_glare off")
+        star_glare = {
+            "threshold": float(getattr(_look, "star_glare_threshold", 0.85)),
+            "strength": float(getattr(_look, "star_glare_strength", 0.35)),
+            "length_px": float(getattr(_look, "star_glare_length_px", 64.0)),
+        }
+
+    # Static HUD slots (mission pill, Lissajous panel) resolved
+    # once, laid out clear of every card box (hud_boxes BL-5).
+    from hud_overlay.hud_boxes import resolve_frame_hud_boxes
+    hud_boxes = resolve_frame_hud_boxes(spec, size=(width, height))
+
+    _context_cache: dict = {}
+
+    def frame_context(frame_idx, t_sec):
+        """Per-frame card/phrase/avoid geometry, cached.
+
+        The label placement sequence precomputes every frame's
+        avoid boxes up front (BL-5 lookahead), and overlay_for
+        reuses the same context when the frame renders.
+        """
+        if frame_idx in _context_cache:
+            return _context_cache[frame_idx]
         truth = frame_truth(truth_summary, truth_arrays, frame_idx, cards)
+        card = active_card(cards, t_sec, spec.duration_sec)
+        card_idx = next((i for i, c in enumerate(cards) if c is card), None)
+        spark_h = sparkline_height_for_card(
+            spark_cfg, card_idx, (width, height))
+        card_box = (resolved_card_box(
+            card, truth, size=(width, height),
+            sparkline=spark_cfg, card_index=card_idx)
+            if card is not None else None)
+        # Phrase caption box first (card + static HUD avoided), so
+        # labels/pin dodge the exact pill composite draws.
+        phrase_box = None
+        if phrases:
+            from hud_overlay.phrase_captions import active_phrase
+            if active_phrase(phrases, float(t_sec)) is not None:
+                from hud_overlay.hud_boxes import phrase_caption_box
+                _avoid_p = [card_box] if card_box is not None else []
+                _avoid_p.extend(
+                    b for k, b in hud_boxes.items()
+                    if k != "phrase_caption")
+                phrase_box = phrase_caption_box(
+                    size=(width, height), avoid_boxes=_avoid_p)
+        avoid = [card_box] if card_box is not None else []
+        # Labels and the home pin dodge the Lissajous panel slot
+        # for the whole film, not only while it is faded in:
+        # reserving the slot keeps labels from flipping when the
+        # panel appears (Gate B2 measures the same box).
+        if lissajous_cfg is not None and not card_locale:
+            if "lissajous" in hud_boxes:
+                avoid.append(hud_boxes["lissajous"])
+        if "mission_segment" in hud_boxes and not card_locale:
+            avoid.append(hud_boxes["mission_segment"])
+        if phrase_box is not None:
+            avoid.append(phrase_box)
+        ctx = {"truth": truth, "card": card, "card_idx": card_idx,
+               "spark_h": spark_h, "phrase_box": phrase_box,
+               "avoid": avoid}
+        _context_cache[frame_idx] = ctx
+        return ctx
+
+    # BL-5: label/pin placement for the whole sequence up front,
+    # hysteresis/slew smoothed with card lookahead. Gate B2 runs
+    # the same sequence helper on the same avoid boxes.
+    placements = None
+    if (show_labels or home_pin.get("enabled")) and anchors_frames \
+            and not wordless:
+        from hud_overlay.five_cards import (
+            label_and_pin_placement_sequence)
+        fps = float(spec.fps)
+        avoid_per_frame = [
+            frame_context(idx, idx / fps)["avoid"]
+            for idx in range(len(anchors_frames))]
+        placements = label_and_pin_placement_sequence(
+            anchors_frames, avoid_per_frame=avoid_per_frame,
+            size=(width, height),
+            max_labels=max_labels if show_labels else 0,
+            home_pin=home_pin)
+
+    def overlay_for(frame_idx, t_sec):
+        if wordless:
+            return []
+        ctx = frame_context(frame_idx, t_sec)
+        truth, card = ctx["truth"], ctx["card"]
+        card_idx, spark_h = ctx["card_idx"], ctx["spark_h"]
+        phrase_box = ctx["phrase_box"]
         layers = []
         if show_labels or home_pin.get("enabled"):
             anchors_frame = anchors_frames[frame_idx] if frame_idx < len(anchors_frames) else None
+            placement = (placements[frame_idx]
+                         if placements is not None
+                         and frame_idx < len(placements) else None)
             layers.append(render_labels_image(
                 anchors_frame, size=(width, height),
                 max_labels=max_labels if show_labels else 0,
-                home_pin=home_pin))
-        card = active_card(cards, t_sec, spec.duration_sec)
+                home_pin=home_pin, avoid_boxes=ctx["avoid"] or None,
+                placement=placement))
         if card is not None:
-            overlay = render_card_image(card, truth, size=(width, height))
+            overlay = (_localized_card_layer(
+                card, truth, card_locale, size=(width, height),
+                sparkline_height=spark_h) if card_locale else
+                render_card_image(card, truth, size=(width, height),
+                                  sparkline_height=spark_h))
             alpha = card_alpha(card, t_sec, spec.duration_sec)
-            if alpha < 1.0:
-                a = overlay.split()[3].point(lambda v: int(v * alpha))
-                overlay.putalpha(a)
-            layers.append(overlay)
-            spark = getattr(spec.hud, "sparkline", None)
-            if spark is not None and cards.index(card) == int(spark.card_index):
-                layers.append(sparkline_layer(
-                    card, spark.model_dump(), truth_arrays, frame_idx,
+            card_layers = [overlay]
+            if spark_h:
+                card_layers.append(sparkline_layer(
+                    card, spark_cfg, truth_arrays, frame_idx,
                     size=(width, height),
                     total_frames=int(round(float(spec.duration_sec)
-                                           * float(spec.fps)))))
-        seg_layer = _mission_segment_layer(
-            spec, truth_arrays, frame_idx, width, height)
+                                           * float(spec.fps))),
+                    truth=truth))
+            for layer in card_layers:
+                if alpha < 1.0:
+                    a = layer.split()[3].point(lambda v: int(v * alpha))
+                    layer.putalpha(a)
+                layers.append(layer)
+        seg_layer = None if card_locale else _mission_segment_layer(
+            spec, truth_arrays, frame_idx, width, height,
+            box=hud_boxes.get("mission_segment"))
         if seg_layer is not None:
             layers.append(seg_layer)
+        if lissajous_cfg is not None and not card_locale:
+            from hud_overlay.lissajous import render_lissajous_layer
+            lis_layer = render_lissajous_layer(
+                lissajous_cfg, truth_arrays, frame_idx,
+                size=(width, height), box=hud_boxes.get("lissajous"))
+            if lis_layer is not None:
+                layers.append(lis_layer)
         # Phrase captions: narrated exceptions only (Rig v5). Silent
         # films never reach this branch.
         if phrases:
-            layers.extend(_phrase_caption_layers(phrases, spec, cards, t_sec,
-                                                 frame_idx, width, height))
+            layers.extend(_phrase_caption_layers(
+                phrases, spec, cards, t_sec, frame_idx, width, height,
+                sparkline=spark_cfg, truth=truth,
+                placed_box=phrase_box, hud_boxes=hud_boxes))
         return layers
 
     if args.preview:
@@ -806,15 +1674,23 @@ def _composite_five_cards(args, spec) -> int:
                 continue
             frame_idx = int(m.group(1))
             t_sec = frame_idx / float(spec.fps)
-            with Image.open(png) as base:
-                frame = base.convert("RGBA").resize((width, height))
-            for layer in overlay_for(frame_idx, t_sec):
-                frame.alpha_composite(layer)
+            # Float32 base (16-bit PNG precision kept), HUD blended
+            # in float over the scene-vignetted base. Preview PNGs stay
+            # undithered so golden/SSIM compares are stable; dither
+            # is an encode-step operation.
+            base_f = _base_float(png, width, height)
+            frame_f = composite_layers_float(
+                base_f, overlay_for(frame_idx, t_sec),
+                vignette_strength=vignette_strength,
+                star_glare=star_glare)
             out_png = dst_dir / png.name
-            frame.convert("RGB").save(out_png)
+            Image.fromarray(_np.clip(_np.round(frame_f * 255.0), 0, 255)
+                            .astype(_np.uint8)).save(out_png)
             made.append(out_png)
         if not made:
             raise FileNotFoundError(f"No preview frames found in {src_dir}")
+        write_preview_stamp(args.out, getattr(args, "spec", None),
+                            getattr(args, "truth", None), "preview")
         print(f"Wrote {len(made)} five-card preview frames into {dst_dir}")
         return 0
 
@@ -829,24 +1705,54 @@ def _composite_five_cards(args, spec) -> int:
             f"expected {expected} ({spec.duration_sec:g}s at {spec.fps} fps); "
             "stale or partial render, re-render before compositing"
         )
+    from blender_kit.render_stamp import (
+        assert_frames_fresh, compute_render_stamp)
+    _pkg = args.out / "scene_package.json"
+    _manifest = args.out / "frame_manifest.json"
+    assert_frames_fresh(frames_3d_dir, compute_render_stamp(
+        truth_path=Path(args.truth) if getattr(args, "truth", None)
+        else None,
+        package_path=_pkg if _pkg.exists() else None,
+        manifest_path=_manifest if _manifest.exists() else None,
+        spec_path=Path(args.spec) if getattr(args, "spec", None)
+        else None))
     audio_wav = args.audio if args.audio is not None else (args.out / "score.wav")
     if not audio_wav.exists():
         raise FileNotFoundError(f"Score WAV not found: {audio_wav}")
 
+    # Same-build preview frames (frame 0 / mid / last, undithered)
+    # so Gate C2 SSIM measures encode fidelity against this cut,
+    # never a preview left over from an older spec.
+    preview_dir = args.out / "preview_comp"
+    preview_dir.mkdir(parents=True, exist_ok=True)
+    for stale_png in preview_dir.glob("frame_*.png"):
+        stale_png.unlink()
+    preview_idx = {0, len(pngs) // 2, len(pngs) - 1}
+
     def frame_iter():
+        # Yield float32 frames: encode_master_pipe TPDF-dithers in
+        # float32 before rgb24, so the 16-bit render depth reaches
+        # the encoder instead of being quantized at PIL RGBA.
         for idx, png in enumerate(pngs):
             t_sec = idx / float(spec.fps)
-            with Image.open(png) as base:
-                frame = base.convert("RGBA")
-                if frame.size != (width, height):
-                    frame = frame.resize((width, height))
-            for layer in overlay_for(idx, t_sec):
-                frame.alpha_composite(layer)
-            yield frame
+            base_f = _base_float(png, width, height)
+            frame_f = composite_layers_float(
+                base_f, overlay_for(idx, t_sec),
+                vignette_strength=vignette_strength,
+                star_glare=star_glare)
+            if idx in preview_idx:
+                Image.fromarray(
+                    _np.clip(_np.round(frame_f * 255.0), 0, 255)
+                    .astype(_np.uint8)).save(
+                        preview_dir / f"frame_{idx:04d}.png")
+            yield frame_f
 
     master_mp4 = args.out / "master.mp4"
-    encode_master_pipe(frame_iter(), audio_wav, master_mp4,
-                       fps=spec.fps, width=width, height=height)
+    encode_master_pipe(
+        frame_iter(), audio_wav, master_mp4,
+        fps=spec.fps, width=width, height=height,
+        dither_amplitude_lsb=_spec_dither_amplitude(spec),
+        **_encode_settings(args))
     ig_mp4 = args.out / "ig.mp4"
     if master_mp4.stat().st_size <= 80 * 1024 * 1024:
         import shutil
@@ -854,11 +1760,14 @@ def _composite_five_cards(args, spec) -> int:
         print(f"Master under 80 MB. ig.mp4 is a copy, no re-encode.")
     else:
         encode_ig_mp4(master_mp4=master_mp4, out_ig_mp4=ig_mp4,
-                      duration_sec=spec.duration_sec)
+                      duration_sec=spec.duration_sec,
+                      x264_params=_encode_settings(args)["x264_params"])
     if phrases:
         from hud_overlay.phrase_captions import to_srt
 
         (args.out / "captions.srt").write_text(to_srt(phrases), encoding="utf-8")
+    write_preview_stamp(args.out, getattr(args, "spec", None),
+                        getattr(args, "truth", None), "build")
     print(f"Encoded {master_mp4} and {ig_mp4}")
     return 0
 
@@ -876,7 +1785,26 @@ def main() -> int:
     parser.add_argument("--preview", action="store_true", help="Composite preview_3d frames + 4-up sheet")
     parser.add_argument("--force", action="store_true", help="Drop stale preview_comp frames before compositing")
     parser.add_argument("--workers", type=int, default=8, help="Parallel worker processes for HUD")
+    parser.add_argument("--crf", type=int, default=None,
+                        help="master x264 crf (default MASTER_CRF; "
+                             "Makefile MASTER_CRF)")
+    parser.add_argument("--x264-params", default=None,
+                        help="master x264-params (default X264_PARAMS; "
+                             "Makefile X264_PARAMS)")
+    parser.add_argument("--variant-config", type=Path, default=None,
+                        help="films/<slug>/variants/<name>.yaml "
+                             "(hi/te cards or the wordless awe arm)")
+    parser.add_argument("--locale", choices=("hi", "te"), default=None,
+                        help="localize five cards; needs "
+                             "--variant-config translations")
+    parser.add_argument("--wordless", action="store_true",
+                        help="wordless export: no text layers at all "
+                             "(awe A/B B arm, opt-in)")
+    parser.add_argument("--awe-ab", choices=("carded", "wordless"),
+                        default=None,
+                        help="awe A/B arm: carded (A) or wordless (B)")
     args = parser.parse_args()
+    variant = _variant_options(args)
 
     spec = load_spec(args.spec)
     if args.preview and getattr(args, "force", False):
@@ -888,6 +1816,11 @@ def main() -> int:
         return _composite_five_cards(args, spec)
     if spec.hud.mode == "none":
         return _composite_no_hud(args, spec)
+    if variant["wordless"] or variant["locale"]:
+        raise ValueError(
+            "--wordless / --locale apply to five-card and hud.mode "
+            "none films; this spec uses the legacy HUD, whose hook "
+            "and labels have no wordless or Indic route")
     anchors_data = load_screen_anchors(args.anchors)
     frames_anchors = anchors_data["frames"]
     width, height = spec.resolution
@@ -1014,19 +1947,22 @@ def main() -> int:
         raise FileNotFoundError(f"Score WAV not found: {audio_wav}")
 
     master_mp4 = args.out / "master.mp4"
-    encode_master_mp4(
+    encode_frames_dir_dithered(
         frames_dir=frames_comp_dir,
         audio_wav=audio_wav,
         out_mp4=master_mp4,
         fps=spec.fps,
         width=width,
         height=height,
+        dither_amplitude_lsb=_spec_dither_amplitude(spec),
+        **_encode_settings(args),
     )
     ig_mp4 = args.out / "ig.mp4"
     encode_ig_mp4(
         master_mp4=master_mp4,
         out_ig_mp4=ig_mp4,
         duration_sec=spec.duration_sec,
+        x264_params=_encode_settings(args)["x264_params"],
     )
     print(f"Encoded {master_mp4} and {ig_mp4}")
     return 0

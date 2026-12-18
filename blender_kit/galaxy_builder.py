@@ -19,6 +19,7 @@ from blender_kit.materials import (
     bv_to_linear_rgb,
     default_textures_dir,
     make_emissive_material,
+    make_luminous_spiral_disk_material,
     make_star_attribute_material,
 )
 
@@ -122,6 +123,11 @@ def generate_spiral_galaxy_points(
     disk_xyz = np.column_stack([r_disk * np.cos(theta_d), r_disk * np.sin(theta_d), z_d])
 
     positions = np.vstack([bulge_xyz, arm_xyz, disk_xyz]).astype(np.float32)
+    components = np.concatenate([
+        np.zeros(n_bulge, dtype=np.int32),
+        np.ones(n_arms_pts, dtype=np.int32),
+        np.full(n_disk, 2, dtype=np.int32),
+    ])  # 0 bulge, 1 spiral arm, 2 field disk
     radii_xy = np.hypot(positions[:, 0], positions[:, 1])
     norm_r = np.clip(radii_xy / max(radius_units, 1e-6), 0.0, 1.0)
 
@@ -146,6 +152,8 @@ def generate_spiral_galaxy_points(
         "radii": star_radii.astype(np.float32),
         "colors": colors,
         "strengths": strengths.astype(np.float32),
+        "components": components,
+        "norm_r": norm_r.astype(np.float32),
     }
 
 
@@ -310,6 +318,7 @@ def _build_galaxy_disk_plane(
     radius_units: float,
     textures_dir: Path | str | None = None,
     emission_strength: float = 0.6,
+    z_offset: float = -0.08,
 ) -> Any | None:
     b = _require_bpy()
     tex_root = Path(textures_dir) if textures_dir is not None else default_textures_dir()
@@ -317,7 +326,7 @@ def _build_galaxy_disk_plane(
     if not disk_tex.exists():
         return None
 
-    b.ops.mesh.primitive_plane_add(size=float(radius_units) * 2.0, location=(0.0, 0.0, -0.08))
+    b.ops.mesh.primitive_plane_add(size=float(radius_units) * 2.0, location=(0.0, 0.0, float(z_offset)))
     plane = b.context.active_object
     plane.name = name
 
@@ -374,13 +383,31 @@ def build_procedural_galaxy(
     root = b.data.objects.new(name, None)
     b.context.scene.collection.objects.link(root)
 
+    # Luminous layers (Rig v6 Phase 2): glow plane under textured or
+    # procedural spiral disk plane, star cloud on top. No cream oval.
+    glow_plane = _build_textured_glow_plane(
+        f"{name}_GlowPlane", float(radius_units) * 1.18,
+        textures_dir=textures_dir, z_offset=-0.03 * float(radius_units),
+    )
+    if glow_plane is None:
+        glow_plane = _build_procedural_spiral_plane(
+            f"{name}_GlowPlane", float(radius_units) * 1.18,
+            strength=0.55, z_offset=-0.03 * float(radius_units),
+        )
+    glow_plane.parent = root
     disk_plane = _build_galaxy_disk_plane(
         name=f"{name}_DiskPlane",
         radius_units=radius_units,
         textures_dir=textures_dir,
+        emission_strength=0.85,
+        z_offset=-0.015 * float(radius_units),
     )
-    if disk_plane is not None:
-        disk_plane.parent = root
+    if disk_plane is None:
+        disk_plane = _build_procedural_spiral_plane(
+            f"{name}_DiskPlane", float(radius_units),
+            strength=1.6, z_offset=-0.015 * float(radius_units),
+        )
+    disk_plane.parent = root
 
     pts = generate_spiral_galaxy_points(
         n_stars=n_stars,
@@ -573,3 +600,181 @@ def set_particle_frame(
             "value", np.asarray(age_all[frame], dtype=np.float32).reshape(-1)
         )
     mesh.update()
+
+
+# ---------------------------------------------------------------------------
+# Rig v6 Phase 2 part A: luminous spiral galaxies, not cream ovals.
+# Textured disk + glow planes layered with a 3D bulge/spiral star cloud;
+# procedural spiral shader fallback when textures are absent.
+# ---------------------------------------------------------------------------
+
+
+def luminous_spiral_galaxy_attributes(
+    n_stars: int = 2600,
+    radius_units: float = 1.0,
+    seed: int = 42,
+    arms: int = 2,
+) -> dict[str, np.ndarray]:
+    """Scaled luminous-spiral point attributes for any galaxy radius.
+
+    Wraps generate_spiral_galaxy_points (authored at 42 units) and
+    rescales positions, thickness and point radii to ``radius_units``,
+    flooring point radii so small Local Group spirals still read.
+    Core strengths stay HDR (above 2) so the bulge blooms; arm stars
+    are blue-white against the gold core.
+    """
+    if radius_units <= 0 or n_stars < 10:
+        raise ValueError("radius_units > 0 and n_stars >= 10 required")
+    pts = generate_spiral_galaxy_points(
+        n_stars=int(n_stars),
+        n_arms=int(arms),
+        radius_units=float(radius_units),
+        core_radius=float(radius_units) * 0.10,
+        thickness_units=float(radius_units) * 0.035,
+        seed=int(seed),
+    )
+    scale = float(radius_units) / 42.0
+    radii = np.clip(
+        pts["radii"] * scale,
+        float(radius_units) * 0.0035,
+        float(radius_units) * 0.014,
+    )
+    return {
+        "positions": pts["positions"],
+        "radii": radii.astype(np.float32),
+        "colors": pts["colors"],
+        "strengths": pts["strengths"],
+        "components": pts["components"],
+        "norm_r": pts["norm_r"],
+    }
+
+
+def _build_textured_glow_plane(
+    name: str,
+    radius_units: float,
+    textures_dir: Path | str | None = None,
+    emission_strength: float = 0.9,
+    z_offset: float = 0.0,
+) -> Any | None:
+    """Emissive-alpha galaxy_glow.png plane, or None without the texture."""
+    b = _require_bpy()
+    tex_root = Path(textures_dir) if textures_dir is not None else default_textures_dir()
+    glow_tex = tex_root / "galaxy_glow.png"
+    if not glow_tex.exists():
+        return None
+    b.ops.mesh.primitive_plane_add(
+        size=float(radius_units) * 2.0, location=(0.0, 0.0, float(z_offset))
+    )
+    plane = b.context.active_object
+    plane.name = name
+    mat = b.data.materials.new(f"{name}_Mat")
+    nt = ensure_node_tree(mat)
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    tex = nt.nodes.new("ShaderNodeTexImage")
+    tex.image = b.data.images.load(str(glow_tex), check_existing=True)
+    trans = nt.nodes.new("ShaderNodeBsdfTransparent")
+    emit = nt.nodes.new("ShaderNodeEmission")
+    emit.inputs["Strength"].default_value = float(emission_strength)
+    nt.links.new(tex.outputs["Color"], emit.inputs["Color"])
+    mix = nt.nodes.new("ShaderNodeMixShader")
+    nt.links.new(tex.outputs["Alpha"], mix.inputs["Fac"])
+    nt.links.new(trans.outputs["BSDF"], mix.inputs[1])
+    nt.links.new(emit.outputs["Emission"], mix.inputs[2])
+    nt.links.new(mix.outputs["Shader"], out.inputs["Surface"])
+    set_material_render_method(mat, "BLENDED")
+    plane.data.materials.append(mat)
+    return plane
+
+
+def build_luminous_spiral_galaxy(
+    name: str = "SpiralGalaxy",
+    radius_units: float = 1.0,
+    location: tuple[float, float, float] = (0.0, 0.0, 0.0),
+    rotation_euler: tuple[float, float, float] = (0.0, 0.0, 0.0),
+    n_stars: int = 2600,
+    seed: int = 42,
+    arms: int = 2,
+    textures_dir: Path | str | None = None,
+    include_disk_plane: bool = True,
+    include_glow_plane: bool = True,
+) -> Any:
+    """Luminous 3D spiral galaxy: disk plane, glow plane, star cloud.
+
+    Layers, back to front: textured galaxy_glow plane (procedural
+    spiral shader at low strength when the texture is absent),
+    textured galaxy_disk plane (same procedural fallback), and the
+    bulge/spiral/field star point cloud with HDR core strengths. The
+    galaxy reads as a glowing spiral from oblique angles and never
+    as a flat cream oval. Returns the root empty; children are named
+    ``<name>_GlowPlane`` / ``<name>_DiskPlane`` / ``<name>_SpiralStars``.
+    """
+    b = _require_bpy()
+    if radius_units <= 0:
+        raise ValueError("radius_units must be positive")
+    root = b.data.objects.new(name, None)
+    b.context.scene.collection.objects.link(root)
+    root.location = tuple(float(v) for v in location)
+    root.rotation_euler = tuple(float(v) for v in rotation_euler)
+    r = float(radius_units)
+
+    if include_glow_plane:
+        glow = _build_textured_glow_plane(
+            f"{name}_GlowPlane", r * 1.18,
+            textures_dir=textures_dir, z_offset=-0.03 * r,
+        )
+        if glow is None:
+            glow = _build_procedural_spiral_plane(
+                f"{name}_GlowPlane", r * 1.18, arms=arms,
+                strength=0.55, z_offset=-0.03 * r,
+            )
+        glow.parent = root
+    if include_disk_plane:
+        disk = _build_galaxy_disk_plane(
+            name=f"{name}_DiskPlane", radius_units=r,
+            textures_dir=textures_dir, emission_strength=0.85,
+            z_offset=-0.015 * r,
+        )
+        if disk is None:
+            disk = _build_procedural_spiral_plane(
+                f"{name}_DiskPlane", r, arms=arms,
+                strength=1.6, z_offset=-0.015 * r,
+            )
+        disk.parent = root
+
+    attrs = luminous_spiral_galaxy_attributes(
+        n_stars=n_stars, radius_units=r, seed=seed, arms=arms
+    )
+    stars = build_point_cloud_starfield(
+        name=f"{name}_SpiralStars",
+        positions=attrs["positions"],
+        radii=attrs["radii"],
+        colors_linear=attrs["colors"],
+        strengths=attrs["strengths"],
+        subdivisions=1,
+    )
+    stars.parent = root
+    return root
+
+
+def _build_procedural_spiral_plane(
+    name: str,
+    radius_units: float,
+    arms: int = 2,
+    strength: float = 1.6,
+    z_offset: float = 0.0,
+) -> Any:
+    """Disk plane with the procedural luminous spiral shader."""
+    b = _require_bpy()
+    b.ops.mesh.primitive_plane_add(
+        size=float(radius_units) * 2.0, location=(0.0, 0.0, float(z_offset))
+    )
+    plane = b.context.active_object
+    plane.name = name
+    plane.data.materials.append(
+        make_luminous_spiral_disk_material(
+            f"{name}_Mat", radius_units=float(radius_units),
+            arms=int(arms), strength=float(strength),
+        )
+    )
+    return plane

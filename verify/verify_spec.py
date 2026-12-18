@@ -95,8 +95,15 @@ def _check_script_requirements(script_text: str, spec: FilmSpec) -> list[str]:
         a.kind == "kepler_bodies" and any(b.get("catalogue") == "exoplanet" for b in a.bodies)
         for a in spec.actors
     )
+    # NASA/JPL credit is owed only when ephemeris data is read. An
+    # nbody_group with no ephemeris bodies (the seeded ensemble
+    # encounter) integrates its own initial conditions and reads no
+    # JPL kernel, so demanding the credit there would put a false
+    # attribution in the script.
     has_planets = bool(spec.subjects and spec.subjects.planets) or any(
-        a.kind in ("ephemeris_bodies", "nbody_group") for a in spec.actors
+        a.kind == "ephemeris_bodies"
+        or (a.kind == "nbody_group" and bool(getattr(a, "bodies", None)))
+        for a in spec.actors
     ) or any(
         a.kind == "kepler_bodies" and any(b.get("catalogue") in ("sbdb", "satellite") for b in a.bodies)
         for a in spec.actors

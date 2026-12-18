@@ -48,6 +48,17 @@ _DE421_CHAINS: dict[str, list[tuple[int, int]]] = {
     "pluto": [(0, 9)],
 }
 
+# DE440s carries no Mars-centre segment (4, 499): the Mars system
+# barycentre segment (0, 4) is the state, Phobos and Deimos mass
+# being negligible at film scale (the same treatment Jupiter and
+# the outer planets already get above). DE421 has the centre
+# segment and is used as-is. Only this one centre leg may fall
+# back; any other missing segment still raises, so a kernel that
+# lacks Earth centre, for example, cannot pass silently.
+_BARYCENTRE_FALLBACK_LEGS: dict[str, tuple[int, int]] = {
+    "mars": (4, 499),
+}
+
 
 def _parse_float(value: str | None) -> float:
     if value is None:
@@ -660,6 +671,18 @@ class JPLEphemeris:
         pos = np.zeros(3, dtype=np.float64)
         vel = np.zeros(3, dtype=np.float64)
         for center, target in self._chain_for(body):
+            if (center, target) not in self._spk.pairs:
+                if _BARYCENTRE_FALLBACK_LEGS.get(
+                        body.strip().lower()) == (center, target):
+                    # Recorded, never silent: bake summary reads
+                    # used_fallbacks into ephemeris_fallbacks.
+                    if not hasattr(self, "used_fallbacks"):
+                        self.used_fallbacks = set()
+                    self.used_fallbacks.add(
+                        f"{body}: kernel has no centre segment, "
+                        "system barycentre segment used")
+                    continue
+                raise KeyError((center, target))
             seg_pos, seg_vel = self._spk[center, target].compute_and_differentiate(jd)
             pos += np.asarray(seg_pos, dtype=np.float64)
             vel += np.asarray(seg_vel, dtype=np.float64)

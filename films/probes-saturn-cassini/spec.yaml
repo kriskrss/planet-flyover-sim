@@ -12,6 +12,13 @@ packaging:
   topic_class: franchise_episode
   is_news_peg: false
   series_id: planet_probes
+  script_contract: v6
+  hero_object: Cassini
+  hero_number: 3
+  comparison: false
+  time_compression:
+    factor: 63115.2
+    disclosure: Time runs 63,115.2 times faster than real time.
   claims:
   - label: Mission segments in this cut
     truth_key: mission_segment_count
@@ -64,22 +71,22 @@ scale_map:
 camera:
   rig: continuous_orbit
   dist_interp: log
-  keyframes:
-  - t_sec: 0.0
-    target: Saturn
-    dist: 15.0
-    elev_deg: 20.0
-    azim_deg: -40.0
-  - t_sec: 22.5
-    target: Saturn
-    dist: 16.0
-    elev_deg: 14.0
-    azim_deg: 0.0
-  - t_sec: 45.0
-    target: Saturn
-    dist: 15.0
-    elev_deg: 24.0
-    azim_deg: 40.0
+  # Rig v6 Phase 1 proof: periapsis skim, 4.8x pullback. Hero extent
+  # radius is Saturn plus rings: 1.2 units times the 2.35 ring factor.
+  shot:
+    preset: periapsis_skim_to_system_reveal
+    hero: Saturn
+    secondary: Cassini
+    hero_radius_units: 2.82
+    # 0.66 preset band top: ring extent is the hero, disc alone at
+    # 0.58 left mid-film occupancy 3.5% under the 4.5% floor.
+    fill_frac: 0.66
+    zoom_ratio: 4.8
+    elev_start_deg: 15.0
+    elev_end_deg: 32.0
+    azim_start_deg: -45.0
+    orbit_deg: 90.0
+    foreground_element: Saturn ring plane edge
 hud:
   format: five_cards_v1
   max_visible_labels: 4
@@ -90,8 +97,8 @@ hud:
     u_start: 0.0
     u_end: 0.16
     headline:
-    - A spacecraft ends by diving
-    - through the rings it mapped
+    - Cassini flew 3 mission
+    - segments at Saturn
   - id: c2_beat
     preset: beat_card
     u_start: 0.21
@@ -134,6 +141,19 @@ score:
 look:
   surface_style: observatory_physical
   bg_hex: '#05070B'
+  # House ambient 0.01: the dark disc is not lifted over the
+  # occupancy luma floor; the waiver below carries the mid frame.
+  ambient_emission: 0.01
+  # Explicit at the schema cap; this was already the schema
+  # default, so the line changes no render. Card5 Mach banding
+  # measured 0.0569 with tiles=1 on the Dec 16 2026 Mac build.
+  # A flat label pill tile reproduces that score range in
+  # synthetic encodes and the gate did not exclude label pills;
+  # it now does (hud_boxes.label_pin_boxes_by_frame), ceiling
+  # unchanged, and reports the worst tile so the Mac rebuild
+  # can confirm the pill was the tile.
+  dither_amplitude_lsb: 4.0
+  occupancy_waiver_reason: Periapsis skim 4.8x pullback reveal; frame0 occupancy 5.0% passes, mid 3.4% after widening. Floor is a hero-disc check, hero extent is rings. Measured Dec 16 2026.
 mission_segments:
 - label: CRUISE
   color_hex: '#4CC9F0'

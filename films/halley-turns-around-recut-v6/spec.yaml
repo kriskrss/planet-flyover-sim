@@ -1,0 +1,256 @@
+# Halley Turns Around - Halley's Comet reached the far end of its
+# orbit in December 2023, out past Neptune, moving at less than one
+# kilometre per second. There it turned around, and it is now
+# falling back toward the Sun, due back in 2061. Truth is an
+# elliptical Kepler propagation from the published NASA JPL
+# Small-Body Database elements for 1P/Halley (see
+# sim_core/kepler_orbit.py, calendar-anchored variant), the way
+# film 4 used published elements for S2. The film opens on the
+# aphelion passage of 9 December 2023 and runs one full orbit at
+# one constant clock rate, so the years counter runs through
+# calendar years and the perihelion whip lands mid-film.
+#
+# Display mapping (declared): focus-centred positions at one
+# linear factor (1.0 scene unit per AU). Neptune's orbit ring is a
+# reference circle at 30.1 AU around the Sun at the focus. Every
+# printed number is the true value from the bake.
+schema_version: 3
+slug: halley-turns-around-recut-v6
+template: kepler_orbit
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+
+# Rig v6 Phase 5 proof re-cut (D10). Analytics-nominated: 1.50x the
+# same-age 7d cohort median on the Dec 10, 2026 Instagram pull
+# (2,135 views in 5 days, 427.0 views/day, cohort n=24), ranked by
+# tools/recut_nominations.py. No experiment ledger exists in this repo
+# (data/experiment_ledger.jsonl is gitignored and absent), so the
+# nomination basis is that pull, not a ledger join; see SCRIPT.md.
+# Subjects, epoch and scale map are the classic film unchanged. The
+# re-cut adds the named shot, five cards and the v6 script contract.
+# Schema v3 routes the bake through the composable path, which
+# reads actors, not subjects: without an actor the bake produced
+# an empty scene and the camera anchor 'focus' did not resolve.
+# The kepler_bodies actor below carries the same elements as
+# subjects.kepler_orbits (m0 180 deg is the December 2023 aphelion
+# passage the classic film opens on; Sun radius 0.42 and comet
+# radius 0.15 are the classic bake's drawn radii, 1 unit = 1 AU).
+packaging:
+  title: Halley Returns to the Sun in 2061
+  topic_class: returning_visitor
+  is_news_peg: false
+  script_contract: v6
+  hero_object: Halley
+  hero_number: 2061
+  comparison: false
+  time_compression:
+    factor: 79241133.6
+    disclosure: Time runs 79,241,133.6 times faster than real time.
+  claims:
+  - label: Next perihelion year
+    truth_key: kepler_orbit.next_perihelion_yr
+    expected: 2061.6
+    tol: 0.1
+  - label: Orbital period years
+    truth_key: kepler_orbit.period_yr_measured
+    expected: 75.32
+    tol: 0.05
+  - label: Aphelion speed km/s
+    truth_key: kepler_orbit.aphelion_speed_kms
+    expected: 0.912
+    tol: 0.02
+
+hook:
+  lines:
+    - "Halley returns to the"
+    - "Sun in 2061"
+  color: "#A8E6CF"
+
+hook_opening:
+  mode: payoff_frame_zero
+
+epoch:
+  start_yr: 2023.94
+  clock_schedule:
+    - { t_sec: 0.0,  rate_yr_per_sec: 2.511, label: "HALLEY CLOCK" }
+    - { t_sec: 30.0, rate_yr_per_sec: 2.511, label: "HALLEY CLOCK" }
+
+subjects:
+  sun_galactic:
+    r0_kpc: 8.2
+    v_circ_kms: 230.0
+    z_amp_pc: 68.0
+    z_period_myr: 64.0
+  tracked_stars: []
+  planets: []
+  kepler_orbits:
+    - name: Halley
+      central_mass_msun: 1.0
+      period_yr: 75.32
+      semi_major_au: 17.834
+      eccentricity: 0.967143
+      orbits: 1.0
+      start_epoch_yr: 2023.94
+      reference_ring_au: 30.1
+      sun_at_focus: true
+      elements_source: "NASA JPL Small-Body Database elements for 1P/Halley"
+  background_stars_mag_limit: 6.5
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 1.0
+  trail_thickness_units: 0.05
+
+actors:
+- id: halley
+  kind: kepler_bodies
+  bodies:
+  - name: Sun
+    semi_major_au: 1.0e-12
+    eccentricity: 0.0
+    period_yr: 1.0
+    m0_deg: 0.0
+    orbit_ring: false
+    # Display radius 0.42 to 0.55 Dec 17, 2026 with the reframe
+    # below; still inside the 0.586 AU perihelion, so the comet
+    # passes outside the drawn disc. Scaled for visibility.
+    radius_units: 0.58
+    color_hex: "#FFC94D"
+  - name: Halley
+    semi_major_au: 17.834
+    eccentricity: 0.967143
+    period_yr: 75.32
+    m0_deg: 180.0
+    radius_units: 0.45
+    color_hex: "#A8E6CF"
+  trails: true
+  trail_px: 20.0
+
+# Rig v6 re-cut shot, reframed Dec 17, 2026 after the Mac build
+# measured frame-0 occupancy 0.18 percent and thumbnail contrast
+# 0.000 (floors 4.5 percent and 0.15): hero extent 9.63 units at
+# fill 0.58 put the Sun disc at 2.5 percent of frame width in a
+# line-art ellipse. Hero extent is now the inner 1.2 AU around
+# the focus at fill 0.66 (frame width about 3.6 units, Sun disc
+# about 30 percent of width), and a 32x log-cruise pullback ends
+# near 113 units, the classic film's wide framing of the whole
+# ellipse. The hyperbolic periapsis curve cannot carry 32x
+# inside the card-read dex cap; log cruise peaks at 0.066 dex/s.
+# Elevation 28 to 35 deg keeps the ellipse loop readable instead
+# of flattening it to a line. Mid-film is line-art at about 20
+# units distance, so the occupancy floor is waived by name in
+# look below; frame 0 must pass unwaived on the preview.
+camera:
+  rig: continuous_orbit_pullback
+  dist_interp: log
+  shot:
+    preset: periapsis_skim_to_system_reveal
+    # Hero is the ellipse focus, which is the scene origin (the
+    # Sun sits at the focus, sun_at_focus). Named "origin" because
+    # that is the anchor the composable bake registers and Gate B0
+    # resolves; "focus" alone did not resolve on that path.
+    hero: origin
+    # Resolved secondary anchor for Gate B0: the Sun drawn at the
+    # ellipse focus (sun_at_focus), the disc the camera holds while
+    # the comet runs the orbit. Hero extent stays the inner orbit.
+    secondary: Sun
+    # Round 3 (preview: mid 0.40 percent, waived floor 0.8):
+    # hero extent 1.2 to 1.0, zoom 24 to 20, trail_px 12 to 16.
+    # Round 4 (preview: mid 0.57 percent, waived floor 0.8):
+    # hero extent 1.0 to 0.85, zoom 20 to 16, trail_px 16 to 20.
+    hero_radius_units: 0.85
+    fill_frac: 0.66
+    # Round 2 (preview Dec 17, 2026: frame 0 occupancy 4.53
+    # percent and contrast 0.86 pass, mid 0.31 under the waived
+    # 0.8 floor): zoom 32 to 24 brings the mid camera from about
+    # 20 to 17 units, trail_px 7 to 12, Sun display radius 0.55
+    # to 0.58 (still inside perihelion), comet disc 0.30 to 0.45.
+    zoom_ratio: 16.0
+    zoom_curve: log_exp_cruise
+    elev_start_deg: 28.0
+    elev_end_deg: 35.0
+    # Azimuth -118 to -90 with the reframe: at -118 the aphelion
+    # trail arc (comet at -35 units on x) sits behind the close
+    # camera and Gate B3 measures trail_span_frac 0; side-on at
+    # -90 the pre-rolled arc crosses the frame.
+    azim_start_deg: -90.0
+    orbit_deg: 54.0
+    foreground_element: Halley trail arc at the focus
+
+hud:
+  format: five_cards_v1
+  star_label_mode: right_column_docked
+  max_visible_labels: 4
+  distance_unit: AU
+  distance_decimals: 1
+  # Classic duration kept, so the card gap is under the 45s house 1.8s.
+  min_card_gap_sec: 1.4
+  cards:
+  - id: c1_hook
+    preset: hook_payoff_card
+    u_start: 0.0
+    u_end: 0.16
+    headline:
+    - Halley returns to the
+    - Sun in 2061
+  - id: c2_beat
+    preset: beat_card
+    u_start: 0.21
+    u_end: 0.36
+    header: APHELION 2023
+    rows:
+    - label: Far end
+      value: 35.08 AU
+    - label: Speed there
+      value: 0.91 km/s
+  - id: c3_beat
+    preset: beat_card
+    u_start: 0.41
+    u_end: 0.56
+    header: BEYOND NEPTUNE
+    rows:
+    - label: Neptune ring
+      value: 30.1 AU
+    - label: Share beyond
+      value: 46.5%
+  - id: c4_beat
+    preset: beat_card
+    u_start: 0.61
+    u_end: 0.76
+    header: PERIHELION
+    rows:
+    - label: Close pass
+      value: 0.586 AU
+    - label: Peak speed
+      value: 54.57 km/s
+  - id: c5_ref
+    preset: reference_end_card
+    u_start: 0.82
+    u_end: 0.98
+    header: HALLEY RETURNS
+    rows:
+    - label: Next perihelion
+      value: '2061'
+    - label: Period
+      value: 75.32 years
+    takeaway: ONE ORBIT, TRUE ELEMENTS
+
+score:
+  style: minimalist_piano_organ
+  key: E_minor
+  bpm: 68
+  pulse_tick: true
+
+look:
+  surface_style: observatory_physical
+  bg_hex: "#05070B"
+  occupancy_waiver_reason: >-
+    Line-art Kepler ellipse at 1 unit per AU; the occupancy floor
+    is a hero-disc check. Frame 0 is reframed on the Sun disc at
+    the focus (see camera note), but mid-film the camera is about
+    20 units out and the scene is the trail loop and two small
+    discs, under the 4.5 percent floor by geometry. Measured
+    0.18 percent frame 0 and 0.15 percent mid on the Mac Dec 17,
+    2026 at the old framing; preview re-measures the reframe.

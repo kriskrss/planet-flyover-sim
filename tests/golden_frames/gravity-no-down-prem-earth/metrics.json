@@ -1,0 +1,17 @@
+{
+  "slug": "gravity-no-down-prem-earth",
+  "size": [
+    270,
+    480
+  ],
+  "frames": {
+    "frame_0000": {
+      "occupancy": 0.17,
+      "bytes": 36739
+    },
+    "frame_mid": {
+      "occupancy": 0.1774,
+      "bytes": 46989
+    }
+  }
+}

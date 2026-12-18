@@ -256,6 +256,363 @@ def _open_ephemeris(resolved_data: Path, kernel: str) -> JPLEphemeris:
     return JPLEphemeris(resolved_data / "de421.bsp")
 
 
+# DE440s carries no Mars-centre segment (4, 499): the Mars system
+# barycentre segment (0, 4) is the state, Phobos/Deimos mass being
+# negligible at film scale. DE421 has the centre segment and is
+# used as-is. The fallback is declared in the summary, never silent.
+_EPHEMERIS_FALLBACKS: dict[str, tuple[int, int]] = {"mars": (0, 4)}
+
+
+def _state_ssb(jpl: Any, body: str, jd: float,
+               fallbacks: set[str] | None = None):
+    """SSB state (AU, AU/yr) with the DE440s Mars-segment fallback."""
+    try:
+        result = jpl.state_ssb(body, jd=float(jd))
+        if fallbacks is not None:
+            fallbacks.update(getattr(jpl, "used_fallbacks", set()))
+        return result
+    except KeyError:
+        seg = _EPHEMERIS_FALLBACKS.get(str(body).strip().lower())
+        spk = getattr(jpl, "_spk", None)
+        if seg is None or spk is None or seg not in spk.pairs:
+            raise
+        from sim_core.constants import AU_TO_KM
+
+        pos_km, vel_km_day = spk[seg].compute_and_differentiate(float(jd))
+        if fallbacks is not None:
+            fallbacks.add(
+                f"{body}: kernel has no centre segment, "
+                "system barycentre segment used")
+        return (np.asarray(pos_km, dtype=np.float64) / AU_TO_KM,
+                np.asarray(vel_km_day, dtype=np.float64) / AU_TO_KM
+                * DAYS_PER_JULIAN_YR)
+
+
+def _phase6_decls(spec: FilmSpec) -> dict[str, Any]:
+    """Phase 6 declarations from every carrier, normalized to dicts.
+
+    scale_map.phase6 blocks, limb/horizon actor kinds, packaging
+    script shape / caption essay. One place reads them so bake
+    truth, actor records and disclosures agree.
+    """
+    out: dict[str, Any] = {}
+    phase6 = getattr(spec.scale_map, "phase6", None)
+    if phase6 is not None:
+        for key in ("limb_foreground", "horizon_landmark",
+                    "script_shape", "reference_grid"):
+            decl = getattr(phase6, key, None)
+            if decl is not None:
+                out[key] = decl.model_dump()
+        if phase6.foreground_parallax:
+            out["foreground_parallax"] = phase6.model_dump()
+    for actor in spec.actors:
+        if actor.kind in ("limb_foreground", "horizon_landmark"):
+            out[actor.kind] = actor.model_dump()
+    if getattr(spec.packaging, "script_shape", None) is not None:
+        out.setdefault(
+            "script_shape", spec.packaging.script_shape.model_dump())
+    if getattr(spec.packaging, "caption_essay", None) is not None:
+        out["caption_essay"] = spec.packaging.caption_essay.model_dump()
+    return out
+
+
+def _horizon_truth(decl: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """phase6_* truth keys + checked rows for a horizon declaration."""
+    from sim_core.horizon_landmark import (
+        body_angular_diameter_deg, get_landmark, horizon_truth_table,
+        moon_widths)
+
+    dist = float(decl.get("centre_distance_km") or 384400.0)
+    bodies = [str(b) for b in decl.get("bodies") or []]
+    rows = horizon_truth_table(
+        bodies, dist,
+        sun_engulfment_reveal=bool(decl.get("sun_engulfment_reveal")))
+    truth: dict[str, Any] = {
+        "phase6_centre_distance_km": dist,
+        "phase6_horizon_rows": rows,
+    }
+    for row in rows:
+        key = str(row["body"]).strip().lower().replace(" ", "_")
+        if row.get("angular_diameter_deg") is not None:
+            truth[f"phase6_{key}_angular_diameter_deg"] = float(
+                row["angular_diameter_deg"])
+            truth[f"phase6_{key}_moon_widths"] = float(row["moon_widths"])
+        if row.get("mode") == "engulfment_reveal":
+            truth[f"phase6_{key}_engulfment_depth_centre_km"] = float(
+                row["engulfment_depth_centre_km"])
+            truth[f"phase6_{key}_engulfment_depth_surface_km"] = float(
+                row["engulfment_depth_surface_km"])
+    # Saturn rings are the ring claim beside the Saturn globe row.
+    if any(b.strip().lower() == "saturn" for b in bodies):
+        rings = body_angular_diameter_deg("Saturn Rings", dist)
+        truth["phase6_saturn_rings_angular_diameter_deg"] = float(rings)
+        truth["phase6_saturn_rings_moon_widths"] = float(
+            moon_widths(rings, dist))
+    landmark = get_landmark(str(decl["landmark"]))
+    truth["phase6_landmark"] = landmark.id
+    truth["phase6_landmark_angular_height_deg"] = float(
+        landmark.angular_height_deg)
+    truth["phase6_landmark_height_m"] = float(landmark.height_m)
+    truth["phase6_landmark_observer_distance_m"] = float(
+        landmark.observer_distance_m)
+    return truth, rows
+
+
+def _limb_truth(decl: dict[str, Any]) -> dict[str, Any]:
+    """phase6_* truth keys for a limb foreground declaration."""
+    from sim_core.horizon_landmark import (
+        MEAN_LUNAR_DISTANCE_KM, body_angular_diameter_deg, moon_widths)
+    from sim_core.limb_foreground import (
+        dem_claim_allowed, vertical_exaggeration_disclosure)
+
+    earth = body_angular_diameter_deg("Earth", MEAN_LUNAR_DISTANCE_KM)
+    return {
+        "phase6_earth_angular_diameter_deg": float(earth),
+        "phase6_earth_moon_widths": float(moon_widths(earth)),
+        "phase6_moon_angular_diameter_deg": float(
+            body_angular_diameter_deg("Moon", MEAN_LUNAR_DISTANCE_KM)),
+        "phase6_limb_camera_altitude_km": float(
+            decl.get("camera_altitude_km") or 18.0),
+        "phase6_limb_vertical_exaggeration": float(
+            decl.get("vertical_exaggeration") or 1.0),
+        "phase6_limb_claim_real_topography": bool(
+            decl.get("claim_real_topography")),
+        "phase6_limb_dem_claim_allowed": bool(dem_claim_allowed()),
+        "phase6_limb_disclosure": vertical_exaggeration_disclosure(
+            float(decl.get("vertical_exaggeration") or 1.0)),
+    }
+
+
+def _resample_frame_series(values: np.ndarray, n_frames: int) -> np.ndarray:
+    """Nearest-frame resample a per-frame series to the film frame count."""
+    arr = np.asarray(values)
+    if len(arr) == int(n_frames):
+        return arr.copy()
+    if len(arr) == 0:
+        raise ValueError("cannot resample an empty frame series")
+    idx = np.rint(np.linspace(0, len(arr) - 1, int(n_frames))).astype(int)
+    return arr[idx].copy()
+
+
+def _limb_actor_record(
+    decl: dict[str, Any], aid: str, prefix: str,
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    """Bake record, NPZ arrays and truth for a limb declaration.
+
+    The DEM product is unpinned, so the patch is the analytical sphere
+    patch. No invented relief is drawn and no real-topography claim is
+    made. The declaration and disclosure ride the actor record.
+    """
+    from sim_core.limb_foreground import (
+        MOON_RADIUS_KM, limb_patch_mesh, limb_pov_waypoints)
+
+    truth = _limb_truth(decl)
+    patch = limb_patch_mesh(
+        height_m=None,
+        centre_lat_deg=float(decl.get("centre_lat_deg") or 0.0),
+        centre_lon_deg=float(decl.get("centre_lon_deg") or 0.0),
+        sector_deg=float(decl.get("sector_deg") or 35.0),
+        grid_n=int(decl.get("grid_n") or 160),
+        body_radius_km=float(decl.get("body_radius_km") or MOON_RADIUS_KM),
+        scene_radius_units=float(decl.get("scene_radius_units") or 6.0),
+        vertical_exaggeration=float(
+            decl.get("vertical_exaggeration") or 1.0),
+    )
+    arrays = {
+        f"{prefix}_verts": np.asarray(patch["verts"], dtype=np.float32),
+        f"{prefix}_faces": np.asarray(patch["faces"], dtype=np.int64),
+        f"{prefix}_uvs": np.asarray(patch["uvs"], dtype=np.float32),
+    }
+    record = {
+        "id": aid,
+        "kind": "limb_foreground",
+        "declaration": decl,
+        "verts_key": f"{prefix}_verts",
+        "faces_key": f"{prefix}_faces",
+        "uvs_key": f"{prefix}_uvs",
+        "grid_n": int(patch["grid_n"]),
+        "scene_radius_units": float(decl.get("scene_radius_units") or 6.0),
+        "camera_altitude_km": float(decl.get("camera_altitude_km") or 18.0),
+        "waypoints": limb_pov_waypoints(
+            camera_altitude_km=float(decl.get("camera_altitude_km") or 18.0),
+            elev_start_deg=float(decl.get("elev_start_deg") or 3.5),
+            lift_u=float(decl.get("lift_u") or 0.42),
+            zoom_ratio=float(decl.get("zoom_ratio") or 4.6)),
+        "dem_claim_allowed": bool(truth["phase6_limb_dem_claim_allowed"]),
+        "disclosure": truth["phase6_limb_disclosure"],
+        "truth": truth,
+    }
+    return record, arrays, truth
+
+
+def _horizon_actor_record(
+    decl: dict[str, Any], aid: str, n_frames: int,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Bake record and truth for a horizon landmark declaration."""
+    from sim_core.horizon_landmark import (
+        BODY_RADII_KM, disc_radius_units, landmark_plate_points)
+
+    truth, rows = _horizon_truth(decl)
+    plate_distance = float(decl.get("plate_distance_units") or 30.0)
+    plate_width = float(decl.get("plate_width_units") or 20.0)
+    disc_distance = float(decl.get("disc_distance_units") or plate_distance * 0.87)
+    points = landmark_plate_points(
+        str(decl["landmark"]), plate_width, plate_distance)
+    discs: list[dict[str, Any]] = []
+    reveal = None
+    # Each declared body owns an equal visibility slot. A body
+    # repeated in consecutive slots holds the stage for the whole
+    # run: the repeats merge into one window and one disc, so a
+    # film can dwell on its payoff body without a second copy of
+    # the disc fighting the first for the same frames. A body that
+    # returns after another body gets its own later window.
+    slots: list[tuple[dict[str, Any], int, int]] = []
+    for idx, row in enumerate(rows):
+        if slots and slots[-1][0]["body"] == row["body"] \
+                and slots[-1][0].get("mode") == row.get("mode"):
+            slots[-1] = (slots[-1][0], slots[-1][1], idx)
+        else:
+            slots.append((row, idx, idx))
+    for row, first_slot, last_slot in slots:
+        start = int(round(first_slot * n_frames / max(len(rows), 1)))
+        end = int(round((last_slot + 1) * n_frames
+                        / max(len(rows), 1))) - 1
+        window = {"start_frame": start, "end_frame": max(start, end)}
+        if row.get("mode") == "engulfment_reveal":
+            centre_distance = float(row["centre_distance_km"])
+            reveal = {
+                "body": row["body"],
+                "sun_radius_units": disc_distance * float(row["radius_km"])
+                / centre_distance,
+                "orbit_radius_units": disc_distance,
+                "centre": [0.0, 0.0, disc_distance],
+                **window,
+            }
+        else:
+            discs.append({
+                "body": row["body"],
+                "angular_diameter_deg": float(row["angular_diameter_deg"]),
+                "moon_widths": float(row["moon_widths"]),
+                "disc_distance_units": disc_distance,
+                # Drawn stage radius and orientation, recorded so
+                # Gate B0 and the runner measure the same disc:
+                # a flat sky disc that faces the camera, not the
+                # hidden ephemeris body of the same name.
+                "disc_radius_units": disc_radius_units(
+                    float(row["angular_diameter_deg"]), disc_distance),
+                "orientation": "face_camera",
+                "centre": [0.0, 0.0, disc_distance],
+                **window,
+            })
+            if str(row["body"]).strip().lower() == "saturn":
+                discs.append({
+                    "body": "Saturn Rings",
+                    "angular_diameter_deg": float(
+                        truth["phase6_saturn_rings_angular_diameter_deg"]),
+                    "moon_widths": float(
+                        truth["phase6_saturn_rings_moon_widths"]),
+                    "disc_distance_units": disc_distance,
+                    "disc_radius_units": disc_radius_units(
+                        float(truth[
+                            "phase6_saturn_rings_angular_diameter_deg"]),
+                        disc_distance),
+                    "orientation": "face_camera",
+                    # Rings are an annulus in front of the globe
+                    # disc, never a second solid coplanar disc.
+                    "centre": [0.0, 0.0, disc_distance - 0.05],
+                    "inner_angular_diameter_deg": float(
+                        truth["phase6_saturn_angular_diameter_deg"]),
+                    **window,
+                })
+    record = {
+        "id": aid,
+        "kind": "horizon_landmark",
+        "declaration": decl,
+        "plate_points_xy": [[float(x), float(y)] for x, y in points],
+        "plate_distance_units": plate_distance,
+        "plate_width_units": plate_width,
+        "disc_distance_units": disc_distance,
+        "rows": rows,
+        "discs": discs,
+        "sun_engulfment_reveal": reveal,
+        "body_radii_km": {
+            str(row["body"]): float(BODY_RADII_KM[str(row["body"])])
+            for row in rows if str(row["body"]) in BODY_RADII_KM},
+        "truth": truth,
+    }
+    return record, truth
+
+
+def _meteor_stream_sample(
+    rng: np.random.Generator,
+    count: int,
+    actor: Any,
+    mu: float,
+    parent_pos: np.ndarray,
+    parent_vel: np.ndarray,
+    orientation: tuple[float, float, float] | None = None,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Seeded parent-orbit stream sample in AU and AU/yr.
+
+    Semi-major axis, eccentricity and perihelion use the declared
+    ranges. Orientation stays near the parent body orbit when the
+    film declares it. Mean anomaly is uniform, so grains spread
+    along the stream instead of sitting in one clump.
+    """
+    from sim_core.particles import elements_to_state
+
+    a_center = float(actor.a_center_au or 1.0)
+    a = a_center * (1.0 + rng.uniform(
+        -float(actor.a_rel_width), float(actor.a_rel_width), size=count))
+    e_lo = float(actor.e_min if actor.e_min is not None else 0.0)
+    e_hi = float(actor.e_max if actor.e_max is not None else 0.9)
+    e = rng.uniform(e_lo, e_hi, size=count)
+    q_lo = float(actor.q_min_au) if actor.q_min_au is not None else 0.0
+    q_hi = float(actor.q_max_au) if actor.q_max_au is not None else np.inf
+    # Rejection-resample only the rows outside the declared q band.
+    for _ in range(200):
+        q = a * (1.0 - e)
+        bad = (q < q_lo) | (q > q_hi)
+        if not np.any(bad):
+            break
+        n_bad = int(np.sum(bad))
+        a[bad] = a_center * (1.0 + rng.uniform(
+            -float(actor.a_rel_width), float(actor.a_rel_width),
+            size=n_bad))
+        e[bad] = rng.uniform(e_lo, e_hi, size=n_bad)
+    else:
+        raise ValueError("meteor_stream q band cannot be sampled from "
+                         "the declared a/e ranges")
+    if orientation is None:
+        inc = np.radians(rng.uniform(
+            0.0, float(actor.incl_max_deg), size=count))
+        node = rng.uniform(0.0, 2.0 * math.pi, size=count)
+        argp = rng.uniform(0.0, 2.0 * math.pi, size=count)
+    else:
+        inc0, node0, argp0 = (math.radians(float(v)) for v in orientation)
+        inc = np.clip(inc0 + rng.normal(
+            scale=math.radians(2.0), size=count), 0.0, math.pi)
+        node = node0 + rng.normal(scale=math.radians(3.0), size=count)
+        argp = argp0 + rng.normal(scale=math.radians(3.0), size=count)
+    mean_anom = rng.uniform(0.0, 2.0 * math.pi, size=count)
+    # Local Kepler solve keeps this helper independent of sampler
+    # internals while using the shared elements-to-state conversion.
+    ecc_anom = mean_anom + e * np.sin(mean_anom)
+    for _ in range(50):
+        step = ((ecc_anom - e * np.sin(ecc_anom) - mean_anom)
+                / np.maximum(1.0 - e * np.cos(ecc_anom), 1e-12))
+        ecc_anom = ecc_anom - step
+        if float(np.max(np.abs(step))) < 1e-13:
+            break
+    true_anom = 2.0 * np.arctan2(
+        np.sqrt(1.0 + e) * np.sin(ecc_anom / 2.0),
+        np.sqrt(np.maximum(1.0 - e, 1e-15)) * np.cos(ecc_anom / 2.0))
+    pos, vel = elements_to_state(
+        a, e, inc, node, argp, true_anom, float(mu))
+    return (pos + np.asarray(parent_pos, dtype=np.float64)[None, :],
+            vel + np.asarray(parent_vel, dtype=np.float64)[None, :])
+
+
 def _find_local_minima_events(
     dist_arr: np.ndarray,
     t_sec: np.ndarray,
@@ -296,6 +653,144 @@ def _register_body_anchor(
     if vel_xyz is not None:
         vel_map[name.lower()] = vel_xyz
 
+
+# Declared display fallback when no heliocentric geometry is baked
+# (interior cutaway, magnetosphere, scale ladder): sunlight comes from
+# +X in scene space. Declared in the summary and scene package, never
+# silent, so a fallback terminator is never read as a true one.
+SUN_FALLBACK_DIRECTION = (1.0, 0.0, 0.0)
+BG_STARS_RADIUS_UNITS = 900.0
+BG_STARS_DEFAULT_COUNT = 1600
+
+
+def _unit_rows(vec: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Row-normalize an (n, 3) array; return (unit, valid_mask)."""
+    v = np.asarray(vec, dtype=np.float64)
+    norms = np.linalg.norm(v, axis=-1)
+    valid = norms > 1e-9
+    unit = np.zeros_like(v)
+    unit[valid] = v[valid] / norms[valid, None]
+    return unit, valid
+
+
+def _sun_dir_scene(
+    n_frames: int,
+    anchor_map: dict[str, np.ndarray],
+    phys_pos_map: dict[str, np.ndarray],
+    sun_scene_xyz: np.ndarray,
+    preferred: list[str],
+) -> tuple[np.ndarray, str]:
+    """Per-frame unit vector toward the Sun in scene space (Rig v6 P1).
+
+    ``sun_dir_scene[f]`` points from the subject toward the Sun, the
+    same convention as ``materials`` ``sun_direction`` (NdotL > 0 is
+    day). Sources, in order: scene-space Sun anchor minus the subject
+    anchor (true heliocentric geometry, Sun drawn or not: ephemeris /
+    Kepler / trajectory / n-body subjects sit at heliocentric scene
+    positions with the Sun at the origin); the subject's heliocentric
+    physical position negated (radial scale maps preserve direction);
+    the declared +X fallback. The source string is recorded in the
+    summary and scene package.
+    """
+    fallback = np.tile(np.asarray(SUN_FALLBACK_DIRECTION, dtype=np.float64), (n_frames, 1))
+    sun_scene = np.asarray(sun_scene_xyz, dtype=np.float64)
+    if sun_scene.shape != (n_frames, 3):
+        sun_scene = np.zeros((n_frames, 3), dtype=np.float64)
+
+    candidates: list[str] = []
+    for name in preferred:
+        key = str(name).strip().lower()
+        if key and key != "sun" and key not in candidates:
+            candidates.append(key)
+    for key in ("earth", "saturn", "jupiter", "mars", "venus", "mercury",
+                "uranus", "neptune", "moon", "europa", "titan"):
+        if key not in candidates:
+            candidates.append(key)
+    candidates.extend(k for k in sorted(phys_pos_map) if k != "sun" and k not in candidates)
+
+    for key in candidates:
+        anchor = anchor_map.get(key)
+        if anchor is not None:
+            anchor = np.asarray(anchor, dtype=np.float64)
+            if anchor.shape == (n_frames, 3):
+                unit, valid = _unit_rows(sun_scene - anchor)
+                if bool(np.all(valid)):
+                    return unit, f"scene_anchor:{key}"
+        phys = phys_pos_map.get(key)
+        if phys is not None:
+            phys = np.asarray(phys, dtype=np.float64)
+            if phys.shape == (n_frames, 3):
+                # Heliocentric physical position: Sun is at the origin.
+                unit, valid = _unit_rows(-phys)
+                if bool(np.all(valid)):
+                    return unit, f"heliocentric_phys:{key}"
+    return fallback, "fallback_declared"
+
+
+def _starfield_enabled(spec: FilmSpec) -> tuple[bool, str]:
+    """HYG starfield default-on for space films (Rig v6 Phase 1).
+
+    Auto-disabled only for a matte-grey potential sheet, where stars
+    would fight the sheet read. ``look.starfield: false`` always wins.
+    """
+    if not bool(getattr(spec.look, "starfield", True)):
+        return False, "look.starfield=false"
+    for actor in spec.actors:
+        if actor.kind == "potential_sheet" and getattr(actor, "palette", "") == "matte_grey":
+            return False, "matte_grey_potential_sheet"
+    return True, "default_on"
+
+
+def _write_default_bg_stars(
+    spec: FilmSpec,
+    out_path: Path,
+    resolved_data: Path,
+    summary: dict[str, Any],
+) -> None:
+    """Emit bg_stars_hyg.npz on a far celestial sphere by default.
+
+    A star_field_6d actor that already wrote the file keeps its own
+    slice. Otherwise HYG directions are placed at R=900 scene units
+    (inside the runner camera clip_end) with catalogue mag / B-V.
+    """
+    bg_path = out_path / "bg_stars_hyg.npz"
+    enabled, reason = _starfield_enabled(spec)
+    summary["starfield_enabled"] = bool(enabled)
+    summary["starfield_reason"] = reason
+    if bg_path.exists():
+        summary["bg_stars_source"] = "star_field_6d" if enabled else "star_field_6d_disabled_by_look"
+        return
+    if not enabled:
+        summary["bg_stars_source"] = "none"
+        return
+    hyg_path = resolved_data / "hyg_v44.csv.gz"
+    if not hyg_path.exists():
+        raise FileNotFoundError(
+            f"look.starfield is on but HYG catalogue is missing: {hyg_path}; "
+            "bootstrap data or set look.starfield: false")
+    hyg_slice = load_hyg_slice(
+        HYGCatalogue(hyg_path), max_dist_ly=2000.0, max_absmag=1.5,
+        max_stars=BG_STARS_DEFAULT_COUNT)
+    pos_pc = np.asarray(hyg_slice["pos_pc"], dtype=np.float64)
+    unit, valid = _unit_rows(pos_pc)
+    keep = valid & np.isfinite(np.asarray(hyg_slice["mag"], dtype=np.float64))
+    if not bool(np.any(keep)):
+        raise ValueError("HYG slice returned no usable background stars")
+    out_path.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(
+        bg_path,
+        hyg_id=np.asarray(hyg_slice["hyg_id"])[keep],
+        scene_xyz=(unit[keep] * BG_STARS_RADIUS_UNITS).astype(np.float32),
+        dist_ly=np.asarray(hyg_slice["dist_ly"], dtype=np.float32)[keep],
+        mag=np.asarray(hyg_slice["mag"], dtype=np.float32)[keep],
+        absmag=np.asarray(hyg_slice["absmag"], dtype=np.float32)[keep],
+        ci=np.asarray(hyg_slice["ci"], dtype=np.float32)[keep],
+    )
+    summary["bg_stars_source"] = "hyg_default"
+    summary["bg_stars_count"] = int(np.count_nonzero(keep))
+    summary["bg_stars_radius_units"] = BG_STARS_RADIUS_UNITS
+    if "Star data: HYG Database (Astronexus), CC BY-SA 4.0." not in summary["credits"]:
+        summary["credits"].append("Star data: HYG Database (Astronexus), CC BY-SA 4.0.")
 
 
 TRAIL_PREROLL_CAP_FRAMES = 1800
@@ -432,6 +927,12 @@ def bake_composable_film(
 
     scale_params = spec.scale_map.model_dump()
     scheme = scale_params.pop("scheme")
+    # Phase 6 declarations and unset optional scheme parameters are
+    # not scale-map inputs; an explicit None would override a
+    # scheme default (cosmic_zoom r_ref) and crash the map.
+    scale_params.pop("phase6", None)
+    scale_params = {k: v for k, v in scale_params.items() if v is not None}
+    ephemeris_fallbacks: set[str] = set()
 
     anchor_map: dict[str, np.ndarray] = {"origin": np.zeros((n_frames, 3), dtype=np.float64)}
     vel_map: dict[str, np.ndarray] = {}
@@ -448,15 +949,247 @@ def bake_composable_film(
     sun_scene_xyz = np.zeros((n_frames, 3), dtype=np.float64)
     tracked_stars_all: list[str] = []
     integrated_particle_swarms: dict[str, dict[str, Any]] = {}
+    # Dense-refined tidal breach states keyed (donor, bh) lowercase.
+    # A close encounter crosses the tidal radius between film
+    # frames, so frame-sampled separations can miss the breach
+    # entirely; the ensemble branch refines densely and hands the
+    # breach state to the tidal swarm branch here.
+    tidal_breach_hints: dict[tuple[str, str], dict[str, Any]] = {}
     truth_events: list[dict[str, Any]] = []
     rot_sign = 1.0
     omega_gal = 0.0
     r0_kpc = 8.178
 
+    phase6_decls = _phase6_decls(spec)
+    script_shape_decl = phase6_decls.get("script_shape") or {}
     for actor in spec.actors:
         aid = actor.id
         prefix = f"actor_{aid}"
-        if actor.kind == "ephemeris_bodies":
+        if actor.kind == "limb_foreground":
+            record, arrays, truth = _limb_actor_record(
+                actor.model_dump(), aid, prefix)
+            npz_payload.update(arrays)
+            summary.update(truth)
+            actors_meta.append(record)
+            summary.setdefault("disclosures", []).append({
+                "actor": aid, "structure": "limb_foreground",
+                "text": record["disclosure"]})
+        elif actor.kind == "horizon_landmark":
+            record, truth = _horizon_actor_record(
+                actor.model_dump(), aid, n_frames)
+            summary.update(truth)
+            actors_meta.append(record)
+        elif actor.kind == "orbit_event_trigger":
+            # Sonification unit: phase crossings baked once here
+            # drive the runner beat-marker line blink, the HUD Lissajous
+            # inset and the audio drum stamps. One event list,
+            # one timestamp per crossing, no later alignment.
+            from sim_core.orbit_events import (
+                OrbitEventBody, TempoSchedule, bake_orbit_events,
+                lissajous_points)
+
+            decl = actor.model_dump()
+            tempo = TempoSchedule(
+                speedup_start=float(actor.speedup_start),
+                speedup_final=float(actor.speedup_final),
+                hold_until_sec=float(actor.hold_until_sec),
+                ramp_end_sec=float(actor.ramp_end_sec))
+            bodies = [OrbitEventBody(
+                name=b.name, period_days=float(b.period_days),
+                orbit_radius_units=float(b.orbit_radius_units),
+                radius_units=float(b.radius_units),
+                color_hex=b.color_hex,
+                phase0_cycles=float(b.phase0_cycles),
+                mass_ratio_to_primary=float(
+                    b.mass_ratio_to_primary))
+                for b in actor.bodies]
+            baked = bake_orbit_events(
+                primary_name=actor.primary_name, bodies=bodies,
+                tempo=tempo, t_sec=t_sec, fps=int(spec.fps),
+                duration_sec=float(spec.duration_sec),
+                trigger_phase_cycles=float(
+                    actor.trigger_phase_cycles),
+                drum_max_rate_hz=float(actor.drum_max_rate_hz),
+                hit_decay_sec=float(actor.hit_decay_sec),
+                lissajous_pairs=actor.lissajous_pairs,
+                lissajous_fade_start_sec=(
+                    actor.lissajous_fade_start_sec),
+                lissajous_fade_end_sec=(
+                    actor.lissajous_fade_end_sec))
+            summary.update(baked.truth)
+            event_dicts = [ev.to_dict() for ev in baked.events]
+            summary["orbit_events"] = event_dicts
+            npz_payload[f"{prefix}_names"] = np.asarray(baked.names)
+            npz_payload[f"{prefix}_scene_xyz"] = baked.scene_xyz
+            npz_payload[f"{prefix}_phase_cycles"] = \
+                baked.phase_cycles
+            npz_payload[f"{prefix}_rate_hz"] = baked.rate_hz
+            npz_payload[f"{prefix}_speedup"] = baked.speedup
+            npz_payload[f"{prefix}_hit_strength"] = \
+                baked.hit_strength
+            npz_payload[f"{prefix}_marker_line_xyz"] = \
+                baked.marker_line_xyz
+            npz_payload[f"{prefix}_marker_blink"] = \
+                baked.marker_blink
+            npz_payload[f"{prefix}_dot_alpha"] = baked.dot_alpha
+            npz_payload[f"{prefix}_lissajous_alpha"] = \
+                baked.lissajous_alpha
+            npz_payload[f"{prefix}_event_t_sec"] = np.array(
+                [ev.t_sec for ev in baked.events], dtype=np.float64)
+            npz_payload[f"{prefix}_event_body_index"] = np.array(
+                [ev.body_index for ev in baked.events],
+                dtype=np.int64)
+            for idx, b_name in enumerate(baked.names):
+                _register_body_anchor(
+                    anchor_map, vel_map, b_name,
+                    baked.scene_xyz[:, idx, :])
+            # Barycentre anchor: the origin the primary wobbles
+            # around. Camera lock targets the primary anchor; the
+            # two differ by the baked sub-pixel offset.
+            anchor_map["barycenter"] = np.zeros(
+                (n_frames, 3), dtype=np.float64)
+            anchor_map["barycentre"] = anchor_map["barycenter"]
+            ellipses_scene: dict[str, str] = {}
+            ring_ang = np.linspace(0.0, 2.0 * np.pi, 240,
+                                   endpoint=False)
+            for idx, body in enumerate(bodies):
+                ring = np.column_stack([
+                    body.orbit_radius_units * np.cos(ring_ang),
+                    body.orbit_radius_units * np.sin(ring_ang),
+                    np.zeros_like(ring_ang)])
+                ell_key = f"{prefix}_ellipse_{idx}_scene_xyz"
+                npz_payload[ell_key] = ring
+                ellipses_scene[body.name] = ell_key
+            by_name = {b.name: b for b in bodies}
+            lissajous_curves = []
+            for pair in actor.lissajous_pairs:
+                pts = lissajous_points(
+                    by_name[pair[0]], by_name[pair[1]], tempo)
+                lissajous_curves.append({
+                    "pair": [str(pair[0]), str(pair[1])],
+                    "ratio": float(
+                        by_name[pair[1]].period_seconds
+                        / by_name[pair[0]].period_seconds),
+                    "color_hex": by_name[pair[0]].color_hex,
+                    "points": [[float(x), float(y)]
+                               for x, y in pts],
+                })
+            radii_map = {actor.primary_name: float(
+                actor.primary_radius_units)}
+            colors_map = {actor.primary_name:
+                          actor.primary_color_hex}
+            for body in bodies:
+                radii_map[body.name] = float(body.radius_units)
+                colors_map[body.name] = body.color_hex
+            actors_meta.append({
+                "id": aid,
+                "kind": "orbit_event_trigger",
+                "names": baked.names,
+                "names_key": f"{prefix}_names",
+                "pos_key": f"{prefix}_scene_xyz",
+                "ellipse_keys": ellipses_scene,
+                "radii_units": radii_map,
+                "colors": colors_map,
+                "trails": bool(actor.trails),
+                "trail_px": float(actor.trail_px),
+                "primary_name": actor.primary_name,
+                "declaration": decl,
+                "orbit_events": {
+                    "events": event_dicts,
+                    "phase_key": f"{prefix}_phase_cycles",
+                    "rate_key": f"{prefix}_rate_hz",
+                    "speedup_key": f"{prefix}_speedup",
+                    "hit_strength_key":
+                        f"{prefix}_hit_strength",
+                    "marker_style": "radial_line_slight_blink",
+                    "marker_line_key":
+                        f"{prefix}_marker_line_xyz",
+                    "marker_blink_key":
+                        f"{prefix}_marker_blink",
+                    "dot_alpha_key": f"{prefix}_dot_alpha",
+                    "lissajous_alpha_key":
+                        f"{prefix}_lissajous_alpha",
+                    "trigger_phase_cycles": float(
+                        actor.trigger_phase_cycles),
+                    "drum_max_rate_hz": float(
+                        actor.drum_max_rate_hz),
+                    "lissajous": lissajous_curves,
+                },
+            })
+            summary.setdefault("disclosures", []).append({
+                "actor": aid, "structure": "orbit_event_trigger",
+                "text": (
+                    "Orbit periods, phase crossings, drum rate "
+                    "and final pitch are true values from the "
+                    "declared periods. Body sizes and orbit radii "
+                    "are display units scaled for visibility. "
+                    "A radial line at the trigger phase marks "
+                    "where each beat is generated and blinks "
+                    "slightly as a moon reaches it. Moon dots "
+                    "fade when the orbit rate passes what the "
+                    "frame rate can sample; the phase and the "
+                    "audio never slow down.")})
+        elif actor.kind == "ephemeris_bodies" and (
+                getattr(actor, "layout_mode", None) == "comparative_lineup"
+                or script_shape_decl.get("layout_mode")
+                == "comparative_lineup"):
+            # P6.2 spin race: bodies stage in the comparative lineup
+            # on one shared clock, not at heliocentric positions.
+            # Truth rows come from script_shapes; the runner builds
+            # the lineup spheres from the actor record.
+            from sim_core.script_shapes import (
+                comparative_lineup, spin_race_truth)
+
+            decls = _phase6_decls(spec)
+            shape = decls.get("script_shape") or {}
+            clock_h = float(shape.get("clock_hours_per_sec") or 6.0)
+            rows = comparative_lineup(
+                list(actor.bodies), clock_hours_per_sec=clock_h,
+                duration_sec=float(spec.duration_sec))
+            summary.update(spin_race_truth(
+                list(actor.bodies), clock_hours_per_sec=clock_h,
+                duration_sec=float(spec.duration_sec)))
+            b_names = [r["body"] for r in rows]
+            scene_xyz = np.zeros((n_frames, len(rows), 3), dtype=np.float64)
+            for b_idx, row in enumerate(rows):
+                scene_xyz[:, b_idx, :] = np.asarray(
+                    row["position_units"], dtype=np.float64)
+                _register_body_anchor(
+                    anchor_map, vel_map, row["body"],
+                    scene_xyz[:, b_idx, :])
+            npz_payload[f"{prefix}_names"] = np.asarray(b_names)
+            npz_payload[f"{prefix}_scene_xyz"] = scene_xyz
+            radii = {
+                r["body"]: float(actor.radii_units.get(
+                    r["body"], r["display_radius_units"]))
+                for r in rows}
+            actors_meta.append({
+                "id": aid,
+                "kind": "ephemeris_bodies",
+                "layout_mode": "comparative_lineup",
+                "names": b_names,
+                "names_key": f"{prefix}_names",
+                "pos_key": f"{prefix}_scene_xyz",
+                "radii_units": radii,
+                "colors": dict(actor.colors),
+                "trails": False,
+                "trail_px": float(actor.trail_px),
+                "orientation": actor.orientation,
+                "spin_mode": actor.spin_mode or spec.frame.spin_mode,
+                "kernel": actor.kernel,
+                "lineup_rows": [
+                    {**r, "position_units": list(r["position_units"])}
+                    for r in rows],
+                "clock_hours_per_sec": clock_h,
+                "reference_grid": decls.get("reference_grid"),
+                "script_shape": shape or None,
+            })
+            summary.setdefault("disclosures", []).append({
+                "actor": aid, "structure": "comparative_lineup",
+                "text": "Lineup radii are log-compressed for "
+                        "readability; spin periods and revolutions "
+                        "are true IAU 2018 values on one shared clock."})
+        elif actor.kind == "ephemeris_bodies":
             jpl = _open_ephemeris(resolved_data, actor.kernel)
             try:
                 jd_arr = tc["jd"] if "jd" in tc else (actor.epoch_jd + (t_yr - t_yr[0]) * DAYS_PER_JULIAN_YR)
@@ -466,12 +1199,12 @@ def bake_composable_film(
                 earth_helio_au = np.zeros((n_frames, 3), dtype=np.float64)
                 earth_in_list = any(b.strip().lower() == "earth" for b in b_names)
                 for f_idx, jd_val in enumerate(jd_arr):
-                    sun_p, sun_v = jpl.state_ssb("Sun", jd=float(jd_val))
+                    sun_p, sun_v = _state_ssb(jpl, "Sun", float(jd_val), ephemeris_fallbacks)
                     if actor.orientation == "iau_2018" and not earth_in_list:
-                        ep, _ = jpl.state_ssb("Earth", jd=float(jd_val))
+                        ep, _ = _state_ssb(jpl, "Earth", float(jd_val), ephemeris_fallbacks)
                         earth_helio_au[f_idx] = ep - sun_p
                     for b_idx, b_name in enumerate(b_names):
-                        bp, bv = jpl.state_ssb(b_name, jd=float(jd_val))
+                        bp, bv = _state_ssb(jpl, b_name, float(jd_val), ephemeris_fallbacks)
                         raw_pos_au[f_idx, b_idx] = bp - sun_p
                         raw_vel_au_yr[f_idx, b_idx] = bv - sun_v
                         if b_name.strip().lower() == "earth":
@@ -502,11 +1235,23 @@ def bake_composable_film(
             if actor.orientation == "iau_2018":
                 from sim_core import orientation as iau_orient
 
-                subsolar_lat_arr = np.full((n_frames, len(b_names)), np.nan, dtype=np.float64)
-                subsolar_lon_arr = np.full((n_frames, len(b_names)), np.nan, dtype=np.float64)
-                ring_open_arr = np.full((n_frames, len(b_names)), np.nan, dtype=np.float64)
+                # Undefined entries are 0.0 placeholders ONLY where
+                # the companion *_valid mask is False: the Sun has
+                # no subsolar point, Earth's ring opening as seen
+                # from Earth is undefined, and a body without IAU
+                # elements has no column values. 0.0 deg is itself
+                # physical (equinox / edge-on ring), so substituting
+                # it silently corrupts truth semantics; the mask is
+                # the declaration of undefined, and consumers must
+                # check it. Placeholders stay finite because
+                # verify_truth rejects non-finite arrays.
+                subsolar_lat_arr = np.zeros((n_frames, len(b_names)), dtype=np.float64)
+                subsolar_lon_arr = np.zeros((n_frames, len(b_names)), dtype=np.float64)
+                ring_open_arr = np.zeros((n_frames, len(b_names)), dtype=np.float64)
                 sidereal_rot_arr = np.zeros((n_frames, len(b_names)), dtype=np.float64)
                 solar_days_arr = np.zeros((n_frames, len(b_names)), dtype=np.float64)
+                subsolar_valid_arr = np.zeros((n_frames, len(b_names)), dtype=bool)
+                ring_open_valid_arr = np.zeros((n_frames, len(b_names)), dtype=bool)
                 damped_rate = spec.frame.damped_spin_rev_per_sec if eff_spin_mode == "damped_visual" else None
 
                 for b_idx, b_name in enumerate(b_names):
@@ -548,13 +1293,17 @@ def bake_composable_film(
                             if float(np.linalg.norm(sun_v)) > 1e-12:
                                 subsolar_lat_arr[f_idx, b_idx] = iau_orient.subsolar_lat_deg(b_name, float(jd_val), sun_v)
                                 subsolar_lon_arr[f_idx, b_idx] = iau_orient.subsolar_lon_deg(b_name, float(jd_val), sun_v)
+                                subsolar_valid_arr[f_idx, b_idx] = True
                             earth_v = earth_helio_au[f_idx] - raw_pos_au[f_idx, b_idx]
                             if float(np.linalg.norm(earth_v)) > 1e-12:
                                 ring_open_arr[f_idx, b_idx] = iau_orient.ring_opening_deg(b_name, float(jd_val), earth_v)
+                                ring_open_valid_arr[f_idx, b_idx] = True
 
                     npz_payload[f"{prefix}_subsolar_lat_deg_{b_name}"] = subsolar_lat_arr[:, b_idx]
                     npz_payload[f"{prefix}_subsolar_lon_deg_{b_name}"] = subsolar_lon_arr[:, b_idx]
                     npz_payload[f"{prefix}_ring_earth_opening_deg_{b_name}"] = ring_open_arr[:, b_idx]
+                    npz_payload[f"{prefix}_subsolar_valid_{b_name}"] = subsolar_valid_arr[:, b_idx]
+                    npz_payload[f"{prefix}_ring_earth_opening_valid_{b_name}"] = ring_open_valid_arr[:, b_idx]
                     npz_payload[f"{prefix}_sidereal_rotations_{b_name}"] = sidereal_rot_arr[:, b_idx]
                     npz_payload[f"{prefix}_solar_days_{b_name}"] = solar_days_arr[:, b_idx]
 
@@ -563,9 +1312,13 @@ def bake_composable_film(
                 npz_payload[f"{prefix}_ring_earth_opening_deg"] = ring_open_arr
                 npz_payload[f"{prefix}_sidereal_rotations"] = sidereal_rot_arr
                 npz_payload[f"{prefix}_solar_days"] = solar_days_arr
+                npz_payload[f"{prefix}_subsolar_valid"] = subsolar_valid_arr
+                npz_payload[f"{prefix}_ring_earth_opening_valid"] = ring_open_valid_arr
                 npz_payload["subsolar_lat_deg"] = subsolar_lat_arr
                 npz_payload["subsolar_lon_deg"] = subsolar_lon_arr
                 npz_payload["ring_earth_opening_deg"] = ring_open_arr
+                npz_payload["subsolar_valid"] = subsolar_valid_arr
+                npz_payload["ring_earth_opening_valid"] = ring_open_valid_arr
                 npz_payload["sidereal_rotations"] = sidereal_rot_arr
                 npz_payload["solar_days"] = solar_days_arr
 
@@ -713,6 +1466,280 @@ def bake_composable_film(
                 }
             )
 
+        elif actor.kind == "nbody_group" and \
+                getattr(actor, "ensemble", None) is not None:
+            # P6.4 selected chaotic encounter (T6.4): initial
+            # conditions are the ledger's selected seed, integrated
+            # with the declared PN order. The base rate rides the
+            # summary so cards print k in n, never the hero alone.
+            from sim_core.ensemble import (
+                EnsembleConfig, initial_conditions, load_ledger)
+            from sim_core.constants import AU_TO_KM
+
+            ens = actor.ensemble
+            ledger_path = Path(ens.ledger)
+            if not ledger_path.is_absolute():
+                candidates = []
+                if getattr(spec, "_source_dir", None) is not None:
+                    candidates.append(spec._source_dir / ledger_path)
+                candidates.append(Path("films") / spec.slug / ledger_path)
+                candidates.append(ledger_path)
+                ledger_path = next(
+                    (c for c in candidates if c.is_file()), candidates[0])
+            if not ledger_path.is_file():
+                raise FileNotFoundError(
+                    f"nbody_group[{aid}] ensemble ledger not found: "
+                    f"{ens.ledger} (looked beside the spec)")
+            ledger = load_ledger(ledger_path)
+            if ledger.selected_seed != ens.selected_seed:
+                raise ValueError(
+                    f"ensemble ledger selected_seed "
+                    f"{ledger.selected_seed} disagrees with spec "
+                    f"{ens.selected_seed}")
+            if not ledger.stable:
+                raise ValueError(
+                    "ensemble selected seed is not stable under "
+                    "+/-1e-11 velocity jitter (T6.4)")
+            if sum(ledger.counts.values()) != ledger.ensemble_n:
+                raise ValueError("ensemble ledger counts do not sum to n")
+            cfg_fields = {
+                k: ledger.config[k] for k in (
+                    "n_trials", "seed0", "binary_separation",
+                    "start_radius", "impact_param_max", "speed_min",
+                    "speed_max", "duration", "length_unit_km",
+                    "wd_radius_km", "roche_eta", "pn1", "gw_25pn",
+                    "target_outcome") if k in ledger.config}
+            cfg_fields["masses_msun"] = tuple(
+                float(m) for m in ledger.config["masses_msun"])
+            config = EnsembleConfig(**cfg_fields)
+            if config.pn_disclosure != ens.pn_order:
+                raise ValueError(
+                    f"ensemble ledger PN order "
+                    f"{config.pn_disclosure!r} disagrees with spec "
+                    f"{ens.pn_order!r} (T6.4)")
+            if bool(getattr(ens, "gw_25pn", False)) != bool(config.gw_25pn):
+                raise ValueError(
+                    "ensemble spec gw_25pn disagrees with the ledger "
+                    "config; the bake runs the ledger physics, so a "
+                    "2.5PN disclosure without simulated 2.5PN (or "
+                    "the reverse) is refused (T6.4)")
+            b_names = [str(eb.get("name") or f"Extra_{i}")
+                       for i, eb in enumerate(actor.extra_bodies)]
+            masses_arr = np.asarray(
+                [float(eb["mass_msun"]) for eb in actor.extra_bodies],
+                dtype=np.float64)
+            if not np.allclose(masses_arr, config.masses_msun):
+                raise ValueError(
+                    f"ensemble extra_bodies masses {list(masses_arr)} "
+                    f"disagree with ledger {list(config.masses_msun)}")
+            # Ledger/bake parity (ARCH-02): the selected seed is
+            # integrated with the SAME sim_core.ensemble integrator
+            # and physics that produced the ledger counts, including
+            # gw_25pn when the ledger config enables it. The old
+            # branch re-integrated with ias15 plus primary-only 1PN
+            # and silently dropped 2.5PN while stamping the ledger
+            # PN disclosure on the summary: one film, two physics
+            # engines. actor.method / primary_physics declarations
+            # no longer steer this branch.
+            from sim_core.ensemble import integrate_batch
+
+            pos_u, vel_u = initial_conditions(
+                config, [int(ens.selected_seed)])
+            unit_au = float(config.length_unit_km) / AU_TO_KM
+            # Velocity unit sqrt(G Msun / L) in AU/yr.
+            vel_unit = math.sqrt(G_AU_YR_MSUN / unit_au)
+            # Film clock to ensemble time units. The spec clock is
+            # authored so the film spans config.duration; refuse a
+            # clock that would run past the ledger integration.
+            t_ens = ((t_yr - t_yr[0]) * DAYS_PER_JULIAN_YR * 86400.0
+                     / config.time_unit_seconds)
+            if float(t_ens[-1]) > float(config.duration) + 1e-6:
+                raise ValueError(
+                    f"ensemble film clock spans {float(t_ens[-1]):.4f} "
+                    f"sim time units, past the ledger duration "
+                    f"{config.duration:g}; retime the spec clock or "
+                    f"rebuild the ledger")
+            t_ens = np.minimum(t_ens, float(config.duration))
+            ens_sim = integrate_batch(
+                config, pos_u, vel_u, sample_times=t_ens)
+            pos_units = ens_sim["sample_pos"][:, 0, :, :]
+            vel_units = ens_sim["sample_vel"][:, 0, :, :]
+            pos_au_all = pos_units * unit_au
+            vel_au_all = vel_units * vel_unit
+            helio_au = pos_au_all - pos_au_all[:, 0:1, :]
+            helio_vel = vel_au_all - vel_au_all[:, 0:1, :]
+            # Scene positions map ensemble length units (not AU)
+            # through the declared scale map: 9 units at inner_scale
+            # 3 fills the frame; 0.06 AU would not. Physical AU
+            # stays in pos_au / phys maps for the swarm and truth.
+            scene_xyz = _map_positions(scheme, pos_units, scale_params)
+            npz_payload[f"{prefix}_names"] = np.asarray(b_names)
+            npz_payload[f"{prefix}_pos_au"] = helio_au
+            npz_payload[f"{prefix}_scene_xyz"] = scene_xyz
+            sep_bh_wd_u = np.linalg.norm(
+                pos_units[:, 0] - pos_units[:, 2], axis=1)
+            npz_payload[f"{prefix}_bh_wd_separation_units"] = sep_bh_wd_u
+            # Sonification producer: BH-WD orbital omega from the
+            # integrated separation and pair mass (SI).
+            _sep_km = np.maximum(
+                sep_bh_wd_u * float(config.length_unit_km), 1.0)
+            _mass_kg = float(masses_arr[0] + masses_arr[2]) * 1.98847e30
+            npz_payload["sonification_omega_rad_s"] = np.sqrt(
+                6.67430e-11 * _mass_kg / (_sep_km * 1000.0) ** 3)
+            npz_payload["sonification_t_sec"] = np.asarray(
+                t_sec, dtype=np.float64)
+            summary["sonification_omega_source"] = (
+                "BH-WD separation x length_unit_km, pair mass")
+            summary["ensemble_k"] = int(ledger.ensemble_k)
+            summary["ensemble_n"] = int(ledger.ensemble_n)
+            summary["ensemble_base_rate"] = ledger.base_rate_text
+            summary["ensemble_selected_seed"] = int(ens.selected_seed)
+            summary["ensemble_pn_order"] = config.pn_disclosure
+            summary["ensemble_gw_25pn"] = bool(config.gw_25pn)
+            summary["ensemble_integrator"] = (
+                "sim_core.ensemble rk4_adaptive_close_passage "
+                "(same as ledger)")
+            summary["ensemble_target_outcome"] = ledger.target_outcome
+            summary["ensemble_counts"] = dict(ledger.counts)
+            summary["tidal_radius_km"] = float(
+                config.tidal_radius_units * config.length_unit_km)
+            # True minimum from the integrator's inward periapsis
+            # detection, not only frame samples.
+            summary["ensemble_min_bh_wd_separation_units"] = float(
+                ens_sim["min_separations"][0, 1])
+            # Newtonian energy / angular-momentum drift of the
+            # sampled states (diagnostic; 1PN terms move the
+            # Newtonian energy at their own small order).
+            def _newtonian_energy(pos_uu, vel_uu):
+                kinetic = 0.5 * np.sum(
+                    masses_arr[None, :, None] * vel_uu ** 2,
+                    axis=(1, 2))
+                potential = np.zeros(len(pos_uu))
+                for i_i, j_j in ((0, 1), (0, 2), (1, 2)):
+                    potential -= (masses_arr[i_i] * masses_arr[j_j]
+                                  / np.linalg.norm(
+                                      pos_uu[:, i_i] - pos_uu[:, j_j],
+                                      axis=1))
+                return kinetic + potential
+
+            energies = _newtonian_energy(pos_units, vel_units)
+            summary["energy_drift_max"] = float(
+                np.max(np.abs(energies - energies[0]))
+                / max(abs(float(energies[0])), 1e-30))
+            angmom = np.sum(
+                masses_arr[None, :, None]
+                * np.cross(pos_units, vel_units), axis=1)
+            summary["angmom_drift_max"] = float(
+                np.max(np.linalg.norm(angmom - angmom[0], axis=1))
+                / max(float(np.linalg.norm(angmom[0])), 1e-30))
+            from sim_core.tidal_disruption import find_breach
+
+            breach = find_breach(
+                t_sec, sep_bh_wd_u, float(config.tidal_radius_units))
+            if breach is None:
+                # Frame sampling misses a fast pericentre: refine
+                # densely around the closest frame with the same
+                # ensemble integrator and physics, then hand the
+                # breach state to the tidal swarm branch.
+                i_min = int(np.argmin(sep_bh_wd_u))
+                i0 = max(0, i_min - 3)
+                i1 = min(n_frames - 1, i_min + 3)
+                dense_t_ens = np.linspace(
+                    float(t_ens[i0]), float(t_ens[i1]), 6001)
+                dense = integrate_batch(
+                    config,
+                    pos_units[i0][None, :, :],
+                    vel_units[i0][None, :, :],
+                    sample_times=dense_t_ens - dense_t_ens[0],
+                    duration=float(dense_t_ens[-1] - dense_t_ens[0]))
+                dense_pos_u = dense["sample_pos"][:, 0, :, :]
+                dense_vel_u = dense["sample_vel"][:, 0, :, :]
+                dense_sep_u = np.linalg.norm(
+                    dense_pos_u[:, 0] - dense_pos_u[:, 2], axis=1)
+                summary["ensemble_min_bh_wd_separation_units"] = float(
+                    min(float(ens_sim["min_separations"][0, 1]),
+                        float(dense_sep_u.min())))
+                dense_breach = find_breach(
+                    dense_t_ens, dense_sep_u,
+                    float(config.tidal_radius_units))
+                if dense_breach is not None:
+                    d_idx = int(dense_breach.index)
+                    frame_f = float(np.interp(
+                        float(dense_t_ens[d_idx]),
+                        t_ens, np.arange(n_frames)))
+                    b_frame = int(min(n_frames - 1,
+                                      max(0, round(frame_f))))
+                    t_breach_sec = float(np.interp(
+                        float(dense_t_ens[d_idx]), t_ens, t_sec))
+                    summary["ensemble_breach_frame"] = b_frame
+                    summary["ensemble_breach_time_sec"] = t_breach_sec
+                    summary["ensemble_breach_dense_refined"] = True
+                    truth_events.append({
+                        "kind": "tidal_breach", "body": b_names[2],
+                        "t_sec": t_breach_sec})
+                    tidal_breach_hints[(
+                        b_names[2].strip().lower(),
+                        b_names[0].strip().lower())] = {
+                        "frame": b_frame,
+                        "t_sec": t_breach_sec,
+                        "donor_pos_au": (
+                            (dense_pos_u[d_idx, 2]
+                             - dense_pos_u[d_idx, 0]) * unit_au),
+                        "donor_vel_au_yr": (
+                            (dense_vel_u[d_idx, 2]
+                             - dense_vel_u[d_idx, 0]) * vel_unit),
+                        "bh_pos_au": np.zeros(3),
+                        "bh_vel_au_yr": np.zeros(3),
+                        "min_separation_units": float(
+                            dense_sep_u.min()),
+                    }
+            if breach is not None:
+                summary["ensemble_breach_frame"] = int(breach.index)
+                summary["ensemble_breach_time_sec"] = float(breach.t_breach)
+                truth_events.append({
+                    "kind": "tidal_breach", "body": b_names[2],
+                    "t_sec": float(breach.t_breach)})
+            extra_radii = {
+                str(eb["name"]): float(eb["radius_units"])
+                for eb in actor.extra_bodies if "radius_units" in eb}
+            extra_colors = {
+                str(eb["name"]): str(eb["color_hex"])
+                for eb in actor.extra_bodies if "color_hex" in eb}
+            for idx, b_name in enumerate(b_names):
+                _register_body_anchor(
+                    anchor_map, vel_map, b_name, scene_xyz[:, idx, :])
+                phys_pos_map[b_name.lower()] = helio_au[:, idx, :]
+                phys_frame_map[b_name.lower()] = "equatorial"
+                phys_vel_map[b_name.lower()] = helio_vel[:, idx, :]
+                phys_mass_map[b_name.lower()] = float(masses_arr[idx])
+            actors_meta.append({
+                "id": aid, "kind": "nbody_group",
+                "method": "ensemble_rk4", "names": b_names,
+                "names_key": f"{prefix}_names",
+                "pos_key": f"{prefix}_scene_xyz",
+                "radii_units": {
+                    b: extra_radii.get(b, 0.3) for b in b_names},
+                "colors": extra_colors,
+                "trails": bool(actor.trails),
+                "ensemble": {
+                    "ledger": str(ens.ledger),
+                    "selected_seed": int(ens.selected_seed),
+                    "pn_order": config.pn_disclosure,
+                    "gw_25pn": bool(config.gw_25pn),
+                    "integrator": "rk4_adaptive_close_passage",
+                    "ensemble_k": int(ledger.ensemble_k),
+                    "ensemble_n": int(ledger.ensemble_n),
+                    "base_rate": ledger.base_rate_text,
+                    "length_unit_km": float(config.length_unit_km),
+                },
+            })
+            summary.setdefault("disclosures", []).append({
+                "actor": aid, "structure": "ensemble",
+                "text": f"Selected seed {ens.selected_seed} of "
+                        f"{ledger.base_rate_text}; physics "
+                        f"{config.pn_disclosure}, integrated with "
+                        f"the same sim_core.ensemble integrator as "
+                        f"the ledger."})
         elif actor.kind == "nbody_group":
             from sim_core import catalogues as _cat
             from sim_core.constants import AU_TO_KM
@@ -720,12 +1747,14 @@ def bake_composable_film(
             jpl = _open_ephemeris(resolved_data, actor.kernel)
             extra_radii: dict[str, float] = {}
             extra_colors: dict[str, str] = {}
+            perturber_decl = None
+            perturber_meta: dict[str, Any] | None = None
             try:
                 b_names = ["Sun"] + [b for b in actor.bodies if b.strip().lower() != "sun"]
                 p0_list, v0_list, masses = [], [], []
-                sun_p0, sun_v0 = jpl.state_ssb("Sun", jd=actor.epoch_jd)
+                sun_p0, sun_v0 = _state_ssb(jpl, "Sun", actor.epoch_jd, ephemeris_fallbacks)
                 for b in b_names:
-                    pa, va = jpl.state_ssb(b, jd=actor.epoch_jd)
+                    pa, va = _state_ssb(jpl, b, actor.epoch_jd, ephemeris_fallbacks)
                     p0_list.append(pa)
                     v0_list.append(va)
                     canon = next(k for k in PLANET_MASSES_MSUN if k.lower() == b.strip().lower())
@@ -776,7 +1805,7 @@ def bake_composable_film(
                             period_yr=float(rec["period_days"]) / DAYS_PER_JULIAN_YR,
                             dt_yr=dt_yr,
                         )
-                        parent_p, parent_v = jpl.state_ssb(str(rec["parent"]), jd=actor.epoch_jd)
+                        parent_p, parent_v = _state_ssb(jpl, str(rec["parent"]), actor.epoch_jd, ephemeris_fallbacks)
                         pa = parent_p + _ecliptic_to_icrf(pp)
                         va = parent_v + _ecliptic_to_icrf(pv)
                         if "mass_msun" not in eb and float(rec.get("gm_km3_s2", 0.0)) > 0.0:
@@ -809,6 +1838,38 @@ def bake_composable_film(
                     p0_list.append(pa)
                     v0_list.append(va)
                     masses.append(mass_val)
+
+                # Rig v6 Phase 4 part A: declarative pulsar perturber.
+                # Heliocentric declaration, appended as a real body so
+                # the group integration feels it; escape truth below
+                # is computed from the integrated states.
+                if getattr(actor, "perturber", None) is not None:
+                    from sim_core.pulsar_perturber import (
+                        PerturberDeclaration,
+                    )
+
+                    perturber_decl = PerturberDeclaration.from_mapping(
+                        actor.perturber.model_dump())
+                    known = {nm.strip().lower() for nm in b_names}
+                    if perturber_decl.name.strip().lower() in known:
+                        raise ValueError(
+                            f"nbody_group[{aid}] perturber name "
+                            f"{perturber_decl.name!r} collides with a body")
+                    for tracked_name in perturber_decl.tracked_bodies:
+                        if tracked_name.strip().lower() not in known:
+                            raise ValueError(
+                                f"nbody_group[{aid}] perturber tracked "
+                                f"body {tracked_name!r} is not in the "
+                                f"group {b_names}")
+                    p_rel, v_rel = perturber_decl.state_relative_primary()
+                    extra_radii[perturber_decl.name] = float(
+                        perturber_decl.radius_units)
+                    extra_colors[perturber_decl.name] = str(
+                        perturber_decl.color_hex)
+                    b_names.append(perturber_decl.name)
+                    p0_list.append(sun_p0 + p_rel)
+                    v0_list.append(sun_v0 + v_rel)
+                    masses.append(float(perturber_decl.mass_msun))
             finally:
                 jpl.close()
             physics_map: dict[int, PrimaryPhysics] = {}
@@ -865,6 +1926,97 @@ def bake_composable_film(
                 summary[f"nbody_{aid}_n_steps"] = float(sim["n_steps"])
                 summary[f"nbody_{aid}_min_step_yr"] = float(sim["min_step"])
                 summary[f"nbody_{aid}_max_step_yr"] = float(sim["max_step"])
+            if perturber_decl is not None:
+                # Escape truth from the integrated SSB states (primary
+                # is index 0, the Sun). The per-body 1D eccentricity
+                # keys are the later sparkline truth_key targets; the
+                # threshold scalar is its escape line at e = 1.
+                from sim_core.pulsar_perturber import (
+                    atnf_truth_summary,
+                    escape_truth,
+                    load_atnf_record,
+                )
+
+                name_to_idx = {
+                    nm.strip().lower(): i for i, nm in enumerate(b_names)}
+                tracked_idx = [
+                    name_to_idx[b.strip().lower()]
+                    for b in perturber_decl.tracked_bodies]
+                esc = escape_truth(
+                    sim["pos"], sim["vel"], masses_arr, b_names,
+                    primary_index=0, tracked_indices=tracked_idx)
+                npz_payload[f"{prefix}_eccentricity"] = esc["eccentricity"]
+                npz_payload[f"{prefix}_specific_energy"] = \
+                    esc["specific_energy"]
+                npz_payload[f"{prefix}_escaped"] = esc["escaped"]
+                npz_payload[f"{prefix}_escape_count_live"] = \
+                    esc["escape_count_live"]
+                npz_payload[f"{prefix}_escape_count_cumulative"] = \
+                    esc["escape_count_cumulative"]
+                npz_payload[f"{prefix}_eccentricity_tracked_names"] = \
+                    np.asarray(esc["tracked_names"])
+                npz_payload[f"{prefix}_eccentricity_escape_threshold"] = \
+                    np.asarray(
+                        esc["eccentricity_escape_threshold"],
+                        dtype=np.float64)
+                ecc_keys: dict[str, str] = {}
+                for j, tracked_name in enumerate(esc["tracked_names"]):
+                    slug = tracked_name.strip().lower().replace(" ", "_")
+                    key = f"{prefix}_eccentricity_{slug}"
+                    npz_payload[key] = esc["eccentricity"][:, j]
+                    ecc_keys[tracked_name] = key
+                esc_summary = esc["summary"]
+                summary[f"nbody_{aid}_perturber_name"] = perturber_decl.name
+                summary[f"nbody_{aid}_perturber_mass_msun"] = float(
+                    perturber_decl.mass_msun)
+                summary[f"nbody_{aid}_perturber_hypothetical"] = True
+                summary[f"nbody_{aid}_perturber_card1_text"] = \
+                    perturber_decl.card1_text
+                summary[f"nbody_{aid}_escape_count_live_final"] = \
+                    esc_summary["escape_count_live_final"]
+                summary[f"nbody_{aid}_escape_count_live_max"] = \
+                    esc_summary["escape_count_live_max"]
+                summary[f"nbody_{aid}_escape_count_cumulative_final"] = \
+                    esc_summary["escape_count_cumulative_final"]
+                summary[f"nbody_{aid}_escaped_final"] = \
+                    esc_summary["escaped_final"]
+                summary[f"nbody_{aid}_ever_escaped"] = \
+                    esc_summary["ever_escaped"]
+                summary[f"nbody_{aid}_first_escape_frame"] = \
+                    esc_summary["first_escape_frame"]
+                summary[f"nbody_{aid}_eccentricity_escape_threshold"] = \
+                    esc_summary["eccentricity_escape_threshold"]
+                for tracked_name in esc["tracked_names"]:
+                    slug = tracked_name.strip().lower().replace(" ", "_")
+                    for suffix in ("initial", "final", "max"):
+                        summary[
+                            f"nbody_{aid}_eccentricity_{slug}_{suffix}"] = \
+                            esc_summary[f"eccentricity_{suffix}"][
+                                tracked_name]
+                atnf_path = Path(resolved_data) / "atnf_pulsar_pinned.json"
+                summary.update(atnf_truth_summary(
+                    load_atnf_record(atnf_path)
+                    if atnf_path.exists() else None))
+                perturber_meta = {
+                    "name": perturber_decl.name,
+                    "mass_msun": float(perturber_decl.mass_msun),
+                    "hypothetical": True,
+                    "card1_text": perturber_decl.card1_text,
+                    "tracked_bodies": list(perturber_decl.tracked_bodies),
+                    "eccentricity_escape_threshold":
+                        esc["eccentricity_escape_threshold"],
+                    "eccentricity_keys": ecc_keys,
+                    "escape_count_live_key":
+                        f"{prefix}_escape_count_live",
+                    "escape_count_cumulative_key":
+                        f"{prefix}_escape_count_cumulative",
+                }
+                credit = (
+                    "Pulsar data: ATNF Pulsar Catalogue "
+                    f"v{summary['atnf_catalogue_version']} "
+                    "(Manchester et al. 2005).")
+                if credit not in summary["credits"]:
+                    summary["credits"].append(credit)
             for idx, b_name in enumerate(b_names):
                 _register_body_anchor(anchor_map, vel_map, b_name, scene_xyz[:, idx, :])
                 phys_pos_map[b_name.lower()] = helio_au[:, idx, :]
@@ -903,19 +2055,20 @@ def bake_composable_film(
                 b: extra_radii.get(b, _DEFAULT_BODY_RADII.get(b.lower(), 0.22))
                 for b in b_names
             }
-            actors_meta.append(
-                {
-                    "id": aid,
-                    "kind": "nbody_group",
-                    "method": actor.method,
-                    "names": b_names,
-                    "names_key": f"{prefix}_names",
-                    "pos_key": f"{prefix}_scene_xyz",
-                    "radii_units": radii,
-                    "colors": extra_colors,
-                    "trails": bool(actor.trails),
-                }
-            )
+            nbody_meta: dict[str, Any] = {
+                "id": aid,
+                "kind": "nbody_group",
+                "method": actor.method,
+                "names": b_names,
+                "names_key": f"{prefix}_names",
+                "pos_key": f"{prefix}_scene_xyz",
+                "radii_units": radii,
+                "colors": extra_colors,
+                "trails": bool(actor.trails),
+            }
+            if perturber_meta is not None:
+                nbody_meta["perturber"] = perturber_meta
+            actors_meta.append(nbody_meta)
             if "Ephemerides: NASA JPL." not in summary["credits"]:
                 summary["credits"].append("Ephemerides: NASA JPL.")
 
@@ -939,6 +2092,14 @@ def bake_composable_film(
                         "seed": int(actor.seed),
                         "offsets_key": f"{prefix}_offsets_xyz",
                         "parent_key": f"{prefix}_parent_xyz",
+                        "parent_body": actor.parent_body,
+                        "meteor_stream": actor.meteor_stream.model_dump()
+                        if actor.meteor_stream else None,
+                        "capture": actor.capture.model_dump()
+                        if actor.capture else None,
+                        "tidal_disruption":
+                        actor.tidal_disruption.model_dump()
+                        if actor.tidal_disruption else None,
                         "color_hex": actor.color_hex,
                     }
                 )
@@ -950,9 +2111,15 @@ def bake_composable_film(
                 else:
                     if "sun" in phys_pos_map and actor.parent_body.strip().lower() != "sun":
                         req_bodies.append("Sun")
-                    req_bodies.append(actor.parent_body)
-                    if actor.secondary_body:
-                        req_bodies.append(actor.secondary_body)
+                # Parent and secondary are always massive-body rows.
+                # Declared massive_bodies may omit the donor parent
+                # (TDE, three-body); indexing it must not StopIteration.
+                req_bodies.append(actor.parent_body)
+                if actor.secondary_body:
+                    req_bodies.append(actor.secondary_body)
+                if actor.tidal_disruption is not None:
+                    req_bodies.append(actor.tidal_disruption.donor_body)
+                    req_bodies.append(actor.tidal_disruption.bh_body)
                 m_names: list[str] = []
                 seen_m: set[str] = set()
                 for b_nm in req_bodies:
@@ -980,9 +2147,18 @@ def bake_composable_film(
                         vel_m_list.append(np.zeros(3, dtype=np.float64))
                     else:
                         vel_m_list.append(np.zeros(3, dtype=np.float64))
-                    mass_m_list.append(
-                        phys_mass_map.get(b_low, mass_lookup.get(b_low, 1.0 if b_low == "sun" else 1e-9))
-                    )
+                    mass_val = phys_mass_map.get(
+                        b_low, mass_lookup.get(
+                            b_low, 1.0 if b_low == "sun" else 1e-9))
+                    if actor.tidal_disruption is not None:
+                        td0 = actor.tidal_disruption
+                        if b_low == td0.donor_body.strip().lower() \
+                                and td0.donor_mass_msun is not None:
+                            mass_val = float(td0.donor_mass_msun)
+                        if b_low == td0.bh_body.strip().lower() \
+                                and td0.bh_mass_msun is not None:
+                            mass_val = float(td0.bh_mass_msun)
+                    mass_m_list.append(float(mass_val))
                     if b_low in phys_physics_map:
                         physics_m[m_i] = phys_physics_map[b_low]
 
@@ -996,6 +2172,414 @@ def bake_composable_film(
                     s_idx = next(i for i, nm in enumerate(m_names) if nm.lower() == s_low)
                 else:
                     s_idx = 1 if len(m_names) > 1 else 0
+
+                if actor.capture is not None:
+                    # T6.5 capture ensemble: drawn particles are the
+                    # seeded capture model itself, frozen at the
+                    # declared capture sphere then hidden inside the
+                    # shadow. Counters resample to film frames and
+                    # conserve on every frame.
+                    from sim_core.capture import simulate_capture_ensemble
+                    cap = actor.capture
+                    if cap.n is not None and int(cap.n) != cnt:
+                        raise ValueError(
+                            f"particle_swarm[{aid}] capture.n {cap.n} "
+                            f"disagrees with count {cnt}")
+                    parent_radius = None
+                    for other in spec.actors:
+                        for body in getattr(other, "bodies", []) or []:
+                            if isinstance(body, dict) and str(
+                                    body.get("name", "")).strip().lower() \
+                                    == p_low and body.get("radius_units"):
+                                parent_radius = float(body["radius_units"])
+                    rs_units = (parent_radius / float(cap.capture_radius_rs)
+                                if parent_radius else 1.0)
+                    sim = simulate_capture_ensemble(
+                        n=cnt,
+                        seed=int(cap.seed if cap.seed is not None
+                                 else actor.seed),
+                        capture_radius_rs=float(cap.capture_radius_rs),
+                        frames=int(cap.frames),
+                        duration=float(cap.duration),
+                        start_radius_rs=float(cap.start_radius_rs),
+                        speed_min_c=float(cap.speed_min_c),
+                        speed_max_c=float(cap.speed_max_c),
+                        impact_param_max_rs=float(cap.impact_param_max_rs))
+                    result = sim["capture"]
+                    result.check_conservation()
+                    if cap.expected_final:
+                        want_s = cap.expected_final.get("swallowed_count")
+                        want_v = cap.expected_final.get("survived_count")
+                        if want_s is not None and int(want_s) != int(
+                                result.swallowed_count[-1]):
+                            raise ValueError(
+                                "capture expected_final swallowed_count "
+                                f"{want_s} disagrees with seeded model "
+                                f"{int(result.swallowed_count[-1])}")
+                        if want_v is not None and int(want_v) != int(
+                                result.survived_count[-1]):
+                            raise ValueError(
+                                "capture expected_final survived_count "
+                                f"{want_v} disagrees with seeded model "
+                                f"{int(result.survived_count[-1])}")
+                    frozen = _resample_frame_series(
+                        result.frozen_pos, n_frames)
+                    visible = _resample_frame_series(
+                        result.visible, n_frames)
+                    swallowed = _resample_frame_series(
+                        result.swallowed_count, n_frames).astype(np.int64)
+                    survived = _resample_frame_series(
+                        result.survived_count, n_frames).astype(np.int64)
+                    if not np.all(swallowed + survived == cnt):
+                        raise ValueError(
+                            "capture counters do not conserve (T6.5)")
+                    parent_scene = anchor_map.get(
+                        p_low, np.zeros((n_frames, 3), dtype=np.float64))
+                    p_scene = (parent_scene[:, None, :]
+                               + frozen * rs_units)
+                    p_scene = np.where(
+                        visible[:, :, None], p_scene,
+                        parent_scene[:, None, :])
+                    summary["swallowed_count"] = int(swallowed[-1])
+                    summary["survived_count"] = int(survived[-1])
+                    summary["capture_radius_rs"] = float(
+                        cap.capture_radius_rs)
+                    summary["pulsar_total"] = int(cnt)
+                    summary["capture_seed"] = int(
+                        cap.seed if cap.seed is not None else actor.seed)
+                    summary["capture_period_source"] = cap.period_source
+                    summary["capture_declaration"] = sim["sink"].declaration
+                    npz_payload["swallowed_count"] = swallowed
+                    npz_payload["survived_count"] = survived
+                    # Sonification producer: per-pulsar radii,
+                    # beta vectors, scene positions and seeded
+                    # ATNF-range periods on the capture grid.
+                    _pos_rs = np.asarray(sim["positions"], dtype=np.float64)
+                    _vel_c = np.asarray(sim["velocities"], dtype=np.float64)
+                    _rng = np.random.default_rng(
+                        int(cap.seed if cap.seed is not None
+                            else actor.seed) + 1)
+                    npz_payload["sonification_pulsar_periods_s"] = np.exp(
+                        _rng.uniform(np.log(0.00140), np.log(8.51),
+                                     size=cnt))
+                    npz_payload["sonification_pulsar_radii_rs"] = \
+                        np.linalg.norm(_pos_rs, axis=2).astype(np.float32)
+                    npz_payload["sonification_pulsar_beta"] = \
+                        _vel_c.astype(np.float32)
+                    npz_payload["sonification_pulsar_pos_scene"] = (
+                        _pos_rs * rs_units).astype(np.float32)
+                    npz_payload["sonification_t_sec"] = np.linspace(
+                        0.0, float(spec.duration_sec),
+                        _pos_rs.shape[0])
+                    summary["sonification_pulsar_source"] = (
+                        "capture ensemble radii/beta, seeded "
+                        "log-uniform ATNF periods 1.40ms-8.51s")
+                    npz_payload[f"{prefix}_visible"] = visible
+                    # capture_frame indexes the capture model's own
+                    # frame grid (cap.frames), while positions and
+                    # counters above were resampled to n_frames.
+                    # Rescale the indices onto the film grid (the
+                    # -1 never-captured sentinel is preserved), or
+                    # every capture time reads cap.frames/n_frames
+                    # too early.
+                    capture_frame = result.capture_frame.astype(np.int64)
+                    if int(cap.frames) > 1 and n_frames > 1:
+                        live = capture_frame >= 0
+                        capture_frame = capture_frame.copy()
+                        capture_frame[live] = np.rint(
+                            capture_frame[live]
+                            * (n_frames - 1) / (int(cap.frames) - 1)
+                        ).astype(np.int64)
+                    npz_payload[f"{prefix}_capture_frame"] = capture_frame
+                    p_fname = f"particles_{aid}.npz"
+                    export_particles_npz(
+                        out_path / p_fname, p_scene,
+                        pos_dtype=actor.pos_dtype)
+                    with np.load(out_path / p_fname) as saved:
+                        payload = {k: saved[k] for k in saved.files}
+                    payload["visible"] = visible
+                    payload["capture_frame"] = capture_frame
+                    payload["swallowed_count"] = swallowed
+                    payload["survived_count"] = survived
+                    np.savez_compressed(out_path / p_fname, **payload)
+                    integrated_particle_swarms[aid] = {
+                        "scene_pos": p_scene,
+                        "pos_dtype": actor.pos_dtype,
+                        "path": out_path / p_fname,
+                    }
+                    actors_meta.append({
+                        "id": aid, "kind": "particle_swarm",
+                        "distribution": actor.distribution,
+                        "count": cnt, "seed": int(actor.seed),
+                        "particles_file": p_fname,
+                        "point_radius": float(actor.point_radius),
+                        "emission_strength": float(actor.emission_strength),
+                        "color_hex": actor.color_hex,
+                        "parent_body": actor.parent_body,
+                        "massive_bodies": m_names,
+                        "capture": cap.model_dump(),
+                        "counter_keys": list(cap.counter_keys),
+                        "visible_key": f"{prefix}_visible",
+                        "capture_frame_key": f"{prefix}_capture_frame",
+                        "rs_units": float(rs_units),
+                    })
+                    summary.setdefault("disclosures", []).append({
+                        "actor": aid, "structure": "capture",
+                        "text": sim["sink"].declaration + "; seeded "
+                                "Newtonian test-particle model, counters "
+                                "conserve on every frame."})
+                    continue
+
+                if actor.tidal_disruption is not None:
+                    # Roche breach stream. Spawn energies and bound
+                    # fraction come from the frozen-in model at the
+                    # breach state. Drawn positions are a seeded
+                    # display stream around the donor/BH anchors,
+                    # hidden before breach; the display scaling is
+                    # declared in the actor record and disclosure.
+                    from sim_core.constants import AU_TO_KM
+                    from sim_core.tidal_disruption import (
+                        FALLBACK_EXPONENT, energy_spread, fallback_rate,
+                        find_breach, jet_power, most_bound_return_time,
+                        parabolic_donor_velocity, spawn_tidal_stream,
+                        tidal_radius)
+                    td = actor.tidal_disruption
+                    donor_low = td.donor_body.strip().lower()
+                    bh_low = td.bh_body.strip().lower()
+                    if donor_low not in phys_pos_map or \
+                            bh_low not in phys_pos_map:
+                        raise ValueError(
+                            f"particle_swarm[{aid}] tidal donor/BH "
+                            "positions are not baked")
+                    donor_pos = phys_pos_map[donor_low]
+                    bh_pos = phys_pos_map[bh_low]
+                    donor_vel = phys_vel_map.get(
+                        donor_low, np.zeros_like(donor_pos))
+                    bh_vel = phys_vel_map.get(
+                        bh_low, np.zeros_like(bh_pos))
+                    donor_radius_km = float(
+                        td.donor_radius_km or 695700.0)
+                    donor_mass = float(td.donor_mass_msun or 1.0)
+                    bh_mass = float(td.bh_mass_msun or 1.0)
+                    r_t_km = float(td.tidal_radius_km or tidal_radius(
+                        donor_radius_km, bh_mass, donor_mass,
+                        eta=float(td.roche_eta)))
+                    sep_km = np.linalg.norm(
+                        donor_pos - bh_pos, axis=1) * AU_TO_KM
+                    breach = find_breach(t_sec, sep_km, r_t_km)
+                    spawn_state = None
+                    if breach is None:
+                        hint = tidal_breach_hints.get(
+                            (donor_low, bh_low))
+                        if hint is not None:
+                            from types import SimpleNamespace
+
+                            breach = SimpleNamespace(
+                                index=int(hint["frame"]),
+                                t_breach=float(hint["t_sec"]))
+                            spawn_state = (
+                                hint["donor_pos_au"],
+                                hint["donor_vel_au_yr"],
+                                hint["bh_pos_au"],
+                                hint["bh_vel_au_yr"])
+                    if breach is None:
+                        raise ValueError(
+                            f"particle_swarm[{aid}] donor never crosses "
+                            f"tidal radius {r_t_km:g} km; no stream spawns")
+                    b_idx = int(breach.index)
+                    if spawn_state is None:
+                        spawn_state = (
+                            donor_pos[b_idx], donor_vel[b_idx],
+                            bh_pos[b_idx], bh_vel[b_idx])
+                    if td.donor_orbit == "near_parabolic":
+                        # Staged TDE donor: the display orbit cannot
+                        # carry the velocity a near-parabolic pass
+                        # about this hole needs (see
+                        # parabolic_donor_velocity). Direction stays
+                        # the staged approach direction; speed is
+                        # escape speed at breach, so the frozen-in
+                        # spread straddles zero energy and roughly
+                        # half the stream is bound, as claimed.
+                        spawn_state = (
+                            spawn_state[0],
+                            parabolic_donor_velocity(
+                                spawn_state[0], spawn_state[1],
+                                spawn_state[2], spawn_state[3],
+                                G_AU_YR_MSUN, bh_mass),
+                            spawn_state[2], spawn_state[3])
+                    # Donor centre-of-mass specific energy about the
+                    # hole at spawn, in units of the frozen-in
+                    # spread. Near zero is the half-bound case; a
+                    # positive value (unbound pass) puts the bound
+                    # share below half. Recorded so the bound
+                    # fraction claim carries its physics reason.
+                    _rel_pos = np.asarray(
+                        spawn_state[0], dtype=np.float64) - np.asarray(
+                        spawn_state[2], dtype=np.float64)
+                    _rel_vel = np.asarray(
+                        spawn_state[1], dtype=np.float64) - np.asarray(
+                        spawn_state[3], dtype=np.float64)
+                    donor_specific_energy = float(
+                        0.5 * float(_rel_vel @ _rel_vel)
+                        - G_AU_YR_MSUN * bh_mass
+                        / float(np.linalg.norm(_rel_pos)))
+                    delta_eps_au = energy_spread(
+                        G_AU_YR_MSUN, bh_mass,
+                        donor_radius_km / AU_TO_KM, r_t_km / AU_TO_KM)
+                    stream = spawn_tidal_stream(
+                        rng, cnt,
+                        spawn_state[0], spawn_state[1],
+                        spawn_state[2], spawn_state[3],
+                        G_AU_YR_MSUN, bh_mass,
+                        donor_radius_km / AU_TO_KM, r_t_km / AU_TO_KM)
+                    bound = np.asarray(stream.bound, dtype=bool)
+                    bound_fraction = float(stream.bound_fraction)
+                    # Fallback time in SI from the same frozen-in spread.
+                    g_si = 6.67430e-11
+                    msun_kg = 1.98847e30
+                    delta_eps = energy_spread(
+                        g_si, bh_mass * msun_kg,
+                        donor_radius_km * 1000.0, r_t_km * 1000.0)
+                    fallback_days = most_bound_return_time(
+                        g_si, bh_mass * msun_kg, delta_eps) / 86400.0
+                    age_days = (t_yr - t_yr[b_idx]) * 365.25
+                    fb_rate = fallback_rate(age_days, fallback_days)
+                    jet = jet_power(age_days, fallback_days)
+                    donor_scene = anchor_map.get(
+                        donor_low, np.zeros((n_frames, 3)))
+                    bh_scene = anchor_map.get(
+                        bh_low, np.zeros((n_frames, 3)))
+                    if b_idx + 1 < n_frames:
+                        direction = donor_scene[b_idx + 1] - donor_scene[b_idx]
+                    elif b_idx > 0:
+                        direction = donor_scene[b_idx] - donor_scene[b_idx - 1]
+                    else:
+                        direction = np.array([1.0, 0.0, 0.0])
+                    norm = float(np.linalg.norm(direction))
+                    direction = (direction / norm if norm > 1e-12
+                                 else np.array([1.0, 0.0, 0.0]))
+                    raw = rng.normal(size=(cnt, 3))
+                    along = (raw @ direction)[:, None] * direction[None, :]
+                    perp = raw - along
+                    display_radius = 0.18
+                    offsets = (perp * display_radius
+                               + along * display_radius
+                               * float(actor.stretch))
+                    drift = rng.normal(scale=0.008, size=(cnt, 3))
+                    drift += direction[None, :] * np.where(
+                        bound, -0.010, 0.020)[:, None] \
+                        * rng.random(cnt)[:, None]
+                    # Honour the declared pos_dtype in memory too,
+                    # not only at export: hardcoding float16 here
+                    # silently discarded precision for float32
+                    # specs before export ever saw the array.
+                    _pos_dtype = (np.float16
+                                  if actor.pos_dtype == "float16"
+                                  else np.float32)
+                    p_scene = np.empty(
+                        (n_frames, cnt, 3), dtype=_pos_dtype)
+                    age_sec = t_sec - float(breach.t_breach)
+                    for start in range(0, n_frames, 60):
+                        stop = min(n_frames, start + 60)
+                        age = age_sec[start:stop]
+                        blend = 0.5 * (1.0 - np.exp(
+                            -np.maximum(age, 0.0) / 12.0))
+                        centre = (donor_scene[start:stop]
+                                  + (bh_scene[start:stop]
+                                     - donor_scene[start:stop])
+                                  * blend[:, None])
+                        pos = (centre[:, None, :]
+                               + offsets[None, :, :]
+                               * (1.0 + 0.02 * np.maximum(age, 0.0))[
+                                   :, None, None]
+                               + drift[None, :, :]
+                               * np.maximum(age, 0.0)[:, None, None])
+                        hidden = age < 0.0
+                        if np.any(hidden):
+                            pos[hidden] = donor_scene[start:stop][hidden][:, None, :]
+                        p_scene[start:stop] = pos.astype(_pos_dtype)
+                    visible_count = np.where(
+                        np.arange(n_frames) >= b_idx, cnt, 0).astype(
+                            np.int64)
+                    summary["tidal_stream_count"] = int(cnt)
+                    summary["tidal_radius_km"] = float(r_t_km)
+                    summary["tidal_radius_solar_radii"] = float(
+                        r_t_km / 695700.0)
+                    summary["tidal_breach_frame"] = int(b_idx)
+                    summary["tidal_breach_time_sec"] = float(
+                        breach.t_breach)
+                    summary["tidal_bound_fraction"] = bound_fraction
+                    summary["tidal_bound_count"] = int(np.sum(bound))
+                    summary["tidal_donor_orbit"] = (
+                        td.donor_orbit or "integrated")
+                    summary["tidal_donor_energy_over_delta_eps"] = float(
+                        donor_specific_energy / delta_eps_au)
+                    summary["fallback_time_days"] = float(fallback_days)
+                    summary["fallback_exponent"] = float(FALLBACK_EXPONENT)
+                    npz_payload["fallback_rate"] = fb_rate
+                    npz_payload["jet_power"] = jet
+                    npz_payload[f"{prefix}_visible_count"] = visible_count
+                    npz_payload[f"{prefix}_bound"] = bound
+                    truth_events.append({
+                        "kind": "tidal_breach", "body": td.donor_body,
+                        "t_sec": float(breach.t_breach)})
+                    p_fname = f"particles_{aid}.npz"
+                    export_particles_npz(
+                        out_path / p_fname, p_scene,
+                        pos_dtype=actor.pos_dtype)
+                    with np.load(out_path / p_fname) as saved:
+                        payload = {k: saved[k] for k in saved.files}
+                    payload["bound"] = bound
+                    payload["visible_from_frame"] = np.asarray([b_idx])
+                    payload["visible_count"] = visible_count
+                    payload["fallback_rate"] = fb_rate
+                    payload["jet_power"] = jet
+                    np.savez_compressed(out_path / p_fname, **payload)
+                    integrated_particle_swarms[aid] = {
+                        "scene_pos": p_scene,
+                        "pos_dtype": actor.pos_dtype,
+                        "path": out_path / p_fname,
+                    }
+                    actors_meta.append({
+                        "id": aid, "kind": "particle_swarm",
+                        "distribution": actor.distribution,
+                        "count": cnt, "seed": int(actor.seed),
+                        "particles_file": p_fname,
+                        "point_radius": float(actor.point_radius),
+                        "emission_strength": float(actor.emission_strength),
+                        "color_hex": actor.color_hex,
+                        "parent_body": actor.parent_body,
+                        "massive_bodies": m_names,
+                        "tidal_disruption": td.model_dump(),
+                        "breach_frame": int(b_idx),
+                        "breach_time_sec": float(breach.t_breach),
+                        "visible_from_frame": int(b_idx),
+                        "visible_count_key": f"{prefix}_visible_count",
+                        "bound_key": f"{prefix}_bound",
+                        "bound_fraction": bound_fraction,
+                        "fallback_time_days": float(fallback_days),
+                        "fallback_exponent": float(FALLBACK_EXPONENT),
+                        "display_model": (
+                            "SCHEMATIC display stream: drawn positions "
+                            "are a seeded Gaussian cloud on an "
+                            "exponential donor-to-BH lerp, NOT the "
+                            "integrated spawn_tidal_stream particle "
+                            "positions/velocities (those set only the "
+                            "spawn energies and bound fraction from "
+                            "the frozen-in model at breach)"),
+                    })
+                    summary.setdefault("disclosures", []).append({
+                        "actor": aid, "structure": "tidal_disruption",
+                        "text": "Stream spawns at tidal-radius breach "
+                                "and is hidden before it. Drawn stream "
+                                "is a schematic display cloud, not "
+                                "integrated debris trajectories; bound "
+                                "fraction and "
+                                "fallback use the frozen-in model. "
+                                f"Donor orbit at spawn: "
+                                f"{td.donor_orbit or 'integrated'}; "
+                                f"bound fraction {bound_fraction:.3f}."})
+                    continue
 
                 mu_p = G_AU_YR_MSUN * float(masses_m[p_idx])
                 if actor.distribution == "roche_ellipsoid":
@@ -1048,6 +2632,28 @@ def bake_composable_film(
                         side=int(actor.lagrange_side),
                         spread_frac=float(actor.spread_frac),
                     )
+                elif actor.distribution == "meteor_stream":
+                    orientation = None
+                    parent_cfg = None
+                    decl_parent = ""
+                    if actor.meteor_stream is not None:
+                        decl_parent = actor.meteor_stream.parent_body.lower()
+                    for other in spec.actors:
+                        for body in getattr(other, "bodies", []) or []:
+                            if not isinstance(body, dict):
+                                continue
+                            name = str(body.get("name", "")).lower()
+                            if name and (name in decl_parent
+                                         or decl_parent in name):
+                                parent_cfg = body
+                                orientation = (
+                                    float(body.get("inclination_deg", 0.0)),
+                                    float(body.get("node_deg", 0.0)),
+                                    float(body.get("arg_peri_deg", 0.0)))
+                    ppos0, pvel0 = _meteor_stream_sample(
+                        rng, cnt, actor, mu_p,
+                        pos_m0[p_idx], vel_m0[p_idx],
+                        orientation=orientation)
                 elif actor.distribution == "shell":
                     q_mn = float(actor.q_min_au) if actor.q_min_au is not None else float(actor.inner_radius_units)
                     q_mx = (
@@ -1090,19 +2696,81 @@ def bake_composable_film(
                     "pos_dtype": actor.pos_dtype,
                     "path": out_path / p_fname,
                 }
-                actors_meta.append(
-                    {
-                        "id": aid,
-                        "kind": "particle_swarm",
-                        "distribution": actor.distribution,
-                        "count": cnt,
-                        "seed": int(actor.seed),
-                        "particles_file": p_fname,
-                        "point_radius": float(actor.point_radius),
-                        "emission_strength": float(actor.emission_strength),
-                        "color_hex": actor.color_hex,
-                    }
-                )
+                swarm_meta: dict[str, Any] = {
+                    "id": aid,
+                    "kind": "particle_swarm",
+                    "distribution": actor.distribution,
+                    "count": cnt,
+                    "seed": int(actor.seed),
+                    "particles_file": p_fname,
+                    "point_radius": float(actor.point_radius),
+                    "emission_strength": float(actor.emission_strength),
+                    "color_hex": actor.color_hex,
+                    "parent_body": actor.parent_body,
+                    "massive_bodies": m_names,
+                    "meteor_stream": actor.meteor_stream.model_dump()
+                    if actor.meteor_stream else None,
+                    "capture": actor.capture.model_dump()
+                    if actor.capture else None,
+                    "tidal_disruption": actor.tidal_disruption.model_dump()
+                    if actor.tidal_disruption else None,
+                }
+                if actor.distribution == "meteor_stream" \
+                        and actor.meteor_stream is not None:
+                    ms = actor.meteor_stream
+                    jd_arr = tc.get("jd")
+                    if jd_arr is None:
+                        jd_arr = 2461378.5 + (t_yr - t_yr[0]) \
+                            * DAYS_PER_JULIAN_YR
+                    jd_arr = np.asarray(jd_arr, dtype=np.float64)
+                    npz_payload["meteor_stream_date_jd"] = jd_arr
+                    npz_payload[f"{prefix}_date_jd"] = jd_arr
+                    summary["meteor_stream_zhr"] = float(ms.zhr)
+                    summary["meteor_stream_entry_speed_km_s"] = float(
+                        ms.entry_speed_km_s)
+                    summary["meteor_stream_solar_longitude_deg"] = float(
+                        ms.solar_longitude_deg or 0.0)
+                    summary["meteor_stream_radiant_ra_deg"] = float(
+                        ms.radiant_ra_deg)
+                    summary["meteor_stream_radiant_dec_deg"] = float(
+                        ms.radiant_dec_deg)
+                    summary["meteor_stream_peak_month_day"] = (
+                        ms.peak_month_day)
+                    summary["meteor_stream_active_start_month_day"] = (
+                        ms.active_start_month_day)
+                    summary["meteor_stream_active_end_month_day"] = (
+                        ms.active_end_month_day)
+                    summary["meteor_stream_shower_name"] = ms.shower_name
+                    summary["meteor_stream_parent_body"] = ms.parent_body
+                    summary["meteor_stream_citation"] = ms.citation
+                    summary["meteor_stream_date_jd_start"] = float(jd_arr[0])
+                    summary["meteor_stream_date_jd_end"] = float(jd_arr[-1])
+                    # Parent perihelion from the declared parent orbit
+                    # when the film carries it; otherwise from the
+                    # stream centre elements.
+                    peri = None
+                    for other in spec.actors:
+                        for body in getattr(other, "bodies", []) or []:
+                            if not isinstance(body, dict):
+                                continue
+                            name = str(body.get("name", "")).lower()
+                            if name and name in ms.parent_body.lower():
+                                peri = float(body["semi_major_au"]) * (
+                                    1.0 - float(body["eccentricity"]))
+                    if peri is None:
+                        e_mid = 0.5 * (float(actor.e_min or 0.0)
+                                       + float(actor.e_max or 0.0))
+                        peri = float(actor.a_center_au or 1.0) * (1.0 - e_mid)
+                    summary["phaethon_perihelion_au"] = float(peri)
+                    swarm_meta["date_key"] = "meteor_stream_date_jd"
+                    swarm_meta["counter_keys"] = ["meteor_stream_date_jd"]
+                    summary.setdefault("disclosures", []).append({
+                        "actor": aid, "structure": "meteor_stream",
+                        "text": f"{ms.shower_name} stream from "
+                                f"{ms.parent_body}; ZHR {ms.zhr:g}, "
+                                f"entry speed {ms.entry_speed_km_s:g} "
+                                f"km/s. {ms.citation}"})
+                actors_meta.append(swarm_meta)
 
         elif actor.kind == "star_field_6d":
             hyg = HYGCatalogue(resolved_data / "hyg_v44.csv.gz")
@@ -1551,6 +3219,13 @@ def bake_composable_film(
                         member_names.append(str(g["name"]))
                 summary["local_group_member_count"] = len(member_names)
                 summary["local_group_members"] = member_names
+                from sim_core.phase2_truth import (
+                    halo_scene_radii, halo_truth_summary)
+                summary.update(halo_truth_summary())
+                halo_radii = halo_scene_radii(float(actor.scene_radius))
+                summary["halo_scene_radii"] = halo_radii
+            else:
+                halo_radii = None
             summary.setdefault("cosmic_scene_radii", {})[aid] = float(actor.scene_radius)
             actors_meta.append({
                 "id": aid, "kind": "cosmic_structure",
@@ -1558,6 +3233,7 @@ def bake_composable_film(
                 "visible_span_au": actor.visible_span_au,
                 "scene_radius": actor.scene_radius,
                 "member_names": member_names,
+                "halo_scene_radii": halo_radii,
                 "disclosure": disclosure,
             })
 
@@ -1609,6 +3285,30 @@ def bake_composable_film(
                 shadow_diam = 2.0 * (3.0 * float(np.sqrt(3.0)) / 2.0) * rs_km_per_msun
                 summary["black_holes_first_shadow_diameter_km"] = float(shadow_diam * sizes[0])
                 summary["black_holes_last_shadow_diameter_km"] = float(shadow_diam * sizes[-1])
+                look = spec.look
+                if look.phase6_spin_a_star is not None:
+                    from sim_core.geodesics import SUBRING_DEMAGNIFICATION
+                    from sim_core.kerr import (
+                        disclosure_line, isco_period_s, isco_rg,
+                        time_compression_x)
+                    spin = float(look.phase6_spin_a_star)
+                    mass = float(sizes[-1])
+                    period_days = isco_period_s(mass, spin) / 86400.0
+                    compression = time_compression_x(
+                        mass, spin, float(spec.duration_sec))
+                    summary["ton618_subring_demagnification"] = float(
+                        SUBRING_DEMAGNIFICATION)
+                    summary["ton618_isco_rg"] = float(isco_rg(spin))
+                    summary["ton618_isco_period_days"] = float(period_days)
+                    summary["ton618_time_compression_x"] = float(compression)
+                    summary["ton618_spin_a_star"] = spin
+                    summary["ton618_spin_status"] = look.phase6_spin_status
+                    summary["ton618_disclosure"] = disclosure_line(
+                        spin, compression,
+                        look.phase6_spin_status or "assumed_model")
+                    summary.setdefault("disclosures", []).append({
+                        "actor": aid, "structure": "ton618_kerr",
+                        "text": summary["ton618_disclosure"]})
             from sim_core.scale_maps import scale_journey_radii as _radii_fn
 
             actors_meta.append({
@@ -1624,6 +3324,21 @@ def bake_composable_film(
                 "is_home": [bool(r.get("is_home", False)) for r in rungs],
                 "display_range_text": [str(r.get("display_range_text", "")) for r in rungs],
                 "home_reference": actor.home_reference,
+                "phase6_black_hole": {
+                    "target_rung": names[-1] if names else None,
+                    "disc_strands": spec.look.phase6_disc_strands,
+                    "spin_a_star": spec.look.phase6_spin_a_star,
+                    "spin_status": spec.look.phase6_spin_status,
+                    "lensing_halo": bool(spec.look.phase6_lensing_halo),
+                    "geodesic_orders": list(
+                        spec.look.phase6_geodesic_orders),
+                    "subring_orders_declared":
+                        spec.look.phase6_subring_orders_declared,
+                    "field_width_start_rs":
+                        spec.look.phase6_field_width_start_rs,
+                    "field_width_end_rs":
+                        spec.look.phase6_field_width_end_rs,
+                } if actor.ladder == "black_holes" else None,
                 "trails": False,
             })
         elif actor.kind == "interior":
@@ -1640,6 +3355,75 @@ def bake_composable_film(
             summary.setdefault("disclosures", []).append(
                 {"actor": aid, "structure": "interior",
                  "text": model.disclosure()})
+            vector_meta = None
+            if getattr(actor, "vector_field", None) is not None:
+                from sim_core.vector_field import (
+                    CMB_RADIUS_KM, EARTH_RADIUS_KM, arrow_field,
+                    crossing_planes, gravity_ms2)
+                vf = actor.vector_field
+                arrows = arrow_field(
+                    shell_radii_re=tuple(float(v) for v in vf.shell_radii_re),
+                    arrows_per_shell=int(vf.arrows_per_shell),
+                    cutaway_radii_km=tuple(
+                        float(v) for v in vf.cutaway_radii_km),
+                    cutaway_plane_azimuths_deg=(
+                        -float(actor.wedge_deg) / 2.0,
+                        float(actor.wedge_deg) / 2.0))
+                planes = crossing_planes(tuple(vf.crossing_planes))
+                unit = float(actor.radius_units) / EARTH_RADIUS_KM
+                npz_payload[f"{prefix}_vector_tails_xyz"] = (
+                    arrows.tails_km * unit).astype(np.float32)
+                npz_payload[f"{prefix}_vector_directions_xyz"] = (
+                    arrows.directions).astype(np.float32)
+                npz_payload[f"{prefix}_vector_magnitudes"] = (
+                    arrows.magnitudes).astype(np.float64)
+                npz_payload[f"{prefix}_vector_lengths_units"] = (
+                    arrows.lengths * float(actor.radius_units)).astype(
+                        np.float64)
+                npz_payload[f"{prefix}_vector_radii_km"] = (
+                    arrows.radii_km).astype(np.float64)
+                plane_meta = []
+                for plane in planes:
+                    key = f"{prefix}_crossing_{plane.name}"
+                    npz_payload[f"{key}_points_xyz"] = (
+                        plane.points_km * unit).astype(np.float32)
+                    npz_payload[f"{key}_potential"] = plane.potential
+                    npz_payload[f"{key}_gravity_xyz"] = plane.gravity
+                    plane_meta.append({
+                        "name": plane.name,
+                        "points_key": f"{key}_points_xyz",
+                        "potential_key": f"{key}_potential",
+                        "gravity_key": f"{key}_gravity_xyz",
+                    })
+                radii_km = np.linspace(
+                    EARTH_RADIUS_KM, 0.0, n_frames, dtype=np.float64)
+                gravity = np.asarray(
+                    [gravity_ms2(float(r)) for r in radii_km],
+                    dtype=np.float64)
+                npz_payload["prem_gravity_ms2"] = gravity
+                npz_payload["prem_gravity_radius_km"] = radii_km
+                summary["prem_g_surface_ms2"] = float(
+                    gravity_ms2(EARTH_RADIUS_KM))
+                summary["prem_g_cmb_ms2"] = float(gravity_ms2(CMB_RADIUS_KM))
+                summary["prem_g_centre_ms2"] = float(gravity_ms2(0.0))
+                summary["prem_cmb_radius_km"] = float(CMB_RADIUS_KM)
+                summary["prem_source_note"] = vf.source_note
+                vector_meta = {
+                    "declaration": vf.model_dump(),
+                    "tails_key": f"{prefix}_vector_tails_xyz",
+                    "directions_key": f"{prefix}_vector_directions_xyz",
+                    "magnitudes_key": f"{prefix}_vector_magnitudes",
+                    "lengths_key": f"{prefix}_vector_lengths_units",
+                    "radii_key": f"{prefix}_vector_radii_km",
+                    "arrow_count": int(len(arrows.tails_km)),
+                    "crossing_planes": plane_meta,
+                    "sparkline_key": "prem_gravity_ms2",
+                    "sparkline_radius_key": "prem_gravity_radius_km",
+                    "source_note": vf.source_note,
+                }
+                summary.setdefault("disclosures", []).append({
+                    "actor": aid, "structure": "vector_field",
+                    "text": vf.source_note})
             actors_meta.append({
                 "id": aid, "kind": "interior", "body": actor.body,
                 "wedge_deg": float(actor.wedge_deg),
@@ -1648,6 +3432,7 @@ def bake_composable_film(
                             "r_outer_km": float(l.r_outer_km)}
                            for l in model.layers],
                 "body_radius_km": float(model.radius_km),
+                "vector_field": vector_meta,
             })
         elif actor.kind == "eclipse":
             from sim_core.eclipse import disclosure as _ec_dis
@@ -1700,20 +3485,79 @@ def bake_composable_film(
             summary[f"magnetosphere_{aid}_p_dyn_npa"] = float(p_dyn)
             summary[f"magnetosphere_{aid}_r0_re"] = float(r0)
             summary[f"magnetosphere_{aid}_alpha"] = float(alpha)
-            summary[f"magnetosphere_{aid}_oval_lat_deg"] = float(
+            oval_lat_deg = float(
                 auroral_oval_latitude_deg(p_dyn, float(actor.bz_nt)))
+            summary[f"magnetosphere_{aid}_oval_lat_deg"] = oval_lat_deg
+            summary[f"magnetosphere_{aid}_solar_wind_speed_km_s"] = float(
+                actor.speed_km_s)
+            summary[f"magnetosphere_{aid}_density_cm3"] = float(
+                actor.density_cm3)
             summary.setdefault("disclosures", []).append(
                 {"actor": aid, "structure": "magnetosphere",
                  "text": "Magnetopause from Shue et al. 1998 for the "
                          "stated solar-wind pressure and IMF Bz. "
                          "Auroral oval latitude is a declared empirical "
                          "approximation."})
+            # Forward the baked oval latitude and solar-wind speed
+            # in the actor record. Without oval_lat_deg the runner
+            # fell back to min(67, 52 + 1.5 r0) (60.5 deg on the G5
+            # film) while Card 4 printed the baked 51.1 deg; without
+            # the speed the streak builder kept its quiet-wind
+            # 400 km/s default against the declared 750 km/s storm.
             actors_meta.append({
                 "id": aid, "kind": "magnetosphere",
                 "p_dyn_npa": float(p_dyn), "r0_re": float(r0),
                 "alpha": float(alpha), "bz_nt": float(actor.bz_nt),
+                "oval_lat_deg": oval_lat_deg,
+                "aurora_oval_lat_deg": oval_lat_deg,
+                "solar_wind_speed_km_s": float(actor.speed_km_s),
+                "speed_km_s": float(actor.speed_km_s),
+                "density_cm3": float(actor.density_cm3),
             })
 
+
+    # Phase 6 declarations carried under scale_map.phase6 bake the
+    # same actor records as the direct actor kinds. This keeps the
+    # proof specs and future actor-kind specs on one runner path.
+    existing_kinds = {str(a.get("kind")) for a in actors_meta}
+    if phase6_decls.get("limb_foreground") and \
+            "limb_foreground" not in existing_kinds:
+        record, arrays, truth = _limb_actor_record(
+            phase6_decls["limb_foreground"], "phase6_limb",
+            "actor_phase6_limb")
+        npz_payload.update(arrays)
+        summary.update(truth)
+        actors_meta.append(record)
+        summary.setdefault("disclosures", []).append({
+            "actor": record["id"], "structure": "limb_foreground",
+            "text": record["disclosure"]})
+    if phase6_decls.get("horizon_landmark") and \
+            "horizon_landmark" not in existing_kinds:
+        record, truth = _horizon_actor_record(
+            phase6_decls["horizon_landmark"], "phase6_horizon", n_frames)
+        summary.update(truth)
+        actors_meta.append(record)
+    if spec.look.phase6_pulsar_magnetosphere:
+        from sim_core.pulsar_magnetosphere import (
+            light_cylinder_radius_km, polar_cap_half_angle_deg,
+            spin_disclosure)
+        period = float(spec.look.phase6_period_s)
+        visual = float(spec.look.phase6_visual_rev_per_sec or 0.40)
+        spin = spin_disclosure(period, visual, fps=float(spec.fps))
+        if spin["errors"]:
+            raise ValueError("; ".join(spin["errors"]))
+        summary["crab_light_cylinder_km"] = float(
+            light_cylinder_radius_km(period))
+        summary["crab_true_hz"] = float(spin["true_hz"])
+        summary["crab_polar_cap_half_angle_deg"] = float(
+            polar_cap_half_angle_deg(period))
+        summary["crab_spin_slowdown_x"] = float(spin["slowdown_x"])
+        summary["crab_period_s"] = period
+        summary["crab_visual_rev_per_sec"] = visual
+        summary["crab_spin_disclosure"] = spin["disclosure"]
+        summary.setdefault("disclosures", []).append({
+            "actor": "pulsar", "structure": "pulsar_magnetosphere",
+            "text": spin["disclosure"]})
 
     # Sky-dome readout (Rig v5): observer alt-az truth from baked
     # heliocentric positions. Cards and claims read these arrays.
@@ -1931,9 +3775,28 @@ def bake_composable_film(
                         p_xf = np.zeros_like(p_scene)
                         for f_idx in range(n_frames):
                             p_xf[f_idx] = (p_scene[f_idx] - frame_origins[f_idx][None, :]) @ frame_rots[f_idx]
+                        # Preserve every non-position key already in
+                        # the NPZ (visible, capture_frame, counters,
+                        # bound, fallback_rate, jet_power, ...):
+                        # export_particles_npz rewrites the file
+                        # with pos/age only and silently wiped them.
+                        _existing: dict[str, Any] = {}
+                        if Path(sw_info["path"]).is_file():
+                            with np.load(sw_info["path"]) as _saved:
+                                _existing = {
+                                    k: _saved[k] for k in _saved.files}
                         export_particles_npz(
                             sw_info["path"], p_xf, pos_dtype=sw_info["pos_dtype"]
                         )
+                        if _existing:
+                            with np.load(sw_info["path"]) as _saved:
+                                _merged = {
+                                    k: _saved[k] for k in _saved.files}
+                            for _k, _v in _existing.items():
+                                if _k not in ("pos", "vel"):
+                                    _merged[_k] = _v
+                            np.savez_compressed(
+                                sw_info["path"], **_merged)
                     else:
                         pkey = am.get("parent_key")
                         if pkey and pkey in npz_payload:
@@ -2060,14 +3923,24 @@ def bake_composable_film(
                 jpl = _open_ephemeris(resolved_data, actor.kernel)
                 try:
                     for f_idx, jd_val in enumerate(jd_pre):
-                        sun_p, _sun_v = jpl.state_ssb("Sun", jd=float(jd_val))
+                        sun_p, _sun_v = _state_ssb(jpl, "Sun", float(jd_val), ephemeris_fallbacks)
                         for b_idx, b_name in enumerate(actor.bodies):
-                            bp, _bv = jpl.state_ssb(b_name, jd=float(jd_val))
+                            bp, _bv = _state_ssb(jpl, b_name, float(jd_val), ephemeris_fallbacks)
                             pre_au[f_idx, b_idx] = bp - sun_p
                 finally:
                     jpl.close()
                 pre_scene = _map_positions(scheme, pre_au, scale_params)
                 method = "ephemeris_recompute"
+            if pre_scene is None and am.get("ensemble"):
+                # Ensemble actors start at their seeded initial
+                # conditions; there is no past trajectory to
+                # pre-roll. The generic fallback continued the
+                # BH-relative AU state with a 1 Msun Kepler mu and
+                # mapped AU (not ensemble units) through the scale
+                # map, a ~150x jump at frame 0. No pre-roll is the
+                # honest trail for a selected start.
+                methods[am["id"]] = "ensemble_start_no_preroll"
+                continue
             if pre_scene is None:
                 pos_au_key = f"{prefix}_pos_au"
                 if pos_au_key in npz_payload and n_frames >= 2:
@@ -2101,6 +3974,74 @@ def bake_composable_film(
             methods[am["id"]] = method
         summary["trail_preroll_frames"] = n_pre
         summary["trail_preroll"] = {**plan, "methods": methods}
+
+    # Rig v6 Phase 1 lighting truth: per-frame unit vector toward the
+    # Sun in scene space, exported even when the Sun is not a drawn
+    # body so scene_runner always lights the scene from the true
+    # heliocentric direction (declared +X fallback otherwise).
+    _preferred_subjects: list[str] = []
+    for _kf in getattr(spec.camera, "keyframes", []) or []:
+        _target = getattr(_kf, "target", None)
+        if _target:
+            _preferred_subjects.append(str(_target))
+    _shot = getattr(spec.camera, "shot", None)
+    if _shot is not None:
+        _preferred_subjects.extend(
+            [str(getattr(_shot, "hero", "")), str(getattr(_shot, "secondary", "") or "")])
+    _preferred_subjects.extend([str(spec.frame.secondary), str(spec.frame.primary)])
+    sun_dir_scene, sun_dir_source = _sun_dir_scene(
+        n_frames, anchor_map, phys_pos_map, sun_scene_xyz, _preferred_subjects)
+    npz_payload["sun_dir_scene"] = sun_dir_scene
+    if ephemeris_fallbacks:
+        summary["ephemeris_fallbacks"] = sorted(ephemeris_fallbacks)
+    summary["sun_dir_source"] = sun_dir_source
+    summary["sun_dir_fallback"] = sun_dir_source == "fallback_declared"
+    summary["sun_fallback_direction"] = list(SUN_FALLBACK_DIRECTION)
+
+    # Default HYG starfield (before packaging so bg_stars_file is set).
+    _write_default_bg_stars(spec, out_path, resolved_data, summary)
+
+    # TDE sonification producer: donor-BH separation from baked
+    # physical positions, pair mass from the tidal declaration.
+    if "sonification_omega_rad_s" not in npz_payload:
+        for _actor in spec.actors:
+            _td = getattr(_actor, "tidal_disruption", None)
+            if _td is None or not _td.bh_mass_msun:
+                continue
+            _donor = phys_pos_map.get(_td.donor_body.strip().lower())
+            _bh = phys_pos_map.get(_td.bh_body.strip().lower())
+            if _donor is None or _bh is None:
+                continue
+            from sim_core.constants import AU_TO_KM as _AU_KM
+            _sep_km = np.maximum(
+                np.linalg.norm(_donor - _bh, axis=1) * _AU_KM, 1.0)
+            _mass_kg = (float(_td.bh_mass_msun)
+                        + float(_td.donor_mass_msun or 0.0)) * 1.98847e30
+            npz_payload["sonification_omega_rad_s"] = np.sqrt(
+                6.67430e-11 * _mass_kg / (_sep_km * 1000.0) ** 3)
+            npz_payload["sonification_t_sec"] = np.asarray(
+                t_sec, dtype=np.float64)
+            summary["sonification_omega_source"] = (
+                "donor-BH baked separation, declared pair mass")
+            break
+
+    # Horizon stage anchors override ephemeris body anchors: the
+    # camera aims at the drawn stage (disc centre), not at the
+    # heliocentric Jupiter the ephemeris actor also carries.
+    for _am in actors_meta:
+        if _am.get("kind") == "horizon_landmark":
+            for _disc in _am.get("discs") or []:
+                _centre = np.tile(
+                    np.asarray(_disc["centre"], dtype=np.float64),
+                    (n_frames, 1))
+                anchor_map[str(_disc["body"]).lower()] = _centre
+                anchor_map[str(_disc["body"])] = _centre
+                anchor_map["horizon stage"] = _centre
+            _reveal = _am.get("sun_engulfment_reveal")
+            if _reveal:
+                anchor_map["Sun"] = anchor_map["sun"] = np.tile(
+                    np.asarray(_reveal["centre"], dtype=np.float64),
+                    (n_frames, 1))
 
     # Evaluate camera rig
     cam_interp = CameraAnchorInterpolator.from_camera_spec(
@@ -2161,6 +4102,16 @@ def bake_composable_film(
         actors_meta=actors_meta,
         camera_settings=cam_settings,
     )
+    # Lighting contract for scene_runner (Rig v6 Phase 1): SunLight is
+    # always present, oriented from sun_dir_scene; the fallback is
+    # declared here so a fallback terminator is never read as true.
+    pkg["lighting"] = {
+        "sun_dir_key": "sun_dir_scene",
+        "sun_dir_source": sun_dir_source,
+        "sun_fallback_direction": list(SUN_FALLBACK_DIRECTION),
+        "starfield": bool(summary.get("starfield_enabled", True)),
+        "bg_stars_source": summary.get("bg_stars_source", "none"),
+    }
     pkg_path = write_scene_package(pkg, out_path / "scene_package.json")
     summary["scene_package_path"] = str(pkg_path)
 

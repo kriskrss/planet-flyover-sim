@@ -16,6 +16,13 @@ packaging:
   topic_class: superlative_scale
   is_news_peg: false
   series_id: ''
+  script_contract: v6
+  hero_object: Voyager 1
+  hero_number: 24
+  comparison: false
+  time_compression:
+    factor: 1577880
+    disclosure: Time runs 1,577,880 times faster than real time.
   claims:
   - label: Voyager distance AU
     truth_key: voyager_1_dist_au
@@ -69,29 +76,53 @@ actors:
     inclination_deg: 0.0
     radius_units: 0.22
     color_hex: '#FFD166'
+  # Sun disc added Dec 17, 2026 (Mac build: frame-0 thumbnail
+  # contrast 0.008 against the 0.15 floor; the origin anchor
+  # drew no disc and the line-art trails dilute below p98 at
+  # 270px wide). Display radius 0.70 units inside the Earth
+  # orbit ring at 2.08 units, scaled for visibility like the
+  # other discs. Appended last so counter_index 2 still reads
+  # Voyager 1. Preview re-measures contrast before the rebuild.
+  - name: Sun
+    semi_major_au: 1.0e-12
+    eccentricity: 0.0
+    period_yr: 1.0
+    m0_deg: 0.0
+    inclination_deg: 0.0
+    orbit_ring: false
+    radius_units: 0.70
+    color_hex: '#FFC94D'
   trails: true
+  # Frame-0 thumbnail contrast measured 0.145 against the 0.15
+  # floor on the Mac build (Dec 16 2026): at the 3.0px default the
+  # line-art trails dilute below read at 270px wide. 4.0px trails
+  # plus the wider fill below raise the hero read; ambient and
+  # bloom stay at their house caps.
+  trail_px: 6.0
 scale_map:
   scheme: solar_system_log_v1
   inner_scale: 3.0
 camera:
   rig: continuous_orbit
   dist_interp: log
-  keyframes:
-  - t_sec: 0.0
-    target: origin
-    dist: 46.0
-    elev_deg: 60.0
-    azim_deg: -115.0
-  - t_sec: 22.5
-    target: origin
-    dist: 52.0
-    elev_deg: 52.0
-    azim_deg: -75.0
-  - t_sec: 45.0
-    target: origin
-    dist: 48.0
-    elev_deg: 60.0
-    azim_deg: -35.0
+  # Rig v6 Phase 1 proof: home anchor widening, 4.2x pullback at 26 deg.
+  # Hero extent radius 2.6 units is the inner system anchor. Earth orbit
+  # sits at 2.08 scene units under solar_system_log_v1, inner_scale 3.0.
+  shot:
+    preset: home_anchor_horizon_widening
+    hero: origin
+    secondary: Earth
+    hero_radius_units: 2.6
+    # 0.65, inside the preset fill band (0.54..0.68): frame-0
+    # thumbnail contrast 0.145 vs the 0.15 floor at 0.60 (Mac,
+    # Dec 16 2026). Closer hero extent, same pullback ratio.
+    fill_frac: 0.679
+    zoom_ratio: 4.2
+    elev_start_deg: 26.0
+    elev_end_deg: 34.0
+    azim_start_deg: -115.0
+    orbit_deg: 80.0
+    foreground_element: Earth trail ring
 hud:
   format: five_cards_v1
   max_visible_labels: 4
@@ -106,8 +137,8 @@ hud:
     u_start: 0.0
     u_end: 0.16
     headline:
-    - A radio signal at light speed now takes
-    - 24 hours to reach Voyager 1
+    - Voyager 1 is
+    - 24 light-hours away
     counter_key: actor_main_dist_au
     counter_index: 2
     counter_label: Voyager 1 distance
@@ -158,3 +189,4 @@ score:
 look:
   surface_style: observatory_physical
   bg_hex: '#05070B'
+  occupancy_waiver_reason: Line-art orbit system, hero is origin anchor; occupancy floor is a hero-disc check. Measured frame0 2.2% mid 1.5% Dec 16 2026 at fill 0.60; fill raised to 0.65 and trail_px to 4.0 for thumbnail contrast (0.145 vs 0.15 floor), occupancy to re-measure on the Mac rebuild. Revisit with Phase 2 glow trails.

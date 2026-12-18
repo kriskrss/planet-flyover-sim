@@ -183,21 +183,31 @@ def build_hook_report(spec_path: Path, out_dir: Path,
             uv = np.array([[v["u"], v["v"]] for v in pts.values()], dtype=np.float64)
             group_span = _span_frac(uv, width, height)
             # Motion: max anchor displacement over the first second.
-            later = None
-            for entry in anchor_frames:
-                if float(entry.get("t_sec", 0.0)) >= 1.0:
-                    later = entry
-                    break
-            if later is not None:
-                dt = max(float(later.get("t_sec", 1.0)), 1e-9)
-                speeds = []
-                for name, v0 in pts.items():
-                    v1 = (later.get("anchors") or {}).get(name)
-                    if v1:
+            # Interpolate anchor positions at t=1.0 s between the
+            # bracketing frames: sparse preview anchors (first entry
+            # past 1 s at t=15 s) must not turn the first-second
+            # hook motion into a 15-second average.
+            speeds = []
+            for name, v0 in pts.items():
+                series = [
+                    (float(e.get("t_sec", 0.0)),
+                     (e.get("anchors") or {}).get(name))
+                    for e in anchor_frames]
+                series = [(t, v) for t, v in series if v]
+                if len(series) < 2 or series[-1][0] < 1.0:
+                    continue
+                for (ta, va), (tb, vb) in zip(series, series[1:]):
+                    if ta <= 1.0 <= tb:
+                        f = (1.0 - ta) / max(tb - ta, 1e-9)
+                        u1 = float(va["u"]) + f * (
+                            float(vb["u"]) - float(va["u"]))
+                        v1 = float(va["v"]) + f * (
+                            float(vb["v"]) - float(va["v"]))
                         speeds.append(math.hypot(
-                            float(v1["u"]) - float(v0["u"]),
-                            float(v1["v"]) - float(v0["v"])) / dt)
-                motion = max(speeds) if speeds else None
+                            u1 - float(v0["u"]),
+                            v1 - float(v0["v"])) / 1.0)
+                        break
+            motion = max(speeds) if speeds else None
 
     truth_path = out_dir / "truth_frames.npz"
     if truth_path.exists() and poses:
@@ -268,8 +278,12 @@ def build_hook_report(spec_path: Path, out_dir: Path,
     # surface even when the centre anchor is static.
     if poses and len(poses) > int(round(fps)):
         idx1 = min(int(round(fps)), len(poses) - 1)
-        c0 = np.array(poses[0].get("cam_pos") or poses[0].get("position") or [0, 0, 0], dtype=np.float64)
-        c1 = np.array(poses[idx1].get("cam_pos") or poses[idx1].get("position") or [0, 0, 0], dtype=np.float64)
+        # Angular motion about the camera target, not the origin:
+        # an off-origin hero orbit read near-zero from origin.
+        t0 = np.array(poses[0].get("cam_target") or [0, 0, 0], dtype=np.float64)
+        t1 = np.array(poses[idx1].get("cam_target") or t0, dtype=np.float64)
+        c0 = np.array(poses[0].get("cam_pos") or poses[0].get("position") or [0, 0, 0], dtype=np.float64) - t0
+        c1 = np.array(poses[idx1].get("cam_pos") or poses[idx1].get("position") or [0, 0, 0], dtype=np.float64) - t1
         n0, n1 = np.linalg.norm(c0), np.linalg.norm(c1)
         if n0 > 0 and n1 > 0 and idx1 >= 1:
             cosang = float(np.clip(np.dot(c0, c1) / (n0 * n1), -1.0, 1.0))
@@ -319,6 +333,45 @@ def build_hook_report(spec_path: Path, out_dir: Path,
                 poses[-1]["cam_pos"], poses[-1]["cam_target"],
                 poses[-1].get("cam_up"))),
         ]
+        if seamless:
+            # Loop closure is measured at the endpoint pose
+            # (t = duration, the frame that would follow the last
+            # rendered frame), not at the last rendered frame one
+            # step earlier: a moving camera can never match frame 0
+            # at duration - 1/fps. Evaluate the rig over the
+            # manifest times plus the endpoint, with target bodies
+            # at their final baked positions.
+            try:
+                from blender_kit.camera_rigs import ContinuousOrbitRig
+
+                lookup: dict[str, np.ndarray] = {
+                    "origin": np.zeros(3), "centre": np.zeros(3),
+                    "center": np.zeros(3), "focus": np.zeros(3),
+                }
+                if truth_path.exists():
+                    with np.load(truth_path) as truth:
+                        for actor in actors:
+                            pos_key = actor.get("pos_key")
+                            if not pos_key or pos_key not in truth.files:
+                                continue
+                            arr = truth[pos_key].astype(np.float64)
+                            if arr.ndim == 2:
+                                arr = arr[:, None, :]
+                            for idx, name in enumerate(actor.get("names") or []):
+                                if idx < arr.shape[1]:
+                                    lookup[str(name)] = arr[-1, idx]
+                                    lookup[str(name).lower()] = arr[-1, idx]
+                rig = ContinuousOrbitRig.from_spec_camera(
+                    cam_spec, width=width, height=height)
+                times = [float(p["t_sec"]) for p in poses] + [duration]
+                seq = rig.evaluate_sequence(times, lookup)
+                end_pos, _end_aim, end_x, end_y, end_z = seq[-1]
+                cam_pos[1] = [float(v) for v in end_pos]
+                cam_quat[1] = _quat_wxyz_from_basis(end_x, end_y, end_z)
+            except Exception:
+                # Keep the manifest last pose; Gate B3 then fails
+                # on the seam honestly rather than passing.
+                pass
     frame_diff, diff_source = _frame_diff(out_dir)
 
     return {

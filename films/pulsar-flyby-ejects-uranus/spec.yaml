@@ -1,0 +1,244 @@
+# Pulsar flyby ejects Uranus (Rig v6 Phase 4 proof). HYPOTHETICAL:
+# no known pulsar is headed for the Solar System. The encounter is
+# invented and Card 1 says so; the integration is real. A 1.4 solar
+# mass pulsar at 120 km/s (typical pulsar mass and kick speed, not
+# a named ATNF object) passes 5.9 AU from Uranus, aimed so the
+# impulse runs prograde along Uranus's orbit. Uranus's osculating
+# eccentricity crosses 1 about 1.7 years in and settles near 1.16:
+# unbound, leaving. Neptune's orbit bends to e 0.24 and stays
+# bound; Earth's is unchanged. Numbers from a dop853 integration
+# of Sun + Earth, Jupiter, Saturn, Uranus, Neptune + pulsar from
+# DE440s states at JD 2461041.5 (2026-01-01), rechecked in
+# tests/test_phase4_proofs_v6.py against the escape truth.
+#
+# Camera (D5): one continuous orbit, no picture in picture. The
+# shot starts on Uranus with the pulsar inbound and pulls
+# back 8.5x in one move as Uranus leaves.
+# Clock: slow through the encounter (0.075 yr/s), then
+# faster for the departure (0.3625 yr/s), about 15.9 years total.
+schema_version: 3
+slug: pulsar-flyby-ejects-uranus
+template: composable
+mode: silent_sim
+duration_sec: 60.0
+fps: 30
+resolution: [1080, 1920]
+variants: [30.0, 60.0]
+packaging:
+  title: A Hypothetical Pulsar Ejects Uranus
+  topic_class: hypothetical_encounter
+  is_news_peg: false
+  series_id: ''
+  script_contract: v6
+  hero_object: Uranus
+  hero_number: 1.4
+  comparison: false
+  hypothetical: true
+  hypothetical_basis: >-
+    No known pulsar is headed for the Solar System. The flyby
+    geometry is invented; the 1.4 solar mass and 120 km/s approach
+    speed are typical pulsar values, not a named ATNF catalogue
+    object, and the ejection is integrated live, not drawn.
+  time_compression:
+    factor: 11439630
+    disclosure: Time runs up to 11,439,630 times faster than real time.
+  claims:
+  - label: Pulsar mass solar masses
+    truth_key: nbody_main_perturber_mass_msun
+    expected: 1.4
+    tol: 0.01
+  - label: Uranus final eccentricity
+    truth_key: nbody_main_eccentricity_uranus_final
+    expected: 1.158
+    tol: 0.02
+  - label: Neptune final eccentricity
+    truth_key: nbody_main_eccentricity_neptune_final
+    expected: 0.237
+    tol: 0.02
+  - label: Bodies escaped at end
+    truth_key: nbody_main_escape_count_live_final
+    expected: 1
+    tol: 0.01
+  - label: ATNF catalogue pulsar count
+    truth_key: atnf_pulsar_count
+    expected: 4503
+    tol: 0.5
+hook_opening:
+  mode: payoff_frame_zero
+loop:
+  seamless: false
+series_id: ''
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+  - { t_sec: 0.0, rate_yr_per_sec: 0.075, label: SIM TIME }
+  - { t_sec: 18.0, rate_yr_per_sec: 0.075, label: SIM TIME }
+  - { t_sec: 22.0, rate_yr_per_sec: 0.3625, label: SIM TIME }
+  - { t_sec: 60.0, rate_yr_per_sec: 0.3625, label: SIM TIME }
+actors:
+- id: main
+  kind: nbody_group
+  bodies: [Earth, Jupiter, Saturn, Uranus, Neptune]
+  kernel: de440s
+  epoch_jd: 2461041.5
+  method: dop853
+  rtol: 1.0e-11
+  atol: 1.0e-13
+  trails: true
+  perturber:
+    name: Pulsar
+    mass_msun: 1.4
+    # Heliocentric state at epoch, aimed at a point 6 AU prograde
+    # of Uranus's position 1.5 years in, approaching through the
+    # ecliptic plane at 120 km/s. Closest pass 5.9 AU.
+    pos_au: [2.857687401548165, 2.9942539688197964, 42.72750194452824]
+    vel_au_yr: [-0.3282849787998561, 10.154682995450369, -23.18556635700517]
+    hypothetical: true
+    card1_text: Hypothetical 1.4-solar-mass pulsar ejects Uranus
+    tracked_bodies: [Earth, Jupiter, Saturn, Uranus, Neptune]
+    # Display marker radius (disc plus beam cones at 6 radii);
+    # enlarged from 0.35 so the inbound pulsar reads at frame 0
+    # distances. Body discs are scaled for visibility per SCRIPT.md.
+    radius_units: 0.65
+    color_hex: '#A8E6CF'
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 0.35
+  # Trail thickness 0.18 default to 0.30 Dec 17, 2026 for the
+  # frame-0 thumbnail read (contrast 0.141, floor 0.15); bloom
+  # tiers stay at house caps.
+  trail_thickness_units: 0.30
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  motion_blur: false
+  # D5: single continuous 8.5x pullback, no picture in picture.
+  # Hero radius is the drawn ring extent (disc 0.28, ring outer
+  # edge 2.15 x 0.28 = 0.602), not 1.4: the old radius sat the
+  # camera 2.3x too far and frame 0 measured 0.44 percent
+  # occupancy on the Mac. Fill is the preset band edge (0.675) and
+  # the orbit faces the lit side (baked sun azimuth about -123
+  # deg at frame 0, -92 deg mid-film; camera azimuth -145 to -35,
+  # so mid-film looks at the lit face). Occupancy is NOT bought
+  # with ambient fill or a smaller zoom: at 8.5x the mid-film
+  # camera is 3.6x farther than frame 0 and the hero disc is
+  # about 0.35 percent of frame area by geometry, under the 4.5
+  # percent hero-disc floor, so the floor is waived by name in
+  # look.occupancy_waiver_reason and counted by the gate.
+  shot:
+    preset: home_anchor_horizon_widening
+    hero: Uranus
+    secondary: Pulsar
+    hero_radius_units: 0.602
+    # Thumbnail contrast fix (Mac build Dec 17, 2026: 0.118
+    # against the 0.15 floor): azimuth start -145 to -132 puts
+    # the frame-0 camera 9 deg off the baked sun azimuth (-123)
+    # instead of 22, so the lit face carries the thumbnail;
+    # fill 0.675 to 0.679 is the band edge. Preview re-measures
+    # at the sun-key fix head before the rebuild.
+    fill_frac: 0.679
+    zoom_ratio: 8.5
+    # Round 4/5 (preview: elevation 32 measured worse, 0.106;
+    # azimuth -132 measured 0.141, -124 measured 0.137):
+    # elevation start 20 (band edge) and azimuth -138, trail thickness in
+    # scale_map carries the thumbnail read.
+    elev_start_deg: 20.0
+    elev_end_deg: 32.0
+    # Round 2 (preview Dec 17, 2026: contrast 0.141): azimuth
+    # start -132 to -124, on the baked sun azimuth, and the
+    # pulsar display marker 0.50 to 0.65 below.
+    # Round 3 (preview: azimuth -124 measured worse, 0.137):
+    # back to -132, hero world texture on below for disc read.
+    azim_start_deg: -138.0
+    orbit_deg: 110.0
+    foreground_element: Uranus ring edge and pulsar trail
+hud:
+  format: five_cards_v1
+  max_visible_labels: 5
+  min_card_gap_sec: 1.8
+  home_pin:
+    enabled: true
+    target: earth
+    label: YOU ARE HERE
+  cards:
+  - id: c1_hook
+    preset: hook_payoff_card
+    u_start: 0.0
+    u_end: 0.16
+    headline:
+    - Hypothetical 1.4-solar-mass pulsar
+    - ejects Uranus
+    counter_key: actor_main_eccentricity_uranus
+    counter_label: URANUS ECCENTRICITY
+    counter_fmt: '{:.2f}'
+  - id: c2_beat
+    preset: beat_card
+    u_start: 0.21
+    u_end: 0.36
+    header: THE FLYBY
+    rows:
+    - label: Closest pass
+      value: 5.9 AU
+    - label: Approach speed
+      value: 120 km/s
+  - id: c3_beat
+    preset: beat_card
+    u_start: 0.41
+    u_end: 0.56
+    header: THE KICK
+    rows:
+    - label: Eccentricity crosses
+      value: '1.0'
+    - label: Uranus
+      value: leaves the Sun
+  - id: c4_beat
+    preset: beat_card
+    u_start: 0.61
+    u_end: 0.76
+    header: REST OF SYSTEM
+    rows:
+    - label: Neptune e
+      truth_key: nbody_main_eccentricity_neptune_final
+      fmt: '{:.2f}'
+    - label: Earth orbit
+      value: unchanged
+  - id: c5_ref
+    preset: reference_end_card
+    u_start: 0.82
+    u_end: 0.98
+    header: HYPOTHETICAL FLYBY
+    rows:
+    - label: Pulsar mass
+      truth_key: nbody_main_perturber_mass_msun
+      fmt: '{:.1f}'
+      unit: Suns
+    - label: Uranus e
+      truth_key: nbody_main_eccentricity_uranus_final
+      fmt: '{:.2f}'
+    - label: Bodies escaped
+      truth_key: nbody_main_escape_count_live_final
+      fmt: '{:,.0f}'
+    takeaway: HYPOTHETICAL · NO PULSAR IS COMING
+look:
+  surface_style: observatory_physical
+  hero_world_texture: true
+  # House ambient 0.01 (schema default): occupancy is not bought
+  # by lifting the night side over the luma floor. Bloom spreads
+  # the ring/atmosphere glow at the widened framing.
+  occupancy_waiver_reason: >-
+    8.5x home-anchor pullback reveal; mid-film camera 3.6x farther
+    than frame 0 puts the Uranus disc at about 0.35 percent of
+    frame area by geometry, under the 4.5 percent hero-disc
+    occupancy floor. Frame 0 fill is the preset band edge and the
+    orbit faces the lit side; the floor is waived, not gamed with
+    ambient fill or a smaller zoom.
+  bg_hex: '#05070B'
+  pulsar_beams: true
+  pulsar_beams_citation: >-
+    Rotating magnetosphere emission cones, the standard lighthouse
+    model (Lyne and Graham-Smith, Pulsar Astronomy); cone angle
+    and length are schematic display values.
+score:
+  style: pedal_drone_swell
+  loop_turnaround: true

@@ -74,3 +74,10 @@ score:
   key: D_minor
   bpm: 72
   pulse_tick: true
+
+look:
+  # Galactic glow gradient: the five-card recut of this film
+  # banded at house +-4 white dither (Mach 0.0354 against the
+  # 0.02 ceiling, Dec 16, 2026 Mac rebuild). This legacy cut
+  # keeps +-6, now two-scale sky grain; ceiling unchanged.
+  dither_amplitude_lsb: 4.0

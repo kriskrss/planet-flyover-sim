@@ -1,0 +1,231 @@
+schema_version: 3
+slug: same-stars-every-night-recut-v6
+template: solar_orbit
+mode: silent_sim
+duration_sec: 26.0
+fps: 30
+resolution: [1080, 1920]
+
+# Rig v6 Phase 5 proof re-cut (D10). Analytics-nominated: 1.48x the
+# same-age 7d cohort median on the Dec 10, 2026 Instagram pull
+# (3,370 views in 8 days, 421.2 views/day, cohort n=24, the pull's
+# most-viewed reel), ranked by tools/recut_nominations.py. No
+# experiment ledger exists in this repo (data/experiment_ledger.jsonl
+# is gitignored and absent), so the nomination basis is that pull,
+# not a ledger join; see SCRIPT.md. Subjects, epoch and scale map
+# are the classic film unchanged. The re-cut adds the named shot,
+# five cards and the v6 script contract.
+packaging:
+  title: Same Stars Every Night, Then Drift
+  topic_class: superlative_scale
+  is_news_peg: false
+  script_contract: v6
+  hero_object: Sun
+  hero_number: 6.8
+  comparison: false
+  time_compression:
+    factor: 39447000000000.0
+    disclosure: Peak time runs 39,447,000,000,000 times faster than real time.
+  claims:
+  - label: Years spanned
+    truth_key: end_yr
+    expected: 6800000
+    tol: 50000
+  - label: Sirius distance at end ly
+    truth_key: tracked_stars.Sirius.dist_ly_end
+    expected: 428.2
+    tol: 2.0
+
+hook:
+  lines:
+    - "Sun carries stars for"
+    - "6.8 million years"
+  color: "#A8E6CF"
+
+hook_opening:
+  mode: payoff_frame_zero
+
+epoch:
+  start_yr: 0.0
+  clock_schedule:
+    - { t_sec: 0.0,  rate_yr_per_sec: 25.0,      label: "HUMAN LIFETIME PACE" }
+    - { t_sec: 4.5,  rate_yr_per_sec: 25.0,      label: "HUMAN LIFETIME PACE" }
+    - { t_sec: 10.0, rate_yr_per_sec: 45000.0,   label: "STAR CLOCK x1,800" }
+    - { t_sec: 26.0, rate_yr_per_sec: 1250000.0, label: "STAR CLOCK x50,000" }
+
+subjects:
+  sun_galactic:
+    r0_kpc: 8.2
+    v_circ_kms: 230.0
+    z_amp_pc: 68.0
+    z_period_myr: 64.0
+  tracked_stars:
+    - Sirius
+    - Alpha Centauri
+    - Vega
+    - Arcturus
+    - Deneb
+    - Capella
+    - Rigel
+    - Procyon
+    - Achernar
+    - Betelgeuse
+    - Altair
+    - Aldebaran
+    - Hadar
+    - Acrux
+    - Antares
+    - Spica
+    - Pollux
+    - Kochab
+  background_stars_mag_limit: 6.5
+
+scale_map:
+  scheme: galactic_neighborhood_v1
+  galaxy_radius_units: 42.0
+  galaxy_radius_kpc: 15.0
+  local_bubble_exaggeration: 65.0
+  local_bubble_radius_kpc: 0.10
+  trail_thickness_units: 0.20
+
+# Schema v3 routes the bake through the composable path, which
+# reads actors, not subjects: without an actor the bake produced
+# an empty scene and the camera anchor 'sun' did not resolve.
+# This actor carries the same tracked stars and r0 as subjects;
+# its bake registers the Sun anchor at the mapped galactocentric
+# Sun position the classic film's camera holds.
+actors:
+- id: stars
+  kind: star_field_6d
+  tracked_stars:
+    - Sirius
+    - Alpha Centauri
+    - Vega
+    - Arcturus
+    - Deneb
+    - Capella
+    - Rigel
+    - Procyon
+    - Achernar
+    - Betelgeuse
+    - Altair
+    - Aldebaran
+    - Hadar
+    - Acrux
+    - Antares
+    - Spica
+    - Pollux
+    - Kochab
+  r0_kpc: 8.2
+
+# Rig v6 re-cut shot: home anchor horizon widening, 6.0x pullback
+# from the Sun and its nearby stars to the galactic neighbourhood.
+# Hero extent radius 6.94 units frames the local star neighbourhood
+# at frame 0; the solved start distance is about 18 units and the
+# end about 108, close to the classic film's 18 to 118 framing.
+camera:
+  rig: continuous_orbit_pullback
+  dist_interp: log
+  shot:
+    preset: home_anchor_horizon_widening
+    hero: sun
+    # Reframed Dec 17, 2026 (preview: frame-0 occupancy 0.32
+    # percent, thumbnail contrast 0.000; the star cluster sat
+    # as dots at centre from 18 units). Hero extent 6.94 to
+    # 1.8 units at fill 0.679 starts about 4.1 units out, star
+    # disc area x19, and a 24x pullback still ends near 98
+    # units, the classic wide framing. Trail thickness 0.11 to
+    # 0.20 above. Preview re-measures before the rebuild.
+    # Round 2 (preview: frame 0 occupancy 8.54 percent and
+    # contrast 0.84 pass, mid 0.26 percent): hero extent 1.8 to
+    # 1.2 and zoom 24 to 16, mid disc area x3.4, with the named
+    # waiver below for the point-field mid frame.
+    hero_radius_units: 1.2
+    fill_frac: 0.679
+    zoom_ratio: 16.0
+    elev_start_deg: 20.0
+    elev_end_deg: 34.0
+    azim_start_deg: -162.0
+    orbit_deg: 100.0
+    foreground_element: nearby star labels crossing the frame edge
+
+hud:
+  format: five_cards_v1
+  star_label_mode: right_column_docked
+  max_visible_labels: 12
+  distance_unit: ly
+  distance_decimals: 1
+  # Classic duration kept, so the card gap is under the 45s house 1.8s.
+  min_card_gap_sec: 1.2
+  cards:
+  - id: c1_hook
+    preset: hook_payoff_card
+    u_start: 0.0
+    u_end: 0.16
+    headline:
+    - Sun carries stars for
+    - 6.8 million years
+  - id: c2_beat
+    preset: beat_card
+    u_start: 0.21
+    u_end: 0.36
+    header: HUMAN LIFETIME
+    rows:
+    - label: Sirius
+      value: 8.6 ly
+    - label: Alpha Centauri
+      value: 4.3 ly
+  - id: c3_beat
+    preset: beat_card
+    u_start: 0.41
+    u_end: 0.56
+    header: NEARBY STARS
+    rows:
+    - label: Vega
+      value: 25.0 ly
+    - label: Arcturus
+      value: 36.7 ly
+  - id: c4_beat
+    preset: beat_card
+    u_start: 0.61
+    u_end: 0.76
+    header: CLOCK SPEEDS UP
+    rows:
+    - label: Span
+      value: 6.8 million years
+    - label: Arcturus ends
+      value: 2,753 ly
+  - id: c5_ref
+    preset: reference_end_card
+    u_start: 0.82
+    u_end: 0.98
+    header: SAME STARS, THEN DRIFT
+    rows:
+    - label: Span
+      value: 6.8 million years
+    - label: Sirius ends
+      value: 428 ly
+    takeaway: NEARBY STARS TRAVEL WITH US
+
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 72
+  pulse_tick: true
+look:
+  surface_style: observatory_physical
+  bg_hex: "#05070B"
+  occupancy_waiver_reason: >-
+    Point-field star neighbourhood: the occupancy floor is a
+    hero-disc check and there is no hero disc, only tracked star
+    points, labels and trails. Frame 0 is reframed on the cluster
+    (occupancy 8.54 percent, thumbnail contrast 0.84, Mac preview
+    Dec 17, 2026), but mid-film the pullback has widened past
+    the cluster and the points measure 0.26 percent at the old
+    framing, under the 4.5 percent floor by geometry.
+  # Galactic glow gradient banded at house +-4 white dither
+  # (Mach 0.0354 vs 0.02 ceiling, Dec 16, 2026 Mac rebuild;
+  # worst tiles the near-flat dark-blue field at frame bottom).
+  # Two-scale sky grain at +-5 plus crf 15 / aq-strength 1.00
+  # scored 0.0011 on the synthetic equivalent; ceiling unchanged.
+  dither_amplitude_lsb: 4.0

@@ -1,0 +1,142 @@
+# Franchise base: Meteor Shower Season (Rig v6 Phase 4).
+#
+# One seasonal shape for the three great annual showers. A film
+# extends this base and declares only what changes per shower: the
+# calendar window, the parent body's Kepler elements, the
+# meteor_stream declaration on the particle swarm, the cards, and
+# the claims. Everything else (five cards, date counter on Card 1,
+# Earth night lights, home pin, camera pullback) is inherited.
+#
+# Reuse recipe, per shower:
+#   1. timeline calendar_utc from active start to active end, peak
+#      near u 0.62 so the peak lands in the Card 4 window.
+#   2. kepler_bodies parent with published elements (a, e, i, node,
+#      arg peri, mean anomaly at film start).
+#   3. particle_swarm distribution meteor_stream with the
+#      meteor_stream block copied from seasonal_template.showers
+#      below (IMO peak, ZHR, entry speed, radiant, citation).
+#   4. Card 1 hero number is the ZHR; the date counter reads the
+#      meteor_stream_date_jd truth array as calendar dates.
+# Shower numbers below are the IMO working-list values; re-check
+# the current IMO calendar before each season's film, peak dates
+# and ZHR move year to year.
+series_id: meteor_shower_season
+schema_version: 3
+duration_sec: 45.0
+variants: [30.0, 45.0]
+fps: 30
+resolution: [1080, 1920]
+mode: silent_sim
+
+packaging:
+  topic_class: seasonal_sky_event
+  is_news_peg: true
+  series_id: meteor_shower_season
+  script_contract: v6
+  hero_object: Earth
+  comparison: false
+
+hook_opening:
+  mode: payoff_frame_zero
+loop:
+  seamless: false
+
+look:
+  surface_style: observatory_physical
+  bg_hex: "#05070B"
+  # The night side carries the story: city lights under the stream.
+  earth_night_lights: true
+  hero_world_texture: true
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 3.0
+
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  motion_blur: false
+  shot:
+    preset: home_anchor_horizon_widening
+    hero: Earth
+    secondary: Sun
+    hero_radius_units: 1.6
+    fill_frac: 0.60
+    zoom_ratio: 4.5
+    elev_start_deg: 26.0
+    elev_end_deg: 34.0
+    azim_start_deg: -70.0
+    orbit_deg: 70.0
+    foreground_element: Earth night side and stream grains
+
+hud:
+  format: five_cards_v1
+  max_visible_labels: 4
+  min_card_gap_sec: 1.8
+  home_pin:
+    enabled: true
+    target: earth
+    label: YOU ARE HERE
+  card_timing:
+    - { id: c1_hook, preset: hook_payoff_card, u_start: 0.00, u_end: 0.16 }
+    - { id: c2_beat, preset: beat_card, u_start: 0.21, u_end: 0.36 }
+    - { id: c3_beat, preset: beat_card, u_start: 0.41, u_end: 0.56 }
+    - { id: c4_beat, preset: beat_card, u_start: 0.61, u_end: 0.76 }
+    - { id: c5_ref, preset: reference_end_card, u_start: 0.82, u_end: 0.98 }
+  # Card 1 date counter: Julian-date truth array, rendered as dates.
+  date_counter:
+    counter_key: meteor_stream_date_jd
+    counter_kind: date
+    counter_date_format: "%b %d"
+    counter_label: DATE
+  card5_footer_pattern: "METEOR SHOWER SEASON · {shower} · {peak}"
+
+score:
+  style: pedal_drone_swell
+  loop_turnaround: true
+
+# Per-shower declarations, copied into the film's particle_swarm
+# meteor_stream block. Parent elements are the film author's to
+# pin from JPL SBDB at build time; the orbit shape notes here keep
+# the three parents straight.
+seasonal_template:
+  showers:
+    geminids:
+      shower_name: Geminids
+      parent_body: 3200 Phaethon
+      peak_month_day: "12-14"
+      active_start_month_day: "12-04"
+      active_end_month_day: "12-20"
+      zhr: 150
+      entry_speed_km_s: 35
+      radiant_ra_deg: 112
+      radiant_dec_deg: 33
+      solar_longitude_deg: 262.2
+      citation: "IMO Meteor Shower Calendar 2026, working list (004 GEM)"
+      parent_orbit_note: "Apollo asteroid, a 1.271 AU, e 0.890, q 0.140 AU, i 22.3 deg, period 1.43 yr (JPL SBDB)"
+    perseids:
+      shower_name: Perseids
+      parent_body: 109P/Swift-Tuttle
+      peak_month_day: "08-13"
+      active_start_month_day: "07-17"
+      active_end_month_day: "08-24"
+      zhr: 100
+      entry_speed_km_s: 59
+      radiant_ra_deg: 48
+      radiant_dec_deg: 58
+      solar_longitude_deg: 140.0
+      citation: "IMO Meteor Shower Calendar 2026, working list (007 PER)"
+      parent_orbit_note: "Retrograde comet, period 133 yr, q 0.96 AU, i 113 deg; stream meets Earth nearly head-on"
+    quadrantids:
+      shower_name: Quadrantids
+      parent_body: 2003 EH1
+      peak_month_day: "01-03"
+      active_start_month_day: "12-28"
+      active_end_month_day: "01-12"
+      zhr: 80
+      entry_speed_km_s: 41
+      radiant_ra_deg: 230
+      radiant_dec_deg: 49
+      solar_longitude_deg: 283.15
+      citation: "IMO Meteor Shower Calendar 2026, working list (010 QUA)"
+      parent_orbit_note: "Asteroid 196256 (2003 EH1), dormant comet nucleus; peak lasts only a few hours"

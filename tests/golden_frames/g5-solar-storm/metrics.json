@@ -1,0 +1,17 @@
+{
+  "slug": "g5-solar-storm",
+  "size": [
+    270,
+    480
+  ],
+  "frames": {
+    "frame_0000": {
+      "occupancy": 0.3783,
+      "bytes": 49941
+    },
+    "frame_mid": {
+      "occupancy": 0.3855,
+      "bytes": 40847
+    }
+  }
+}

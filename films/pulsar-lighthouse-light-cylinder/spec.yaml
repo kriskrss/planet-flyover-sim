@@ -1,0 +1,180 @@
+# Pulsar lighthouse and light cylinder (Rig v6 Phase 6, P6.6 proof).
+# Crab pulsar oblique rotator: magnetic axis inclined 60 deg to the
+# spin axis, twin beams sweeping like a lighthouse, 12 closed dipole
+# loops inside the light cylinder, 16 open lines sweeping back past
+# it. True spin 29.7 Hz is drawn damped_visual at 0.40 rev/s, a 74x
+# slowdown, disclosed on Card 2 and in SCRIPT.md (T6.6). Display
+# light cylinder sits at 4 star radii; the true ratio is about 161,
+# stated on Card 4. Camera keeps D5: one continuous shot, bar-synced
+# quintic multi-angle arcs (sim_core.pulsar_magnetosphere
+# DEFAULT_ARC_WAYPOINTS) climb from 14 deg to 78 deg over the light
+# cylinder and close the loop at u = 1. Phase 6 look declarations
+# ride in look.phase6_* until runner wiring lands;
+# morphology.build_pulsar_magnetosphere consumes them.
+schema_version: 3
+slug: pulsar-lighthouse-light-cylinder
+template: composable
+mode: silent_sim
+duration_sec: 45.0
+fps: 30
+resolution: [1080, 1920]
+variants: [30.0, 45.0]
+packaging:
+  title: Crab Pulsar Light Cylinder Reaches 1,608 km
+  topic_class: lighthouse_beam
+  is_news_peg: false
+  series_id: ''
+  script_contract: v6
+  hero_object: Crab Pulsar
+  hero_number: 1608
+  comparison: false
+  time_compression:
+    factor: 0.01348
+    disclosure: Spin slowed 74 times for the camera.
+    spin_mode: damped_visual
+    basis: True 29.7 Hz drawn at 0.40 turns a second.
+  claims:
+  - label: Light cylinder radius km
+    truth_key: crab_light_cylinder_km
+    expected: 1607.9
+    tol: 2.0
+  - label: True spin Hz
+    truth_key: crab_true_hz
+    expected: 29.67
+    tol: 0.05
+  - label: Polar cap half angle degrees
+    truth_key: crab_polar_cap_half_angle_deg
+    expected: 4.52
+    tol: 0.05
+  - label: Spin slowdown factor
+    truth_key: crab_spin_slowdown_x
+    expected: 74.2
+    tol: 0.5
+hook_opening:
+  mode: payoff_frame_zero
+  trail_preroll_yr: 0.0
+loop:
+  seamless: true
+series_id: ''
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+  - { t_sec: 0.0, rate_yr_per_sec: 0.000000427, label: SPIN, SLOWED 74x }
+  - { t_sec: 45.0, rate_yr_per_sec: 0.000000427, label: SPIN, SLOWED 74x }
+actors:
+- id: pulsar
+  kind: kepler_bodies
+  bodies:
+  - name: Crab Pulsar
+    semi_major_au: 1.0e-12
+    eccentricity: 0.0
+    period_yr: 1.0
+    m0_deg: 0.0
+    radius_units: 0.5
+    color_hex: '#A8E6CF'
+  trails: false
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 1.0
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  motion_blur: false
+  # D5 multi-angle arcs: frame 0 at 14 deg catches the beam sweep,
+  # quintic climb to 78 deg over the light cylinder in the card
+  # gap, back to 30 deg oblique, loop closes at u = 1. Arc math
+  # and caps live in sim_core.pulsar_magnetosphere; the preset
+  # declares the continuous lock the arcs ride on.
+  shot:
+    preset: impact_corotating_lock
+    hero: Crab Pulsar
+    hero_radius_units: 2.0
+    fill_frac: 0.55
+    zoom_ratio: 2.2
+    elev_start_deg: 14.0
+    elev_end_deg: 14.0
+    azim_start_deg: -50.0
+    # Seamless loop claim: one full turn, so azimuth closes at
+    # -50 + 360. The old 72 deg orbit left B3 loop position error
+    # 10.4 units and orientation error 69 deg on the Mac.
+    orbit_deg: 360.0
+    foreground_element: beam cone edge
+hud:
+  format: five_cards_v1
+  max_visible_labels: 4
+  min_card_gap_sec: 1.8
+  cards:
+  - id: c1_hook
+    preset: hook_payoff_card
+    u_start: 0.0
+    u_end: 0.16
+    headline:
+    - Crab Pulsar reaches
+    - 1,608 km out
+  - id: c2_beat
+    preset: beat_card
+    u_start: 0.21
+    u_end: 0.36
+    header: THE LIGHTHOUSE
+    rows:
+    - label: True spin
+      value: 29.7 turns a second
+    - label: Drawn spin
+      value: slowed 74 times
+  - id: c3_beat
+    preset: beat_card
+    u_start: 0.41
+    u_end: 0.56
+    header: LIGHT CYLINDER
+    rows:
+    - label: Radius
+      value: 1,608 km
+    - label: Co-rotation there
+      value: light speed
+  - id: c4_beat
+    preset: beat_card
+    u_start: 0.61
+    u_end: 0.76
+    header: FIELD LINES
+    rows:
+    - label: Closed loops
+      value: inside, open lines past
+    - label: True ratio
+      value: 161 radii, drawn 4
+  - id: c5_ref
+    preset: reference_end_card
+    u_start: 0.82
+    u_end: 0.98
+    header: CRAB PULSAR
+    rows:
+    - label: Light cylinder
+      value: 1,608 km
+    - label: Magnetic tilt
+      value: 60 degrees
+    - label: Spin
+      value: slowed 74 times
+    takeaway: BEAMS SWEEP · LINES OPEN AT 1,608 KM
+look:
+  surface_style: observatory_physical
+  pulsar_beams: true
+  pulsar_beams_citation: >-
+    Rotating magnetosphere emission cones, the standard lighthouse
+    model (Lyne and Graham-Smith, Pulsar Astronomy); cone angle
+    and length are schematic display values.
+  # Rig v6 Phase 6 declarations (P6.6), consumed by
+  # morphology.build_pulsar_magnetosphere once runner wiring lands.
+  phase6_pulsar_magnetosphere: true
+  phase6_alpha_mag_deg: 60.0
+  phase6_period_s: 0.0337
+  phase6_spin_mode: damped_visual
+  phase6_visual_rev_per_sec: 0.40
+  phase6_display_r_lc_star_radii: 4.0
+  phase6_beam_half_angle_deg: 11.0
+  phase6_closed_loops: 12
+  phase6_open_lines: 16
+  phase6_multi_angle_arcs: true
+  bg_hex: '#05070B'
+score:
+  style: pedal_drone_swell
+  loop_turnaround: true

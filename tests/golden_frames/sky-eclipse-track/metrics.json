@@ -1,0 +1,17 @@
+{
+  "slug": "sky-eclipse-track",
+  "size": [
+    270,
+    480
+  ],
+  "frames": {
+    "frame_0000": {
+      "occupancy": 0.0536,
+      "bytes": 12818
+    },
+    "frame_mid": {
+      "occupancy": 0.0739,
+      "bytes": 13244
+    }
+  }
+}

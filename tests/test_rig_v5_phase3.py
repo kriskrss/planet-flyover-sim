@@ -54,7 +54,14 @@ def test_bridge_card_renders_in_house_style(tmp_path: Path):
 
     img = render_bridge_card("inside-europa-ocean", "Inside Europa")
     assert img.size == (1080, 1920)
-    assert np.asarray(img.split()[3]).max() > 0
+    # Opaque RGB: the card layer is alpha-composited onto black in
+    # render_bridge_card because the execute concat encodes
+    # yuv420p and would drop alpha unpremultiplied. House style
+    # means the pill actually drew: non-black pixels present, and
+    # the surround is opaque black, not transparent.
+    assert img.mode == "RGB"
+    assert np.asarray(img).max() > 0
+    assert img.getpixel((5, 5)) == (0, 0, 0)
     plan = plan_compilation([
         {"slug": "a", "master": "a.mp4", "duration_sec": 40.0},
         {"slug": "b", "master": "b.mp4", "duration_sec": 40.0},

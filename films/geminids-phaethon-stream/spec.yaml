@@ -1,0 +1,189 @@
+# Geminids: Earth crosses Phaethon's dust stream (Rig v6 Phase 4
+# proof). Seasonal template film: extends
+# series/meteor_shower_season.yaml, which carries the five-card
+# shape, the Card 1 date counter, Earth night lights, the home pin
+# and the camera pullback. This spec declares only the Geminids
+# window, Phaethon's orbit, the stream declaration and the cards.
+# Perseids and Quadrantids reuse the same base with their own
+# windows, parents and meteor_stream blocks (see the template's
+# seasonal_template.showers table).
+#
+# Window: IMO 2026 active Dec 4 to Dec 20, peak Dec 14 14h UT
+# (solar longitude 262.2 deg, ZHR 150, entry speed 35 km/s,
+# radiant RA 112 deg, Dec +33 deg near Castor). The 16-day window
+# over 45 s puts the peak at u 0.63, inside the Card 4 window.
+# The date counter ticks the calendar dates across Card 1.
+#
+# Phaethon elements: JPL SBDB epoch JD 2461200.5 (a 1.271465 AU,
+# e 0.889672, i 22.311 deg, node 265.099 deg, arg peri 322.300
+# deg, q 0.140 AU, period 523.67 d). Mean anomaly at film start
+# from the 2026-09-02 perihelion: 92.9 days at 360/523.67 deg per
+# day is 63.9 deg. Elements are ecliptic; the display frame note
+# is in SCRIPT.md.
+schema_version: 3
+slug: geminids-phaethon-stream
+extends: series/meteor_shower_season.yaml
+template: composable
+mode: silent_sim
+duration_sec: 45.0
+fps: 30
+resolution: [1080, 1920]
+variants: [30.0, 45.0]
+packaging:
+  title: Earth Crosses Phaethon's Dust Stream
+  hero_number: 150
+  time_compression:
+    factor: 30720
+    disclosure: Time runs 30,720 times faster than real time.
+  claims:
+  - label: Geminids peak ZHR
+    truth_key: meteor_stream_zhr
+    expected: 150
+    tol: 0.5
+  - label: Geminid entry speed km/s
+    truth_key: meteor_stream_entry_speed_km_s
+    expected: 35
+    tol: 0.5
+  - label: Phaethon perihelion AU
+    truth_key: phaethon_perihelion_au
+    expected: 0.140
+    tol: 0.005
+  - label: Peak solar longitude deg
+    truth_key: meteor_stream_solar_longitude_deg
+    expected: 262.2
+    tol: 0.2
+series_id: meteor_shower_season
+# Occupancy fix (Mac build Dec 17, 2026: frame_mid 4.35 percent,
+# floor 4.5): fill 0.60 to 0.65 over the series base scales disc
+# and stream area by (0.65/0.60)^2 = 1.17, mid to about 5.1
+# percent, frame 0 23.3 to about 27 percent. Zoom and geometry
+# unchanged; preview re-measures before the rebuild.
+camera:
+  shot:
+    # Round 2 (preview Dec 17, 2026: mid sample at 25.2 s
+    # measured 4.02 percent): fill to the 0.679 band edge and
+    # zoom 4.5 to 4.2 over the series base, mid area x1.17 to
+    # about 4.7 percent.
+    fill_frac: 0.679
+    zoom_ratio: 4.2
+timeline:
+  kind: calendar_utc
+  start_yr: 2026.0
+  start_utc: '2026-12-04T00:00:00'
+  end_utc: '2026-12-20T00:00:00'
+  label: DEC 2026
+actors:
+- id: sol
+  kind: ephemeris_bodies
+  bodies: [Sun, Earth]
+  kernel: de440s
+  epoch_jd: 2461378.5
+  orientation: iau_2018
+  radii_units:
+    Sun: 0.5
+    Earth: 0.45
+- id: parent
+  kind: kepler_bodies
+  bodies:
+  - name: Phaethon
+    semi_major_au: 1.271465
+    eccentricity: 0.889672
+    period_yr: 1.4337
+    m0_deg: 63.9
+    inclination_deg: 22.311
+    node_deg: 265.099
+    arg_peri_deg: 322.300
+    radius_units: 0.16
+    color_hex: '#FFC94D'
+  trails: true
+  trail_px: 3.2
+- id: stream
+  kind: particle_swarm
+  count: 4000
+  seed: 3200
+  parent_body: Sun
+  massive_bodies: [Sun, Earth]
+  distribution: meteor_stream
+  a_center_au: 1.271465
+  a_rel_width: 0.03
+  e_min: 0.88
+  e_max: 0.90
+  incl_max_deg: 22.311
+  q_min_au: 0.135
+  q_max_au: 0.150
+  color_hex: '#FFD27D'
+  point_radius: 0.035
+  emission_strength: 2.0
+  meteor_stream:
+    shower_name: Geminids
+    parent_body: 3200 Phaethon
+    peak_month_day: "12-14"
+    active_start_month_day: "12-04"
+    active_end_month_day: "12-20"
+    zhr: 150
+    entry_speed_km_s: 35
+    radiant_ra_deg: 112
+    radiant_dec_deg: 33
+    solar_longitude_deg: 262.2
+    citation: "IMO Meteor Shower Calendar 2026, working list (004 GEM)"
+hud:
+  cards:
+  - id: c1_hook
+    preset: hook_payoff_card
+    u_start: 0.0
+    u_end: 0.16
+    headline:
+    - Earth crosses the
+    - 150-per-hour Geminid stream
+    counter_key: meteor_stream_date_jd
+    counter_kind: date
+    counter_date_format: "%b %d"
+    counter_label: DATE
+  - id: c2_beat
+    preset: beat_card
+    u_start: 0.21
+    u_end: 0.36
+    header: PHAETHON
+    rows:
+    - label: Parent body
+      value: rocky asteroid
+    - label: Perihelion AU
+      truth_key: phaethon_perihelion_au
+      fmt: '{:.3f}'
+  - id: c3_beat
+    preset: beat_card
+    u_start: 0.41
+    u_end: 0.56
+    header: THE STREAM
+    rows:
+    - label: Earth crosses
+      value: Dec 4 to 20
+    - label: Radiant near
+      value: Castor
+  - id: c4_beat
+    preset: beat_card
+    u_start: 0.61
+    u_end: 0.76
+    header: PEAK DEC 14
+    rows:
+    - label: ZHR
+      truth_key: meteor_stream_zhr
+      fmt: '{:,.0f}'
+    - label: Entry speed
+      truth_key: meteor_stream_entry_speed_km_s
+      fmt: '{:,.0f}'
+      unit: km/s
+  - id: c5_ref
+    preset: reference_end_card
+    u_start: 0.82
+    u_end: 0.98
+    header: GEMINIDS
+    rows:
+    - label: Peak ZHR
+      truth_key: meteor_stream_zhr
+      fmt: '{:,.0f}'
+    - label: Entry speed
+      value: 35 km/s
+    - label: Parent
+      value: 3200 Phaethon
+    takeaway: GEMINIDS · DEC 14 PEAK

@@ -29,8 +29,84 @@ SHARED_GALAXIES = {
 VOYAGER2_TS_AU = 83.7
 
 
-def check(cosmic: dict, ladders: dict, tol: float = 0.0) -> list[str]:
+LADDER_COUNTS = {"galaxies": 12, "black_holes": 12, "stars": 13,
+                 "planets": 12, "moons": 12, "nebulae": 9}
+LADDER_SIZE_KEY = {"galaxies": "size_ly", "black_holes": "mass_msun",
+                   "stars": "radius_km", "planets": "diameter_km",
+                   "moons": "diameter_km", "nebulae": "diameter_ly"}
+RANGE_CENTRAL = {"mass_range_msun": "mass_msun",
+                 "radius_range_rsun": "radius_rsun",
+                 "radius_range_km": "radius_km",
+                 "diameter_range_km": "diameter_km",
+                 "diameter_core_range_ly": "size_ly"}
+NEBULA_KINDS = {"planetary_nebula_shell",
+                "supernova_remnant_filaments", "hii_emission_complex"}
+
+
+def check_ladders(ladders: dict) -> list[str]:
+    """Rig v7 P4 ladder invariants: counts, sort, ranges, units."""
     errors: list[str] = []
+    for ladder, count in LADDER_COUNTS.items():
+        rungs = ladders.get(ladder) or []
+        if len(rungs) != count:
+            errors.append(f"{ladder}: {len(rungs)} rungs, want {count}")
+            continue
+        size_key = LADDER_SIZE_KEY[ladder]
+        sizes = [float(r[size_key]) for r in rungs]
+        if sizes != sorted(sizes):
+            errors.append(f"{ladder}: rungs not sorted by {size_key}")
+        homes = [r["name"] for r in rungs if r.get("is_home")]
+        if len(homes) != 1:
+            errors.append(f"{ladder}: home rungs {homes}, want one")
+        for rung in rungs:
+            name = rung.get("name", "?")
+            if not str(rung.get("citation") or "").strip():
+                errors.append(f"{ladder}/{name}: missing citation")
+            display = str(rung.get("display_range_text") or "")
+            if ladder in ("planets", "moons") and "km" not in display:
+                errors.append(f"{ladder}/{name}: display lacks km unit")
+            if ladder in ("galaxies", "nebulae") and "ly" not in display:
+                errors.append(f"{ladder}/{name}: display lacks ly unit")
+            for range_key, central_key in RANGE_CENTRAL.items():
+                raw = rung.get(range_key)
+                if raw is None:
+                    continue
+                lo, hi = float(raw[0]), float(raw[1])
+                if not 0.0 < lo < hi:
+                    errors.append(
+                        f"{ladder}/{name}: {range_key} {raw} invalid")
+                central = rung.get(central_key)
+                if central is not None and not lo <= float(central) <= hi:
+                    errors.append(
+                        f"{ladder}/{name}: {central_key} {central} "
+                        f"outside {range_key} {raw}")
+            if rung.get("disputed") and not str(
+                    rung.get("disputed_citation") or "").strip():
+                errors.append(
+                    f"{ladder}/{name}: disputed without citation")
+            if ladder == "nebulae" and rung.get("morphology") \
+                    not in NEBULA_KINDS:
+                errors.append(
+                    f"nebulae/{name}: morphology "
+                    f"{rung.get('morphology')!r} not a nebula class")
+    ic = next((r for r in ladders.get("galaxies", [])
+               if r.get("name") == "IC 1101"), None)
+    if ic is None:
+        errors.append("galaxies: IC 1101 missing")
+    else:
+        if float(ic["size_ly"]) != 475000.0:
+            errors.append("IC 1101: sort size must be stellar 475,000 ly")
+        if [float(v) for v in ic["diameter_core_range_ly"]] != \
+                [400000.0, 550000.0]:
+            errors.append("IC 1101: stellar range must be 400k-550k ly")
+        if float((ic.get("rejected_value") or {}).get("size_ly", 0)) \
+                != 3000000.0:
+            errors.append("IC 1101: rejected 3,000,000 ly not logged")
+    return errors
+
+
+def check(cosmic: dict, ladders: dict, tol: float = 0.0) -> list[str]:
+    errors: list[str] = check_ladders(ladders)
     local = {r["name"]: r for r in cosmic.get("local_group", [])}
     gal = {r["name"]: r for r in ladders.get("galaxies", [])}
     for cname, (lname, key) in SHARED_GALAXIES.items():

@@ -2227,6 +2227,7 @@ class ShotSpec(BaseModel):
         "top_down_to_side_tracking",
         "observer_sky_to_space_handoff",
         "oblique_to_polar_mandala",
+        "vertical_stack_infographic",
     ]
     hero: str = Field(min_length=1)
     secondary: str | None = None
@@ -2459,6 +2460,20 @@ class SparklineSpec(BaseModel):
     height_px: int = Field(default=96, ge=32, le=240)
 
 
+class StackedRowSpec(BaseModel):
+    """One row of the stacked_infographic_v1 persistent HUD (Rig v7 P4).
+
+    Nine rows, Sun through Neptune, each locked by a leader tick to
+    its body's screen anchor. fact is the one checkable line beside
+    the body; truth_key optionally names a summary value the fact
+    must agree with (checked at composite time).
+    """
+
+    body: str = Field(min_length=1)
+    fact: str = Field(min_length=1)
+    truth_key: str | None = None
+
+
 class HudSpec(BaseModel):
     """2D vector HUD layout and numeric display configuration."""
 
@@ -2470,7 +2485,9 @@ class HudSpec(BaseModel):
     name_cards: bool = False
     cards: list[HudCardSpec] = Field(default_factory=list)
     # Rig v3: five_cards_v1 sparse timed-text format (Dec 15 house format).
-    format: Literal["legacy", "five_cards_v1"] = "legacy"
+    # Rig v7 Phase 4: stacked_infographic_v1, nine persistent rows.
+    format: Literal["legacy", "five_cards_v1", "stacked_infographic_v1"] = "legacy"
+    stacked_rows: list[StackedRowSpec] = Field(default_factory=list)
     min_card_gap_sec: float = Field(default=1.8, ge=0.0, le=10.0)
     home_pin: dict[str, Any] = Field(default_factory=dict)
     show_labels: bool = True
@@ -2899,7 +2916,9 @@ class EphemerisBodiesActorSpec(BaseModel):
     # the spin-race lineup (script_shapes.comparative_lineup rows
     # baked as truth, phase6_builders.build_comparative_lineup in
     # the runner) instead of heliocentric ephemeris positions.
-    layout_mode: Literal["comparative_lineup"] | None = None
+    # Rig v7 Phase 4: vertical_solar_stack stages Sun through
+    # Neptune down the left column for stacked_infographic_v1.
+    layout_mode: Literal["comparative_lineup", "vertical_solar_stack"] | None = None
     trails: bool = True
     trail_px: float = Field(default=3.2, gt=0.0, le=20.0)
     radii_units: dict[str, float] = Field(default_factory=dict)
@@ -3264,13 +3283,21 @@ class CosmicStructureActorSpec(BaseModel):
 
 
 class ScaleJourneyActorSpec(BaseModel):
-    """Continuous scale-journey ladder actor (Phase 4)."""
+    """Continuous scale-journey ladder actor (Phase 4).
+
+    staging side_by_side_arc (Rig v7 D8) stands adjacent rungs side
+    by side on a shared horizon arc with 18-frame alpha
+    cross-dissolves; concentric keeps the legacy origin stack with
+    hide_render windows so pre-v7 fixtures stay intact.
+    """
 
     kind: Literal["scale_journey"]
     id: str = Field(min_length=1)
     ladder: Literal["galaxies", "black_holes", "stars", "planets", "moons", "nebulae"]
     rungs: list[str] = Field(default_factory=list)
     home_reference: str = ""
+    staging: Literal["concentric", "side_by_side_arc"] = "concentric"
+    cross_dissolve_frames: int = Field(default=18, ge=1, le=60)
 
 
 class SkyDomeSpec(BaseModel):
@@ -3846,12 +3873,13 @@ class FilmSpec(BaseModel):
         # or loop claim Gate B3 measures.
         v6 = getattr(self.packaging, "script_contract", "") == "v6"
         if (v6 or self.camera.shot is not None
-                or self.hud.format == "five_cards_v1") \
+                or self.hud.format in ("five_cards_v1",
+                                       "stacked_infographic_v1")) \
                 and self.schema_version < 3:
             raise ValueError(
-                "camera.shot / script_contract v6 / five_cards_v1 "
-                "requires schema_version: 3 (gate routing is "
-                "fail-closed, not opt-in by omission)")
+                "camera.shot / script_contract v6 / five_cards_v1 / "
+                "stacked_infographic_v1 requires schema_version: 3 "
+                "(gate routing is fail-closed, not opt-in by omission)")
         if self.schema_version >= 3 and not (
                 self.hook_opening.mode == "payoff_frame_zero"
                 or self.loop.seamless):
@@ -3968,6 +3996,32 @@ class FilmSpec(BaseModel):
                     raise ValueError(f"beat_card {c.id} has {words} words, max 14")
             if len(cards[4].rows) > 3:
                 raise ValueError("reference_end_card allows at most 3 rows")
+
+        if self.hud.format == "stacked_infographic_v1":
+            want = ["Sun", "Mercury", "Venus", "Earth", "Mars",
+                    "Jupiter", "Saturn", "Uranus", "Neptune"]
+            got = [r.body for r in self.hud.stacked_rows]
+            if got != want:
+                raise ValueError(
+                    "stacked_infographic_v1 needs exactly 9 rows "
+                    f"Sun through Neptune in order, got {got}")
+            if self.hud.cards:
+                raise ValueError(
+                    "stacked_infographic_v1 carries rows, not cards; "
+                    "drop hud.cards so no second HUD draws")
+            stack_actors = [
+                a for a in self.actors
+                if getattr(a, "layout_mode", None)
+                == "vertical_solar_stack"]
+            if len(stack_actors) != 1:
+                raise ValueError(
+                    "stacked_infographic_v1 needs exactly one "
+                    "ephemeris_bodies actor with layout_mode "
+                    f"vertical_solar_stack, got {len(stack_actors)}")
+            if list(stack_actors[0].bodies) != want:
+                raise ValueError(
+                    "vertical_solar_stack bodies must be Sun through "
+                    f"Neptune in order, got {stack_actors[0].bodies}")
 
         assert self.epoch is not None
         if self.epoch.clock_schedule[-1].t_sec + 1e-6 < self.duration_sec:

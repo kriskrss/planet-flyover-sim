@@ -283,7 +283,11 @@ def check_script_contract(spec: dict,
     headline = card1.get("headline") or card1.get("header") or ""
     headline_text = " ".join(str(x) for x in headline) \
         if isinstance(headline, (list, tuple)) else str(headline)
-    words = _WORD_RE.findall(headline_text)
+    # A range pair ("24 to 39") is one quantity for the word cap,
+    # same as the number count below (Rig v7 P4 range truth).
+    words = _WORD_RE.findall(re.sub(
+        r"[\d,]+(?:\.\d+)?\s+to\s+[\d,]+(?:\.\d+)?", "1",
+        headline_text, flags=re.IGNORECASE))
     if len(words) >= 8:
         findings.append(
             f"Card 1 headline has {len(words)} words, contract is "
@@ -311,6 +315,13 @@ def check_script_contract(spec: dict,
             countable = re.sub(re.escape(name), " ", countable,
                                flags=re.IGNORECASE)
             break
+    # A range headline ("24 to 39 light-days") states one quantity
+    # with range truth (Rig v7 P4); collapse the pair before the
+    # exactly-one-number count. hero_number then declares both ends
+    # as a two-value comparison list.
+    countable = re.sub(
+        r"[\d,]+(?:\.\d+)?\s+to\s+[\d,]+(?:\.\d+)?", "1", countable,
+        flags=re.IGNORECASE)
     numbers = _numbers_in(countable)
     if len(numbers) != 1:
         findings.append(

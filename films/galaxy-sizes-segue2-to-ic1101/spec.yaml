@@ -1,3 +1,5 @@
+# galaxy-sizes-segue2-to-ic1101: Rig v7 Phase 4 proof. Side-by-side arc staging
+# with 18-frame cross-dissolves; range truth on range rungs.
 schema_version: 3
 slug: galaxy-sizes-segue2-to-ic1101
 template: composable
@@ -13,21 +15,35 @@ variants:
 packaging:
   title: Our Galaxy Is Small Next to IC 1101
   topic_class: superlative_scale
+  awe_film: false
   is_news_peg: false
   series_id: scale_journey
+  script_contract: v6
+  hero_object: IC 1101
+  hero_number:
+  - 2
+  - 4
+  comparison: true
+  time_compression:
+    factor: 1577880
+    disclosure: Time runs 1,577,880 times faster than real time.
   claims:
   - label: Willman 1 width about 160 ly
     truth_key: galaxies_first_rung_size
     expected: 160.0
     tol: 1.0
-  - label: IC 1101 halo about 3 million ly
+  - label: ESO 383-76 stellar width about 540,000 ly
     truth_key: galaxies_last_rung_size
     expected: 540000.0
     tol: 1000.0
-  - label: Galaxy size ratio
+  - label: Galaxy size ratio about 3,375
     truth_key: galaxies_size_ratio
     expected: 3375.0
     tol: 10.0
+  - label: Galaxy rung count 12
+    truth_key: galaxies_rung_count
+    expected: 12
+    tol: 0
 hook_opening:
   mode: payoff_frame_zero
   trail_preroll_yr: 1.0
@@ -49,29 +65,27 @@ actors:
   kind: scale_journey
   ladder: galaxies
   home_reference: Milky Way
+  staging: side_by_side_arc
+  cross_dissolve_frames: 18
 scale_map:
   scheme: scale_journey_v1
   inner_scale: 3.0
 camera:
   rig: continuous_orbit
   dist_interp: log
-  raw_keyframe_waiver_reason: "legacy v3 raw keyframes zoom 1.20x, re-shot in Rig v6 Phase 2/3"
-  keyframes:
-  - t_sec: 0.0
-    target: origin
-    dist: 30.0
-    elev_deg: 20.0
-    azim_deg: -40.0
-  - t_sec: 27.0
-    target: origin
-    dist: 36.0
-    elev_deg: 14.0
-    azim_deg: 0.0
-  - t_sec: 54.0
-    target: origin
-    dist: 32.0
-    elev_deg: 24.0
-    azim_deg: 40.0
+  shot:
+    preset: scale_engulf_pullback
+    hero: origin
+    secondary: Willman 1
+    hero_radius_units: 1.5
+    fill_frac: 0.58
+    zoom_ratio: 7.33
+    zoom_curve: log_exp_cruise
+    elev_start_deg: 20.0
+    elev_end_deg: 24.0
+    azim_start_deg: -18.0
+    orbit_deg: 36.0
+    foreground_element: Willman 1 swarm edge
 hud:
   format: five_cards_v1
   max_visible_labels: 4
@@ -86,8 +100,8 @@ hud:
     u_start: 0.0
     u_end: 0.16
     headline:
-    - The smallest galaxy here is 160 light-years wide
-    - The largest swallows ours whole
+    - IC 1101, 2 to 4 million
+    - light-year halo
   - id: c2_beat
     preset: beat_card
     u_start: 0.21
@@ -95,23 +109,25 @@ hud:
     header: WILLMAN 1
     rows:
     - label: Width
-      value: about 160 ly
+      value: about 160 ly across
   - id: c3_beat
     preset: beat_card
-    u_start: 0.41000000000000003
+    u_start: 0.41
     u_end: 0.56
-    header: MILKY WAY
+    header: MILKY WAY, HOME
     rows:
     - label: Width
-      value: 100,000 ly
+      value: about 100,000 ly across
   - id: c4_beat
     preset: beat_card
     u_start: 0.61
     u_end: 0.76
     header: IC 1101
     rows:
+    - label: Stars
+      value: 400,000 to 550,000 ly
     - label: Halo
-      value: about 2 to 4 million ly
+      value: 2 to 4 million ly
   - id: c5_ref
     preset: reference_end_card
     u_start: 0.82
@@ -119,15 +135,21 @@ hud:
     header: GALAXY SIZES
     rows:
     - label: Willman 1
-      value: about 160 ly
+      value: about 160 ly across
     - label: Milky Way
-      value: 100,000 ly
-    - label: IC 1101 halo
-      value: about 2 to 4 million ly
+      value: about 100,000 ly across
+    - label: IC 1101 stars
+      value: 400,000 to 550,000 ly across
     takeaway: SCALE JOURNEY · GALAXIES
 score:
   style: pedal_drone_swell
   loop_turnaround: true
+  swell:
+    texture: cathedral_swell_pad
+    cutoff_start_hz: 420.0
+    cutoff_peak_hz: 3800.0
+    reverb_decay_sec: 3.0
+    peak_u: 0.82
 look:
   surface_style: observatory_physical
   bg_hex: '#05070B'

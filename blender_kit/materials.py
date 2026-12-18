@@ -655,6 +655,56 @@ def _build_saturn_ring_object(
     )
 
 
+
+# Procedural palettes for ladder rungs with no pinned texture
+# (exoplanets, small moons). Colour is a class cue, disclosed in
+# film scripts as procedural morphology, not a surface map.
+_PROCEDURAL_BODY_PALETTES = {
+    "Kepler-22b": ((0.10, 0.35, 0.55), (0.55, 0.75, 0.80)),
+    "HAT-P-67 b": ((0.75, 0.55, 0.35), (0.95, 0.85, 0.65)),
+    "Deimos": ((0.35, 0.30, 0.27), (0.60, 0.55, 0.50)),
+    "Mimas": ((0.55, 0.58, 0.62), (0.85, 0.88, 0.92)),
+    "Miranda": ((0.45, 0.55, 0.60), (0.80, 0.88, 0.90)),
+    "Charon": ((0.40, 0.38, 0.36), (0.70, 0.68, 0.64)),
+    "Callisto": ((0.30, 0.28, 0.26), (0.65, 0.62, 0.58)),
+}
+
+
+def make_procedural_body_material(name: str,
+                                  ambient_emission: float = 0.01):
+    """Noise-mixed rock/ice material for untextured ladder rungs."""
+    b = _require_bpy()
+    dark, light = _PROCEDURAL_BODY_PALETTES.get(
+        name, ((0.35, 0.33, 0.30), (0.70, 0.68, 0.64)))
+    mat = b.data.materials.new(f"Mat_{name}_Procedural")
+    mat.use_nodes = True
+    nodes = mat.node_tree.nodes
+    nodes.clear()
+    out = nodes.new("ShaderNodeOutputMaterial")
+    bsdf = nodes.new("ShaderNodeBsdfPrincipled")
+    bsdf.inputs["Roughness"].default_value = 0.92
+    if "Emission Strength" in bsdf.inputs:
+        bsdf.inputs["Emission Strength"].default_value = float(
+            ambient_emission)
+    coord = nodes.new("ShaderNodeTexCoord")
+    noise = nodes.new("ShaderNodeTexNoise")
+    noise.inputs["Scale"].default_value = 6.0
+    noise.inputs["Detail"].default_value = 6.0
+    ramp = nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.elements[0].color = (*dark, 1.0)
+    ramp.color_ramp.elements[1].color = (*light, 1.0)
+    bump = nodes.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = 0.35
+    links = mat.node_tree.links
+    links.new(coord.outputs["Object"], noise.inputs["Vector"])
+    links.new(noise.outputs["Fac"], ramp.inputs["Fac"])
+    links.new(ramp.outputs["Color"], bsdf.inputs["Base Color"])
+    links.new(noise.outputs["Fac"], bump.inputs["Height"])
+    links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+    links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+    return mat
+
+
 def make_hero_planet(
     name: str,
     radius: float,
@@ -724,7 +774,12 @@ def make_hero_planet(
     eff_sun_dir = sun_direction if sun_direction is not None else (
         (1.0, 0.0, 0.0) if surface_style == "observatory_physical" else None)
 
-    if surface_style == "observatory_physical":
+    if canonical not in PLANET_TEXTURES and canonical != "Sun":
+        # Ladder rung with no pinned texture (exoplanet, small
+        # moon): procedural class material, never a crash.
+        mat = make_procedural_body_material(
+            canonical, ambient_emission=ambient_emission)
+    elif surface_style == "observatory_physical":
         if canonical == "Sun":
             mat = make_star_surface_material(
                 f"Mat_{canonical}_Star", teff_k=5778.0,

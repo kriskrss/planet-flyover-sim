@@ -65,6 +65,7 @@ def test_registry_matches_schema_literals() -> None:
         "top_down_to_side_tracking",
         "observer_sky_to_space_handoff",
         "oblique_to_polar_mandala",
+        "vertical_stack_infographic",
     }
     assert set(ZOOM_CURVES) == {"log_exp_cruise", "periapsis_hyperbolic", "stepped_rung_log"}
     for name in SHOT_NAMES:
@@ -399,7 +400,6 @@ RAW_WAIVED_FILMS = [
     "dart-dimorphos-loop-v3",
     "earth-in-the-cosmic-web",
     "g5-solar-storm",
-    "galaxy-sizes-segue2-to-ic1101",
     "ladder-stars-data-only",
     "our-cosmic-address-fermi-bubbles",
     "peg-visitor-data-only",
@@ -412,6 +412,7 @@ RESHOT_FILMS = {
     "black-holes-bh1-to-ton618": "scale_engulf_pullback",
     "inside-europa-ocean": "oblique_cutaway_orbit",
     "star-types-ladder": "scale_engulf_pullback",
+    "galaxy-sizes-segue2-to-ic1101": "scale_engulf_pullback",
 }
 
 

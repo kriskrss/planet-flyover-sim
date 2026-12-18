@@ -1,3 +1,5 @@
+# scale-ladder-planets: Rig v7 Phase 4 proof. Side-by-side arc staging
+# with 18-frame cross-dissolves; range truth on range rungs.
 schema_version: 3
 slug: scale-ladder-planets
 template: composable
@@ -11,19 +13,35 @@ variants:
 - 30.0
 - 54.0
 packaging:
-  title: This Star Is 136 Million Times Wider
+  title: This Planet Spans 304 Ceres Widths
   topic_class: superlative_scale
-  awe_film: true
+  awe_film: false
   is_news_peg: false
   series_id: scale_journey
   script_contract: v6
-  hero_object: Jupiter
-  hero_number: 136
+  hero_object: HAT-P-67 b
+  hero_number: 304
   comparison: false
   time_compression:
     factor: 1577880
     disclosure: Time runs 1,577,880 times faster than real time.
-  claims: []
+  claims:
+  - label: Ceres diameter about 940 km
+    truth_key: planets_first_rung_size
+    expected: 940.0
+    tol: 1.0
+  - label: HAT-P-67 b diameter about 286,000 km
+    truth_key: planets_last_rung_size
+    expected: 286000.0
+    tol: 100.0
+  - label: Planet size ratio about 304
+    truth_key: planets_size_ratio
+    expected: 304.25
+    tol: 0.5
+  - label: Planet rung count 12
+    truth_key: planets_rung_count
+    expected: 12
+    tol: 0
 hook_opening:
   mode: payoff_frame_zero
   trail_preroll_yr: 1.0
@@ -44,53 +62,35 @@ actors:
 - id: ladder
   kind: scale_journey
   ladder: planets
-  home_reference: Sun
+  home_reference: Earth
+  staging: side_by_side_arc
+  cross_dissolve_frames: 18
 scale_map:
   scheme: scale_journey_v1
   inner_scale: 3.0
 camera:
   rig: continuous_orbit
   dist_interp: log
-  # Rig v6 Phase 2 proof: scale engulf pullback across the drawn
-  # rung radius band, 1.5 to 11 scene units (scale_journey_radii).
-  # Zoom 7.33x is that band ratio, so the largest rung ends at the
-  # same fill the smallest starts at. Continuous log cruise, not
-  # stepped stops: the Crab to Sirius B radius step would break
-  # the card-read dex cap as a stepped move.
   shot:
     preset: scale_engulf_pullback
     hero: origin
-    # Resolved secondary anchor for Gate B0: the opening ladder
-    # rung, ghost-visible all film at its drawn radius (1.5 units).
-    # Stephenson 2-18 itself enters late as the engulf reveal.
     secondary: Ceres
     hero_radius_units: 1.5
-    # Occupancy fix (Mac build Dec 17, 2026: frame_mid 77.3
-    # percent, cap 58): fill 0.58 to 0.521 (band floor edge) and
-    # zoom 7.33 to 8.4 put the mid-film camera 8.4^0.5/7.33^0.5
-    # = 1.07x farther with a 0.90x start fill, mid disc area
-    # x(0.521/0.58)^2 x (7.33/8.4) = 0.70, about 54 percent
-    # before the glare cut below. End fill settles at 0.521 x
-    # 7.33/8.4 = 0.45 of frame width. Preview re-measures.
-    fill_frac: 0.521
-    zoom_ratio: 8.4
+    fill_frac: 0.58
+    zoom_ratio: 7.33
     zoom_curve: log_exp_cruise
     elev_start_deg: 20.0
     elev_end_deg: 24.0
-    azim_start_deg: -35.0
-    orbit_deg: 86.4
-    foreground_element: Crab Pulsar disc edge
+    azim_start_deg: -18.0
+    orbit_deg: 36.0
+    foreground_element: Ceres disc edge
 hud:
   format: five_cards_v1
-  sparkline:
-    truth_key: actor_ladder_sizes
-    card_index: 3
-    height_px: 96
   max_visible_labels: 4
   min_card_gap_sec: 1.8
   home_pin:
     enabled: true
-    target: sun
+    target: earth
     label: YOU ARE HERE
   cards:
   - id: c1_hook
@@ -98,45 +98,47 @@ hud:
     u_start: 0.0
     u_end: 0.16
     headline:
-    - Stephenson 2-18 spans 136
-    - million Crab Pulsars
+    - HAT-P-67 b spans 304
+    - Ceres widths
   - id: c2_beat
     preset: beat_card
     u_start: 0.21
     u_end: 0.36
-    header: CRAB PULSAR
+    header: CERES
     rows:
     - label: Width
-      value: about 20 to 24 km wide
+      value: about 940 km across
   - id: c3_beat
     preset: beat_card
-    u_start: 0.41000000000000003
+    u_start: 0.41
     u_end: 0.56
-    header: SUN
+    header: EARTH, HOME
     rows:
     - label: Width
-      value: 1.39 million km wide
+      value: 12,742 km across
+    - label: Kepler-22b
+      value: about 27,000 to 34,000 km across
   - id: c4_beat
     preset: beat_card
     u_start: 0.61
     u_end: 0.76
-    header: STEPHENSON 2-18
+    header: HAT-P-67 B
     rows:
     - label: Width
-      value: about 2.6 to 3.0 billion km wide
+      value: about 286,000 km across
   - id: c5_ref
     preset: reference_end_card
     u_start: 0.82
     u_end: 0.98
-    header: STAR SIZES
+    header: PLANET SIZES
     rows:
-    - label: Crab Pulsar
-      value: about 20 to 24 km wide
-    - label: Sun
-      value: 1.39 million km wide
-    - label: Stephenson 2-18
-      value: about 2.6 to 3.0 billion km wide
-    takeaway: SCALE JOURNEY · STARS
+    - label: Ceres
+      value: about 940 km across
+    - label: Earth
+      value: 12,742 km across
+    - label: HAT-P-67 b
+      value: about 286,000 km across
+    takeaway: SCALE JOURNEY · PLANETS
 score:
   style: pedal_drone_swell
   loop_turnaround: true
@@ -148,8 +150,4 @@ score:
     peak_u: 0.82
 look:
   surface_style: observatory_physical
-  star_glare: true
-  # 0.35 to 0.22 with the occupancy fix above: glare streaks
-  # were part of the 77.3 percent mid-film blowout.
-  star_glare_strength: 0.22
   bg_hex: '#05070B'

@@ -1,19 +1,172 @@
+# solar-system-stacked-infographic: Rig v7 Phase 4 proof. Vertical
+# solar stack, 9 anchor-locked HUD fact rows, one shared spin clock.
 schema_version: 3
 slug: solar-system-stacked-infographic
 template: composable
 mode: silent_sim
 duration_sec: 45.0
 fps: 30
-resolution: [1080,1920]
-visual_bar: v7
+resolution:
+- 1080
+- 1920
+variants:
+- 30.0
+- 45.0
+packaging:
+  title: Sun To Neptune In One Vertical Stack
+  topic_class: planet_comparison
+  awe_film: false
+  is_news_peg: false
+  series_id: planet_lineups
+  script_contract: v6
+  hero_object: Sun
+  hero_number: 9
+  comparison: false
+  time_compression:
+    factor: 21600
+    disclosure: Time runs 21,600 times faster than real time.
+  claims:
+  - label: Stack body count 9
+    truth_key: stack_body_count
+    expected: 9
+    tol: 0
+  - label: Sun diameter about 1.39 million km
+    truth_key: sun_diameter_km
+    expected: 1391400.0
+    tol: 1000.0
+  - label: Jupiter diameter about 139,820 km
+    truth_key: jupiter_diameter_km
+    expected: 139820.0
+    tol: 100.0
+  - label: Venus sidereal period hours
+    truth_key: venus_sidereal_period_hours
+    expected: 5832.4436
+    tol: 0.1
+  - label: Uranus axial tilt deg
+    truth_key: uranus_axial_tilt_deg
+    expected: 97.7218
+    tol: 0.05
+hook_opening:
+  mode: payoff_frame_zero
+loop:
+  seamless: false
+series_id: planet_lineups
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+  - t_sec: 0.0
+    rate_yr_per_sec: 0.0006844627
+    label: 1 SEC = 6 HOURS
+  - t_sec: 45.0
+    rate_yr_per_sec: 0.0006844627
+    label: 1 SEC = 6 HOURS
+actors:
+- id: stack
+  kind: ephemeris_bodies
+  bodies:
+  - Sun
+  - Mercury
+  - Venus
+  - Earth
+  - Mars
+  - Jupiter
+  - Saturn
+  - Uranus
+  - Neptune
+  kernel: de440s
+  orientation: iau_2018
+  spin_mode: 'true'
+  layout_mode: vertical_solar_stack
+  trails: false
+  radii_units:
+    Sun: 0.58
+    Mercury: 0.26
+    Venus: 0.35
+    Earth: 0.36
+    Mars: 0.3
+    Jupiter: 0.46
+    Saturn: 0.4
+    Uranus: 0.38
+    Neptune: 0.37
+scale_map:
+  scheme: solar_system_log_v1
+  inner_scale: 3.0
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  shot:
+    preset: vertical_stack_infographic
+    hero: origin
+    secondary: Sun
+    group_subjects:
+    - - -2.05
+      - 4.0
+      - 0.58
+    - - -2.05
+      - 3.0
+      - 0.26
+    - - -2.05
+      - 2.0
+      - 0.35
+    - - -2.05
+      - 1.0
+      - 0.36
+    - - -2.05
+      - 0.0
+      - 0.3
+    - - -2.05
+      - -1.0
+      - 0.46
+    - - -2.05
+      - -2.0
+      - 0.94
+    - - -2.05
+      - -3.0
+      - 0.38
+    - - -2.05
+      - -4.0
+      - 0.37
+    fill_frac: 0.62
+    zoom_ratio: 1.06
+    zoom_curve: log_exp_cruise
+    elev_start_deg: 2.0
+    elev_end_deg: 5.0
+    azim_start_deg: -93.0
+    orbit_deg: 6.0
+    foreground_element: Sun limb cap
 hud:
   format: stacked_infographic_v1
-packaging:
-  title: Sun To Neptune In One Stack
-selection:
-  awe: scale reveal
-  demand: competitor outlier
-  numbers: pinned catalogue
-  rig_fit: rig_only
-  novelty: new hook
-  search: reference value
+  show_labels: false
+  max_visible_labels: 9
+  min_card_gap_sec: 1.8
+  stacked_rows:
+  - body: Sun
+    fact: 1.39 million km wide
+    truth_key: sun_diameter_km
+  - body: Mercury
+    fact: year lasts 88 days
+  - body: Venus
+    fact: spins backward, 243 days
+    truth_key: venus_sidereal_period_hours
+  - body: Earth
+    fact: 12,742 km wide
+    truth_key: earth_diameter_km
+  - body: Mars
+    fact: Olympus Mons, about 22 km high
+  - body: Jupiter
+    fact: day lasts 9h 56m
+    truth_key: jupiter_sidereal_period_hours
+  - body: Saturn
+    fact: rings span about 280,000 km
+  - body: Uranus
+    fact: tilted 97.7 degrees
+    truth_key: uranus_axial_tilt_deg
+  - body: Neptune
+    fact: winds about 2,100 km/h
+score:
+  style: pedal_drone_swell
+  loop_turnaround: true
+look:
+  surface_style: observatory_physical
+  bg_hex: '#05070B'

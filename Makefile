@@ -179,3 +179,10 @@ calibrate:
 
 verify-pixels:
 	$(UV) run python -m verify.verify_pixel_gate films/$(SLUG)/out/master.mp4 --spec films/$(SLUG)/spec.yaml
+
+hybrid-base:
+	uv run python -m tools.hybrid_restyle base films/$(SLUG)
+hybrid-restyle:
+	uv run python -m tools.hybrid_restyle restyle films/$(SLUG)
+hybrid-build:
+	uv run python -m tools.hybrid_restyle build films/$(SLUG)

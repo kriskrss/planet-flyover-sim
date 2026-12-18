@@ -25,6 +25,7 @@ _KIND_ALIASES = {
     "bh": "black_holes",
     "star": "stars",
     "stars": "stars",
+    "planets":"planets","moons":"moons","nebulae":"nebulae",
 }
 
 
@@ -33,7 +34,7 @@ def load_ladders(path: str | Path | None = None) -> dict:
     p = Path(path) if path is not None else DATA_PATH
     with p.open() as fh:
         data = json.load(fh)
-    for key in ("galaxies", "black_holes", "stars"):
+    for key in ("galaxies", "black_holes", "stars", "planets", "moons", "nebulae"):
         if key not in data:
             raise ValueError(f"scale ladder file missing {key!r}")
     return data
@@ -46,7 +47,7 @@ def rung_size(rung: dict) -> float:
     core range kept separate in the record). Black holes sort by mass,
     which is proportional to shadow size. Stars sort by radius_km.
     """
-    for key in ("size_ly", "diameter_ly", "mass_msun", "radius_km", "radius_rsun"):
+    for key in ("size_ly", "diameter_ly", "mass_msun", "radius_km", "radius_rsun", "diameter_km"):
         if key in rung and rung[key]:
             return float(rung[key])
     raise ValueError(f"rung {rung.get('name', '?')!r} has no size field")

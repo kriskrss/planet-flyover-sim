@@ -57,7 +57,7 @@ def test_ladders_sorted_ascending(kind, last):
 def test_ladder_alias_and_bad_kind():
     assert ladder_rungs("galaxy")[0]["name"] == "Willman 1"
     with pytest.raises(ValueError):
-        ladder_rungs("planets")
+        ladder_rungs("comets")
 
 
 def test_pairwise_ratios_exact():

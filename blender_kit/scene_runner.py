@@ -1931,6 +1931,10 @@ def render_scene_package(
                                             float(sh["disc_tilt_rad"]),
                                             0.0, ang * shear)
                                 frame_updaters.append(_spin_strands)
+                        elif ladder in ("planets","moons"):
+                            make_hero_planet(str(r_name), radius=radius, location=(0,0,0))
+                        elif ladder == "nebulae":
+                            _morph.build_nebula(name=f"{aid}_{r_name}", radius=radius)
                         elif ladder == "stars":
                             teff = float(teffs[r_i]) if r_i < len(teffs) and teffs[r_i] else 5778.0
                             _morph.build_star(teff, name=f"{aid}_{r_name}", radius=radius)

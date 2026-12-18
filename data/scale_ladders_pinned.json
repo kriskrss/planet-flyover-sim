@@ -429,171 +429,303 @@
     {
       "name": "Ceres",
       "diameter_km": 940,
-      "citation": "NASA planetary fact sheet"
+      "citation": "NASA planetary fact sheet",
+      "kind": "planet",
+      "is_home": false,
+      "display_range_text": "about 940 across",
+      "morphology": "hero_planet"
     },
     {
       "name": "Pluto",
       "diameter_km": 2377,
-      "citation": "NASA planetary fact sheet"
+      "citation": "NASA planetary fact sheet",
+      "kind": "planet",
+      "is_home": false,
+      "display_range_text": "about 2377 across",
+      "morphology": "hero_planet"
     },
     {
       "name": "Mercury",
       "diameter_km": 4879,
-      "citation": "NASA planetary fact sheet"
+      "citation": "NASA planetary fact sheet",
+      "kind": "planet",
+      "is_home": false,
+      "display_range_text": "about 4879 across",
+      "morphology": "hero_planet"
     },
     {
       "name": "Mars",
       "diameter_km": 6779,
-      "citation": "NASA planetary fact sheet"
+      "citation": "NASA planetary fact sheet",
+      "kind": "planet",
+      "is_home": false,
+      "display_range_text": "about 6779 across",
+      "morphology": "hero_planet"
     },
     {
       "name": "Venus",
       "diameter_km": 12104,
-      "citation": "NASA planetary fact sheet"
+      "citation": "NASA planetary fact sheet",
+      "kind": "planet",
+      "is_home": false,
+      "display_range_text": "about 12104 across",
+      "morphology": "hero_planet"
     },
     {
       "name": "Earth",
       "diameter_km": 12742,
-      "citation": "NASA planetary fact sheet"
+      "citation": "NASA planetary fact sheet",
+      "kind": "planet",
+      "is_home": true,
+      "display_range_text": "about 12742 across",
+      "morphology": "hero_planet"
     },
     {
       "name": "Kepler-22b",
       "diameter_km": 30700,
-      "citation": "NASA planetary fact sheet"
+      "citation": "NASA planetary fact sheet",
+      "kind": "planet",
+      "is_home": false,
+      "display_range_text": "about 30700 across",
+      "morphology": "hero_planet"
     },
     {
       "name": "Neptune",
       "diameter_km": 49244,
-      "citation": "NASA planetary fact sheet"
+      "citation": "NASA planetary fact sheet",
+      "kind": "planet",
+      "is_home": false,
+      "display_range_text": "about 49244 across",
+      "morphology": "hero_planet"
     },
     {
       "name": "Uranus",
       "diameter_km": 50724,
-      "citation": "NASA planetary fact sheet"
+      "citation": "NASA planetary fact sheet",
+      "kind": "planet",
+      "is_home": false,
+      "display_range_text": "about 50724 across",
+      "morphology": "hero_planet"
     },
     {
       "name": "Saturn",
       "diameter_km": 116460,
-      "citation": "NASA planetary fact sheet"
+      "citation": "NASA planetary fact sheet",
+      "kind": "planet",
+      "is_home": false,
+      "display_range_text": "about 116460 across",
+      "morphology": "hero_planet"
     },
     {
       "name": "Jupiter",
       "diameter_km": 139820,
-      "citation": "NASA planetary fact sheet"
+      "citation": "NASA planetary fact sheet",
+      "kind": "planet",
+      "is_home": false,
+      "display_range_text": "about 139820 across",
+      "morphology": "hero_planet"
     },
     {
       "name": "HAT-P-67 b",
       "diameter_km": 286000,
-      "citation": "NASA planetary fact sheet"
+      "citation": "NASA planetary fact sheet",
+      "kind": "planet",
+      "is_home": false,
+      "display_range_text": "about 286000 across",
+      "morphology": "hero_planet"
     }
   ],
   "moons": [
     {
       "name": "Deimos",
       "diameter_km": 12,
-      "citation": "NASA/JPL moon fact sheets"
+      "citation": "NASA/JPL moon fact sheets",
+      "kind": "moon",
+      "is_home": false,
+      "display_range_text": "about 12 across",
+      "morphology": "hero_planet"
     },
     {
       "name": "Phobos",
       "diameter_km": 22,
-      "citation": "NASA/JPL moon fact sheets"
+      "citation": "NASA/JPL moon fact sheets",
+      "kind": "moon",
+      "is_home": false,
+      "display_range_text": "about 22 across",
+      "morphology": "hero_planet"
     },
     {
       "name": "Mimas",
       "diameter_km": 396,
-      "citation": "NASA/JPL moon fact sheets"
+      "citation": "NASA/JPL moon fact sheets",
+      "kind": "moon",
+      "is_home": false,
+      "display_range_text": "about 396 across",
+      "morphology": "hero_planet"
     },
     {
       "name": "Miranda",
       "diameter_km": 472,
-      "citation": "NASA/JPL moon fact sheets"
+      "citation": "NASA/JPL moon fact sheets",
+      "kind": "moon",
+      "is_home": false,
+      "display_range_text": "about 472 across",
+      "morphology": "hero_planet"
     },
     {
       "name": "Enceladus",
       "diameter_km": 504,
-      "citation": "NASA/JPL moon fact sheets"
+      "citation": "NASA/JPL moon fact sheets",
+      "kind": "moon",
+      "is_home": false,
+      "display_range_text": "about 504 across",
+      "morphology": "hero_planet"
     },
     {
       "name": "Charon",
       "diameter_km": 1212,
-      "citation": "NASA/JPL moon fact sheets"
+      "citation": "NASA/JPL moon fact sheets",
+      "kind": "moon",
+      "is_home": false,
+      "display_range_text": "about 1212 across",
+      "morphology": "hero_planet"
     },
     {
       "name": "Europa",
       "diameter_km": 3122,
-      "citation": "NASA/JPL moon fact sheets"
+      "citation": "NASA/JPL moon fact sheets",
+      "kind": "moon",
+      "is_home": false,
+      "display_range_text": "about 3122 across",
+      "morphology": "hero_planet"
     },
     {
       "name": "Moon",
       "diameter_km": 3475,
-      "citation": "NASA/JPL moon fact sheets"
+      "citation": "NASA/JPL moon fact sheets",
+      "kind": "moon",
+      "is_home": true,
+      "display_range_text": "about 3475 across",
+      "morphology": "hero_planet"
     },
     {
       "name": "Io",
       "diameter_km": 3643,
-      "citation": "NASA/JPL moon fact sheets"
+      "citation": "NASA/JPL moon fact sheets",
+      "kind": "moon",
+      "is_home": false,
+      "display_range_text": "about 3643 across",
+      "morphology": "hero_planet"
     },
     {
       "name": "Callisto",
       "diameter_km": 4821,
-      "citation": "NASA/JPL moon fact sheets"
+      "citation": "NASA/JPL moon fact sheets",
+      "kind": "moon",
+      "is_home": false,
+      "display_range_text": "about 4821 across",
+      "morphology": "hero_planet"
     },
     {
       "name": "Titan",
       "diameter_km": 5150,
-      "citation": "NASA/JPL moon fact sheets"
+      "citation": "NASA/JPL moon fact sheets",
+      "kind": "moon",
+      "is_home": false,
+      "display_range_text": "about 5150 across",
+      "morphology": "hero_planet"
     },
     {
       "name": "Ganymede",
       "diameter_km": 5268,
-      "citation": "NASA/JPL moon fact sheets"
+      "citation": "NASA/JPL moon fact sheets",
+      "kind": "moon",
+      "is_home": false,
+      "display_range_text": "about 5268 across",
+      "morphology": "hero_planet"
     }
   ],
   "nebulae": [
     {
       "name": "Cat Eye",
       "diameter_ly": 0.4,
-      "citation": "NASA/ESO catalogue"
+      "citation": "NASA/ESO catalogue",
+      "kind": "nebula",
+      "is_home": false,
+      "display_range_text": "about 0.4 across",
+      "morphology": "planetary_nebula_shell"
     },
     {
       "name": "Ring M57",
       "diameter_ly": 1.3,
-      "citation": "NASA/ESO catalogue"
+      "citation": "NASA/ESO catalogue",
+      "kind": "nebula",
+      "is_home": false,
+      "display_range_text": "about 1.3 across",
+      "morphology": "planetary_nebula_shell"
     },
     {
       "name": "Helix",
       "diameter_ly": 2.5,
-      "citation": "NASA/ESO catalogue"
+      "citation": "NASA/ESO catalogue",
+      "kind": "nebula",
+      "is_home": false,
+      "display_range_text": "about 2.5 across",
+      "morphology": "planetary_nebula_shell"
     },
     {
       "name": "Pillars core",
       "diameter_ly": 5,
-      "citation": "NASA/ESO catalogue"
+      "citation": "NASA/ESO catalogue",
+      "kind": "nebula",
+      "is_home": false,
+      "display_range_text": "about 5 across",
+      "morphology": "planetary_nebula_shell"
     },
     {
       "name": "Crab M1",
       "diameter_ly": 11,
-      "citation": "NASA/ESO catalogue"
+      "citation": "NASA/ESO catalogue",
+      "kind": "nebula",
+      "is_home": false,
+      "display_range_text": "about 11 across",
+      "morphology": "planetary_nebula_shell"
     },
     {
       "name": "Orion M42",
       "diameter_ly": 24,
-      "citation": "NASA/ESO catalogue"
+      "citation": "NASA/ESO catalogue",
+      "kind": "nebula",
+      "is_home": false,
+      "display_range_text": "about 24 across",
+      "morphology": "planetary_nebula_shell"
     },
     {
       "name": "Eagle M16",
       "diameter_ly": 70,
-      "citation": "NASA/ESO catalogue"
+      "citation": "NASA/ESO catalogue",
+      "kind": "nebula",
+      "is_home": false,
+      "display_range_text": "about 70 across",
+      "morphology": "planetary_nebula_shell"
     },
     {
       "name": "Carina",
       "diameter_ly": 460,
-      "citation": "NASA/ESO catalogue"
+      "citation": "NASA/ESO catalogue",
+      "kind": "nebula",
+      "is_home": false,
+      "display_range_text": "about 460 across",
+      "morphology": "planetary_nebula_shell"
     },
     {
       "name": "Tarantula",
       "diameter_ly": 1800,
-      "citation": "NASA/ESO catalogue"
+      "citation": "NASA/ESO catalogue",
+      "kind": "nebula",
+      "is_home": false,
+      "display_range_text": "about 1800 across",
+      "morphology": "planetary_nebula_shell"
     }
   ]
 }

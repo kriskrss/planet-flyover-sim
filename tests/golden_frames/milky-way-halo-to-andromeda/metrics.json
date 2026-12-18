@@ -1,0 +1,17 @@
+{
+  "slug": "milky-way-halo-to-andromeda",
+  "size": [
+    270,
+    480
+  ],
+  "frames": {
+    "frame_0000": {
+      "occupancy": 0.1316,
+      "bytes": 23442
+    },
+    "frame_mid": {
+      "occupancy": 0.0476,
+      "bytes": 13685
+    }
+  }
+}

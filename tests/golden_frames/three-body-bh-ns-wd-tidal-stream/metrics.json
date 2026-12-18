@@ -1,0 +1,17 @@
+{
+  "slug": "three-body-bh-ns-wd-tidal-stream",
+  "size": [
+    270,
+    480
+  ],
+  "frames": {
+    "frame_0000": {
+      "occupancy": 0.1436,
+      "bytes": 25073
+    },
+    "frame_mid": {
+      "occupancy": 0.071,
+      "bytes": 15986
+    }
+  }
+}

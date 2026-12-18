@@ -1,0 +1,17 @@
+{
+  "slug": "inside-europa-ocean",
+  "size": [
+    270,
+    480
+  ],
+  "frames": {
+    "frame_0000": {
+      "occupancy": 0.1665,
+      "bytes": 15599
+    },
+    "frame_mid": {
+      "occupancy": 0.2097,
+      "bytes": 23545
+    }
+  }
+}

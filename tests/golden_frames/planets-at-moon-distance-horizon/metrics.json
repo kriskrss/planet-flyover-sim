@@ -1,0 +1,17 @@
+{
+  "slug": "planets-at-moon-distance-horizon",
+  "size": [
+    270,
+    480
+  ],
+  "frames": {
+    "frame_0000": {
+      "occupancy": 0.2168,
+      "bytes": 21679
+    },
+    "frame_mid": {
+      "occupancy": 0.055,
+      "bytes": 8963
+    }
+  }
+}

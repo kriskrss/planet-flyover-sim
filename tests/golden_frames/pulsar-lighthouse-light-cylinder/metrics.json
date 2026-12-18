@@ -1,0 +1,17 @@
+{
+  "slug": "pulsar-lighthouse-light-cylinder",
+  "size": [
+    270,
+    480
+  ],
+  "frames": {
+    "frame_0000": {
+      "occupancy": 0.1581,
+      "bytes": 35059
+    },
+    "frame_mid": {
+      "occupancy": 0.3514,
+      "bytes": 56270
+    }
+  }
+}

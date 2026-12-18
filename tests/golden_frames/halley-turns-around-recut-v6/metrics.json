@@ -1,0 +1,17 @@
+{
+  "slug": "halley-turns-around-recut-v6",
+  "size": [
+    270,
+    480
+  ],
+  "frames": {
+    "frame_0000": {
+      "occupancy": 0.1019,
+      "bytes": 12254
+    },
+    "frame_mid": {
+      "occupancy": 0.0107,
+      "bytes": 8852
+    }
+  }
+}

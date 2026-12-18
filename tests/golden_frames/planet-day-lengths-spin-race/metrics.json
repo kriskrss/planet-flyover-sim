@@ -1,0 +1,17 @@
+{
+  "slug": "planet-day-lengths-spin-race",
+  "size": [
+    270,
+    480
+  ],
+  "frames": {
+    "frame_0000": {
+      "occupancy": 0.1853,
+      "bytes": 23222
+    },
+    "frame_mid": {
+      "occupancy": 0.0743,
+      "bytes": 17867
+    }
+  }
+}

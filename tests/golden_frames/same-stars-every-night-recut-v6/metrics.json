@@ -1,0 +1,17 @@
+{
+  "slug": "same-stars-every-night-recut-v6",
+  "size": [
+    270,
+    480
+  ],
+  "frames": {
+    "frame_0000": {
+      "occupancy": 0.2367,
+      "bytes": 34085
+    },
+    "frame_mid": {
+      "occupancy": 0.0109,
+      "bytes": 10495
+    }
+  }
+}

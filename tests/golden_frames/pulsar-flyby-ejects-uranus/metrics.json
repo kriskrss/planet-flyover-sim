@@ -1,0 +1,17 @@
+{
+  "slug": "pulsar-flyby-ejects-uranus",
+  "size": [
+    270,
+    480
+  ],
+  "frames": {
+    "frame_0000": {
+      "occupancy": 0.0336,
+      "bytes": 14222
+    },
+    "frame_mid": {
+      "occupancy": 0.0639,
+      "bytes": 16182
+    }
+  }
+}

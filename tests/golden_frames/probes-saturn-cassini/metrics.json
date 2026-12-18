@@ -1,0 +1,17 @@
+{
+  "slug": "probes-saturn-cassini",
+  "size": [
+    270,
+    480
+  ],
+  "frames": {
+    "frame_0000": {
+      "occupancy": 0.0638,
+      "bytes": 14203
+    },
+    "frame_mid": {
+      "occupancy": 0.0084,
+      "bytes": 7116
+    }
+  }
+}

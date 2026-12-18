@@ -34,27 +34,64 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def _waiver_keys(node, prefix="") -> list[str]:
+    found = []
+    if isinstance(node, dict):
+        for key, value in node.items():
+            path = f"{prefix}.{key}" if prefix else str(key)
+            if str(key).endswith("_waiver_reason") and value:
+                found.append(path)
+            found += _waiver_keys(value, path)
+    elif isinstance(node, list):
+        for i, value in enumerate(node):
+            found += _waiver_keys(value, f"{prefix}[{i}]")
+    return found
+
+
 def compile_pack(film_dir: Path) -> dict:
     spec = yaml.safe_load((film_dir / "spec.yaml").read_text(encoding="utf-8")) or {}
     out = film_dir / "out"
     packaging = spec.get("packaging") or {}
     summary = _load_json(out / "truth_summary.json") or {}
     cues = _load_json(out / "edit_cues.json") or {}
+    # Rig v7 Phase 2: hybrid block is typed; an invalid declaration
+    # fails here instead of compiling a wrong AI label.
+    from sim_core.spec_schema import HybridSpec
+
+    hybrid = HybridSpec.model_validate(spec.get("hybrid") or {}).model_dump()
+    hybrid_enabled = bool(hybrid["enabled"])
+    hybrid_report = _load_json(out / "hybrid_report.json") or {}
+    hybrid_verified = bool(
+        (hybrid_report.get("verification") or {}).get("passed"))
+    waivers = _waiver_keys(spec)
+    gate_results = (_load_json(out / "gate_results.json") or {}).get(
+        "gates") or {}
+    seven_gates_pass = len(gate_results) >= 7 and all(
+        bool(v) for v in gate_results.values())
     artefacts = {}
     for name in ARTEFACTS:
         p = out / name
         artefacts[name] = ({"bytes": p.stat().st_size, "sha256": _sha256(p)}
                            if p.is_file() else None)
+    # D10: publish approval needs all seven gates, zero waivers, a
+    # verified hybrid restyle when hybrid, and a master on disk.
+    publish_approved = bool(
+        seven_gates_pass and not waivers
+        and artefacts.get("master.mp4")
+        and (hybrid_verified or not hybrid_enabled))
     return {
         "slug": spec.get("slug") or film_dir.name,
         "schema_version": spec.get("schema_version"),
         "title": packaging.get("title") or spec.get("title"),
         "duration_sec": spec.get("duration_sec"),
         "youtube_ai_synthetic_scene": True,
-        "generation_route": "hybrid_restyle" if (spec.get("hybrid") or {}).get("enabled") else "rig_only",
-        "instagram_ai_label": bool((spec.get("hybrid") or {}).get("enabled")),
-        "publish_approved": False,
-        "review_required": True,
+        "generation_route": "hybrid_restyle" if hybrid_enabled else "rig_only",
+        "instagram_ai_label": hybrid_enabled,
+        "hybrid": hybrid if hybrid_enabled else None,
+        "hybrid_verified": hybrid_verified if hybrid_enabled else None,
+        "waivers": waivers,
+        "publish_approved": publish_approved,
+        "review_required": not publish_approved,
         "disclosures": summary.get("disclosures") or [],
         "edit_cues": cues,
         "artefacts": artefacts,
@@ -70,6 +107,10 @@ def render_gate_md(pack: dict) -> str:
         f"- Schema version: {pack['schema_version']}",
         f"- Duration: {pack['duration_sec']} s",
         f"- YouTube AI disclosure: {'Yes' if pack['youtube_ai_synthetic_scene'] else 'No'}",
+        f"- Generation route: {pack['generation_route']}",
+        f"- Instagram AI label: {'Yes' if pack['instagram_ai_label'] else 'No'}",
+        f"- Publish approved: {'Yes' if pack['publish_approved'] else 'No'}",
+        f"- Waivers: {', '.join(pack['waivers']) or 'none'}",
         "",
         "## Artefacts",
         "",

@@ -70,6 +70,17 @@ def _spec_dither_amplitude(spec) -> float:
                  or DEFAULT_DITHER_AMPLITUDE_LSB)
 
 
+def _base_frames_dir(args, default_name: str) -> Path:
+    """Base frame dir: --base-frames (hybrid restyle) or the default.
+
+    Rig v7 Phase 2: cards composite after generation restyle, so
+    the hybrid build points this at out/frames_restyled. Without
+    the flag every path keeps reading frames_3d / preview_3d.
+    """
+    base = getattr(args, "base_frames", None)
+    return Path(base) if base else Path(args.out) / default_name
+
+
 def _grade_from_spec(spec) -> dict | None:
     """look.grade_* as a grade dict, None when identity.
 
@@ -707,8 +718,9 @@ def _composite_no_hud(args: argparse.Namespace, spec: Any) -> int:
             raise RuntimeError(f"Gate B2 card bounds check failed: {gate.errors[:10]}")
 
     if args.preview:
-        assert_preview_fresh(args.out, Path(args.truth))
-        prev_3d_dir = args.out / "preview_3d"
+        if not getattr(args, "base_frames", None):
+            assert_preview_fresh(args.out, Path(args.truth))
+        prev_3d_dir = _base_frames_dir(args, "preview_3d")
         prev_comp_dir = args.out / "preview_comp"
         prev_comp_dir.mkdir(parents=True, exist_ok=True)
         matched: list[tuple[int, Path]] = []
@@ -760,7 +772,7 @@ def _composite_no_hud(args: argparse.Namespace, spec: Any) -> int:
         print(f"Wrote {len(out_pngs)} preview frames, {smart_sheet_path}, and {sheet_path} (hud.mode none)")
         return 0
 
-    frames_3d_dir = args.out / "frames_3d"
+    frames_3d_dir = _base_frames_dir(args, "frames_3d")
     frames_comp_dir = args.out / "frames_comp"
     frames_comp_dir.mkdir(parents=True, exist_ok=True)
     tasks: list[tuple[Any, ...]] = []
@@ -1714,8 +1726,9 @@ def _composite_five_cards(args, spec) -> int:
         return layers
 
     if args.preview:
-        assert_preview_fresh(args.out, Path(args.truth))
-        src_dir = args.out / "preview_3d"
+        if not getattr(args, "base_frames", None):
+            assert_preview_fresh(args.out, Path(args.truth))
+        src_dir = _base_frames_dir(args, "preview_3d")
         dst_dir = args.out / "preview_comp"
         dst_dir.mkdir(parents=True, exist_ok=True)
         made = []
@@ -1745,7 +1758,7 @@ def _composite_five_cards(args, spec) -> int:
         print(f"Wrote {len(made)} five-card preview frames into {dst_dir}")
         return 0
 
-    frames_3d_dir = args.out / "frames_3d"
+    frames_3d_dir = _base_frames_dir(args, "frames_3d")
     pngs = sorted(frames_3d_dir.glob("frame_*.png"))
     if not pngs:
         raise FileNotFoundError(f"No 3D frames found in {frames_3d_dir}")
@@ -1760,13 +1773,16 @@ def _composite_five_cards(args, spec) -> int:
         assert_frames_fresh, compute_render_stamp)
     _pkg = args.out / "scene_package.json"
     _manifest = args.out / "frame_manifest.json"
-    assert_frames_fresh(frames_3d_dir, compute_render_stamp(
-        truth_path=Path(args.truth) if getattr(args, "truth", None)
-        else None,
-        package_path=_pkg if _pkg.exists() else None,
-        manifest_path=_manifest if _manifest.exists() else None,
-        spec_path=Path(args.spec) if getattr(args, "spec", None)
-        else None))
+    # Hybrid restyled frames carry no render stamp; their gate is
+    # verify_hybrid_restyle, run before this composite.
+    if not getattr(args, "base_frames", None):
+        assert_frames_fresh(frames_3d_dir, compute_render_stamp(
+            truth_path=Path(args.truth) if getattr(args, "truth", None)
+            else None,
+            package_path=_pkg if _pkg.exists() else None,
+            manifest_path=_manifest if _manifest.exists() else None,
+            spec_path=Path(args.spec) if getattr(args, "spec", None)
+            else None))
     audio_wav = args.audio if args.audio is not None else (args.out / "score.wav")
     if not audio_wav.exists():
         raise FileNotFoundError(f"Score WAV not found: {audio_wav}")
@@ -1834,6 +1850,10 @@ def main() -> int:
     parser.add_argument("--out", type=Path, required=True, help="Film output directory")
     parser.add_argument("--audio", type=Path, default=None, help="Normalized score WAV path")
     parser.add_argument("--preview", action="store_true", help="Composite preview_3d frames + 4-up sheet")
+    parser.add_argument("--base-frames", type=Path, default=None,
+                        help="base frame dir instead of frames_3d "
+                             "(hybrid: out/frames_restyled, cards "
+                             "composite after restyle)")
     parser.add_argument("--force", action="store_true", help="Drop stale preview_comp frames before compositing")
     parser.add_argument("--workers", type=int, default=8, help="Parallel worker processes for HUD")
     parser.add_argument("--crf", type=int, default=None,
@@ -1916,8 +1936,9 @@ def main() -> int:
     print("Gate B2 HUD bounds:", json.dumps(gate.metrics))
 
     if args.preview:
-        assert_preview_fresh(args.out, Path(args.truth))
-        prev_3d_dir = args.out / "preview_3d"
+        if not getattr(args, "base_frames", None):
+            assert_preview_fresh(args.out, Path(args.truth))
+        prev_3d_dir = _base_frames_dir(args, "preview_3d")
         prev_comp_dir = args.out / "preview_comp"
         prev_comp_dir.mkdir(parents=True, exist_ok=True)
         matched: list[tuple[int, Path]] = []
@@ -1978,7 +1999,7 @@ def main() -> int:
         print(f"Wrote {len(out_pngs)} preview composite frames, {smart_sheet_path}, and {sheet_path}")
         return 0
 
-    frames_3d_dir = args.out / "frames_3d"
+    frames_3d_dir = _base_frames_dir(args, "frames_3d")
     frames_comp_dir = args.out / "frames_comp"
     composite_sequence(
         frames_3d_dir=frames_3d_dir,

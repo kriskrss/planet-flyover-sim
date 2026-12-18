@@ -225,6 +225,7 @@ SHOT_PRESETS: dict[str, ShotPreset] = {
             symmetric=True,
             orbit_floor_deg=60.0,
         ),
+        ShotPreset(name="oblique_to_polar_mandala",zoom_curve="log_exp_cruise",zoom_floor=1.5,zoom_default=1.8,fill_default=0.64,fill_band=(0.56,0.70),elev_start=26.0,elev_mid=58.0,elev_end=86.0,elev_band=(20.0,88.0),lens_mm=40.0,lens_band=(32.0,55.0),orbit_deg=72.0,azim_start_deg=-40.0,direction="push_pull",symmetric=True),
         ShotPreset(
             name="observer_sky_to_space_handoff",
             zoom_curve="log_exp_cruise",

@@ -123,8 +123,11 @@ def format_star_clock(t_yr: float) -> str:
     """Format the simulation Star Clock readout in years from truth_frames t_yr."""
     if abs(float(t_yr)) < 0.5:
         return "NOW (+0 YR)"
-    sign = "+" if t_yr >= 0.0 else "-"
-    return f"{sign}{int(round(abs(float(t_yr)))):,} YR"
+    sign = "+" if t_yr >= 0.0 else "-"; v=abs(float(t_yr))
+    if v>=1e9:return f"{sign}{v/1e9:.2f} BILLION YR"
+    if v>=1e6:return f"{sign}{v/1e6:.0f} MYR"
+    if v>=1e3:return f"{sign}{v/1e3:.1f} KYR"
+    return f"{sign}{int(round(v)):,} YR"
 
 
 # Shared layout typography metrics at 1x (1080x1920) resolution.

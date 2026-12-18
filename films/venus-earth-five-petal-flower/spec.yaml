@@ -1,0 +1,17 @@
+schema_version: 3
+slug: venus-earth-five-petal-flower
+template: composable
+mode: silent_sim
+duration_sec: 45.0
+fps: 30
+resolution: [1080,1920]
+visual_bar: v7
+packaging:
+  title: Venus Draws Five Petals Around Earth
+selection:
+  awe: scale reveal
+  demand: competitor outlier
+  numbers: pinned catalogue
+  rig_fit: rig_only
+  novelty: new hook
+  search: reference value

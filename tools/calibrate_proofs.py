@@ -169,7 +169,7 @@ def apply_changes(spec_path: Path, changes: dict) -> None:
     spec_path.write_text(text, encoding="utf-8")
 
 
-def measure_frames(frame0: Path, frame_mid: Path) -> dict:
+def measure_frames(frame0: Path, frame_mid: Path, exclude_boxes=()) -> dict:
     """Pixel metrics from preview/gate frames, gate-identical math."""
     import numpy as np
     from PIL import Image
@@ -184,9 +184,9 @@ def measure_frames(frame0: Path, frame_mid: Path) -> dict:
     l0, lm = luma(frame0), luma(frame_mid)
     band = mach_banding_score(lm)
     return {
-        "frame0_occupancy": round(scene_occupancy(l0), 4),
-        "mid_occupancy": round(scene_occupancy(lm), 4),
-        "thumbnail_contrast": thumbnail_metrics(l0)["contrast_p98_p50"],
+        "frame0_occupancy": round(scene_occupancy(l0, exclude_boxes), 4),
+        "mid_occupancy": round(scene_occupancy(lm, exclude_boxes), 4),
+        "thumbnail_contrast": thumbnail_metrics(l0, exclude_boxes)["contrast_p98_p50"],
         "banding": band.get("score") if isinstance(band, dict) else band,
         "black_frac": round(float((lm <= 8).mean()), 4),
         "white_frac": round(float((lm >= 250).mean()), 4),

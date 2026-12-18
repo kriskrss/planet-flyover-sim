@@ -1912,7 +1912,7 @@ def render_scene_package(
                                 phase6_seen.add("black_hole")
                             _bh_built = _morph.build_black_hole(
                                 name=f"{aid}_{r_name}", rs_units=radius / 2.598,
-                                disc_strength=0.06 if dormant else 0.35, tilt_deg=72.0 - 2.0 * r_i,
+                                disc_strength=0.06 if dormant else float((look or {}).get("disc_strength",1.1)) if isinstance(look,dict) else 1.1, tilt_deg=72.0 - 2.0 * r_i,
                                 **bh_kwargs)
                             if _bh_built.get("disc_strands"):
                                 # One ISCO revolution across the
@@ -1924,10 +1924,12 @@ def render_scene_package(
                                                   shells=_shells):
                                     ang = 2.0 * math.pi * f_idx / max(
                                         ctx["n_frames"] - 1, 1)
-                                    for sh in shells:
+                                    for i, sh in enumerate(shells):
+                                        sh.rotation_mode = "ZYX"
+                                        shear = 1.0 + 0.35 * (len(shells)-1-i)
                                         sh.rotation_euler = (
                                             float(sh["disc_tilt_rad"]),
-                                            0.0, ang)
+                                            0.0, ang * shear)
                                 frame_updaters.append(_spin_strands)
                         elif ladder == "stars":
                             teff = float(teffs[r_i]) if r_i < len(teffs) and teffs[r_i] else 5778.0

@@ -414,6 +414,9 @@ def build_fermi_bubbles(
         objects[suffix.lower()] = _add_uv_sphere(
             f"{name}{suffix}", centre, (h * 0.32, h * 0.32, h * 0.5), mat
         )
+        for scale,strength in ((0.82,2.4),(0.58,3.2)):
+            objects[f"{suffix.lower()}_core_{scale}"]=_add_uv_sphere(f"{name}{suffix}Core{scale}",centre,(h*0.32*scale,h*0.32*scale,h*0.5*scale),_rim_glow_material(f"{name}{suffix}CoreMat{scale}",FERMI_VIOLET,strength=strength))
+    objects["xray_collar"]=_add_uv_sphere(f"{name}XrayCollar",location,(h*0.22,h*0.22,h*0.08),_rim_glow_material(f"{name}CollarMat",EROSITA_BLUE,strength=2.8))
     if include_erosita:
         if erosita_height_scene is None:
             raise ValueError("erosita_height_scene is required with include_erosita")

@@ -1,3 +1,4 @@
+MOON_CLEARANCE_FACTOR=1.65
 """Four moon systems stack bake math (render polish proof, Dec 17).
 
 Exact dot counts are the truth claim: Neptune 16, Uranus 29,

@@ -517,7 +517,7 @@ def build_galaxy(morphology: str, name: str | None = None, radius: float = 1.0,
 
 def build_star_material(teff_k: float, name: str = "star",
                         strength: float | None = None,
-                        granulation_contrast: float = 0.25,
+                        granulation_contrast: float = 1.0,
                         granulation_scale: float = 7.0):
     """Emissive star material: granulation plus limb darkening.
 
@@ -759,7 +759,7 @@ def build_black_hole(name: str = "black_hole", rs_units: float = 1.0,
     # With strands carrying the disc, the flat annulus is only a
     # dim base under the shells, not a second full-strength disc.
     _base_strength = float(disc_strength) * (
-        0.25 if disc_strands == "mri_filaments" else 1.0)
+        0.65 if disc_strands == "mri_filaments" else 1.0)
     disc_data = accretion_disc_mesh_data(
         rs_units=rs_units, beta=beta, disc_strength=_base_strength)
     disc_mesh = bpy.data.meshes.new(name + "_accretion_disc")

@@ -118,16 +118,6 @@
       "is_home": false
     },
     {
-      "name": "ESO 383-76",
-      "kind": "galaxy",
-      "diameter_ly": 540000.0,
-      "size_ly": 540000.0,
-      "morphology": "giant_elliptical_cd",
-      "citation": "Lauberts and Valentijn 1989, ESO-LV catalogue; NED",
-      "display_range_text": "about 540,000 ly across",
-      "is_home": false
-    },
-    {
       "name": "IC 1101",
       "kind": "galaxy",
       "diameter_ly": 475000.0,
@@ -146,6 +136,16 @@
       "display_range_text": "core about 400,000 to 550,000 ly; halo about 2 to 4 million ly",
       "is_home": false,
       "rejected_value": 3000000
+    },
+    {
+      "name": "ESO 383-76",
+      "kind": "galaxy",
+      "diameter_ly": 540000.0,
+      "size_ly": 540000.0,
+      "morphology": "giant_elliptical_cd",
+      "citation": "Lauberts and Valentijn 1989, ESO-LV catalogue; NED",
+      "display_range_text": "about 540,000 ly across",
+      "is_home": false
     }
   ],
   "black_holes": [
@@ -399,7 +399,13 @@
     {
       "name": "WOH G64",
       "radius_rsun": 1540,
-      "citation": "Ohnaka et al"
+      "citation": "Ohnaka et al",
+      "kind": "star",
+      "radius_km": 1071378000,
+      "teff_k": 3200,
+      "morphology": "red_supergiant",
+      "display_range_text": "about 1,540 Suns wide",
+      "is_home": false
     },
     {
       "name": "Stephenson 2-18",

@@ -20,7 +20,7 @@ def test_catalogue_counts_and_homes():
     data = load_ladders()
     assert len(data["galaxies"]) == 12
     assert len(data["black_holes"]) == 12
-    assert len(data["stars"]) == 12
+    assert len(data["stars"]) == 13
     assert home_rung(data["galaxies"])["name"] == "Milky Way"
     assert home_rung(data["stars"])["name"] == "Sun"
     for kind in ("galaxies", "black_holes", "stars"):
@@ -43,7 +43,7 @@ def test_range_honesty_records():
 
 
 @pytest.mark.parametrize("kind,last", [
-    ("galaxies", "IC 1101"),
+    ("galaxies", "ESO 383-76"),
     ("black_holes", "TON 618"),
     ("stars", "Stephenson 2-18"),
 ])
@@ -101,7 +101,7 @@ def test_home_ghost_scale():
     home = home_rung(rungs)
     ic = rungs[-1]
     ghost = home_ghost(ic, home)
-    assert ghost["scale_ratio"] == pytest.approx(100000.0 / 3000000.0)
+    assert ghost["scale_ratio"] == pytest.approx(100000.0 / 540000.0)
     assert ghost["visible_as_silhouette"] is True
     assert home_ghost(home, home)["scale_ratio"] == 1.0
     tiny = home_ghost(rungs[0], home)

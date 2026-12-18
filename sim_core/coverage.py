@@ -52,7 +52,7 @@ SHARED_ENGINE = {
     "capture", "ensemble", "geodesics", "horizon_landmark", "kerr",
     "limb_foreground", "pulsar_magnetosphere", "script_shapes",
     "tidal_disruption", "vector_field", "orbit_events", "moon_systems",
-    "grade_guard",
+    "grade_guard", "synodic_chords",
 }
 
 

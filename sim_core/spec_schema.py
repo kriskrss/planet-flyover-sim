@@ -2226,6 +2226,7 @@ class ShotSpec(BaseModel):
         "impact_corotating_lock",
         "top_down_to_side_tracking",
         "observer_sky_to_space_handoff",
+        "oblique_to_polar_mandala",
     ]
     hero: str = Field(min_length=1)
     secondary: str | None = None

@@ -15,7 +15,7 @@ packaging:
   claims:
   - label: Star ladder rungs
     truth_key: stars_rung_count
-    expected: 12.0
+    expected: 13.0
     tol: 0.0
 hook_opening:
   mode: payoff_frame_zero

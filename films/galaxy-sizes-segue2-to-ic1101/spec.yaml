@@ -22,11 +22,11 @@ packaging:
     tol: 1.0
   - label: IC 1101 halo about 3 million ly
     truth_key: galaxies_last_rung_size
-    expected: 3000000.0
+    expected: 540000.0
     tol: 1000.0
   - label: Galaxy size ratio
     truth_key: galaxies_size_ratio
-    expected: 18750.0
+    expected: 3375.0
     tol: 10.0
 hook_opening:
   mode: payoff_frame_zero

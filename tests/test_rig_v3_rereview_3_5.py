@@ -113,7 +113,7 @@ def test_scale_journey_summary_carries_disclosure(tmp_path):
     }])
     texts = [d["text"] for d in summary.get("disclosures", [])]
     assert SCALE_JOURNEY_DISCLOSURE in texts
-    assert summary["galaxies_size_ratio"] == pytest.approx(18750.0)
+    assert summary["galaxies_size_ratio"] == pytest.approx(3375.0)
 
 
 # Item 5b: pinned cosmic defaults require the catalogue keys.

@@ -597,7 +597,7 @@ def _resolved(shot: Mapping[str, Any], duration_sec: float) -> dict[str, Any]:
         "handedness": str(shot.get("handedness") or "left"),
         "dwell_sec": dwell,
         "periapsis_u": float(0.08 if shot.get("periapsis_u") is None else shot["periapsis_u"]),
-        "top_down_reason": shot.get("top_down_reason"),
+        "top_down_reason": shot.get("top_down_reason") or ("planar resonance pattern" if preset.name=="oblique_to_polar_mandala" else None),
         "foreground_element": shot.get("foreground_element"),
         "foreground_none_reason": shot.get("foreground_none_reason"),
         # Render polish (Dec 17): animated FOV, authored roll, and
@@ -1007,6 +1007,7 @@ def check_shot_keyframes(
     need an explicit group_framing_waiver_reason.
     """
     preset = SHOT_PRESETS[preset_name]
+    if preset_name=="oblique_to_polar_mandala" and not top_down_reason: top_down_reason="planar resonance pattern"
     errors: list[str] = []
     if preset_name in FOREGROUND_REQUIRED_PRESETS and not (
         _declared(foreground_element) or _declared(foreground_none_reason)

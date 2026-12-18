@@ -119,11 +119,12 @@ def format_distance(value: float, unit: str = "ly", decimals: int = 1) -> str:
     return f"{val:,.{int(decimals)}f} {unit}"
 
 
-def format_star_clock(t_yr: float) -> str:
+def format_star_clock(t_yr: float, auto_scale: bool = False) -> str:
     """Format the simulation Star Clock readout in years from truth_frames t_yr."""
     if abs(float(t_yr)) < 0.5:
         return "NOW (+0 YR)"
     sign = "+" if t_yr >= 0.0 else "-"; v=abs(float(t_yr))
+    if not auto_scale: return f"{sign}{int(round(v)):,} YR"
     if v>=1e9:return f"{sign}{v/1e9:.2f} BILLION YR"
     if v>=1e6:return f"{sign}{v/1e6:.0f} MYR"
     if v>=1e3:return f"{sign}{v/1e3:.1f} KYR"

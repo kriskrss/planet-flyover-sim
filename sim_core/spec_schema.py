@@ -3268,7 +3268,7 @@ class ScaleJourneyActorSpec(BaseModel):
 
     kind: Literal["scale_journey"]
     id: str = Field(min_length=1)
-    ladder: Literal["galaxies", "black_holes", "stars"]
+    ladder: Literal["galaxies", "black_holes", "stars", "planets", "moons", "nebulae"]
     rungs: list[str] = Field(default_factory=list)
     home_reference: str = ""
 

@@ -159,9 +159,8 @@ score:
 look:
   surface_style: observatory_physical
   bg_hex: '#05070B'
-  grade_shadow_lift: 0.02
+  grade_shadow_lift: 0.01
   grade_saturation: 1.08
-  volumetric_glow_strength: 0.6
   dither_amplitude_lsb: 4.0
   occupancy_waiver_reason: >-
     Nested shell line-art; frame0 occupancy 29.5% passes, mid 1.5%

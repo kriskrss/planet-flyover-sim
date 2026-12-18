@@ -150,6 +150,12 @@ camera:
     - [0.0, -1.5, 2.1]
     - [0.0, 1.5, 2.3]
     - [0.0, 4.5, 2.5]
+    group_framing_waiver_reason: >-
+      Vertical stack span is 62% of frame height at frame 0
+      (41% of frame width); it cannot fit the 42% open window
+      mid-film. Frame 0 clears Card 1 with separate half
+      width/height; mid-film span overflow of the open window
+      is waived, frame bounds still gated.
 hud:
   format: five_cards_v1
   max_visible_labels: 4
@@ -201,7 +207,6 @@ score:
 look:
   surface_style: observatory_physical
   bg_hex: '#05070B'
-  grade_shadow_lift: 0.02
+  grade_shadow_lift: 0.01
   grade_saturation: 1.08
-  volumetric_glow_strength: 0.5
   dither_amplitude_lsb: 4.0

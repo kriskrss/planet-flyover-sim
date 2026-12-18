@@ -10,6 +10,7 @@ import yaml
 from pydantic import (BaseModel, ConfigDict, Field, PrivateAttr,
                       field_validator, model_validator)
 
+from sim_core.grade_guard import grade_occupancy_error
 from sim_core.scale_maps import AVAILABLE_SCALE_MAPS
 from sim_core.shot_design import ANGULAR_CAP_DEG_S, compile_shot as _compile_shot
 
@@ -2260,7 +2261,35 @@ class ShotSpec(BaseModel):
     roll_start_deg: float = Field(default=0.0, ge=-45.0, le=45.0)
     roll_end_deg: float = Field(default=0.0, ge=-45.0, le=45.0)
     group_subjects: list[tuple[float, float, float]] = Field(default_factory=list)
+    # Explicit waiver for a group span that cannot fit the open
+    # window (tall stack) or whose centroid shift clamps
+    # screen_uv; counted in compile/Gate B0 metrics, never silent.
+    group_framing_waiver_reason: str | None = None
     duration_sec: float | None = Field(default=None, gt=0.0)
+
+    @field_validator("group_subjects")
+    @classmethod
+    def check_group_subjects(
+        cls, v: list[tuple[float, float, float]]
+    ) -> list[tuple[float, float, float]]:
+        # A group span needs at least two subjects with positive
+        # radii; one subject is a hero disc, and a zero/negative
+        # radius silently shrinks the span the gate measures.
+        if v and len(v) < 2:
+            raise ValueError(
+                "shot.group_subjects needs at least two subjects; "
+                "one subject is hero_radius_units")
+        for x, y, r in v:
+            if not all(isinstance(c, (int, float))
+                       and c == c and abs(c) != float("inf")
+                       for c in (x, y, r)):
+                raise ValueError(
+                    "shot.group_subjects entries must be finite")
+            if float(r) <= 0.0:
+                raise ValueError(
+                    "shot.group_subjects radius must be positive, "
+                    f"got {r}")
+        return v
 
 
 class CameraSpec(BaseModel):
@@ -2620,15 +2649,21 @@ class LookSpec(BaseModel):
     # amplitude here; the composite reads it, nothing else does.
     dither_amplitude_lsb: float = Field(default=4.0, ge=0.0, le=4.0)
     # Render polish final grade (Dec 17), applied in float in
-    # hud_overlay.composite before dither. Defaults are identity,
-    # so existing films composite unchanged. Shadow lift raises
-    # near-black sky off the banding floor without washing stars.
-    grade_shadow_lift: float = Field(default=0.0, ge=0.0, le=0.08)
+    # hud_overlay.composite before dither on every composite path
+    # (five-card, legacy, no-HUD). Defaults are identity, so
+    # existing films composite unchanged. Occupancy guard: shadow
+    # lift caps at the house ambient cap and the combined grade
+    # may not lift the background over the 10/255 occupancy
+    # floor (sim_core.grade_guard, mirrored in verify_claims).
+    grade_shadow_lift: float = Field(default=0.0, ge=0.0, le=0.01)
     grade_gamma: float = Field(default=1.0, gt=0.5, lt=2.0)
     grade_gain: float = Field(default=1.0, gt=0.5, lt=2.0)
     grade_saturation: float = Field(default=1.0, ge=0.0, le=2.0)
-    # Soft volumetric glow sprites (render_polish): strength 0 is
-    # off; shells/waves opt in per film.
+    # Soft volumetric glow sprites (render_polish helpers) have
+    # no composite/scene consumer yet, so a nonzero declaration
+    # fails loud below instead of silently doing nothing
+    # (phantom-field rule). The field stays so the error can
+    # name it; remove the declaration from the spec.
     volumetric_glow_strength: float = Field(default=0.0, ge=0.0, le=2.0)
 
     @model_validator(mode="after")
@@ -2676,6 +2711,19 @@ class LookSpec(BaseModel):
             if _val is not None and not _HEX_COLOR_RE.match(str(_val)):
                 raise ValueError(
                     f"look.{_field} must be #RRGGBB, got {_val!r}")
+        # Grade occupancy guard: the combined grade may not lift
+        # the background over the 10/255 occupancy floor.
+        _grade_err = grade_occupancy_error(
+            self.bg_hex, self.grade_shadow_lift, self.grade_gamma,
+            self.grade_gain, self.grade_saturation)
+        if _grade_err:
+            raise ValueError(_grade_err)
+        if self.volumetric_glow_strength > 0.0:
+            raise ValueError(
+                "look.volumetric_glow_strength has no composite "
+                "or scene consumer; remove the declaration "
+                "(render_polish glow helpers are library-only "
+                "until a consumer wires centre/radius/colour)")
         # Phantom fields: validated-but-unwired declarations fail
         # loud instead of silently doing nothing (ARCH-06).
         if self.phase6_field_width_start_rs is not None or \

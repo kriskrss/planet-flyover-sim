@@ -560,10 +560,30 @@ def composite_hud_over_3d(
     out_path: Path | str,
     dither: bool = True,
     dither_seed: int | None = None,
+    grade: dict | None = None,
 ) -> Path:
-    """Alpha-composite a rendered 2D HUD image over a 16-bit/8-bit 3D frame with TPDF dithering."""
+    """Alpha-composite a rendered 2D HUD image over a 16-bit/8-bit 3D frame with TPDF dithering.
+
+    grade (look.grade_*) applies to the 3D base in float before
+    the HUD blends, same contract as the five-card path, so the
+    legacy and no-HUD paths grade identically. Saturation 0 is
+    honoured (explicit None checks, no `or` defaults).
+    """
     src_path = Path(frame_3d_path)
     base_f = read_png_float(src_path)
+    if grade:
+        from blender_kit.render_polish import apply_final_grade
+
+        def _g(name: str, default: float) -> float:
+            value = grade.get(name)
+            return float(default) if value is None else float(value)
+
+        base_f = apply_final_grade(
+            base_f,
+            shadow_lift=_g("shadow_lift", 0.0),
+            gamma=_g("gamma", 1.0),
+            gain=_g("gain", 1.0),
+            saturation=_g("saturation", 1.0))
     h, w, _ = base_f.shape
     if hud_image.size != (w, h):
         raise ValueError(f"HUD size {hud_image.size} does not match 3D frame size {(w, h)}")

@@ -272,6 +272,130 @@ def fill_frac_at(hero_radius_units: float, dist: float, fov_x_deg: float) -> flo
     return float(hero_radius_units) / (float(dist) * math.tan(math.radians(fov_x_deg) * 0.5))
 
 
+def apparent_scale(dist: float, fov_x_deg: float) -> float:
+    """Apparent-zoom scale: dist * tan(fov_x/2).
+
+    Subject screen size is proportional to 1 / apparent_scale, so
+    every zoom floor, rate cap, direction and loop-closure check
+    binds this product, not distance alone. A pullback cancelled
+    by FOV narrowing is not a zoom-out on screen.
+    """
+    return float(dist) * math.tan(math.radians(float(fov_x_deg)) * 0.5)
+
+
+def _kf_fov_deg(k: Mapping[str, Any], default_fov_x_deg: float) -> float:
+    fov = k.get("fov_x_deg")
+    return float(default_fov_x_deg) if fov is None else float(fov)
+
+
+def _kf_roll_deg(k: Mapping[str, Any]) -> float:
+    roll = k.get("roll_deg")
+    return 0.0 if roll is None else float(roll)
+
+
+def group_span_framing(
+    subjects: list[tuple[float, float, float]],
+    fill_frac: float,
+    fov_x_deg: float,
+    resolution: tuple[int, int] = (1080, 1920),
+) -> dict[str, Any]:
+    """Frame a group of subjects as one span (render polish, Dec 17).
+
+    subjects are (x, y, radius) in scene units in the plane facing
+    the camera at the target depth, x right and y up from the shot
+    target. Four stacked moon systems are the proof case: no single
+    hero disc describes the framing, the span of all four does.
+
+    Returns the solved distance so the binding axis span fills
+    fill_frac of its frame dimension, plus the centroid offset and
+    the SEPARATE half width / half height. The halves stay separate
+    through compile and Gate B0: collapsing a tall stack into one
+    equivalent disc radius understates its height on screen (the
+    four-moon stack is 0.41 of frame width but 0.62 of frame
+    height), which let the old scalar check pass a frame-0 top
+    edge inside Card 1. Height binds first on portrait frames for
+    a vertical stack, which is the four-systems layout.
+    """
+    if len(subjects) < 2:
+        raise ValueError("group_span_framing needs at least two subjects")
+    for x, y, r in subjects:
+        if not (math.isfinite(float(x)) and math.isfinite(float(y))
+                and math.isfinite(float(r))):
+            raise ValueError("group_subjects entries must be finite")
+        if float(r) <= 0.0:
+            raise ValueError(
+                f"group_subjects radius must be positive, got {r}")
+    if not 0.0 < fill_frac <= 1.0:
+        raise ValueError(f"fill_frac must be in (0, 1], got {fill_frac}")
+    width, height = float(resolution[0]), float(resolution[1])
+    x_lo = min(x - r for x, _y, r in subjects)
+    x_hi = max(x + r for x, _y, r in subjects)
+    y_lo = min(y - r for _x, y, r in subjects)
+    y_hi = max(y + r for _x, y, r in subjects)
+    span_x = x_hi - x_lo
+    span_y = y_hi - y_lo
+    if span_x <= 0.0 or span_y <= 0.0:
+        raise ValueError("group span must be positive on both axes")
+    tan_hx = math.tan(math.radians(float(fov_x_deg)) * 0.5)
+    tan_hy = tan_hx * height / width
+    # Span fraction of frame width is span_x / (2 * dist * tan_hx);
+    # of frame height, span_y / (2 * dist * tan_hy). Solve both,
+    # take the farther distance so neither axis overflows.
+    dist_x = span_x / (2.0 * fill_frac * tan_hx)
+    dist_y = span_y / (2.0 * fill_frac * tan_hy)
+    dist = max(dist_x, dist_y)
+    return {
+        "dist": dist,
+        "centroid": ((x_lo + x_hi) * 0.5, (y_lo + y_hi) * 0.5),
+        "span_x": span_x,
+        "span_y": span_y,
+        "half_width_units": span_x * 0.5,
+        "half_height_units": span_y * 0.5,
+        # Binding-axis equivalent radius, kept only so scalar
+        # fill/metrics read the binding fill. Framing geometry
+        # must use the separate halves above.
+        "span_radius_units": max(span_x, span_y * width / height) * 0.5,
+        "binding_axis": "x" if dist_x >= dist_y else "y",
+        "fill_x": span_x / (2.0 * dist * tan_hx),
+        "fill_y": span_y / (2.0 * dist * tan_hy),
+    }
+
+
+def group_screen_extents(
+    half_width_units: float,
+    half_height_units: float,
+    dist: float,
+    fov_x_deg: float,
+    resolution: tuple[int, int] = (1080, 1920),
+    roll_deg: float = 0.0,
+) -> dict[str, float]:
+    """Group half extents as frame fractions at one keyframe.
+
+    r_u is half the span width as a fraction of frame width, r_v
+    half the span height as a fraction of frame height, both at
+    the keyframe's own distance and animated FOV. Authored roll
+    rotates the span rectangle, so the axis-aligned bounding
+    halves grow by the cross term (physical screen coords are
+    width-normalized, hence the aspect factors).
+    """
+    width, height = float(resolution[0]), float(resolution[1])
+    tan_hx = math.tan(math.radians(float(fov_x_deg)) * 0.5)
+    tan_hy = tan_hx * height / width
+    # Frame half-width at the target depth is dist*tan_hx, so a
+    # half extent as a fraction of the FULL frame dimension is
+    # half / (2 * dist * tan).
+    r_u = float(half_width_units) / (2.0 * float(dist) * tan_hx)
+    r_v = float(half_height_units) / (2.0 * float(dist) * tan_hy)
+    roll = math.radians(float(roll_deg))
+    cos_r, sin_r = abs(math.cos(roll)), abs(math.sin(roll))
+    return {
+        "r_u": cos_r * r_u + sin_r * r_v * height / width,
+        "r_v": sin_r * r_u * width / height + cos_r * r_v,
+        "fill_x": 2.0 * r_u,
+        "fill_y": 2.0 * r_v,
+    }
+
+
 def card_aware_screen_uv(
     fill_frac: float,
     phase: str,
@@ -322,6 +446,57 @@ def card_aware_screen_uv(
     else:
         u = min(max(target_u, u_lo), u_hi)
     return (round(u, 4), round(v, 4))
+
+
+def card_aware_group_uv(
+    r_u: float,
+    r_v: float,
+    phase: str,
+    handedness: str = "left",
+    symmetric: bool = False,
+) -> tuple[tuple[float, float], bool]:
+    """Group-centre placement from separate half extents.
+
+    Returns ((u, v), feasible). Hook phase places the centre so
+    the span top clears Card 1 and the span bottom stays in frame;
+    a tall stack centres lower than a hero disc would. Open phase
+    places the centre so the whole span sits in the open window
+    when it fits; when the span is taller than the window the
+    centre goes to the window middle and feasible is False, so
+    the caller needs an explicit group_framing_waiver_reason
+    instead of a silent clamp.
+    """
+    if symmetric:
+        target_u = 0.47
+    elif handedness == "right":
+        target_u = 0.62
+    else:
+        target_u = 0.38
+    feasible = True
+    if phase == "hook":
+        target_v = 0.44
+        v_lo, v_hi = CARD1_BOTTOM_V + 0.02 + r_v, 0.96 - r_v
+    else:
+        target_v = 0.46
+        v_lo, v_hi = OPEN_TOP_V + r_v, OPEN_BOTTOM_V - r_v
+    if v_lo > v_hi:
+        feasible = False
+        v = 0.5 * (v_lo + v_hi)
+    else:
+        v = min(max(target_v, v_lo), v_hi)
+    # Frame bounds are hard even when the card window is not:
+    # a span that fits the frame at all is placed inside it.
+    if r_v < 0.5:
+        v = min(max(v, r_v), 1.0 - r_v)
+    u_lo, u_hi = r_u, 1.0 - r_u
+    if v + r_v > ICON_STACK_TOP_V:
+        u_hi = min(u_hi, ICON_STACK_LEFT_U - r_u)
+    if u_lo > u_hi:
+        feasible = False
+        u = min(max(0.5, r_u), 1.0 - r_u) if r_u < 0.5 else 0.5
+    else:
+        u = min(max(target_u, u_lo), u_hi)
+    return (round(u, 4), round(v, 4)), feasible
 
 
 def log_exp_cruise_g(u: float, dwell_u: float) -> float:
@@ -424,6 +599,19 @@ def _resolved(shot: Mapping[str, Any], duration_sec: float) -> dict[str, Any]:
         "top_down_reason": shot.get("top_down_reason"),
         "foreground_element": shot.get("foreground_element"),
         "foreground_none_reason": shot.get("foreground_none_reason"),
+        # Render polish (Dec 17): animated FOV, authored roll, and
+        # group-span subjects. All opt-in; absent fields compile to
+        # exactly the pre-polish keyframes.
+        "fov_start_deg": shot.get("fov_start_deg"),
+        "fov_end_deg": shot.get("fov_end_deg"),
+        "roll_start_deg": float(shot.get("roll_start_deg") or 0.0),
+        "roll_end_deg": float(shot.get("roll_end_deg") or 0.0),
+        "group_subjects": [
+            (float(s[0]), float(s[1]), float(s[2]))
+            for s in (shot.get("group_subjects") or [])
+        ],
+        "group_framing_waiver_reason": shot.get(
+            "group_framing_waiver_reason"),
     }
 
 
@@ -463,6 +651,49 @@ def compile_shot(
         )
     lens = float(preset.lens_mm if lens_mm is None else lens_mm)
     fov_x = float(fov_x_deg) if fov_x_deg is not None else fov_x_deg_from_lens(lens)
+    # Animated FOV: both ends authored or neither. The frame-0 FOV
+    # is the framing FOV (hero fill solves against it); the end FOV
+    # widens or tightens the reveal without moving the camera.
+    fov_start = r["fov_start_deg"]
+    fov_end = r["fov_end_deg"]
+    if (fov_start is None) != (fov_end is None):
+        raise ValueError("shot fov_start_deg and fov_end_deg must be authored together")
+    if fov_start is not None:
+        fov_start, fov_end = float(fov_start), float(fov_end)
+        for _f in (fov_start, fov_end):
+            if not 10.0 <= _f <= 90.0:
+                raise ValueError(f"shot animated FOV {_f} deg outside 10 to 90 deg")
+        fov_x = fov_start
+    roll_start, roll_end = r["roll_start_deg"], r["roll_end_deg"]
+    if abs(roll_start) > 45.0 or abs(roll_end) > 45.0:
+        raise ValueError("shot authored roll outside -45 to 45 deg")
+    if preset.direction == "loop":
+        # Loop closure includes lens and roll: a seamless loop
+        # whose FOV or roll jumps at the seam is not closed.
+        # Author equal ends; the gate re-checks the keyframes.
+        if fov_start is not None and abs(fov_end - fov_start) > 1e-9:
+            raise ValueError(
+                "loop shot fov_end_deg must equal fov_start_deg "
+                "for loop closure")
+        if abs(roll_end - roll_start) > 1e-9:
+            raise ValueError(
+                "loop shot roll_end_deg must equal roll_start_deg "
+                "for loop closure")
+    group = None
+    if r["group_subjects"]:
+        if r["hero_radius_units"] is not None:
+            raise ValueError(
+                "shot group_subjects and hero_radius_units both "
+                "authored: the group span is the hero, drop "
+                "hero_radius_units")
+        if r["zoom_curve"] == "stepped_rung_log":
+            raise ValueError(
+                "shot group_subjects does not combine with "
+                "stepped_rung_log: rung radii and the group span "
+                "both claim the hero extent")
+        group = group_span_framing(
+            r["group_subjects"], r["fill_frac"], fov_x, resolution=resolution
+        )
     duration = float(duration_sec)
     dwell_u = min(r["dwell_sec"] / duration, 0.16)
     sign = -1.0 if r["handedness"] == "right" else 1.0
@@ -492,12 +723,17 @@ def compile_shot(
         hero_radius = float(radii[0])
         dist_start = rung_dists[0]
     else:
-        if r["hero_radius_units"] is None:
+        if r["hero_radius_units"] is None and group is None:
             raise ValueError(
                 f"shot {preset.name} needs hero_radius_units (hero extent radius in scene units)"
             )
-        hero_radius = float(r["hero_radius_units"])
+        hero_radius = float(r["hero_radius_units"] or group["span_radius_units"])
         dist_start = solve_distance(hero_radius, r["fill_frac"], fov_x)
+        if group is not None:
+            # Group span is the hero: distance and fill solve
+            # against the span, not the single named body.
+            hero_radius = float(group["span_radius_units"])
+            dist_start = float(group["dist"])
         knot_u = [dwell_u if u is None else u for u in KNOT_U]
         if r["zoom_curve"] == "periapsis_hyperbolic":
             knot_u[1] = r["periapsis_u"]
@@ -535,27 +771,88 @@ def compile_shot(
         elev_mid = 0.5 * (r["elev_start_deg"] + r["elev_end_deg"]) + (
             preset.elev_mid - 0.5 * (preset.elev_start + preset.elev_end)
         )
+    group_waiver = r["group_framing_waiver_reason"]
+    group_waiver = (group_waiver.strip()
+                    if isinstance(group_waiver, str)
+                    and group_waiver.strip() else None)
+    group_uv_clamped = False
     keyframes: list[dict[str, Any]] = []
     for t, dist in zip(times, dists):
         u = t / duration
-        fill_here = fill_frac_at(hero_radius, dist, fov_x)
-        uv = card_aware_screen_uv(
-            min(fill_here, 1.2),
-            "hook" if t == 0.0 else "open",
-            handedness=r["handedness"],
-            symmetric=preset.symmetric,
-            resolution=resolution,
-        )
-        keyframes.append(
-            {
-                "t_sec": round(float(t), 4),
-                "dist": round(float(dist), 6),
-                "elev_deg": round(_elev_at(u, r["elev_start_deg"], elev_mid, r["elev_end_deg"]), 4),
-                "azim_deg": round(r["azim_start_deg"] + sign * r["orbit_deg"] * u, 4),
-                "target": r["hero"],
-                "screen_uv": uv,
-            }
-        )
+        # Per-keyframe lens/roll first: framing geometry at this
+        # knot uses this knot's apparent scale, not frame 0's.
+        fov_here = fov_x
+        if fov_start is not None:
+            # Log-tan interpolation on the cruise clock: FOV holds
+            # through the hook dwell and Card 5, moves between.
+            g = log_exp_cruise_g(u, dwell_u)
+            tan_h = math.exp(
+                (1.0 - g) * math.log(math.tan(math.radians(fov_start) * 0.5))
+                + g * math.log(math.tan(math.radians(fov_end) * 0.5))
+            )
+            fov_here = math.degrees(2.0 * math.atan(tan_h))
+        roll_here = roll_start + (roll_end - roll_start) * (
+            0.5 - 0.5 * math.cos(math.pi * u))
+        if group is not None:
+            ext = group_screen_extents(
+                group["half_width_units"], group["half_height_units"],
+                dist, fov_here, resolution=resolution,
+                roll_deg=roll_here)
+            # Card 1 is up through u 0.16, so the hook placement
+            # (span top clear of Card 1) holds through the dwell,
+            # not only at t=0.
+            centre_uv, _feasible = card_aware_group_uv(
+                ext["r_u"], ext["r_v"],
+                "hook" if u < 0.16 else "open",
+                handedness=r["handedness"],
+                symmetric=preset.symmetric,
+            )
+            # Shift the framing point by the group centroid so the
+            # span centres on the card-aware point, not the target.
+            cx, cy = group["centroid"]
+            half_w = float(dist) * math.tan(math.radians(fov_here) * 0.5)
+            half_h = half_w * float(resolution[1]) / float(resolution[0])
+            raw_uv = (centre_uv[0] - cx / (2.0 * half_w),
+                      centre_uv[1] + cy / (2.0 * half_h))
+            if not (0.05 <= raw_uv[0] <= 0.95
+                    and 0.05 <= raw_uv[1] <= 0.95):
+                # No silent clamp: the schema bounds screen_uv to
+                # [0.05, 0.95], so a centroid shift past the bound
+                # either fails here or rides an explicit waiver
+                # counted in metrics.
+                if not group_waiver:
+                    raise ValueError(
+                        "group centroid shift puts screen_uv "
+                        f"({raw_uv[0]:.3f}, {raw_uv[1]:.3f}) outside "
+                        "[0.05, 0.95]; reframe the group or declare "
+                        "shot.group_framing_waiver_reason")
+                group_uv_clamped = True
+            uv = (
+                round(min(0.95, max(0.05, raw_uv[0])), 4),
+                round(min(0.95, max(0.05, raw_uv[1])), 4),
+            )
+        else:
+            fill_here = fill_frac_at(hero_radius, dist, fov_here)
+            uv = card_aware_screen_uv(
+                min(fill_here, 1.2),
+                "hook" if t == 0.0 else "open",
+                handedness=r["handedness"],
+                symmetric=preset.symmetric,
+                resolution=resolution,
+            )
+        kf: dict[str, Any] = {
+            "t_sec": round(float(t), 4),
+            "dist": round(float(dist), 6),
+            "elev_deg": round(_elev_at(u, r["elev_start_deg"], elev_mid, r["elev_end_deg"]), 4),
+            "azim_deg": round(r["azim_start_deg"] + sign * r["orbit_deg"] * u, 4),
+            "target": r["hero"],
+            "screen_uv": uv,
+        }
+        if fov_start is not None:
+            kf["fov_x_deg"] = round(fov_here, 4)
+        if roll_start or roll_end:
+            kf["roll_deg"] = round(roll_here, 4)
+        keyframes.append(kf)
 
     if preset.direction == "loop" and keyframes:
         # Loop closure includes framing: the last keyframe reuses the
@@ -577,6 +874,8 @@ def compile_shot(
         zoom_curve=r["zoom_curve"],
         foreground_element=r["foreground_element"],
         foreground_none_reason=r["foreground_none_reason"],
+        group_subjects=r["group_subjects"] or None,
+        group_framing_waiver_reason=group_waiver,
     )
     if errors:
         raise ValueError("shot compile failed: " + "; ".join(errors))
@@ -591,6 +890,29 @@ def compile_shot(
             "dist_end": round(dists[-1], 4),
             "foreground_element": r["foreground_element"],
             "foreground_none_reason": r["foreground_none_reason"],
+            # fov/roll start/end/min/max come from shot_metrics
+            # (actual keyframe values, static shots included).
+            "group_span": (
+                {
+                    "subjects": len(r["group_subjects"]),
+                    "span_x": round(float(group["span_x"]), 4),
+                    "span_y": round(float(group["span_y"]), 4),
+                    "half_width_units": round(
+                        float(group["half_width_units"]), 4),
+                    "half_height_units": round(
+                        float(group["half_height_units"]), 4),
+                    "centroid": [round(float(group["centroid"][0]), 4),
+                                 round(float(group["centroid"][1]), 4)],
+                    "binding_axis": group["binding_axis"],
+                    "fill_x": round(float(group["fill_x"]), 4),
+                    "fill_y": round(float(group["fill_y"]), 4),
+                    "screen_uv_clamped": group_uv_clamped,
+                    "framing_waiver_count": 1 if group_waiver else 0,
+                    "framing_waiver_reason": group_waiver,
+                }
+                if group is not None
+                else None
+            ),
         }
     )
     return CompiledShot(
@@ -610,27 +932,52 @@ def shot_metrics(
     fov_x_deg: float,
 ) -> dict[str, Any]:
     dists = [float(k["dist"]) for k in keyframes]
+    fovs = [_kf_fov_deg(k, fov_x_deg) for k in keyframes]
+    rolls = [_kf_roll_deg(k) for k in keyframes]
+    apparent = [apparent_scale(d, f) for d, f in zip(dists, fovs)]
     dex_rates: list[float] = []
     ang_rates: list[float] = []
+    roll_rates: list[float] = []
     for a, b in zip(keyframes, keyframes[1:]):
         dt = max(float(b["t_sec"]) - float(a["t_sec"]), 1e-9)
-        dex_rates.append(abs(math.log10(float(b["dist"]) / float(a["dist"]))) / dt)
+        dex_rates.append(abs(math.log10(
+            apparent_scale(float(b["dist"]), _kf_fov_deg(b, fov_x_deg))
+            / apparent_scale(float(a["dist"]),
+                             _kf_fov_deg(a, fov_x_deg)))) / dt)
+        roll_rate = abs(_kf_roll_deg(b) - _kf_roll_deg(a)) / dt
+        roll_rates.append(roll_rate)
         ang_rates.append(
-            math.hypot(float(b["azim_deg"]) - float(a["azim_deg"]),
-                       float(b["elev_deg"]) - float(a["elev_deg"])) / dt
+            math.sqrt(
+                (float(b["azim_deg"]) - float(a["azim_deg"])) ** 2
+                + (float(b["elev_deg"]) - float(a["elev_deg"])) ** 2
+                + (_kf_roll_deg(b) - _kf_roll_deg(a)) ** 2) / dt
         )
     return {
         "keyframe_count": len(keyframes),
-        "zoom_ratio": round(max(dists) / min(dists), 4),
-        "zoom_ratio_end_start": round(dists[-1] / dists[0], 4),
+        # zoom_ratio is the APPARENT zoom (dist * tan(fov/2));
+        # static-FOV shots read exactly as before.
+        "zoom_ratio": round(max(apparent) / min(apparent), 4),
+        "zoom_ratio_end_start": round(apparent[-1] / apparent[0], 4),
+        "dist_zoom_ratio": round(max(dists) / min(dists), 4),
+        "dist_zoom_ratio_end_start": round(dists[-1] / dists[0], 4),
         "max_dex_per_sec": round(max(dex_rates), 5),
         "max_angular_deg_per_sec": round(max(ang_rates), 4),
+        "max_roll_rate_deg_per_sec": round(max(roll_rates), 4),
+        "fov_start_deg": round(fovs[0], 4),
+        "fov_end_deg": round(fovs[-1], 4),
+        "fov_min_deg": round(min(fovs), 4),
+        "fov_max_deg": round(max(fovs), 4),
+        "roll_start_deg": round(rolls[0], 4),
+        "roll_end_deg": round(rolls[-1], 4),
+        "roll_min_deg": round(min(rolls), 4),
+        "roll_max_deg": round(max(rolls), 4),
         "orbit_deg": round(
             abs(float(keyframes[-1]["azim_deg"]) - float(keyframes[0]["azim_deg"])), 4
         ),
         "elev_start_deg": float(keyframes[0]["elev_deg"]),
         "elev_end_deg": float(keyframes[-1]["elev_deg"]),
-        "fill_frac_frame0": round(fill_frac_at(hero_radius_units, dists[0], fov_x_deg), 4),
+        "fill_frac_frame0": round(
+            fill_frac_at(hero_radius_units, dists[0], fovs[0]), 4),
     }
 
 
@@ -646,8 +993,18 @@ def check_shot_keyframes(
     zoom_curve: str | None = None,
     foreground_element: str | None = None,
     foreground_none_reason: str | None = None,
+    group_subjects: list[tuple[float, float, float]] | None = None,
+    group_framing_waiver_reason: str | None = None,
 ) -> list[str]:
-    """Gate B0 shot contract on compiled keyframes. Returns error strings."""
+    """Gate B0 shot contract on compiled keyframes. Returns error strings.
+
+    Zoom floors, direction, dwell and loop closure bind APPARENT
+    zoom (dist * tan(fov/2) per keyframe), so animated FOV cannot
+    cancel a pullback or fake a dwell. Group shots are checked
+    with separate half width/height at each keyframe's FOV and
+    roll; the open-window span overflow and any screen_uv clamp
+    need an explicit group_framing_waiver_reason.
+    """
     preset = SHOT_PRESETS[preset_name]
     errors: list[str] = []
     if preset_name in FOREGROUND_REQUIRED_PRESETS and not (
@@ -666,18 +1023,44 @@ def check_shot_keyframes(
         errors.append("shot keyframes must cover duration_sec")
 
     dists = [float(k["dist"]) for k in keyframes]
-    zoom = max(dists) / min(dists)
+    fovs = [_kf_fov_deg(k, fov_x_deg) for k in keyframes]
+    rolls = [_kf_roll_deg(k) for k in keyframes]
+    apparent = [apparent_scale(d, f) for d, f in zip(dists, fovs)]
+    zoom = max(apparent) / min(apparent)
     if zoom < preset.zoom_floor - 1e-9:
         errors.append(
-            f"shot {preset_name} zoom {zoom:.2f}x under floor {preset.zoom_floor:.2f}x"
+            f"shot {preset_name} apparent zoom {zoom:.2f}x under floor "
+            f"{preset.zoom_floor:.2f}x (dist * tan(fov/2), not distance alone)"
         )
-    if preset.direction == "pullback" and dists[-1] / dists[0] < preset.zoom_floor - 1e-9:
+    if preset.direction == "pullback" and apparent[-1] / apparent[0] < preset.zoom_floor - 1e-9:
         errors.append(
-            f"shot {preset_name} end/start zoom {dists[-1] / dists[0]:.2f}x "
+            f"shot {preset_name} end/start apparent zoom "
+            f"{apparent[-1] / apparent[0]:.2f}x "
             f"under floor {preset.zoom_floor:.2f}x"
         )
 
-    fill0 = fill_frac_at(hero_radius_units, dists[0], fov_x_deg)
+    group = None
+    group_waiver = (group_framing_waiver_reason.strip()
+                    if isinstance(group_framing_waiver_reason, str)
+                    and group_framing_waiver_reason.strip() else None)
+    if group_subjects:
+        try:
+            group = group_span_framing(
+                [(float(a), float(b), float(c))
+                 for a, b, c in group_subjects],
+                0.62, fovs[0], resolution=resolution)
+        except ValueError as exc:
+            errors.append(f"group_subjects invalid: {exc}")
+    if group is not None:
+        ext0 = group_screen_extents(
+            group["half_width_units"], group["half_height_units"],
+            dists[0], fovs[0], resolution=resolution,
+            roll_deg=rolls[0])
+        # Binding-axis fill is the frame-0 fill claim; the other
+        # axis reads smaller by design (separate halves).
+        fill0 = max(ext0["fill_x"], ext0["fill_y"])
+    else:
+        fill0 = fill_frac_at(hero_radius_units, dists[0], fovs[0])
     if not HERO_FILL_MIN <= fill0 <= HERO_FILL_MAX:
         errors.append(
             f"hero fill at frame 0 is {fill0:.2f} of frame width, "
@@ -722,27 +1105,62 @@ def check_shot_keyframes(
                 "the cut bisector, want at least 24 deg so the cut never flattens"
             )
     if preset.direction == "loop":
-        if abs(dists[-1] / dists[0] - 1.0) > 0.05:
-            errors.append("impact loop end distance must return within 5% of start distance")
+        if abs(apparent[-1] / apparent[0] - 1.0) > 0.05:
+            errors.append(
+                "impact loop end apparent scale must return within 5% "
+                "of start (dist * tan(fov/2))")
         if abs(float(keyframes[-1]["elev_deg"]) - float(keyframes[0]["elev_deg"])) > 3.0:
             errors.append("impact loop end elevation must return within 3 deg of start")
+        if abs(fovs[-1] - fovs[0]) > 1.0:
+            errors.append(
+                f"impact loop end FOV {fovs[-1]:.1f} deg must return "
+                f"within 1 deg of start FOV {fovs[0]:.1f} deg "
+                "(loop closure)")
+        if abs(rolls[-1] - rolls[0]) > 1.0:
+            errors.append(
+                f"impact loop end roll {rolls[-1]:.1f} deg must return "
+                f"within 1 deg of start roll {rolls[0]:.1f} deg "
+                "(loop closure)")
 
     width, height = float(resolution[0]), float(resolution[1])
+    group_open_overflow = 0.0
     for idx, k in enumerate(keyframes):
         u_s, v_s = (float(k["screen_uv"][0]), float(k["screen_uv"][1]))
-        fill_here = fill_frac_at(hero_radius_units, float(k["dist"]), fov_x_deg)
-        r_u = fill_here * 0.5
-        r_v = fill_here * width / (2.0 * height)
-        if idx == 0:
+        if group is not None:
+            ext = group_screen_extents(
+                group["half_width_units"], group["half_height_units"],
+                float(k["dist"]), fovs[idx], resolution=resolution,
+                roll_deg=rolls[idx])
+            r_u, r_v = ext["r_u"], ext["r_v"]
+            # screen_uv is the target point; the group centre sits
+            # offset by the centroid at this apparent scale.
+            cx, cy = group["centroid"]
+            half_w = apparent_scale(float(k["dist"]), fovs[idx])
+            half_h = half_w * height / width
+            u_s = u_s + cx / (2.0 * half_w)
+            v_s = v_s - cy / (2.0 * half_h)
+            label = "group span"
+        else:
+            fill_here = fill_frac_at(
+                hero_radius_units, float(k["dist"]), fovs[idx])
+            r_u = fill_here * 0.5
+            r_v = fill_here * width / (2.0 * height)
+            label = "hero disc"
+        u_kf = float(k["t_sec"]) / float(duration_sec)
+        if idx == 0 or (group is not None and u_kf < 0.16):
+            # Card 1 is up through u 0.16: frame 0 for every shot,
+            # and the dwell keyframe for a group span tall enough
+            # to reach it.
+            where = "frame 0" if idx == 0 else f"keyframe {idx}"
             if v_s - r_v < CARD1_BOTTOM_V:
                 errors.append(
-                    f"frame 0 hero disc top v {v_s - r_v:.3f} overlaps Card 1 "
+                    f"{where} {label} top v {v_s - r_v:.3f} overlaps Card 1 "
                     f"(bottom v {CARD1_BOTTOM_V:.3f})"
                 )
-            if u_s - r_u < 0.0 or u_s + r_u > 1.0 or v_s + r_v > 1.0:
-                errors.append("frame 0 hero disc leaves the frame")
+            if u_s - r_u < 0.0 or u_s + r_u > 1.0 or v_s - r_v < 0.0 or v_s + r_v > 1.0:
+                errors.append(f"{where} {label} leaves the frame")
             if u_s + r_u > ICON_STACK_LEFT_U and v_s + r_v > ICON_STACK_TOP_V:
-                errors.append("frame 0 hero disc overlaps the Reels icon stack")
+                errors.append(f"{where} {label} overlaps the Reels icon stack")
         else:
             if not OPEN_TOP_V - 0.02 <= v_s <= OPEN_BOTTOM_V + 0.02:
                 errors.append(
@@ -751,6 +1169,19 @@ def check_shot_keyframes(
                 )
             if u_s > ICON_STACK_LEFT_U:
                 errors.append(f"keyframe {idx} hero centre u {u_s:.3f} under the Reels icon stack")
+            if group is not None:
+                if u_s - r_u < 0.0 or u_s + r_u > 1.0 or v_s - r_v < 0.0 or v_s + r_v > 1.0:
+                    errors.append(f"keyframe {idx} group span leaves the frame")
+                group_open_overflow = max(
+                    group_open_overflow,
+                    OPEN_TOP_V - (v_s - r_v), (v_s + r_v) - OPEN_BOTTOM_V)
+    if group is not None and group_open_overflow > 0.02 and not group_waiver:
+        errors.append(
+            f"group span overflows the open window by "
+            f"{group_open_overflow:.3f} of frame height with no "
+            "shot.group_framing_waiver_reason (separate half "
+            "width/height check; a tall stack declares the waiver "
+            "or reframes)")
 
     prev_sign = 0
     for idx, (a, b) in enumerate(zip(keyframes, keyframes[1:])):
@@ -758,12 +1189,26 @@ def check_shot_keyframes(
         if dt <= 0.0:
             errors.append(f"keyframe times not strictly ascending at index {idx}")
             continue
-        dex = abs(math.log10(float(b["dist"]) / float(a["dist"]))) / dt
+        # Apparent zoom: distance and animated FOV both change how
+        # large the subject reads, so the dex caps bind their
+        # product (dist * tan(fov/2)), not distance alone. Static
+        # FOV keyframes reduce to the pre-polish distance dex.
+        dex = abs(math.log10(apparent[idx + 1] / apparent[idx])) / dt
+        roll_rate = abs(rolls[idx + 1] - rolls[idx]) / dt
+        if roll_rate > ANGULAR_CAP_DEG_S:
+            errors.append(
+                f"roll rate {roll_rate:.1f} deg/s in segment {idx} "
+                f"over cap {ANGULAR_CAP_DEG_S} deg/s"
+            )
         if dex > CRUISE_DEX_CAP:
             errors.append(
                 f"zoom rate {dex:.3f} dex/s in segment {idx} over cap {CRUISE_DEX_CAP} dex/s"
             )
-        is_dwell = idx == 0 or idx == len(keyframes) - 2 or abs(float(b["dist"]) - float(a["dist"])) < 1e-9
+        # Dwell is an apparent-scale hold: distance moving under a
+        # compensating FOV move still reads as a dwell, and a
+        # distance hold with FOV moving does not.
+        is_dwell = (idx == 0 or idx == len(keyframes) - 2
+                    or abs(math.log(apparent[idx + 1] / apparent[idx])) < 1e-9)
         # Card-read cap: dwell segments and every segment overlapping a
         # five-card window. Cruise segments run under Cards 2 to 4, so
         # dwell-only enforcement let fast zoom run while cards are read.
@@ -778,8 +1223,10 @@ def check_shot_keyframes(
                 f"over card read cap {CARD_DEX_CAP} dex/s"
             )
         az_rate = abs(float(b["azim_deg"]) - float(a["azim_deg"])) / dt
-        ang = math.hypot(float(b["azim_deg"]) - float(a["azim_deg"]),
-                         float(b["elev_deg"]) - float(a["elev_deg"])) / dt
+        ang = math.sqrt(
+            (float(b["azim_deg"]) - float(a["azim_deg"])) ** 2
+            + (float(b["elev_deg"]) - float(a["elev_deg"])) ** 2
+            + (rolls[idx + 1] - rolls[idx]) ** 2) / dt
         if ang > ANGULAR_CAP_DEG_S:
             errors.append(
                 f"angular rate {ang:.1f} deg/s in segment {idx} over cap {ANGULAR_CAP_DEG_S} deg/s"
@@ -789,7 +1236,7 @@ def check_shot_keyframes(
                 f"azimuth drift {az_rate:.2f} deg/s during dwell segment {idx} "
                 f"under floor {DRIFT_FLOOR_DEG_S} deg/s"
             )
-        delta = math.log(float(b["dist"]) / float(a["dist"]))
+        delta = math.log(apparent[idx + 1] / apparent[idx])
         sign = 0 if abs(delta) < 1e-9 else (1 if delta > 0 else -1)
         if sign and prev_sign and sign != prev_sign and (zoom_curve or preset.zoom_curve) != "periapsis_hyperbolic":
             u_start = float(a["t_sec"]) / float(duration_sec)

@@ -243,7 +243,9 @@ def check_visual_craft(frame_0, frame_mid, slug: str | None = None,
                        exclude_boxes_0=(), exclude_boxes_mid=(),
                        occupancy_bounds=(OCCUPANCY_MIN, OCCUPANCY_MAX),
                        ssim_min: float = GOLDEN_SSIM_MIN,
-                       thumbnail_contrast_min: float = THUMBNAIL_CONTRAST_MIN) -> dict:
+                       thumbnail_contrast_min: float = THUMBNAIL_CONTRAST_MIN,
+                       pre_grade_frame_0=None,
+                       pre_grade_frame_mid=None) -> dict:
     """Occupancy + thumbnail + golden SSIM report, frame 0 and mid.
 
     Returns {passed, errors, warnings, metrics}. Occupancy outside
@@ -285,6 +287,27 @@ def check_visual_craft(frame_0, frame_mid, slug: str | None = None,
                     "it on the Mac from an approved master with "
                     "--update-golden and review it in git")
         metrics["frames"][name] = row
+    # Pre-grade occupancy: when the spec declares a final grade
+    # and base (pre-grade) frames are available, the floor must
+    # be earned before the grade. A grade that lifts
+    # near-threshold scene pixels over 10/255 cannot buy the
+    # occupancy floor the geometry did not earn. The schema cap
+    # (grade_guard) already stops the background crossing.
+    for name, pre, boxes in (
+            ("frame_0000", pre_grade_frame_0, exclude_boxes_0),
+            ("frame_mid", pre_grade_frame_mid, exclude_boxes_mid)):
+        if pre is None:
+            continue
+        pre_occ = scene_occupancy(pre, boxes)
+        metrics["frames"][name]["pre_grade_occupancy"] = round(
+            pre_occ, 4)
+        graded_occ = metrics["frames"][name]["occupancy"]
+        if pre_occ < lo <= graded_occ:
+            errors.append(
+                f"{name} pre-grade scene occupancy {pre_occ:.1%} "
+                f"under floor {lo:.1%} but graded occupancy "
+                f"{graded_occ:.1%} passes; occupancy is not "
+                "bought with grade")
     thumb = thumbnail_metrics(frame_0, exclude_boxes_0)
     metrics["thumbnail"] = thumb
     if not (lo <= thumb["occupancy"] <= hi):
@@ -520,6 +543,44 @@ def _hud_exclude_boxes(spec_path, size, times=(), dirs=(),
     return per_time, warnings
 
 
+def _pre_grade_base_frames(raw: dict, search_dirs, idx_0, idx_mid):
+    """(frame_0, frame_mid, grade_declared) pre-grade base frames.
+
+    Only when the spec declares a non-identity final grade.
+    Base frames live in preview_3d/ (preview) or frames_3d/
+    (build) beside the composited frames; either may be None
+    when the base render is not on disk (master-only verify),
+    in which case the schema grade cap is the guard and the
+    caller warns.
+    """
+    look = raw.get("look") or {}
+
+    def _val(name, default):
+        value = look.get(name)
+        return float(default) if value is None else float(value)
+
+    grade = (_val("grade_shadow_lift", 0.0), _val("grade_gamma", 1.0),
+             _val("grade_gain", 1.0), _val("grade_saturation", 1.0))
+    if grade == (0.0, 1.0, 1.0, 1.0):
+        return None, None, False
+    found = []
+    for idx in (idx_0, idx_mid):
+        hit = None
+        if idx is not None:
+            for base in search_dirs:
+                if base is None:
+                    continue
+                for sub in ("preview_3d", "frames_3d"):
+                    cand = Path(base) / sub / f"frame_{int(idx):04d}.png"
+                    if cand.is_file():
+                        hit = cand
+                        break
+                if hit is not None:
+                    break
+        found.append(hit)
+    return found[0], found[1], True
+
+
 def resolve_frames(frame_0=None, frame_mid=None, out_dir=None,
                    spec_path=None, master=None, slug=None,
                    tmp_dir=None) -> dict:
@@ -598,7 +659,20 @@ def resolve_frames(frame_0=None, frame_mid=None, out_dir=None,
     hud_boxes, hud_warnings = _hud_exclude_boxes(
         spec_path, _frame_size(frame_0), times=(t_0, t_mid),
         dirs=search_dirs, truth=truth)
+    idx_0 = int(round(t_0 * fps)) if fps else 0
+    idx_mid = int(round(t_mid * fps)) if fps else None
+    pre_0, pre_mid, grade_declared = _pre_grade_base_frames(
+        raw, search_dirs, idx_0, idx_mid)
+    if grade_declared and (pre_0 is None or pre_mid is None):
+        hud_warnings.append(
+            "final grade declared but pre-grade base frames not "
+            "found beside the composited frames; pre-grade "
+            "occupancy not measured (schema grade cap still "
+            "applies)")
     return {
+        "pre_grade_frame_0": pre_0,
+        "pre_grade_frame_mid": pre_mid,
+        "grade_declared": grade_declared,
         "mode": mode,
         "warnings": hud_warnings,
         "occupancy_waiver_reason": (
@@ -683,7 +757,9 @@ def main(argv=None) -> int:
             exclude_boxes_0=resolved["exclude_boxes_0"],
             exclude_boxes_mid=resolved["exclude_boxes_mid"],
             occupancy_bounds=(0.008, OCCUPANCY_MAX) if waiver
-            else (OCCUPANCY_MIN, OCCUPANCY_MAX))
+            else (OCCUPANCY_MIN, OCCUPANCY_MAX),
+            pre_grade_frame_0=resolved.get("pre_grade_frame_0"),
+            pre_grade_frame_mid=resolved.get("pre_grade_frame_mid"))
         report["warnings"].extend(resolved.get("warnings") or [])
         if waiver:
             # Explicit spec waiver, counted in metrics, never silent:

@@ -473,6 +473,42 @@ def check_phase2_look_guards(spec: dict) -> list[str]:
         errors.append(
             "look.black_hole_jets needs look.black_hole_jets_citation: "
             "jets are cited active-AGN physics, not decoration (D6)")
+
+    # Render polish grade occupancy guard, raw mirror of the
+    # LookSpec validator: shadow lift caps at 0.01 and the
+    # combined grade may not lift the background over the
+    # 10/255 occupancy floor. Volumetric glow has no consumer,
+    # so a nonzero declaration is a phantom field.
+    from sim_core.grade_guard import grade_occupancy_error
+
+    grade_vals: dict[str, float] = {}
+    for field, default in (("grade_shadow_lift", 0.0),
+                           ("grade_gamma", 1.0),
+                           ("grade_gain", 1.0),
+                           ("grade_saturation", 1.0)):
+        value = look.get(field, default)
+        if not _is_number(value):
+            errors.append(
+                f"look.{field} must be a number, got {value!r}")
+            value = default
+        grade_vals[field] = float(value)
+    grade_err = grade_occupancy_error(
+        look.get("background") or look.get("bg_hex") or "#05070B",
+        grade_vals["grade_shadow_lift"], grade_vals["grade_gamma"],
+        grade_vals["grade_gain"], grade_vals["grade_saturation"])
+    if grade_err:
+        errors.append(grade_err)
+    glow = look.get("volumetric_glow_strength", 0.0)
+    if not _is_number(glow):
+        errors.append(
+            f"look.volumetric_glow_strength must be a number, "
+            f"got {glow!r}")
+    elif float(glow) > 0.0:
+        errors.append(
+            "look.volumetric_glow_strength has no composite or "
+            "scene consumer; remove the declaration "
+            "(render_polish glow helpers are library-only until "
+            "a consumer wires centre/radius/colour)")
     return errors
 
 

@@ -25,7 +25,10 @@ from sim_core.shot_design import (
     CRUISE_DEX_CAP,
     FOREGROUND_REQUIRED_PRESETS,
     SHOT_PRESETS,
+    apparent_scale,
     check_shot_keyframes,
+    group_screen_extents,
+    group_span_framing,
     shot_metrics,
 )
 from sim_core.spec_schema import load_spec
@@ -868,8 +871,11 @@ def _sheet_occludes(spec: Any, scene_package: dict[str, Any] | None = None) -> b
 def _check_raw_keyframe_spec(spec: Any, cam: Any) -> tuple[list[str], dict[str, Any]]:
     """Generic Gate B0 floors for schema >= 3 raw-keyframe films.
 
-    Floors: zoom max/min >= 2.0x, elevation <= 60 deg, segment dex
-    <= 0.55 dex/s, segment angular rate <= 12 deg/s. An explicit
+    Floors: APPARENT zoom max/min >= 2.0x (dist * tan(fov/2) per
+    keyframe, so FOV animation counts and cannot cancel a
+    pullback), elevation <= 60 deg, segment apparent dex
+    <= 0.55 dex/s, segment angular rate (azimuth, elevation and
+    roll) <= 12 deg/s. An explicit
     camera.raw_keyframe_waiver_reason turns the floors into metrics
     (raw_waiver_count=1 plus the reason) with no floor errors; there
     is no other exemption. Schema < 3 raw specs keep the legacy pass.
@@ -886,25 +892,56 @@ def _check_raw_keyframe_spec(spec: Any, cam: Any) -> tuple[list[str], dict[str, 
             {"raw_keyframe_count": len(keyframes), "raw_waiver_count": 1 if waiver else 0},
         )
     dists = [float(kf.dist) for kf in keyframes]
-    zoom = max(dists) / min(dists)
+    # Static lens FOV for keyframes that author no fov_x_deg.
+    width, height = (int(spec.resolution[0]), int(spec.resolution[1])) \
+        if getattr(spec, "resolution", None) else (1080, 1920)
+    eff_lens = resolve_effective_lens_mm(
+        float(getattr(cam, "lens_mm", 30.0)),
+        str(getattr(cam, "sensor_fit", "HORIZONTAL")),
+        getattr(cam, "fov_x_deg", None),
+        width, height,
+        lens_explicit="lens_mm" in getattr(cam, "model_fields_set", set()),
+    )
+    static_fov_rad, _ = compute_fov_xy(
+        lens_mm=eff_lens, width=width, height=height,
+        sensor_fit=str(getattr(cam, "sensor_fit", "HORIZONTAL")),
+        fov_x_deg=getattr(cam, "fov_x_deg", None),
+    )
+    static_fov_deg = math.degrees(static_fov_rad)
+    fovs = [float(kf.fov_x_deg) if getattr(kf, "fov_x_deg", None) is not None
+            else static_fov_deg for kf in keyframes]
+    rolls = [float(getattr(kf, "roll_deg", 0.0) or 0.0)
+             for kf in keyframes]
+    apparent = [apparent_scale(d, f) for d, f in zip(dists, fovs)]
+    zoom = max(apparent) / min(apparent)
     max_elev = max(float(kf.elev_deg) for kf in keyframes)
     max_dex = 0.0
     max_ang = 0.0
+    max_roll_rate = 0.0
     for idx, (a, b) in enumerate(zip(keyframes, keyframes[1:])):
         dt = float(b.t_sec) - float(a.t_sec)
         if dt <= 0.0:
             # Structural, not a floor: a waiver does not cover it.
             errors.append(f"raw keyframe times not strictly ascending at index {idx}")
             continue
-        dex = abs(math.log10(float(b.dist) / float(a.dist))) / dt
-        ang = math.hypot(float(b.azim_deg) - float(a.azim_deg),
-                         float(b.elev_deg) - float(a.elev_deg)) / dt
+        dex = abs(math.log10(apparent[idx + 1] / apparent[idx])) / dt
+        roll_rate = abs(rolls[idx + 1] - rolls[idx]) / dt
+        ang = math.sqrt(
+            (float(b.azim_deg) - float(a.azim_deg)) ** 2
+            + (float(b.elev_deg) - float(a.elev_deg)) ** 2
+            + (rolls[idx + 1] - rolls[idx]) ** 2) / dt
         max_dex = max(max_dex, dex)
         max_ang = max(max_ang, ang)
+        max_roll_rate = max(max_roll_rate, roll_rate)
         if not waiver and dex > RAW_KEYFRAME_DEX_CAP:
             errors.append(
-                f"raw keyframe zoom rate {dex:.3f} dex/s in segment {idx} "
+                f"raw keyframe zoom rate {dex:.3f} dex/s (apparent) in segment {idx} "
                 f"over cap {RAW_KEYFRAME_DEX_CAP} dex/s"
+            )
+        if not waiver and roll_rate > RAW_KEYFRAME_ANGULAR_CAP_DEG_S:
+            errors.append(
+                f"raw keyframe roll rate {roll_rate:.1f} deg/s in segment {idx} "
+                f"over cap {RAW_KEYFRAME_ANGULAR_CAP_DEG_S} deg/s"
             )
         if not waiver and ang > RAW_KEYFRAME_ANGULAR_CAP_DEG_S:
             errors.append(
@@ -913,8 +950,9 @@ def _check_raw_keyframe_spec(spec: Any, cam: Any) -> tuple[list[str], dict[str, 
             )
     if not waiver and zoom < RAW_KEYFRAME_ZOOM_FLOOR - 1e-9:
         errors.append(
-            f"raw keyframe zoom {zoom:.2f}x under floor {RAW_KEYFRAME_ZOOM_FLOOR:.2f}x "
-            "(name a shot, or declare camera.raw_keyframe_waiver_reason)"
+            f"raw keyframe zoom {zoom:.2f}x under floor {RAW_KEYFRAME_ZOOM_FLOOR:.2f}x (apparent) "
+            "(dist * tan(fov/2); name a shot, or declare "
+            "camera.raw_keyframe_waiver_reason)"
         )
     if not waiver and max_elev > RAW_KEYFRAME_ELEV_MAX_DEG + 1e-9:
         errors.append(
@@ -923,10 +961,17 @@ def _check_raw_keyframe_spec(spec: Any, cam: Any) -> tuple[list[str], dict[str, 
         )
     metrics: dict[str, Any] = {
         "raw_keyframe_count": len(keyframes),
+        # raw_zoom_ratio is apparent zoom; dist ratio beside it.
         "raw_zoom_ratio": round(zoom, 4),
+        "raw_dist_zoom_ratio": round(max(dists) / min(dists), 4),
         "raw_max_elev_deg": round(max_elev, 4),
         "raw_max_dex_per_sec": round(max_dex, 5),
         "raw_max_angular_deg_per_sec": round(max_ang, 4),
+        "raw_max_roll_rate_deg_per_sec": round(max_roll_rate, 4),
+        "raw_fov_min_deg": round(min(fovs), 4),
+        "raw_fov_max_deg": round(max(fovs), 4),
+        "raw_roll_min_deg": round(min(rolls), 4),
+        "raw_roll_max_deg": round(max(rolls), 4),
         "raw_waiver_count": 1 if waiver else 0,
     }
     if waiver:
@@ -1000,9 +1045,25 @@ def check_shot_spec(spec: Any) -> tuple[list[str], dict[str, Any]]:
         sensor_fit=str(cam.sensor_fit), fov_x_deg=cam.fov_x_deg,
     )
     fov_x_deg = math.degrees(fov_x_rad)
+    if getattr(shot, "fov_start_deg", None):
+        # Animated FOV: frame-0 fill solves against the start FOV.
+        fov_x_deg = float(shot.fov_start_deg)
     hero_radius = shot.hero_radius_units
     if hero_radius is None and shot.rung_radii:
         hero_radius = float(shot.rung_radii[0])
+    group_subjects = [
+        (float(a), float(b), float(c))
+        for a, b, c in (getattr(shot, "group_subjects", None) or [])]
+    group = None
+    if group_subjects:
+        # Group-span framing: separate half width/height carry
+        # through Gate B0; hero_radius is only the binding-axis
+        # equivalent for scalar fill metrics.
+        group = group_span_framing(
+            group_subjects, float(shot.fill_frac or 0.62), fov_x_deg,
+            resolution=(width, height))
+        if hero_radius is None:
+            hero_radius = float(group["span_radius_units"])
     foreground_element = getattr(shot, "foreground_element", None)
     foreground_none_reason = getattr(shot, "foreground_none_reason", None)
     if hero_radius is None:
@@ -1030,6 +1091,9 @@ def check_shot_spec(spec: Any) -> tuple[list[str], dict[str, Any]]:
         zoom_curve=shot.zoom_curve,
         foreground_element=foreground_element,
         foreground_none_reason=foreground_none_reason,
+        group_subjects=group_subjects or None,
+        group_framing_waiver_reason=getattr(
+            shot, "group_framing_waiver_reason", None),
     )
     metrics = shot_metrics(keyframes, duration, float(hero_radius), fov_x_deg)
     metrics = {f"shot_{k}": v for k, v in metrics.items()}
@@ -1037,30 +1101,79 @@ def check_shot_spec(spec: Any) -> tuple[list[str], dict[str, Any]]:
     metrics["shot_lens_mm"] = round(eff_lens, 3)
     metrics["shot_foreground_element"] = foreground_element
     metrics["shot_foreground_none_reason"] = foreground_none_reason
+    if group is not None:
+        waiver = getattr(shot, "group_framing_waiver_reason", None)
+        waiver = waiver.strip() if isinstance(waiver, str) \
+            and waiver.strip() else None
+        metrics["shot_group_half_width_units"] = round(
+            float(group["half_width_units"]), 4)
+        metrics["shot_group_half_height_units"] = round(
+            float(group["half_height_units"]), 4)
+        _ext0 = group_screen_extents(
+            group["half_width_units"], group["half_height_units"],
+            float(keyframes[0]["dist"]),
+            float(keyframes[0].get("fov_x_deg") or fov_x_deg),
+            resolution=(width, height),
+            roll_deg=float(keyframes[0].get("roll_deg") or 0.0))
+        metrics["shot_group_fill_x"] = round(float(_ext0["fill_x"]), 4)
+        metrics["shot_group_fill_y"] = round(float(_ext0["fill_y"]), 4)
+        metrics["shot_group_binding_axis"] = group["binding_axis"]
+        metrics["shot_group_framing_waiver_count"] = 1 if waiver else 0
+        if waiver:
+            metrics["shot_group_framing_waiver_reason"] = waiver
 
     rig = ContinuousOrbitRig.from_spec_camera(cam, width=width, height=height)
     n = max(90, int(duration * 10))
     ts = [duration * i / n for i in range(n + 1)]
     poses = [rig.evaluate_spherical(t) for t in ts]
+    # Sampled FOV/roll through the real spline: apparent dex and
+    # angular rate bind the animated lens and roll too, so a
+    # PCHIP peak between keyframes cannot hide over the caps.
+    sampled_fovs = [rig.evaluate_fov_x_deg(t) for t in ts]
+    sampled_rolls = [rig.evaluate_roll_deg(t) for t in ts]
+    sampled_apparent = [apparent_scale(p[0], f)
+                        for p, f in zip(poses, sampled_fovs)]
     max_dex = 0.0
     max_ang = 0.0
+    max_roll_rate = 0.0
     max_dwell_dex = 0.0
     dwell = float(shot.dwell_sec)
     for i in range(n):
         dt = ts[i + 1] - ts[i]
-        dex = abs(math.log10(poses[i + 1][0] / poses[i][0])) / dt
-        ang = math.hypot(poses[i + 1][2] - poses[i][2],
-                         poses[i + 1][1] - poses[i][1]) / dt
+        dex = abs(math.log10(
+            sampled_apparent[i + 1] / sampled_apparent[i])) / dt
+        roll_rate = abs(sampled_rolls[i + 1] - sampled_rolls[i]) / dt
+        ang = math.sqrt(
+            (poses[i + 1][2] - poses[i][2]) ** 2
+            + (poses[i + 1][1] - poses[i][1]) ** 2
+            + (sampled_rolls[i + 1] - sampled_rolls[i]) ** 2) / dt
         max_dex = max(max_dex, dex)
         max_ang = max(max_ang, ang)
+        max_roll_rate = max(max_roll_rate, roll_rate)
         if ts[i] < dwell or ts[i] >= 0.82 * duration:
             max_dwell_dex = max(max_dwell_dex, dex)
     metrics["shot_sampled_max_dex_per_sec"] = round(max_dex, 5)
     metrics["shot_sampled_max_angular_deg_per_sec"] = round(max_ang, 4)
     metrics["shot_sampled_dwell_dex_per_sec"] = round(max_dwell_dex, 5)
+    metrics["shot_sampled_max_roll_rate_deg_per_sec"] = round(
+        max_roll_rate, 4)
+    metrics["shot_sampled_fov_min_deg"] = round(min(sampled_fovs), 4)
+    metrics["shot_sampled_fov_max_deg"] = round(max(sampled_fovs), 4)
+    metrics["shot_sampled_fov_start_deg"] = round(sampled_fovs[0], 4)
+    metrics["shot_sampled_fov_end_deg"] = round(sampled_fovs[-1], 4)
+    metrics["shot_sampled_roll_min_deg"] = round(min(sampled_rolls), 4)
+    metrics["shot_sampled_roll_max_deg"] = round(max(sampled_rolls), 4)
+    metrics["shot_sampled_roll_start_deg"] = round(sampled_rolls[0], 4)
+    metrics["shot_sampled_roll_end_deg"] = round(sampled_rolls[-1], 4)
+    metrics["shot_sampled_apparent_zoom_ratio"] = round(
+        max(sampled_apparent) / min(sampled_apparent), 4)
     if max_dex > CRUISE_DEX_CAP:
         errors.append(
-            f"sampled zoom rate {max_dex:.3f} dex/s over cap {CRUISE_DEX_CAP} dex/s"
+            f"sampled apparent zoom rate {max_dex:.3f} dex/s over cap {CRUISE_DEX_CAP} dex/s"
+        )
+    if max_roll_rate > ANGULAR_CAP_DEG_S:
+        errors.append(
+            f"sampled roll rate {max_roll_rate:.1f} deg/s over cap {ANGULAR_CAP_DEG_S} deg/s"
         )
     if max_ang > ANGULAR_CAP_DEG_S:
         errors.append(
@@ -1255,6 +1368,7 @@ def verify_visibility(
         feat_cam_pos: list[np.ndarray] = []
         feat_cam_tgt: list[np.ndarray] = []
         feat_cam_up: list[np.ndarray | None] = []
+        feat_fov_x_deg: list[float | None] = []
 
         for f_idx, fr in enumerate(frames):
             tgt_key = target_per_frame[f_idx]
@@ -1297,6 +1411,8 @@ def verify_visibility(
                 feat_cam_pos.append(np.asarray(fr["cam_pos"], dtype=np.float64))
                 feat_cam_tgt.append(np.asarray(fr["cam_target"], dtype=np.float64))
                 feat_cam_up.append(np.asarray(fr["cam_up"], dtype=np.float64) if "cam_up" in fr else None)
+                _ff = fr.get("cam_fov_x_deg")
+                feat_fov_x_deg.append(float(_ff) if _ff else None)
 
         s_grid = np.linspace(0.05, 0.96, int(ray_steps), dtype=np.float64)
         all_ray_xy: list[np.ndarray] = []
@@ -1339,7 +1455,16 @@ def verify_visibility(
             cam_up = feat_cam_up[k]
 
             xr, yu, zb = _camera_basis_from_look(cam_pos, cam_tgt, cam_up)
-            proj = project_points_numpy(body_pos, cam_pos, xr, yu, zb, fov_x_rad, fov_y_rad, width, height)
+            # Animated FOV: project through this frame's lens
+            # (manifest cam_fov_x_deg), not the static camera FOV.
+            _fov_deg = feat_fov_x_deg[k]
+            if _fov_deg:
+                fov_x_i = math.radians(_fov_deg)
+                tan_hx_i = math.tan(fov_x_i * 0.5)
+                fov_y_i = 2.0 * math.atan(tan_hx_i * height / width)
+            else:
+                fov_x_i, fov_y_i, tan_hx_i = fov_x_rad, fov_y_rad, tan_hx
+            proj = project_points_numpy(body_pos, cam_pos, xr, yu, zb, fov_x_i, fov_y_i, width, height)
             z_cam = float(proj["z_cam"][0])
             u = float(proj["u"][0])
             v = float(proj["v"][0])
@@ -1351,7 +1476,7 @@ def verify_visibility(
                 continue
 
             mode_k = feat_modes[k]
-            d_px = (2.0 * r_world / (z_cam * tan_hx)) * (width * 0.5)
+            d_px = (2.0 * r_world / (z_cam * tan_hx_i)) * (width * 0.5)
             r_px = d_px * 0.5
             # Horizontal extent uses the outer-ring radius for ringed planets
             # (Fix 14): Saturn's rings reach 2.35x the body radius, Uranus's 2.15x.

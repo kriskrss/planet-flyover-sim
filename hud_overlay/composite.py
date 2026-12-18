@@ -70,6 +70,33 @@ def _spec_dither_amplitude(spec) -> float:
                  or DEFAULT_DITHER_AMPLITUDE_LSB)
 
 
+def _grade_from_spec(spec) -> dict | None:
+    """look.grade_* as a grade dict, None when identity.
+
+    Saturation 0 is a real authored grade (full desaturation),
+    so values are read with explicit None checks, never `or`
+    defaults that would turn 0 back into 1.0. Every composite
+    path (five-card, legacy, no-HUD) consumes this dict; a
+    declared grade is never silently dropped by path choice.
+    """
+    look = getattr(spec, "look", None)
+
+    def _val(name: str, default: float) -> float:
+        value = getattr(look, name, None)
+        return float(default) if value is None else float(value)
+
+    grade = {
+        "shadow_lift": _val("grade_shadow_lift", 0.0),
+        "gamma": _val("grade_gamma", 1.0),
+        "gain": _val("grade_gain", 1.0),
+        "saturation": _val("grade_saturation", 1.0),
+    }
+    if grade == {"shadow_lift": 0.0, "gamma": 1.0, "gain": 1.0,
+                 "saturation": 1.0}:
+        return None
+    return grade
+
+
 def _encode_settings(args) -> dict:
     """Master crf / x264 params: CLI (Makefile) over house contract."""
     return {
@@ -217,7 +244,8 @@ def apply_star_glare(rgb_f32, threshold: float = 0.85,
 
 def composite_layers_float(base_rgb_f32, layers,
                            vignette_strength: float = DEFAULT_VIGNETTE_STRENGTH,
-                           star_glare: dict | None = None):
+                           star_glare: dict | None = None,
+                           grade: dict | None = None):
     """Vignette the 3D base, then alpha-blend RGBA HUD layers, float32.
 
     base_rgb_f32 is HxWx3 in [0, 1] (16-bit PNG precision preserved
@@ -227,6 +255,20 @@ def composite_layers_float(base_rgb_f32, layers,
     layer blends; None, the default, is byte-identical to before.
     """
     out = apply_vignette(base_rgb_f32, vignette_strength).astype(_np.float32)
+    if grade:
+        # Final grade on the 3D base only, before HUD: cards and
+        # labels keep authored colour, sky gets the lift. Identity
+        # grade values are a no-op (render_polish defaults).
+        from blender_kit.render_polish import apply_final_grade
+        def _g(name, default):
+            value = grade.get(name)
+            return float(default) if value is None else float(value)
+        out = apply_final_grade(
+            out,
+            shadow_lift=_g("shadow_lift", 0.0),
+            gamma=_g("gamma", 1.0),
+            gain=_g("gain", 1.0),
+            saturation=_g("saturation", 1.0))
     if star_glare:
         out = apply_star_glare(
             out,
@@ -472,6 +514,7 @@ def _composite_one_frame(task: tuple[Any, ...]) -> str:
         width,
         height,
         supersample,
+        grade,
     ) = task
     hud_img = render_hud_frame(
         layout=layout,
@@ -483,15 +526,15 @@ def _composite_one_frame(task: tuple[Any, ...]) -> str:
         height=height,
         supersample=supersample,
     )
-    out_png = composite_hud_over_3d(src_png_str, hud_img, dst_png_str)
+    out_png = composite_hud_over_3d(src_png_str, hud_img, dst_png_str, grade=grade)
     return str(out_png)
 
 
 def _composite_cards_only_frame(task: tuple[Any, ...]) -> str:
-    src_png_str, dst_png_str, cards, width, height, supersample = task
+    src_png_str, dst_png_str, cards, width, height, supersample, grade = task
     src_p = Path(src_png_str)
     dst_p = Path(dst_png_str)
-    if not cards:
+    if not cards and not grade:
         if dst_p.exists():
             dst_p.unlink()
         try:
@@ -505,10 +548,10 @@ def _composite_cards_only_frame(task: tuple[Any, ...]) -> str:
     from PIL import ImageDraw
 
     draw = ImageDraw.Draw(canvas, "RGBA")
-    for card in cards:
+    for card in cards or []:
         draw_card_2x(canvas, draw, card, ss=ss, width=width, height=height)
     hud_img = canvas.resize((int(width), int(height)), Image.Resampling.LANCZOS) if ss > 1 else canvas
-    out_png = composite_hud_over_3d(src_p, hud_img, dst_p)
+    out_png = composite_hud_over_3d(src_p, hud_img, dst_p, grade=grade)
     return str(out_png)
 
 
@@ -525,8 +568,13 @@ def composite_sequence(
     supersample: int = 2,
     frame_pattern: str = "frame_{:04d}.png",
     workers: int = 8,
+    grade: dict | None = None,
 ) -> list[Path]:
-    """Render 2x supersampled HUD + declarative cards and alpha-composite over 3D PNGs."""
+    """Render 2x supersampled HUD + declarative cards and alpha-composite over 3D PNGs.
+
+    grade (look.grade_*) applies to the 3D base before HUD, the
+    same contract as the five-card path.
+    """
     src_dir = Path(frames_3d_dir)
     dst_dir = Path(frames_comp_dir)
     dst_dir.mkdir(parents=True, exist_ok=True)
@@ -549,6 +597,7 @@ def composite_sequence(
                 int(width),
                 int(height),
                 int(supersample),
+                grade,
             )
         )
 
@@ -588,6 +637,7 @@ def _composite_no_hud(args: argparse.Namespace, spec: Any) -> int:
     from verify.verify_hud_bounds import verify_hud_bounds
 
     width, height = spec.resolution
+    grade = _grade_from_spec(spec)
     n_frames = int(round(float(spec.duration_sec) * float(spec.fps)))
     _no_hud_variant = _variant_options(args)
     if _no_hud_variant["locale"]:
@@ -675,7 +725,7 @@ def _composite_no_hud(args: argparse.Namespace, spec: Any) -> int:
             out_pngs.append(
                 Path(
                     _composite_cards_only_frame(
-                        (str(png), str(prev_comp_dir / png.name), c_list, width, height, 2)
+                        (str(png), str(prev_comp_dir / png.name), c_list, width, height, 2, grade)
                     )
                 )
             )
@@ -720,7 +770,7 @@ def _composite_no_hud(args: argparse.Namespace, spec: Any) -> int:
             continue
         idx = int(m.group(1))
         c_list = cards_per_frame[idx] if idx < len(cards_per_frame) else []
-        tasks.append((str(png), str(frames_comp_dir / png.name), c_list, width, height, 2))
+        tasks.append((str(png), str(frames_comp_dir / png.name), c_list, width, height, 2, grade))
     if not tasks:
         raise FileNotFoundError(f"No frames found in {frames_3d_dir}")
 
@@ -1528,6 +1578,7 @@ def _composite_five_cards(args, spec) -> int:
             "strength": float(getattr(_look, "star_glare_strength", 0.35)),
             "length_px": float(getattr(_look, "star_glare_length_px", 64.0)),
         }
+    grade = _grade_from_spec(spec)
 
     # Static HUD slots (mission pill, Lissajous panel) resolved
     # once, laid out clear of every card box (hud_boxes BL-5).
@@ -1682,7 +1733,7 @@ def _composite_five_cards(args, spec) -> int:
             frame_f = composite_layers_float(
                 base_f, overlay_for(frame_idx, t_sec),
                 vignette_strength=vignette_strength,
-                star_glare=star_glare)
+                star_glare=star_glare, grade=grade)
             out_png = dst_dir / png.name
             Image.fromarray(_np.clip(_np.round(frame_f * 255.0), 0, 255)
                             .astype(_np.uint8)).save(out_png)
@@ -1739,7 +1790,7 @@ def _composite_five_cards(args, spec) -> int:
             frame_f = composite_layers_float(
                 base_f, overlay_for(idx, t_sec),
                 vignette_strength=vignette_strength,
-                star_glare=star_glare)
+                star_glare=star_glare, grade=grade)
             if idx in preview_idx:
                 Image.fromarray(
                     _np.clip(_np.round(frame_f * 255.0), 0, 255)
@@ -1892,6 +1943,7 @@ def main() -> int:
             height=height,
             supersample=2,
             workers=min(int(args.workers), len(sel_layouts)),
+            grade=_grade_from_spec(spec),
         )
 
         # Build 4-up contact sheet and annotated preview_sheet.png for rapid inspection.
@@ -1940,6 +1992,7 @@ def main() -> int:
         height=height,
         supersample=2,
         workers=int(args.workers),
+        grade=_grade_from_spec(spec),
     )
 
     audio_wav = args.audio if args.audio is not None else (args.out / "score.wav")

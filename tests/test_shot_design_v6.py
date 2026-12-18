@@ -47,6 +47,10 @@ def _default_shot(name: str) -> dict:
     }
     if name == "top_down_to_side_tracking":
         shot["top_down_reason"] = "plane view opens the film"
+    if name == "oblique_to_polar_mandala":
+        # Phase 3: the mandala reason is declared by the film,
+        # never auto-filled by the compiler.
+        shot["top_down_reason"] = "planar pattern reads from over the plane"
     if name == "scale_engulf_pullback":
         # Rung ratio 2 per jump: segment dex 0.067 at 45 s, inside the
         # card-read cap. Ratio 4 jumps (dex 0.134) now fail that cap;

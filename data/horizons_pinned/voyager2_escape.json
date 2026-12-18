@@ -1,0 +1,27 @@
+{
+ "center": "Sun (500@10)",
+ "citation": "NASA JPL Horizons API state vectors for Voyager 2 (-32), Sun-centred ecliptic J2000 geometric state at 2026-01-01 TDB, solution Voyager_2_ST+refit2022_m (2022 refit of 1981-1992 tracking data), fetched 2026-12-18 with tools/pin_object.py. v_inf derived from the pinned state by two-body hyperbolic excess velocity in sim_core.galactic_probes.",
+ "epoch_jd_tdb": 2461041.5,
+ "epoch_utc": "2026-01-01T00:00:00 TDB",
+ "frame": "ecliptic J2000",
+ "horizons_id": "-32",
+ "name": "Voyager 2",
+ "pinned_on": "2026-12-18",
+ "pos_km": [
+  5868355260.926653,
+  -15556914407.49276,
+  -13152444042.80593
+ ],
+ "solution": "Voyager_2_ST+refit2022_m",
+ "source_url": "https://ssd.jpl.nasa.gov/api/horizons.api?format=json&COMMAND=%27-32%27&OBJ_DATA=%27NO%27&MAKE_EPHEM=%27YES%27&EPHEM_TYPE=%27VECTORS%27&CENTER=%27500%4010%27&START_TIME=%272026-01-01%27&STOP_TIME=%272026-01-03%27&STEP_SIZE=%271d%27&VEC_TABLE=%272%27&CSV_FORMAT=%27YES%27&REF_PLANE=%27ECLIPTIC%27&REF_SYSTEM=%27J2000%27&VEC_CORR=%27NONE%27&OUT_UNITS=%27KM-S%27",
+ "v_inf_kms": [
+  4.087824204318314,
+  -9.059921291360636,
+  -11.035473999787817
+ ],
+ "vel_kms": [
+  4.203428908881701,
+  -9.341334116213933,
+  -11.3209912742229
+ ]
+}

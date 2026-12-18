@@ -612,13 +612,16 @@ def composite_sequence(
 def _load_clock_and_rates(
     frames_anchors: Sequence[dict[str, Any]],
     manifest_path: Path,
+    clock_format: str = "standard",
 ) -> tuple[list[str], list[str]]:
     if manifest_path.exists():
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         m_frames = manifest.get("frames", [])
         if len(m_frames) == len(frames_anchors):
             clock_texts = [
-                str(m_frames[i].get("clock_text", format_star_clock(frames_anchors[i]["t_yr"])))
+                str(m_frames[i].get("clock_text", format_star_clock(
+                    frames_anchors[i]["t_yr"],
+                    auto_scale=clock_format == "auto_scale")))
                 for i in range(len(frames_anchors))
             ]
             rate_labels = [
@@ -627,7 +630,9 @@ def _load_clock_and_rates(
             ]
             return clock_texts, rate_labels
 
-    clock_texts = [format_star_clock(f.get("t_yr", 0.0)) for f in frames_anchors]
+    clock_texts = [format_star_clock(f.get("t_yr", 0.0),
+                                     auto_scale=clock_format == "auto_scale")
+                   for f in frames_anchors]
     rate_labels = [str(f.get("rate_label", "")) for f in frames_anchors]
     return clock_texts, rate_labels
 
@@ -1107,6 +1112,58 @@ def _mission_segment_layer(spec: Any, truth_arrays: dict, frame_idx: int,
                            fill=(8, 12, 20, 200), outline=(*rgb, 220), width=2)
     draw.text((x0 + 18 * scale, y0 + 10 * scale), label, font=font,
               fill=(*rgb, 255))
+    return layer
+
+
+def _star_clock_layer(spec: Any, truth_arrays: dict, frame_idx: int,
+                      width: int, height: int, box=None):
+    """Persistent auto-scale Star Clock pill (Rig v7 Phase 3).
+
+    Drawn only for hud.clock_format: auto_scale. Clock text and
+    live rate read the baked t_yr / rate_yr_per_sec truth arrays,
+    digits in tabular cells inside the fixed hud_boxes slot, so
+    unit changes never resize or jitter the pill.
+    """
+    if getattr(getattr(spec, "hud", None), "clock_format",
+               "standard") != "auto_scale":
+        return None
+    t_arr = truth_arrays.get("t_yr")
+    if t_arr is None or frame_idx >= len(t_arr):
+        return None
+    from PIL import ImageDraw
+
+    from hud_overlay.draw_hud import draw_tabular_text, format_star_clock
+    from hud_overlay.five_cards import _load_font
+    from sim_core.milkyway import format_rate_label
+
+    rate_arr = truth_arrays.get("rate_yr_per_sec")
+    rate = (float(rate_arr[frame_idx])
+            if rate_arr is not None and frame_idx < len(rate_arr) else 0.0)
+    clock_text = format_star_clock(float(t_arr[frame_idx]), auto_scale=True)
+    rate_text = format_rate_label(rate)
+    scale = width / 1080.0
+    layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(layer)
+    if box is not None:
+        x0, y0, x1, y1 = (float(box[0]), float(box[1]),
+                          float(box[2]), float(box[3]))
+    else:
+        from hud_overlay.hud_boxes import star_clock_box
+
+        slot = star_clock_box(spec, size=(width, height))
+        if slot is None:
+            return None
+        x0, y0, x1, y1 = (float(slot[0]), float(slot[1]),
+                          float(slot[2]), float(slot[3]))
+    draw.rounded_rectangle([x0, y0, x1, y1], radius=16 * scale,
+                           fill=(8, 12, 20, 200),
+                           outline=(76, 201, 240, 220), width=2)
+    clock_font = _load_font(int(34 * scale), bold=True)
+    rate_font = _load_font(int(21 * scale), bold=False)
+    draw_tabular_text(draw, (x0 + 20 * scale, y0 + 12 * scale),
+                      clock_text, clock_font, (76, 201, 240, 255))
+    draw_tabular_text(draw, (x0 + 20 * scale, y0 + 58 * scale),
+                      rate_text, rate_font, (244, 247, 250, 230))
     return layer
 
 
@@ -1628,6 +1685,8 @@ def _composite_five_cards(args, spec) -> int:
                 avoid.append(hud_boxes["lissajous"])
         if "mission_segment" in hud_boxes and not card_locale:
             avoid.append(hud_boxes["mission_segment"])
+        if "star_clock" in hud_boxes and not card_locale:
+            avoid.append(hud_boxes["star_clock"])
         if phrase_box is not None:
             avoid.append(phrase_box)
         ctx = {"truth": truth, "card": card, "card_idx": card_idx,
@@ -1697,6 +1756,11 @@ def _composite_five_cards(args, spec) -> int:
             box=hud_boxes.get("mission_segment"))
         if seg_layer is not None:
             layers.append(seg_layer)
+        clock_layer = None if card_locale else _star_clock_layer(
+            spec, truth_arrays, frame_idx, width, height,
+            box=hud_boxes.get("star_clock"))
+        if clock_layer is not None:
+            layers.append(clock_layer)
         if lissajous_cfg is not None and not card_locale:
             from hud_overlay.lissajous import render_lissajous_layer
             lis_layer = render_lissajous_layer(
@@ -1879,7 +1943,9 @@ def main() -> int:
     manifest_path = args.out / "frame_manifest.json"
     if not manifest_path.exists():
         manifest_path = args.truth.parent / "frame_manifest.json"
-    clock_texts, rate_labels = _load_clock_and_rates(frames_anchors, manifest_path)
+    clock_texts, rate_labels = _load_clock_and_rates(
+        frames_anchors, manifest_path,
+        clock_format=str(getattr(spec.hud, "clock_format", "standard")))
 
     cards_per_frame = resolve_cards_for_sequence(
         spec=spec,

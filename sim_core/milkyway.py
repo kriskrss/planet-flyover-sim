@@ -370,6 +370,15 @@ def format_rate_label(rate_yr_per_sec: float, schedule_label: str = "") -> str:
         return f"HUMAN LIFETIME PACE  1 SEC = {int(round(rate))} YR"
     if rate < 1000.0:
         return f"STAR CLOCK  1 SEC = {int(round(rate)):,} YR"
+    if rate >= 1e6:
+        # Three significant figures with commas: 1 SEC = 25,000,000
+        # YR stays readable at log-ramp peak rates instead of a
+        # 9-digit exact count that changes every frame.
+        import math as _math
+
+        step = 10.0 ** (int(_math.floor(_math.log10(rate))) - 2)
+        rounded = int(round(rate / step) * step)
+        return f"STAR CLOCK  1 SEC = {rounded:,} YR"
     rounded = int(round(rate / 100.0) * 100)
     return f"STAR CLOCK  1 SEC = {rounded:,} YR"
 
@@ -412,7 +421,10 @@ def build_frame_manifest(
                 "t_sec": round(float(t_sec[idx]), 6),
                 "t_yr": float(t_yr[idx]),
                 "rate_yr_per_sec": rate_val,
-                "clock_text": format_star_clock(float(t_yr[idx])),
+                "clock_text": format_star_clock(
+                    float(t_yr[idx]),
+                    auto_scale=str(hud_cfg.get("clock_format", "standard"))
+                    == "auto_scale"),
                 "rate_label": format_rate_label(rate_val, sched_lbl),
                 "sun_scene_xyz": [float(v) for v in sun_scene_xyz[idx]],
                 "cam_pos": [float(v) for v in pose["cam_pos"]],

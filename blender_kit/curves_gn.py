@@ -507,3 +507,61 @@ def update_slope_tangent(
     tn = float(np.linalg.norm(t))
     t_unit = (t / tn) if tn > 1e-12 else np.array([1.0, 0.0, 0.0], dtype=np.float64)
     update_curve_points(obj, np.vstack([o - float(half_length) * t_unit, o + float(half_length) * t_unit]))
+
+
+def build_synodic_chord_web(
+    name: str,
+    starts: np.ndarray,
+    ends: np.ndarray,
+    material: Any = None,
+    camera_obj: Any = None,
+    fov_x_deg: float = 40.0,
+    width_px: float = 1080.0,
+    target_px: float = 1.6,
+    r_min: float = 0.003,
+    r_max: float = 0.03,
+    profile_segments: int = 6,
+) -> Any:
+    """One bucket of persistent synodic chords as a multi-spline curve.
+
+    Each chord is a two-point POLY spline from its stamped start to
+    its stamped end; the screen-adaptive radius group tubes them at
+    near-constant on-screen width. The runner buckets chords by
+    birth frame (a handful per object) and drives hide_render plus
+    material alpha per bucket, so chords accumulate and age-grade
+    without hundreds of Blender objects.
+    """
+    b = _require_bpy()
+    start_arr = np.asarray(starts, dtype=np.float64)
+    end_arr = np.asarray(ends, dtype=np.float64)
+    if start_arr.ndim != 2 or start_arr.shape[1] != 3 or len(start_arr) < 1:
+        raise ValueError("starts must be an (N, 3) array with N >= 1")
+    if end_arr.shape != start_arr.shape:
+        raise ValueError("ends must match starts shape")
+    curve = b.data.curves.new(name, "CURVE")
+    curve.dimensions = "3D"
+    curve.bevel_depth = 0.0
+    for start, end in zip(start_arr, end_arr):
+        spline = curve.splines.new("POLY")
+        spline.points.add(1)
+        spline.points[0].co = (float(start[0]), float(start[1]),
+                               float(start[2]), 1.0)
+        spline.points[1].co = (float(end[0]), float(end[1]),
+                               float(end[2]), 1.0)
+    obj = b.data.objects.new(name, curve)
+    b.context.scene.collection.objects.link(obj)
+    _attach_radius_modifier(
+        b,
+        obj,
+        camera_obj=camera_obj,
+        fov_x_deg=fov_x_deg,
+        width_px=width_px,
+        target_px=target_px,
+        r_min=r_min,
+        r_max=r_max,
+        profile_segments=profile_segments,
+        taper_tail_ratio=1.0,
+    )
+    if material is not None:
+        curve.materials.append(material)
+    return obj

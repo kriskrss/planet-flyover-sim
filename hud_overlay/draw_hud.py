@@ -120,14 +120,31 @@ def format_distance(value: float, unit: str = "ly", decimals: int = 1) -> str:
 
 
 def format_star_clock(t_yr: float, auto_scale: bool = False) -> str:
-    """Format the simulation Star Clock readout in years from truth_frames t_yr."""
+    """Format the simulation Star Clock readout in years.
+
+    Standard form is the house ``+1,234,567 YR``. Auto-scale form
+    (Rig v7 Phase 3, hud.clock_format: auto_scale) rescales the
+    unit with magnitude so a log-time film reads ``+40.2 KYR``,
+    ``+225 MYR``, ``+1.00 BILLION YR`` instead of a 10-digit year
+    count. Digits render in tabular cells either way, so the
+    readout never jitters sideways as it crosses a unit boundary.
+    """
     if abs(float(t_yr)) < 0.5:
         return "NOW (+0 YR)"
-    sign = "+" if t_yr >= 0.0 else "-"; v=abs(float(t_yr))
-    if not auto_scale: return f"{sign}{int(round(v)):,} YR"
-    if v>=1e9:return f"{sign}{v/1e9:.2f} BILLION YR"
-    if v>=1e6:return f"{sign}{v/1e6:.0f} MYR"
-    if v>=1e3:return f"{sign}{v/1e3:.1f} KYR"
+    sign = "+" if t_yr >= 0.0 else "-"
+    v = abs(float(t_yr))
+    if not auto_scale:
+        return f"{sign}{int(round(v)):,} YR"
+    if v >= 999_500_000.0:
+        return f"{sign}{v / 1e9:.2f} BILLION YR"
+    if v >= 1e7:
+        return f"{sign}{v / 1e6:.0f} MYR"
+    if v >= 999_500.0:
+        return f"{sign}{v / 1e6:.1f} MYR"
+    if v >= 1e5:
+        return f"{sign}{v / 1e3:.0f} KYR"
+    if v >= 1e3:
+        return f"{sign}{v / 1e3:.1f} KYR"
     return f"{sign}{int(round(v)):,} YR"
 
 

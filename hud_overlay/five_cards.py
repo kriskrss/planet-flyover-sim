@@ -173,6 +173,16 @@ def format_truth_value(value: Any, fmt: str | None = None, unit: str | None = No
         if fmt:
             try:
                 text = fmt.format(number)
+                # A counter that starts near zero (probe separation
+                # 0.003 ly) must not read "0" under an integer fmt:
+                # keep significant decimals until the value earns
+                # the declared format.
+                if number != 0.0 and text.strip("+-0123456789,. ") in ("",):
+                    try:
+                        if float(text.replace(",", "")) == 0.0:
+                            text = f"{number:,.3f}".rstrip("0").rstrip(".")
+                    except ValueError:
+                        pass
             except (ValueError, IndexError, KeyError):
                 text = f"{number:,.2f}"
         elif abs(number) >= 1000 or float(number).is_integer():

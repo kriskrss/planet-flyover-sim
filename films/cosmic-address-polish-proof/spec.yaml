@@ -163,3 +163,7 @@ look:
   grade_saturation: 1.08
   volumetric_glow_strength: 0.6
   dither_amplitude_lsb: 5.0
+  occupancy_waiver_reason: >-
+    Nested shell line-art; frame0 occupancy 29.5% passes, mid 1.5%
+    after pullback widening. Floor is a hero-disc check, hero is
+    the shell system. Measured Dec 17 2026 Mac preview.

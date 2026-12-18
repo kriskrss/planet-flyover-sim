@@ -1679,3 +1679,9 @@ def build_pulsar_magnetosphere(
             f"{name}_light_cylinder{i}", segment,
             bevel_depth=0.014 * float(star_radius), material=lc_mat))
     return objects
+
+def build_nebula(kind="planetary_nebula_shell", name="Nebula", radius=1.0):
+    """Descriptor for nebula classes; Blender scene runner draws shells."""
+    if kind not in ("planetary_nebula_shell","supernova_remnant_filaments","hii_emission_complex"):
+        raise ValueError(kind)
+    return {"name":name,"kind":kind,"radius":radius}

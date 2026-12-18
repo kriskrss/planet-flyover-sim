@@ -26,7 +26,10 @@
       "name": "Fornax dwarf spheroidal",
       "kind": "galaxy",
       "definition": "diameter from half-light radius about 710 pc (McConnachie 2012)",
-      "rejected_value": {"diameter_ly": 6000.0, "source": "cosmic_structures_pinned.json pre-v5 rounded value; inconsistent with its own half-light note"},
+      "rejected_value": {
+        "diameter_ly": 6000.0,
+        "source": "cosmic_structures_pinned.json pre-v5 rounded value; inconsistent with its own half-light note"
+      },
       "diameter_ly": 4600.0,
       "size_ly": 4600.0,
       "morphology": "dwarf_spheroidal",
@@ -43,7 +46,10 @@
       "citation": "McConnachie 2012, AJ 144, 4; NED",
       "display_range_text": "about 18,900 ly across",
       "definition": "stellar diameter, McConnachie 2012 nearby-galaxy catalogue extent",
-      "rejected_value": {"diameter_ly": 7000.0, "source": "pre-v5 ladder value, undocumented extent; superseded by the catalogue diameter"},
+      "rejected_value": {
+        "diameter_ly": 7000.0,
+        "source": "pre-v5 ladder value, undocumented extent; superseded by the catalogue diameter"
+      },
       "is_home": false
     },
     {
@@ -95,7 +101,10 @@
       "citation": "Janowiecki et al. 2010, ApJ 715, 972; NED",
       "display_range_text": "about 132,000 ly across",
       "definition": "stellar diameter, NED isophotal extent",
-      "rejected_value": {"diameter_ly": 240000.0, "source": "pre-v5 halo-inclusive extent; halo reaches farther, stellar diameter is the shared quantity"},
+      "rejected_value": {
+        "diameter_ly": 240000.0,
+        "source": "pre-v5 halo-inclusive extent; halo reaches farther, stellar diameter is the shared quantity"
+      },
       "is_home": false
     },
     {
@@ -123,19 +132,20 @@
       "kind": "galaxy",
       "diameter_ly": 475000.0,
       "diameter_core_range_ly": [
-        400000.0,
-        550000.0
+        400000,
+        550000
       ],
       "diameter_halo_range_ly": [
-        2000000.0,
-        4000000.0
+        2000000,
+        4000000
       ],
-      "size_ly": 3000000.0,
+      "size_ly": 475000,
       "size_basis": "halo midpoint; core range kept separate",
       "morphology": "giant_elliptical_cd",
       "citation": "Uson, Boughn and Kuhn 1991, ApJ 369, L75; Hickson et al. 1994, ApJ 436, 638; NED",
       "display_range_text": "core about 400,000 to 550,000 ly; halo about 2 to 4 million ly",
-      "is_home": false
+      "is_home": false,
+      "rejected_value": 3000000
     }
   ],
   "black_holes": [
@@ -387,6 +397,11 @@
       ]
     },
     {
+      "name": "WOH G64",
+      "radius_rsun": 1540,
+      "citation": "Ohnaka et al"
+    },
+    {
       "name": "Stephenson 2-18",
       "kind": "star",
       "radius_rsun": 2150.0,
@@ -397,9 +412,182 @@
       "display_range_text": "about 1,900 to 2,150 Suns wide",
       "is_home": false,
       "radius_range_rsun": [
-        1900.0,
-        2150.0
-      ]
+        1900,
+        2150
+      ],
+      "disputed": true,
+      "disputed_citation": "Fok et al 2012; Humphreys et al 2020"
+    }
+  ],
+  "planets": [
+    {
+      "name": "Ceres",
+      "diameter_km": 940,
+      "citation": "NASA planetary fact sheet"
+    },
+    {
+      "name": "Pluto",
+      "diameter_km": 2377,
+      "citation": "NASA planetary fact sheet"
+    },
+    {
+      "name": "Mercury",
+      "diameter_km": 4879,
+      "citation": "NASA planetary fact sheet"
+    },
+    {
+      "name": "Mars",
+      "diameter_km": 6779,
+      "citation": "NASA planetary fact sheet"
+    },
+    {
+      "name": "Venus",
+      "diameter_km": 12104,
+      "citation": "NASA planetary fact sheet"
+    },
+    {
+      "name": "Earth",
+      "diameter_km": 12742,
+      "citation": "NASA planetary fact sheet"
+    },
+    {
+      "name": "Kepler-22b",
+      "diameter_km": 30700,
+      "citation": "NASA planetary fact sheet"
+    },
+    {
+      "name": "Neptune",
+      "diameter_km": 49244,
+      "citation": "NASA planetary fact sheet"
+    },
+    {
+      "name": "Uranus",
+      "diameter_km": 50724,
+      "citation": "NASA planetary fact sheet"
+    },
+    {
+      "name": "Saturn",
+      "diameter_km": 116460,
+      "citation": "NASA planetary fact sheet"
+    },
+    {
+      "name": "Jupiter",
+      "diameter_km": 139820,
+      "citation": "NASA planetary fact sheet"
+    },
+    {
+      "name": "HAT-P-67 b",
+      "diameter_km": 286000,
+      "citation": "NASA planetary fact sheet"
+    }
+  ],
+  "moons": [
+    {
+      "name": "Deimos",
+      "diameter_km": 12,
+      "citation": "NASA/JPL moon fact sheets"
+    },
+    {
+      "name": "Phobos",
+      "diameter_km": 22,
+      "citation": "NASA/JPL moon fact sheets"
+    },
+    {
+      "name": "Mimas",
+      "diameter_km": 396,
+      "citation": "NASA/JPL moon fact sheets"
+    },
+    {
+      "name": "Miranda",
+      "diameter_km": 472,
+      "citation": "NASA/JPL moon fact sheets"
+    },
+    {
+      "name": "Enceladus",
+      "diameter_km": 504,
+      "citation": "NASA/JPL moon fact sheets"
+    },
+    {
+      "name": "Charon",
+      "diameter_km": 1212,
+      "citation": "NASA/JPL moon fact sheets"
+    },
+    {
+      "name": "Europa",
+      "diameter_km": 3122,
+      "citation": "NASA/JPL moon fact sheets"
+    },
+    {
+      "name": "Moon",
+      "diameter_km": 3475,
+      "citation": "NASA/JPL moon fact sheets"
+    },
+    {
+      "name": "Io",
+      "diameter_km": 3643,
+      "citation": "NASA/JPL moon fact sheets"
+    },
+    {
+      "name": "Callisto",
+      "diameter_km": 4821,
+      "citation": "NASA/JPL moon fact sheets"
+    },
+    {
+      "name": "Titan",
+      "diameter_km": 5150,
+      "citation": "NASA/JPL moon fact sheets"
+    },
+    {
+      "name": "Ganymede",
+      "diameter_km": 5268,
+      "citation": "NASA/JPL moon fact sheets"
+    }
+  ],
+  "nebulae": [
+    {
+      "name": "Cat Eye",
+      "diameter_ly": 0.4,
+      "citation": "NASA/ESO catalogue"
+    },
+    {
+      "name": "Ring M57",
+      "diameter_ly": 1.3,
+      "citation": "NASA/ESO catalogue"
+    },
+    {
+      "name": "Helix",
+      "diameter_ly": 2.5,
+      "citation": "NASA/ESO catalogue"
+    },
+    {
+      "name": "Pillars core",
+      "diameter_ly": 5,
+      "citation": "NASA/ESO catalogue"
+    },
+    {
+      "name": "Crab M1",
+      "diameter_ly": 11,
+      "citation": "NASA/ESO catalogue"
+    },
+    {
+      "name": "Orion M42",
+      "diameter_ly": 24,
+      "citation": "NASA/ESO catalogue"
+    },
+    {
+      "name": "Eagle M16",
+      "diameter_ly": 70,
+      "citation": "NASA/ESO catalogue"
+    },
+    {
+      "name": "Carina",
+      "diameter_ly": 460,
+      "citation": "NASA/ESO catalogue"
+    },
+    {
+      "name": "Tarantula",
+      "diameter_ly": 1800,
+      "citation": "NASA/ESO catalogue"
     }
   ]
 }

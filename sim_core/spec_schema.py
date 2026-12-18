@@ -3446,6 +3446,32 @@ class OrbitEventTriggerActorSpec(BaseModel):
         return self
 
 
+class MoonSystemSpec(BaseModel):
+    name: str = Field(min_length=1)
+    count: int = Field(gt=0, le=1000)
+    center: tuple[float, float, float]
+    radius_units: float = Field(gt=0.0)
+    extent_units: float = Field(gt=0.0)
+    regular_frac: float = Field(default=0.35, ge=0.0, le=1.0)
+    color_hex: str = "#FFD27D"
+
+
+class MoonSystemsStackActorSpec(BaseModel):
+    """Stacked moon systems with exact counts (render polish proof).
+
+    Bake: sim_core.moon_systems. Rendered as integrated particle
+    swarms, one per system, so depth-sorted point rendering and
+    trails machinery apply unchanged.
+    """
+
+    kind: Literal["moon_systems_stack"]
+    id: str = Field(min_length=1)
+    systems: list[MoonSystemSpec] = Field(min_length=1)
+    seed: int = 17
+    point_radius: float = Field(default=0.045, gt=0.0)
+    emission_strength: float = Field(default=1.8, ge=0.0)
+
+
 ActorSpec = Annotated[
     Union[
         EphemerisBodiesActorSpec,
@@ -3467,6 +3493,7 @@ ActorSpec = Annotated[
         LimbForegroundActorSpec,
         HorizonLandmarkActorSpec,
         OrbitEventTriggerActorSpec,
+        MoonSystemsStackActorSpec,
     ],
     Field(discriminator="kind"),
 ]

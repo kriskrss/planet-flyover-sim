@@ -2072,6 +2072,39 @@ def bake_composable_film(
             if "Ephemerides: NASA JPL." not in summary["credits"]:
                 summary["credits"].append("Ephemerides: NASA JPL.")
 
+        elif actor.kind == "moon_systems_stack":
+            from sim_core.moon_systems import moon_system_positions
+            systems = [m.model_dump() for m in actor.systems]
+            positions = moon_system_positions(
+                systems, t_sec, float(spec.duration_sec), seed=int(actor.seed))
+            total = 0
+            for system in systems:
+                name = str(system["name"])
+                pos = positions[name]
+                total += int(pos.shape[1])
+                summary[f"{name.lower()}_moon_count"] = int(pos.shape[1])
+                sub_id = f"{aid}-{name.lower()}"
+                p_fname = f"particles_{sub_id}.npz"
+                export_particles_npz(out_path / p_fname, pos)
+                integrated_particle_swarms[sub_id] = {
+                    "scene_pos": pos, "pos_dtype": "float32",
+                    "path": out_path / p_fname,
+                }
+                actors_meta.append({
+                    "id": sub_id, "kind": "particle_swarm",
+                    "distribution": "moon_system",
+                    "count": int(pos.shape[1]), "seed": int(actor.seed),
+                    "particles_file": p_fname,
+                    "point_radius": float(actor.point_radius),
+                    "emission_strength": float(actor.emission_strength),
+                    "color_hex": str(system.get("color_hex", "#FFD27D")),
+                    "parent_body": name, "massive_bodies": [name],
+                    "meteor_stream": None, "capture": None,
+                    "tidal_disruption": None,
+                })
+                anchor_map[name.lower()] = np.tile(
+                    np.asarray(system["center"], dtype=np.float64), (n_frames, 1))
+            summary["moon_systems_total_count"] = int(total)
         elif actor.kind == "particle_swarm":
             rng = np.random.default_rng(int(actor.seed))
             cnt = int(actor.count)

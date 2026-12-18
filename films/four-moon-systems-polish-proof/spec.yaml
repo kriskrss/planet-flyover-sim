@@ -1,0 +1,207 @@
+# Four moon systems, render polish proof. Preview only, no posting.
+# Exact counts Neptune 16, Uranus 29, Jupiter 115, Saturn 293,
+# total 453. Orbit shapes schematic, stated on Card 5.
+schema_version: 3
+slug: four-moon-systems-polish-proof
+template: composable
+mode: silent_sim
+duration_sec: 36.0
+fps: 30
+resolution: [1080, 1920]
+packaging:
+  title: 453 Moons Around Four Giant Planets
+  topic_class: planet_comparison
+  is_news_peg: false
+  hero_object: moons
+  hero_number: 453
+  time_compression:
+    factor: 315576
+    disclosure: Time runs 315,576 times faster than real time.
+  claims:
+  - label: Neptune moons
+    truth_key: neptune_moon_count
+    expected: 16.0
+    tol: 0.0
+  - label: Uranus moons
+    truth_key: uranus_moon_count
+    expected: 29.0
+    tol: 0.0
+  - label: Jupiter moons
+    truth_key: jupiter_moon_count
+    expected: 115.0
+    tol: 0.0
+  - label: Saturn moons
+    truth_key: saturn_moon_count
+    expected: 293.0
+    tol: 0.0
+  - label: Total moons
+    truth_key: moon_systems_total_count
+    expected: 453.0
+    tol: 0.0
+hook_opening:
+  mode: payoff_frame_zero
+loop:
+  seamless: true
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+  - t_sec: 0.0
+    rate_yr_per_sec: 0.01
+    label: SIM TIME
+  - t_sec: 36.0
+    rate_yr_per_sec: 0.01
+    label: SIM TIME
+actors:
+- id: planets
+  kind: kepler_bodies
+  trails: false
+  bodies:
+  - name: Neptune
+    semi_major_au: 6.0
+    eccentricity: 0.0
+    period_yr: 1000000000.0
+    m0_deg: -90.0
+    inclination_deg: 90.0
+    radius_units: 0.55
+    color_hex: '#4CC9F0'
+    orbit_ring: false
+  - name: Uranus
+    semi_major_au: 2.0
+    eccentricity: 0.0
+    period_yr: 1000000000.0
+    m0_deg: -90.0
+    inclination_deg: 90.0
+    radius_units: 0.6
+    color_hex: '#90E0D8'
+    orbit_ring: false
+  - name: Jupiter
+    semi_major_au: 2.0
+    eccentricity: 0.0
+    period_yr: 1000000000.0
+    m0_deg: 90.0
+    inclination_deg: 90.0
+    radius_units: 0.85
+    color_hex: '#E8C39E'
+    orbit_ring: false
+  - name: Saturn
+    semi_major_au: 6.0
+    eccentricity: 0.0
+    period_yr: 1000000000.0
+    m0_deg: 90.0
+    inclination_deg: 90.0
+    radius_units: 0.75
+    color_hex: '#FFD27D'
+    orbit_ring: false
+- id: moons
+  kind: moon_systems_stack
+  seed: 17
+  point_radius: 0.045
+  emission_strength: 1.8
+  systems:
+  - name: Neptune
+    count: 16
+    center: [0.0, 0.0, -6.0]
+    radius_units: 0.55
+    extent_units: 1.7
+    regular_frac: 0.44
+    color_hex: '#4CC9F0'
+  - name: Uranus
+    count: 29
+    center: [0.0, 0.0, -2.0]
+    radius_units: 0.6
+    extent_units: 1.8
+    regular_frac: 0.48
+    color_hex: '#90E0D8'
+  - name: Jupiter
+    count: 115
+    center: [0.0, 0.0, 2.0]
+    radius_units: 0.85
+    extent_units: 2.0
+    regular_frac: 0.12
+    color_hex: '#E8C39E'
+  - name: Saturn
+    count: 293
+    center: [0.0, 0.0, 6.0]
+    radius_units: 0.75
+    extent_units: 2.2
+    regular_frac: 0.08
+    color_hex: '#FFD27D'
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 1.0
+camera:
+  rig: continuous_orbit
+  shot:
+    preset: oblique_cutaway_orbit
+    hero: origin
+    secondary: Saturn
+    fill_frac: 0.62
+    zoom_ratio: 1.65
+    orbit_deg: 75.0
+    elev_start_deg: 34.0
+    elev_end_deg: 24.0
+    fov_start_deg: 34.0
+    fov_end_deg: 40.0
+    roll_start_deg: 4.0
+    roll_end_deg: -4.0
+    group_subjects:
+    - [0.0, -6.0, 1.7]
+    - [0.0, -2.0, 1.8]
+    - [0.0, 2.0, 2.0]
+    - [0.0, 6.0, 2.2]
+hud:
+  format: five_cards_v1
+  max_visible_labels: 4
+  cards:
+  - id: c1_hook
+    preset: hook_payoff_card
+    u_start: 0.0
+    u_end: 0.16
+    headline:
+    - 453 moons, four planets
+  - id: c2_beat
+    preset: beat_card
+    u_start: 0.21
+    u_end: 0.36
+    header: NEPTUNE AND URANUS
+    rows:
+    - label: Neptune
+      value: 16 moons
+    - label: Uranus
+      value: 29 moons
+  - id: c3_beat
+    preset: beat_card
+    u_start: 0.41
+    u_end: 0.56
+    header: JUPITER
+    rows:
+    - label: Jupiter
+      value: 115 moons
+  - id: c4_beat
+    preset: beat_card
+    u_start: 0.61
+    u_end: 0.76
+    header: SATURN
+    rows:
+    - label: Saturn
+      value: 293 moons
+  - id: c5_ref
+    preset: reference_end_card
+    u_start: 0.82
+    u_end: 0.98
+    header: FOUR MOON SYSTEMS
+    rows:
+    - label: Total
+      value: 453 moons
+    takeaway: Orbit shapes are schematic. Counts are exact.
+score:
+  style: pedal_drone_swell
+  loop_turnaround: true
+look:
+  surface_style: observatory_physical
+  bg_hex: '#05070B'
+  grade_shadow_lift: 0.02
+  grade_saturation: 1.08
+  volumetric_glow_strength: 0.5
+  dither_amplitude_lsb: 5.0

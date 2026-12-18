@@ -1000,9 +1000,19 @@ def check_shot_spec(spec: Any) -> tuple[list[str], dict[str, Any]]:
         sensor_fit=str(cam.sensor_fit), fov_x_deg=cam.fov_x_deg,
     )
     fov_x_deg = math.degrees(fov_x_rad)
+    if getattr(shot, "fov_start_deg", None):
+        # Animated FOV: frame-0 fill solves against the start FOV.
+        fov_x_deg = float(shot.fov_start_deg)
     hero_radius = shot.hero_radius_units
     if hero_radius is None and shot.rung_radii:
         hero_radius = float(shot.rung_radii[0])
+    if hero_radius is None and getattr(shot, "group_subjects", None):
+        # Group-span framing: the span is the hero extent.
+        from sim_core.shot_design import group_span_framing
+        hero_radius = float(group_span_framing(
+            [(float(a), float(b), float(c)) for a, b, c in shot.group_subjects],
+            float(shot.fill_frac or 0.62), fov_x_deg,
+            resolution=(width, height))["span_radius_units"])
     foreground_element = getattr(shot, "foreground_element", None)
     foreground_none_reason = getattr(shot, "foreground_none_reason", None)
     if hero_radius is None:

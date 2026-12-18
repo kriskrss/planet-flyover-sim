@@ -58,73 +58,73 @@ actors:
   trails: false
   bodies:
   - name: Neptune
-    semi_major_au: 6.0
+    semi_major_au: 4.5
     eccentricity: 0.0
     period_yr: 1000000000.0
     m0_deg: -90.0
     inclination_deg: 90.0
-    radius_units: 0.55
+    radius_units: 0.8
     color_hex: '#4CC9F0'
     orbit_ring: false
   - name: Uranus
-    semi_major_au: 2.0
+    semi_major_au: 1.5
     eccentricity: 0.0
     period_yr: 1000000000.0
     m0_deg: -90.0
     inclination_deg: 90.0
-    radius_units: 0.6
+    radius_units: 0.85
     color_hex: '#90E0D8'
     orbit_ring: false
   - name: Jupiter
-    semi_major_au: 2.0
+    semi_major_au: 1.5
     eccentricity: 0.0
     period_yr: 1000000000.0
     m0_deg: 90.0
     inclination_deg: 90.0
-    radius_units: 0.85
+    radius_units: 1.1
     color_hex: '#E8C39E'
     orbit_ring: false
   - name: Saturn
-    semi_major_au: 6.0
+    semi_major_au: 4.5
     eccentricity: 0.0
     period_yr: 1000000000.0
     m0_deg: 90.0
     inclination_deg: 90.0
-    radius_units: 0.75
+    radius_units: 1.0
     color_hex: '#FFD27D'
     orbit_ring: false
 - id: moons
   kind: moon_systems_stack
   seed: 17
-  point_radius: 0.045
-  emission_strength: 1.8
+  point_radius: 0.075
+  emission_strength: 2.8
   systems:
   - name: Neptune
     count: 16
-    center: [0.0, 0.0, -6.0]
-    radius_units: 0.55
-    extent_units: 1.7
+    center: [0.0, 0.0, -4.5]
+    radius_units: 0.8
+    extent_units: 2.0
     regular_frac: 0.44
     color_hex: '#4CC9F0'
   - name: Uranus
     count: 29
-    center: [0.0, 0.0, -2.0]
-    radius_units: 0.6
-    extent_units: 1.8
+    center: [0.0, 0.0, -1.5]
+    radius_units: 0.85
+    extent_units: 2.1
     regular_frac: 0.48
     color_hex: '#90E0D8'
   - name: Jupiter
     count: 115
-    center: [0.0, 0.0, 2.0]
-    radius_units: 0.85
-    extent_units: 2.0
+    center: [0.0, 0.0, 1.5]
+    radius_units: 1.1
+    extent_units: 2.3
     regular_frac: 0.12
     color_hex: '#E8C39E'
   - name: Saturn
     count: 293
-    center: [0.0, 0.0, 6.0]
-    radius_units: 0.75
-    extent_units: 2.2
+    center: [0.0, 0.0, 4.5]
+    radius_units: 1.0
+    extent_units: 2.5
     regular_frac: 0.08
     color_hex: '#FFD27D'
 scale_map:
@@ -146,10 +146,10 @@ camera:
     roll_start_deg: 4.0
     roll_end_deg: -4.0
     group_subjects:
-    - [0.0, -6.0, 1.7]
-    - [0.0, -2.0, 1.8]
-    - [0.0, 2.0, 2.0]
-    - [0.0, 6.0, 2.2]
+    - [0.0, -4.5, 2.0]
+    - [0.0, -1.5, 2.1]
+    - [0.0, 1.5, 2.3]
+    - [0.0, 4.5, 2.5]
 hud:
   format: five_cards_v1
   max_visible_labels: 4

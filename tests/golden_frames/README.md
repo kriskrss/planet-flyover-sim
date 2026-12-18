@@ -23,6 +23,10 @@ silently):
     python -m verify.verify_visual_craft FRAME0.png FRAMEMID.png \
         --slug probes-saturn-cassini
 
-No goldens are committed yet. Phase 1 proof stills (Cassini,
-Voyager) land from the Mac masters after the re-shoot; committing
-VM-synthesized stills would lock in a look nobody approved.
+Goldens for the 22 Rig v6 proof films were committed Dec 17,
+2026, created on the Mac from the approved masters. Total is
+1,029,280 bytes with 11 stills over 30 KB, so golden_budget
+reports within_budget false against the guidance above. The
+stills are the gate's own 270x480 gray output; shrinking them
+means a gate-code change. Committing VM-synthesized stills
+would lock in a look nobody approved, so refresh on the Mac.

@@ -41,7 +41,7 @@ packaging:
 hook_opening:
   mode: payoff_frame_zero
 loop:
-  seamless: true
+  seamless: false
 timeline:
   kind: integrated_clock
   start_yr: 0.0

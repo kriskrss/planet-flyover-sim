@@ -311,6 +311,8 @@ class CameraAnchorInterpolator:
             "dist": float(dist),
             "elev_deg": float(elev_deg),
             "azim_deg": float(azim_deg),
+            "fov_x_deg": (float(self.rig.evaluate_fov_x_deg(float(t_sec))) if self.rig.has_animated_fov else None),
+            "roll_deg": float(self.rig.evaluate_roll_deg(float(t_sec))),
         }
 
     def evaluate_sequence(
@@ -354,6 +356,8 @@ class CameraAnchorInterpolator:
                     "dist": float(dist),
                     "elev_deg": float(elev_deg),
                     "azim_deg": float(azim_deg),
+                    "fov_x_deg": (float(self.rig.evaluate_fov_x_deg(float(t_vals[idx]))) if self.rig.has_animated_fov else None),
+                    "roll_deg": float(self.rig.evaluate_roll_deg(float(t_vals[idx]))),
                 }
             )
         return frames
@@ -417,6 +421,10 @@ def build_frame_manifest(
                 "cam_dist": float(pose["dist"]),
                 "cam_elev_deg": float(pose["elev_deg"]),
                 "cam_azim_deg": float(pose["azim_deg"]),
+                # Render polish: animated FOV/roll ride the manifest
+                # so the Blender pass and anchors use the same lens.
+                "cam_fov_x_deg": float(pose.get("fov_x_deg") or 0.0) or None,
+                "cam_roll_deg": float(pose.get("roll_deg") or 0.0),
             }
         )
 

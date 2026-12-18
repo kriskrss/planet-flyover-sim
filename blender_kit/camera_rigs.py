@@ -27,6 +27,9 @@ class CameraWaypoint:
     azim_deg: float
     target: str
     screen_uv: tuple[float, float] = (0.5, 0.5)
+    # Render polish: per-waypoint animated FOV / authored roll.
+    fov_x_deg: float | None = None
+    roll_deg: float = 0.0
 
 
 def _pchip_slopes(x: np.ndarray, y: np.ndarray) -> np.ndarray:
@@ -300,6 +303,8 @@ class ContinuousOrbitRig:
                 azim_deg=float(wp["azim_deg"]),
                 target=str(wp["target"]),
                 screen_uv=tuple(float(c) for c in wp.get("screen_uv", (0.5, 0.5))),  # type: ignore[arg-type]
+                fov_x_deg=(float(wp["fov_x_deg"]) if wp.get("fov_x_deg") is not None else None),
+                roll_deg=float(wp.get("roll_deg") or 0.0),
             )
             for wp in waypoints
         ]
@@ -348,6 +353,18 @@ class ContinuousOrbitRig:
         self._d_azim = _pchip_slopes(self._t, self._azim)
         self._d_suv_u = _pchip_slopes(self._t, self._suv_u)
         self._d_suv_v = _pchip_slopes(self._t, self._suv_v)
+        # Animated FOV interpolates in log-tan space (equal apparent
+        # zoom per second); absent waypoint FOVs fall back to the
+        # static rig FOV, so legacy rigs are unchanged.
+        _static_fov = math.degrees(self._fov_x_rad)
+        self._log_tan_fov = np.log(np.tan(np.radians(
+            [wp.fov_x_deg if wp.fov_x_deg is not None else _static_fov
+             for wp in parsed]) * 0.5))
+        self._d_log_tan_fov = _pchip_slopes(self._t, self._log_tan_fov)
+        self._roll = np.array([wp.roll_deg for wp in parsed], dtype=np.float64)
+        self._d_roll = _pchip_slopes(self._t, self._roll)
+        self.has_animated_fov = any(wp.fov_x_deg is not None for wp in parsed)
+        self.has_authored_roll = any(abs(wp.roll_deg) > 1e-9 for wp in parsed)
 
     @classmethod
     def from_spec_keyframes(
@@ -375,6 +392,8 @@ class ContinuousOrbitRig:
                         azim_deg=float(kf.azim_deg),
                         target=str(kf.target),
                         screen_uv=tuple(float(c) for c in getattr(kf, "screen_uv", (0.5, 0.5))),  # type: ignore[arg-type]
+                        fov_x_deg=getattr(kf, "fov_x_deg", None),
+                        roll_deg=float(getattr(kf, "roll_deg", 0.0) or 0.0),
                     )
                 )
         return cls(
@@ -417,6 +436,16 @@ class ContinuousOrbitRig:
         elev = _eval_pchip(self._t, self._elev, self._d_elev, t)
         azim = _eval_pchip(self._t, self._azim, self._d_azim, t)
         return max(0.05, dist), elev, azim
+
+    def evaluate_fov_x_deg(self, t_sec: float) -> float:
+        """Animated horizontal FOV at t_sec (static FOV if unauthored)."""
+        tan_h = math.exp(_eval_pchip(
+            self._t, self._log_tan_fov, self._d_log_tan_fov, float(t_sec)))
+        return math.degrees(2.0 * math.atan(tan_h))
+
+    def evaluate_roll_deg(self, t_sec: float) -> float:
+        """Authored roll at t_sec, degrees about the view axis."""
+        return _eval_pchip(self._t, self._roll, self._d_roll, float(t_sec))
 
     def evaluate_screen_uv(self, t_sec: float) -> tuple[float, float]:
         """Return interpolated screen_uv (u, v) framing target at t_sec."""
@@ -464,13 +493,18 @@ class ContinuousOrbitRig:
         dist, elev_deg, azim_deg = self.evaluate_spherical(t_sec)
         target_pos = self.evaluate_target(t_sec, target_lookup)
         x_right, y_up, z_back = spherical_camera_basis(elev_deg, azim_deg)
+        roll = math.radians(self.evaluate_roll_deg(t_sec))
+        if abs(roll) > 1e-12:
+            cos_r, sin_r = math.cos(roll), math.sin(roll)
+            x_right, y_up = (x_right * cos_r + y_up * sin_r,
+                             y_up * cos_r - x_right * sin_r)
         offset = dist * z_back
 
         u_s, v_s = self.evaluate_screen_uv(t_sec)
         if abs(u_s - 0.5) > 1e-9 or abs(v_s - 0.5) > 1e-9:
             # Shift aim point opposite to desired screen offset so tracked subject lands at (u_s, v_s).
-            half_w = dist * math.tan(self._fov_x_rad * 0.5)
-            half_h = dist * math.tan(self._fov_y_rad * 0.5)
+            half_w = dist * math.tan(math.radians(self.evaluate_fov_x_deg(t_sec)) * 0.5)
+            half_h = half_w * self.height / self.width
             shift = (0.5 - u_s) * 2.0 * half_w * x_right + (v_s - 0.5) * 2.0 * half_h * y_up
             aim_target = target_pos + shift
         else:

@@ -2759,6 +2759,14 @@ def render_scene_package(
         merge_frame_anchors(pts_map, rad_map, static_anchors,
                             f_idx, hidden_anchor_names)
 
+        # Animated FOV (render polish): the manifest carries the
+        # per-frame lens; anchors below project through it too.
+        _frame_fov = m_frame.get("cam_fov_x_deg")
+        if _frame_fov:
+            cam.data.sensor_fit = "HORIZONTAL"
+            cam.data.lens = float(
+                (cam.data.sensor_width * 0.5)
+                / math.tan(math.radians(float(_frame_fov)) * 0.5))
         apply_camera_pose(cam, cam_pos, cam_target, up_vec=m_frame.get("cam_up"))
         # BH lens discs billboard: face the camera every frame
         # instead of foreshortening as a flat XY circle.

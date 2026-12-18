@@ -2191,6 +2191,11 @@ class CameraKeyframe(BaseModel):
     azim_deg: float
     target: str = Field(min_length=1)
     screen_uv: tuple[float, float] = (0.5, 0.5)
+    # Render polish (Dec 17): per-keyframe animated FOV and
+    # authored roll. Absent means the static camera FOV and no
+    # roll, so legacy specs compile and render unchanged.
+    fov_x_deg: float | None = Field(default=None, gt=5.0, lt=140.0)
+    roll_deg: float = Field(default=0.0, ge=-45.0, le=45.0)
 
     @field_validator("screen_uv")
     @classmethod
@@ -2247,6 +2252,14 @@ class ShotSpec(BaseModel):
     # to report the missing declaration.
     foreground_element: str | None = None
     foreground_none_reason: str | None = None
+    # Render polish (Dec 17): animated FOV (both ends or neither),
+    # authored roll, and group-span subjects as [x, y, radius]
+    # triples in the target plane. Compiled in shot_design.
+    fov_start_deg: float | None = Field(default=None, ge=10.0, le=90.0)
+    fov_end_deg: float | None = Field(default=None, ge=10.0, le=90.0)
+    roll_start_deg: float = Field(default=0.0, ge=-45.0, le=45.0)
+    roll_end_deg: float = Field(default=0.0, ge=-45.0, le=45.0)
+    group_subjects: list[tuple[float, float, float]] = Field(default_factory=list)
     duration_sec: float | None = Field(default=None, gt=0.0)
 
 
@@ -2605,7 +2618,18 @@ class LookSpec(BaseModel):
     # default +-4 (hud_overlay.composite encode contract). A film
     # whose dark gradient still bands at +-4 declares a stronger
     # amplitude here; the composite reads it, nothing else does.
-    dither_amplitude_lsb: float = Field(default=4.0, ge=0.0, le=4.0)
+    dither_amplitude_lsb: float = Field(default=4.0, ge=0.0, le=8.0)
+    # Render polish final grade (Dec 17), applied in float in
+    # hud_overlay.composite before dither. Defaults are identity,
+    # so existing films composite unchanged. Shadow lift raises
+    # near-black sky off the banding floor without washing stars.
+    grade_shadow_lift: float = Field(default=0.0, ge=0.0, le=0.08)
+    grade_gamma: float = Field(default=1.0, gt=0.5, lt=2.0)
+    grade_gain: float = Field(default=1.0, gt=0.5, lt=2.0)
+    grade_saturation: float = Field(default=1.0, ge=0.0, le=2.0)
+    # Soft volumetric glow sprites (render_polish): strength 0 is
+    # off; shells/waves opt in per film.
+    volumetric_glow_strength: float = Field(default=0.0, ge=0.0, le=2.0)
 
     @model_validator(mode="after")
     def sync_legacy_bloom_alias(self) -> LookSpec:

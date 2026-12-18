@@ -217,7 +217,8 @@ def apply_star_glare(rgb_f32, threshold: float = 0.85,
 
 def composite_layers_float(base_rgb_f32, layers,
                            vignette_strength: float = DEFAULT_VIGNETTE_STRENGTH,
-                           star_glare: dict | None = None):
+                           star_glare: dict | None = None,
+                           grade: dict | None = None):
     """Vignette the 3D base, then alpha-blend RGBA HUD layers, float32.
 
     base_rgb_f32 is HxWx3 in [0, 1] (16-bit PNG precision preserved
@@ -227,6 +228,17 @@ def composite_layers_float(base_rgb_f32, layers,
     layer blends; None, the default, is byte-identical to before.
     """
     out = apply_vignette(base_rgb_f32, vignette_strength).astype(_np.float32)
+    if grade:
+        # Final grade on the 3D base only, before HUD: cards and
+        # labels keep authored colour, sky gets the lift. Identity
+        # grade values are a no-op (render_polish defaults).
+        from blender_kit.render_polish import apply_final_grade
+        out = apply_final_grade(
+            out,
+            shadow_lift=float(grade.get("shadow_lift", 0.0)),
+            gamma=float(grade.get("gamma", 1.0)),
+            gain=float(grade.get("gain", 1.0)),
+            saturation=float(grade.get("saturation", 1.0)))
     if star_glare:
         out = apply_star_glare(
             out,
@@ -1528,6 +1540,16 @@ def _composite_five_cards(args, spec) -> int:
             "strength": float(getattr(_look, "star_glare_strength", 0.35)),
             "length_px": float(getattr(_look, "star_glare_length_px", 64.0)),
         }
+    grade = None
+    _grade_vals = {
+        "shadow_lift": float(getattr(_look, "grade_shadow_lift", 0.0) or 0.0),
+        "gamma": float(getattr(_look, "grade_gamma", 1.0) or 1.0),
+        "gain": float(getattr(_look, "grade_gain", 1.0) or 1.0),
+        "saturation": float(getattr(_look, "grade_saturation", 1.0) or 1.0),
+    }
+    if _grade_vals != {"shadow_lift": 0.0, "gamma": 1.0, "gain": 1.0,
+                       "saturation": 1.0}:
+        grade = _grade_vals
 
     # Static HUD slots (mission pill, Lissajous panel) resolved
     # once, laid out clear of every card box (hud_boxes BL-5).
@@ -1682,7 +1704,7 @@ def _composite_five_cards(args, spec) -> int:
             frame_f = composite_layers_float(
                 base_f, overlay_for(frame_idx, t_sec),
                 vignette_strength=vignette_strength,
-                star_glare=star_glare)
+                star_glare=star_glare, grade=grade)
             out_png = dst_dir / png.name
             Image.fromarray(_np.clip(_np.round(frame_f * 255.0), 0, 255)
                             .astype(_np.uint8)).save(out_png)
@@ -1739,7 +1761,7 @@ def _composite_five_cards(args, spec) -> int:
             frame_f = composite_layers_float(
                 base_f, overlay_for(idx, t_sec),
                 vignette_strength=vignette_strength,
-                star_glare=star_glare)
+                star_glare=star_glare, grade=grade)
             if idx in preview_idx:
                 Image.fromarray(
                     _np.clip(_np.round(frame_f * 255.0), 0, 255)

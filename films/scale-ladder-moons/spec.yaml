@@ -1,0 +1,151 @@
+# scale-ladder-moons: Rig v7 Phase 4 proof. Side-by-side arc staging
+# with 18-frame cross-dissolves; range truth on range rungs.
+schema_version: 3
+slug: scale-ladder-moons
+template: composable
+mode: silent_sim
+duration_sec: 54.0
+fps: 30
+resolution:
+- 1080
+- 1920
+variants:
+- 30.0
+- 54.0
+packaging:
+  title: Ganymede Spans 425 Deimos Widths
+  topic_class: superlative_scale
+  awe_film: false
+  is_news_peg: false
+  series_id: scale_journey
+  script_contract: v6
+  hero_object: Ganymede
+  hero_number: 425
+  comparison: false
+  time_compression:
+    factor: 1577880
+    disclosure: Time runs 1,577,880 times faster than real time.
+  claims:
+  - label: Deimos diameter about 12.4 km
+    truth_key: moons_first_rung_size
+    expected: 12.4
+    tol: 0.1
+  - label: Ganymede diameter about 5,268 km
+    truth_key: moons_last_rung_size
+    expected: 5268.2
+    tol: 1.0
+  - label: Moon size ratio about 425
+    truth_key: moons_size_ratio
+    expected: 424.85
+    tol: 0.5
+  - label: Moon rung count 12
+    truth_key: moons_rung_count
+    expected: 12
+    tol: 0
+hook_opening:
+  mode: payoff_frame_zero
+  trail_preroll_yr: 1.0
+loop:
+  seamless: false
+series_id: scale_journey
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+  - t_sec: 0.0
+    rate_yr_per_sec: 0.05
+    label: SIM TIME
+  - t_sec: 54.0
+    rate_yr_per_sec: 0.05
+    label: SIM TIME
+actors:
+- id: ladder
+  kind: scale_journey
+  ladder: moons
+  home_reference: Moon
+  staging: side_by_side_arc
+  cross_dissolve_frames: 18
+scale_map:
+  scheme: scale_journey_v1
+  inner_scale: 3.0
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  shot:
+    preset: scale_engulf_pullback
+    hero: origin
+    secondary: Deimos
+    hero_radius_units: 1.5
+    fill_frac: 0.525
+    zoom_ratio: 11.0
+    zoom_curve: log_exp_cruise
+    elev_start_deg: 20.0
+    elev_end_deg: 24.0
+    azim_start_deg: -18.0
+    orbit_deg: 36.0
+    foreground_element: Deimos disc edge
+hud:
+  format: five_cards_v1
+  max_visible_labels: 4
+  min_card_gap_sec: 1.8
+  home_pin:
+    enabled: true
+    target: moon
+    label: YOU ARE HERE
+  cards:
+  - id: c1_hook
+    preset: hook_payoff_card
+    u_start: 0.0
+    u_end: 0.16
+    headline:
+    - Ganymede spans 425
+    - Deimos widths
+  - id: c2_beat
+    preset: beat_card
+    u_start: 0.21
+    u_end: 0.36
+    header: DEIMOS
+    rows:
+    - label: Width
+      value: about 12 km across
+  - id: c3_beat
+    preset: beat_card
+    u_start: 0.41
+    u_end: 0.56
+    header: MOON, HOME
+    rows:
+    - label: Width
+      value: 3,475 km across
+  - id: c4_beat
+    preset: beat_card
+    u_start: 0.61
+    u_end: 0.76
+    header: GANYMEDE
+    rows:
+    - label: Width
+      value: 5,268 km across
+  - id: c5_ref
+    preset: reference_end_card
+    u_start: 0.82
+    u_end: 0.98
+    header: MOON SIZES
+    rows:
+    - label: Deimos
+      value: about 12 km across
+    - label: Moon
+      value: 3,475 km across
+    - label: Ganymede
+      value: 5,268 km across
+    takeaway: SCALE JOURNEY · MOONS
+score:
+  style: pedal_drone_swell
+  loop_turnaround: true
+  swell:
+    texture: cathedral_swell_pad
+    cutoff_start_hz: 420.0
+    cutoff_peak_hz: 3800.0
+    reverb_decay_sec: 3.0
+    peak_u: 0.82
+look:
+  surface_style: observatory_physical
+  bg_hex: '#05070B'

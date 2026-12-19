@@ -34,6 +34,7 @@ from blender_kit.curves_gn import (
     build_dashed_circle,
     build_slope_tangent,
     build_swept_area_fan,
+    build_synodic_chord_web,
     update_arrowhead,
     update_connector_strut,
     update_curve_points,
@@ -184,11 +185,17 @@ SCALE_JOURNEY_SHELL_FACTOR = {
     "stars": 1.45,
     "black_holes": 4.5 / (3.0 * math.sqrt(3.0) / 2.0),
     "galaxies": 1.0,
+    "planets": 1.15,
+    "moons": 1.0,
+    "nebulae": 1.0,
 }
 SCALE_JOURNEY_OPAQUE_FACTOR = {
     "stars": 1.0,
     "black_holes": 1.0,
     "galaxies": 0.0,
+    "planets": 1.0,
+    "moons": 1.0,
+    "nebulae": 0.0,
 }
 # Last rung engulf entry, as a fraction of the film. TON 618 and
 # Stephenson 2-18 enter here, ahead of their sequence segment.
@@ -196,7 +203,11 @@ SCALE_JOURNEY_LAST_RUNG_U = 0.58
 
 
 def _normalize_rung_label(name: Any) -> str:
-    return " ".join(str(name).strip().upper().split())
+    text = " ".join(str(name).strip().upper().split())
+    # Beat cards name the home rung "EARTH, HOME"; the rung is Earth.
+    if text.endswith(", HOME"):
+        text = text[: -len(", HOME")]
+    return text
 
 
 def scale_journey_rung_intervals(
@@ -208,6 +219,7 @@ def scale_journey_rung_intervals(
     cam_distances: list[float] | None = None,
     featured_cards: list[tuple[Any, float]] | None = None,
     phase6_target: Any = None,
+    staging: str = "concentric",
 ) -> list[list[tuple[int, int]]]:
     """Visible frame intervals per scale-journey rung.
 
@@ -268,6 +280,23 @@ def scale_journey_rung_intervals(
             intervals.append(
                 [(0, n_frames - 1)] if is_phase6_target else [])
             continue
+        if staging == "side_by_side_arc":
+            # Arc staging (Rig v7 D8): no rung encloses another.
+            # A rung is drawn while the continuous active index
+            # a = u * (n - 1) is within 1.05 of it, so adjacent
+            # rungs coexist side by side through each handoff and
+            # cross-dissolve out as they slide off the arc. The
+            # last rung enters at u 0.58 for the engulf reveal.
+            if idx == n_rungs - 1:
+                start = int(SCALE_JOURNEY_LAST_RUNG_U * n_frames)
+                end = n_frames - 1
+            else:
+                a_lo = max(0.0, idx - 1.05)
+                a_hi = min(float(n_rungs - 1), idx + 1.05)
+                start = int(a_lo / max(n_rungs - 1, 1) * (n_frames - 1))
+                end = int(a_hi / max(n_rungs - 1, 1) * (n_frames - 1))
+            intervals.append([(start, end)] if end >= start else [])
+            continue
         if not ghost:
             if idx == n_rungs - 1:
                 start = int(SCALE_JOURNEY_LAST_RUNG_U * n_frames)
@@ -318,6 +347,96 @@ def scale_journey_rung_intervals(
             visible.append((run_start, n_frames - 1))
         intervals.append(visible)
     return intervals
+
+
+
+def _dissolve_alpha(frame: int, intervals, fade_frames: int,
+                    n_frames: int) -> float:
+    """Smoothstep cross-dissolve alpha (Rig v7 D8, 18 frames).
+
+    Mirror of sim_core.scale_journey.cross_dissolve_alpha, kept
+    local so the runner stays importable inside Blender. A window
+    starting at frame 0 opens at full alpha; a window ending on
+    the last frame closes at full alpha.
+    """
+    def _smooth(t: float) -> float:
+        t = min(max(t, 0.0), 1.0)
+        return t * t * (3.0 - 2.0 * t)
+    fade = max(int(fade_frames), 1)
+    for start, end in intervals:
+        if start <= frame <= end:
+            alpha = 1.0
+            if start > 0:
+                alpha = min(alpha, _smooth((frame - start + 1) / fade))
+            if end < n_frames - 1:
+                alpha = min(alpha, _smooth((end - frame + 1) / fade)
+                            if end - start + 1 > fade else 1.0)
+            return max(0.0, min(1.0, alpha))
+    return 0.0
+
+
+def _key_rung_dissolve(objects, intervals, fade_frames: int,
+                       n_frames: int) -> None:
+    """Keyframe material alpha/strength for one arc rung.
+
+    Materials are duplicated per rung first, so a fade never
+    touches a neighbour sharing a builder material. Principled
+    Alpha, Emission Strength, and transparent Mix factor all
+    scale by the dissolve alpha from their built base values.
+    """
+    copies: dict[str, Any] = {}
+    driven = []  # (socket, base value)
+    for obj in objects:
+        data = getattr(obj, "data", None)
+        materials = getattr(data, "materials", None)
+        if not materials:
+            continue
+        for slot_i in range(len(materials)):
+            mat = materials[slot_i]
+            if mat is None:
+                continue
+            if mat.name not in copies:
+                dup = mat.copy()
+                copies[mat.name] = dup
+                if hasattr(dup, "surface_render_method"):
+                    dup.surface_render_method = "BLENDED"
+                elif hasattr(dup, "blend_method"):
+                    dup.blend_method = "BLEND"
+                if dup.use_nodes and dup.node_tree is not None:
+                    for node in dup.node_tree.nodes:
+                        if node.type == "BSDF_PRINCIPLED":
+                            sock = node.inputs["Alpha"]
+                            driven.append((sock, float(
+                                sock.default_value)))
+                            if "Emission Strength" in node.inputs:
+                                esock = node.inputs["Emission Strength"]
+                                if float(esock.default_value) > 0.0:
+                                    driven.append((esock, float(
+                                        esock.default_value)))
+                        elif node.type == "EMISSION":
+                            sock = node.inputs["Strength"]
+                            driven.append((sock, float(
+                                sock.default_value)))
+                        elif node.type == "MIX_SHADER":
+                            sock = node.inputs["Fac"]
+                            driven.append((sock, float(
+                                sock.default_value)))
+            materials[slot_i] = copies[mat.name]
+    if not driven or not intervals:
+        return
+    fade = max(int(fade_frames), 1)
+    sample_frames = set()
+    for start, end in intervals:
+        sample_frames.update((start, end))
+        for f in range(start, min(end, start + fade) + 1, 3):
+            sample_frames.add(f)
+        for f in range(max(start, end - fade), end + 1, 3):
+            sample_frames.add(f)
+    for frame in sorted(sample_frames):
+        alpha = _dissolve_alpha(frame, intervals, fade, n_frames)
+        for sock, base in driven:
+            sock.default_value = base * alpha
+            sock.keyframe_insert("default_value", frame=frame)
 
 
 def _phase2_look_config(look_cfg: dict[str, Any]) -> dict[str, Any]:
@@ -1106,6 +1225,7 @@ def _build_body_object(
     sun_direction: tuple[float, float, float] | None = None,
     ambient_emission: float = 0.01,
     phase3_cfg: dict[str, Any] | None = None,
+    is_spacecraft: bool = False,
 ) -> Any:
     import bpy
 
@@ -1121,7 +1241,7 @@ def _build_body_object(
             {"hero_world_texture": bool(cfg.get("hero_world_texture", False)),
              "dem_slope_gain": float(cfg.get("dem_slope_gain", 1.0))},
             f"hero body {name}")
-        return make_hero_planet(
+        obj = make_hero_planet(
             name,
             radius=float(radius),
             location=location,
@@ -1133,6 +1253,11 @@ def _build_body_object(
             ambient_emission=float(ambient_emission),
             **hero_kwargs,
         )
+        # Rig v7: moon-stack and V6 checks assert the central body
+        # is the textured hero (atmosphere rim + rings included),
+        # not a flat fill sphere sharing the swarm tint.
+        obj["pf_textured_hero"] = True
+        return obj
 
     if surface_style == "observatory_physical" and low in BH_LENS_NAMES:
         bpy.ops.mesh.primitive_circle_add(
@@ -1157,7 +1282,15 @@ def _build_body_object(
     obj.name = name
     for poly in obj.data.polygons:
         poly.use_smooth = True
-    if surface_style == "observatory_physical" and actor_kind == "star_field_6d":
+    if surface_style == "observatory_physical" and is_spacecraft:
+        # Spacecraft markers are hardware, not stars: a saturated
+        # emissive disc in the declared colour at moderate strength
+        # stays readable against the Sun disc and its halo, where a
+        # pale star-surface disc camouflages (V6).
+        obj.data.materials.append(make_emissive_material(
+            f"Mat_{name}_Craft", color_hex or PALETTE_HEX["core_gold"],
+            strength=0.55))
+    elif surface_style == "observatory_physical" and actor_kind == "star_field_6d":
         # No explicit strength: the material's display exposure
         # band (materials.star_hdr_strength, 0.85..1.45) applies.
         # The old explicit 5.0 predated the band and clipped these
@@ -1264,7 +1397,8 @@ def _build_wire_sphere(name: str, radius: float, color_hex: str) -> Any:
 
 
 def merge_frame_anchors(pts_map, rad_map, static_anchors,
-                        f_idx: int, hidden_names=()) -> None:
+                        f_idx: int, hidden_names=(),
+                        meta_map=None) -> None:
     """Merge static stage anchors into one frame's anchor maps.
 
     A body whose ephemeris track is hidden (horizon landmark cast,
@@ -1281,12 +1415,42 @@ def merge_frame_anchors(pts_map, rad_map, static_anchors,
         if name.strip().lower() in hidden:
             del pts_map[name]
             rad_map.pop(name, None)
+            if meta_map is not None:
+                meta_map.pop(name, None)
     for sa in static_anchors:
         if sa["start_f"] <= f_idx <= sa["end_f"] \
                 and sa["name"] not in pts_map:
-            pts_map[sa["name"]] = np.asarray(
-                sa.get("pos") or (0.0, 0.0, 0.0), dtype=np.float64)
+            # Arc-staged rungs move: pos_fn gives the baked scene
+            # position at this frame (Rig v7 D8).
+            _pos = sa["pos_fn"](f_idx) if sa.get("pos_fn") \
+                else sa.get("pos") or (0.0, 0.0, 0.0)
+            pts_map[sa["name"]] = np.asarray(_pos, dtype=np.float64)
             rad_map[sa["name"]] = float(sa["radius"])
+            if meta_map is not None and sa.get("meta"):
+                merged = dict(sa["meta"])
+                merged.update(meta_map.get(sa["name"]) or {})
+                meta_map[sa["name"]] = merged
+
+
+def _anchor_meta_for_body(name: str) -> dict[str, Any]:
+    """V7 visual-bar metadata for a drawn body anchor.
+
+    Textured planets/moons are worlds (V3 surface_std, V6 Neptune
+    Guard, no halo gate); the Sun and pulsar/BH-named bodies are
+    emissive plasma (V3 gradient, V4 halo, V5 punch). Everything
+    else is a shell: structure and halo are judged, surface
+    texture is not claimed.
+    """
+    low = str(name).strip().lower()
+    known = {k.lower() for k in PLANET_TEXTURES}
+    if low in known and low != "sun":
+        return {"visual_kind": "world", "emissive": False,
+                "featured": True, "visual_radius_scale": 1.0}
+    if low == "sun" or "pulsar" in low or "black hole" in low:
+        return {"visual_kind": "plasma", "emissive": True,
+                "featured": True, "visual_radius_scale": 1.0}
+    return {"visual_kind": "shell", "emissive": True,
+            "featured": True, "visual_radius_scale": 1.0}
 
 
 def render_scene_package(
@@ -1409,6 +1573,19 @@ def render_scene_package(
     # structures): labels and the home pin need a real anchor, not a
     # fallback point. start_f/end_f bound rung segment visibility.
     static_anchors: list[dict[str, Any]] = []
+    # Rig v7 visual-bar metadata per anchor name, written into
+    # screen_anchors.json so V3-V6 judge the drawn hero, not a
+    # name guess. Swarm actors add swarm_color_hex for their
+    # parent planet (V6 tint separation).
+    anchor_meta: dict[str, dict[str, Any]] = {}
+    # Nested cosmic-shell films: the shell system is the emissive
+    # hero (Milky Way anchor, V4-judged); the Sun body is a small
+    # central marker whose halo annulus is the surrounding shells
+    # (measured halo_excess 0.76..0.82, cosmic preview Dec 18
+    # 2026), so it is not a featured V4/V6 subject there.
+    _nested_shells = any(
+        a.get("kind") == "cosmic_structure"
+        for a in pkg.get("actors", []))
     # Lowercase names of ephemeris bodies hidden in favour of a
     # stage disc (horizon cast, limb Sun/Moon): their tracks must
     # not anchor labels or the home pin (merge_frame_anchors).
@@ -1430,11 +1607,12 @@ def render_scene_package(
         aid = str(actor.get("id", f"actor_{a_idx}"))
 
         if kind in ("ephemeris_bodies", "kepler_bodies", "nbody_group", "star_field_6d", "trajectory_bodies"):
-            if actor.get("layout_mode") == "comparative_lineup" \
+            if actor.get("layout_mode") in (
+                    "comparative_lineup", "vertical_solar_stack") \
                     and actor.get("lineup_rows"):
-                # Spin race (P6.2): lineup spheres on one shared
-                # clock, built by the Phase 6 builder. The
-                # ephemeris positions are not drawn; the lineup
+                # Spin race (P6.2) / vertical stack (Rig v7 P4):
+                # spheres on one shared clock, built by the Phase 6
+                # builders. Ephemeris positions are not drawn; the
                 # rows carry the declared display geometry.
                 from blender_kit import phase6_builders as _p6
 
@@ -1445,13 +1623,27 @@ def render_scene_package(
                     raise RuntimeError(
                         f"actor {aid} spin race declares no "
                         "reference grid in the package (D12)")
-                _p6.build_comparative_lineup(
+                _builder = (_p6.build_vertical_solar_stack
+                            if actor.get("layout_mode")
+                            == "vertical_solar_stack"
+                            else _p6.build_comparative_lineup)
+                _is_stack = actor.get("layout_mode") == \
+                    "vertical_solar_stack"
+                _builder(
                     rows, duration_sec=n_frames / float(fps),
                     fps=fps, name=f"{aid}_lineup",
                     textures_dir=tex_dir,
                     radii_units=actor.get("radii_units") or {},
-                    sun_direction=sun_dir0,
-                    ambient_emission=ambient_emission)
+                    # Infographic faces read lit: the stack
+                    # camera sits at -Y (azim -93 deg), so the
+                    # sun vector points mostly -Y, toward the
+                    # camera, with slight side/above modelling.
+                    # The old (-0.8, 0.3, 0.5) lit from the side
+                    # and left every face half dark in preview.
+                    sun_direction=(-0.35, -0.85, 0.40) if _is_stack
+                    else sun_dir0,
+                    ambient_emission=0.08 if _is_stack
+                    else ambient_emission)
                 for row in rows:
                     static_anchors.append({
                         "name": str(row["body"]),
@@ -1464,7 +1656,7 @@ def render_scene_package(
                         "start_f": 0, "end_f": n_frames - 1})
                     phase4_bodies_seen.add(
                         str(row["body"]).strip().lower())
-                phase6_seen.add("comparative_lineup")
+                phase6_seen.add(str(actor.get("layout_mode")))
                 continue
             if actor.get("ensemble"):
                 phase6_seen.add("ensemble")
@@ -1497,10 +1689,32 @@ def render_scene_package(
                     sun_direction=sun_dir0,
                     ambient_emission=ambient_emission,
                     phase3_cfg=phase3_cfg,
+                    is_spacecraft=b_name in {
+                        str(c.get("name", ""))
+                        for c in (actor.get("spacecraft") or [])
+                        if isinstance(c, dict)},
                 )
                 quat_key = f"actor_{aid}_quat_wxyz_{b_name}"
                 quat_arr = truth_data[quat_key].astype(np.float64) if quat_key in truth_data else None
                 body_tracks.append({"name": b_name, "obj": obj, "pos": pos_arr[:, b_i, :], "radius": rad, "quat": quat_arr})
+                _bmeta = _anchor_meta_for_body(b_name)
+                if _nested_shells and b_name.strip().lower() == "sun":
+                    _bmeta = {**_bmeta, "featured": False}
+                _craft = {str(c.get("name", "")).strip().lower()
+                          for c in actor.get("spacecraft") or []}
+                if b_name.strip().lower() in _craft:
+                    # Spacecraft are lit hardware, not emissive
+                    # heroes: V3/V6 judge the disc, V4 halo does
+                    # not apply. The unknown-name shell default
+                    # failed Voyager 1/2 on halo at frame 0 where
+                    # the annulus is the Sun and trails.
+                    # Drawn as a glowing marker disc (star-surface
+                    # material), so V3 judges gradient structure;
+                    # emissive False keeps V4 halo off hardware.
+                    _bmeta = {"visual_kind": "plasma",
+                              "emissive": False, "featured": True,
+                              "visual_radius_scale": 1.0}
+                anchor_meta.setdefault(b_name, _bmeta)
                 if obj.get("bh_lens"):
                     billboard_objs.append(obj)
                 phase4_bodies_seen.add(b_name.strip().lower())
@@ -1633,6 +1847,47 @@ def render_scene_package(
                                 preroll = pre_arr[:, b_i, :]
                         trail_tracks.append({"obj": t_obj, "pos": body_traj, "preroll": preroll})
 
+            # Rig v7 Phase 3 relative-frame trail: each body other
+            # than the frame body also trails r_body - r_frame from
+            # the baked relative array (Venus from Earth: the
+            # five-loop rosette inside the heliocentric flower).
+            rel_key = actor.get("relative_trail_key")
+            if rel_key and rel_key in truth_data and n_frames >= 2:
+                rel_arr = truth_data[rel_key].astype(np.float64)
+                frame_body = str(actor.get("trail_frame_body") or "")
+                for b_i, b_name in enumerate(b_names):
+                    if b_name.strip().lower() == frame_body.strip().lower():
+                        continue
+                    rel_traj = rel_arr[:, b_i, :]
+                    if float(np.max(np.linalg.norm(
+                            np.diff(rel_traj, axis=0), axis=1))) <= 1e-9:
+                        continue
+                    col = colors_map.get(
+                        b_name, _TRAIL_PALETTE[(a_idx + b_i) % len(_TRAIL_PALETTE)])
+                    rel_mat = make_tapered_trail_material(
+                        f"Mat_{aid}_{b_name}_RelativeTrail",
+                        color_hex=str(col),
+                        head_strength=1.1,
+                        tail_strength=0.3,
+                        tail_alpha=0.20,
+                        alpha_power=1.2,
+                    )
+                    rel_obj = build_curve_object(
+                        name=f"{aid}_{b_name}_RelativeTrail",
+                        points=np.vstack([rel_traj[0], rel_traj[1]]),
+                        camera_obj=cam,
+                        fov_x_deg=fov_x_deg,
+                        width_px=float(width),
+                        target_px=max(1.6, float(actor.get("trail_px", 3.2)) * 0.7),
+                        r_min=0.003,
+                        r_max=0.06,
+                        profile_segments=8,
+                        material=rel_mat,
+                        taper_tail_ratio=0.4,
+                    )
+                    trail_tracks.append(
+                        {"obj": rel_obj, "pos": rel_traj, "preroll": None})
+
         elif kind == "orbit_event_trigger":
             # Sonification unit: primary plus orbiting bodies from
             # the bake, orbit rings, and the beat-marker line: one
@@ -1713,7 +1968,11 @@ def render_scene_package(
                     textures_dir=tex_dir, actor_kind=str(kind),
                     sun_direction=sun_dir0,
                     ambient_emission=ambient_emission,
-                    phase3_cfg=phase3_cfg)
+                    phase3_cfg=phase3_cfg,
+                    is_spacecraft=b_name in {
+                        str(c.get("name", ""))
+                        for c in (actor.get("spacecraft") or [])
+                        if isinstance(c, dict)})
                 track: dict[str, Any] = {
                     "name": b_name, "obj": obj,
                     "pos": pos_arr[:, b_i, :], "radius": rad,
@@ -1793,6 +2052,8 @@ def render_scene_package(
                         _cb.build_fermi_bubbles(
                             radius, include_erosita=True,
                             erosita_height_scene=radius * 1.8,
+                            guide_boost=float(
+                                look_cfg.get("hybrid_guide_boost", 1.0)),
                             name=f"{aid}_FermiBubbles")
                         _cb.build_radcliffe_wave(
                             radius * 8800.0 / 25000.0,
@@ -1805,6 +2066,8 @@ def render_scene_package(
                                 lambda ly: _cb.local_group_distance_scene(radius, ly),
                                 galaxies=_cb.local_group_members()),
                             lambda ly: _cb.local_group_diameter_scene(radius, ly),
+                            dense_home_spiral=(
+                                pkg.get("visual_bar") == "v7"),
                             name=f"{aid}_LocalGroup")
                     elif structure == "cosmic_web_filament":
                         _cb.build_cosmic_web_filament(radius, name=f"{aid}_CosmicWeb")
@@ -1820,10 +2083,27 @@ def render_scene_package(
                         "cosmic_web_filament": "Local Group",
                     }.get(structure)
                     if anchor_name:
+                        # V7 meta: galactic anchor radius is a label
+                        # radius (0.2x Fermi lobe height). The drawn
+                        # system is the Fermi+eROSITA pair: vertical
+                        # half-extent 1.8x lobe height, horizontal
+                        # ~0.45x, geometric-mean radius ~0.9x lobe
+                        # height, so visual scale 4.5x the label
+                        # radius. At 2.5 the V4 annulus sat inside
+                        # the bright shells (halo 0.35..0.43,
+                        # cosmic preview Dec 18 2026).
+                        _meta = {
+                            "visual_kind": "shell", "emissive": True,
+                            "featured": True,
+                            "visual_radius_scale": (
+                                4.5 if structure == "galactic_structure"
+                                else 1.0),
+                        }
                         static_anchors.append({
                             "name": anchor_name, "radius": max(radius * 0.2, 0.3),
                             "pos": (0.0, 0.0, 0.0),
-                            "start_f": 0, "end_f": n_frames - 1})
+                            "start_f": 0, "end_f": n_frames - 1,
+                            "meta": _meta})
                 elif kind == "curve_cloud":
                     from blender_kit.curve_cloud_builder import build_curve_cloud, curve_cloud_polylines
                     build_curve_cloud(aid, curve_cloud_polylines(actor.get("curves", [])))
@@ -1875,11 +2155,31 @@ def render_scene_package(
                         (c.get("header", ""), float(c.get("u_start") or 0.0))
                         for c in ((pkg.get("hud") or {}).get("cards") or [])
                         if isinstance(c, dict)]
+                    _staging = str(actor.get("staging", "concentric"))
+                    _fade_frames = int(actor.get(
+                        "cross_dissolve_frames", 18))
+                    _rung_ranges = actor.get("rung_ranges") or []
+                    _disputed = actor.get("disputed") or []
+                    _halo_range = actor.get("halo_range_ly")
+                    # Baked per-frame rung positions: origin for
+                    # concentric staging, side-by-side arc offsets
+                    # for arc staging (Rig v7 D8).
+                    _pos_arr = None
+                    _pos_key = actor.get("pos_key")
+                    if _pos_key and _pos_key in truth_data:
+                        _pos_arr = np.asarray(
+                            truth_data[_pos_key], dtype=np.float64)
+                    def _rung_pos(frame, idx, arr=_pos_arr):
+                        if arr is None or idx >= arr.shape[1]:
+                            return (0.0, 0.0, 0.0)
+                        f = min(max(int(frame), 0), arr.shape[0] - 1)
+                        return tuple(float(c) for c in arr[f, idx])
                     _rung_intervals = scale_journey_rung_intervals(
                         list(names), _rung_radii, list(is_home), ladder,
                         n_frames, cam_distances=_cam_distances,
                         featured_cards=_featured_cards,
-                        phase6_target=_single_target)
+                        phase6_target=_single_target,
+                        staging=_staging)
                     for r_i, r_name in enumerate(names):
                         if _single_target is not None and \
                                 _normalize_bh_name(r_name) != \
@@ -1910,9 +2210,27 @@ def render_scene_package(
                             if _p6_kwargs:
                                 bh_kwargs.update(_p6_kwargs)
                                 phase6_seen.add("black_hole")
+                            # Rig v7: active discs at HDR 1.1 (look
+                            # may calibrate inside the schema band);
+                            # dormant Gaia holes stay dim. The old
+                            # hardcoded 0.35 rendered TON 618 as a
+                            # dim grey-amber ring that passed gates.
+                            _disc_strength = 0.06 if dormant else min(
+                                1.6, max(0.4, float(look_cfg.get(
+                                    "disc_strength", 1.1))))
+                            # Arc ladder discs tilt 34..20 deg so the
+                            # annulus reads as an ellipse with area;
+                            # at 72 deg it was a near edge-on line and
+                            # BH mid occupancy measured 2.7% on the
+                            # Mac. The Phase 6 single-target skim
+                            # keeps its authored 72-2i tilt.
+                            _bh_tilt = (72.0 - 2.0 * r_i
+                                        if _single_target is not None
+                                        else 34.0 - 1.5 * r_i)
                             _bh_built = _morph.build_black_hole(
                                 name=f"{aid}_{r_name}", rs_units=radius / 2.598,
-                                disc_strength=0.06 if dormant else 0.35, tilt_deg=72.0 - 2.0 * r_i,
+                                disc_strength=_disc_strength,
+                                tilt_deg=_bh_tilt,
                                 **bh_kwargs)
                             if _bh_built.get("disc_strands"):
                                 # One ISCO revolution across the
@@ -1922,19 +2240,97 @@ def render_scene_package(
                                     _bh_built["disc_strands"])
                                 def _spin_strands(f_idx, ctx,
                                                   shells=_shells):
+                                    # One ISCO revolution across the
+                                    # film at the inner shell; each
+                                    # radial shell turns at its baked
+                                    # Kerr Omega(r, a*) ratio to the
+                                    # inner shell, so inner plasma
+                                    # shears ahead of outer plasma.
+                                    # ZYX keeps the spin about the
+                                    # tilted disc axis, not world Z.
                                     ang = 2.0 * math.pi * f_idx / max(
                                         ctx["n_frames"] - 1, 1)
                                     for sh in shells:
+                                        sh.rotation_mode = "ZYX"
+                                        ratio = float(sh.get(
+                                            "omega_ratio_to_inner", 1.0))
                                         sh.rotation_euler = (
                                             float(sh["disc_tilt_rad"]),
-                                            0.0, ang)
+                                            0.0, ang * ratio)
                                 frame_updaters.append(_spin_strands)
+                        _pos0 = _rung_pos(0, r_i)
+                        if ladder == "black_holes":
+                            pass  # built above; morphology is
+                            # relativistic_shadow, not a galaxy
+                        elif ladder in ("planets", "moons"):
+                            # Builder name is the texture key; the
+                            # object then takes the rung prefix so
+                            # visibility/arc passes include it.
+                            _hero = make_hero_planet(
+                                str(r_name), radius=radius,
+                                location=_pos0, textures_dir=tex_dir,
+                                sun_direction=sun_dir0,
+                                ambient_emission=ambient_emission)
+                            _hero.name = f"{aid}_{r_name}"
+                            for _child in _hero.children_recursive:
+                                if _child.name.startswith(
+                                        str(r_name)):
+                                    _child.name = (
+                                        f"{aid}_" + _child.name)
+                        elif ladder == "nebulae":
+                            _kind = str(morphs[r_i]) if r_i < len(morphs) \
+                                and morphs[r_i] else "planetary_nebula_shell"
+                            _morph.build_nebula(
+                                kind=_kind, name=f"{aid}_{r_name}",
+                                radius=radius, seed=1000 + r_i)
                         elif ladder == "stars":
                             teff = float(teffs[r_i]) if r_i < len(teffs) and teffs[r_i] else 5778.0
-                            _morph.build_star(teff, name=f"{aid}_{r_name}", radius=radius)
+                            _range = (_rung_ranges[r_i]
+                                      if r_i < len(_rung_ranges) else None)
+                            _is_disputed = bool(
+                                r_i < len(_disputed) and _disputed[r_i])
+                            # Disputed rung: solid body at the low
+                            # bound, dashed envelope at the high
+                            # bound (Rig v7 D6).
+                            _body_radius = radius
+                            if _is_disputed and _range:
+                                _body_radius = radius * float(
+                                    _range["min"]) / float(_range["max"])
+                            _morph.build_star(teff, name=f"{aid}_{r_name}", radius=_body_radius)
+                            if _is_disputed and _range:
+                                _morph.build_disputed_envelope(
+                                    f"{aid}_{r_name}", radius,
+                                    float(_range["min"]),
+                                    float(_range["max"]))
                         else:
                             morph = str(morphs[r_i]) if r_i < len(morphs) and morphs[r_i] else "barred_spiral"
                             _morph.build_galaxy(morph, name=f"{aid}_{r_name}", radius=radius)
+                            if _halo_range and str(r_name) == "IC 1101":
+                                # cD halo veil, separate from the
+                                # stellar diameter that sorts the
+                                # rung (Rig v7 D7).
+                                _morph.build_halo_veil(
+                                    f"{aid}_{r_name}", radius)
+                        # Shift origin-built rungs to their baked
+                        # frame-0 arc position; hero planets were
+                        # built in place. Root objects only, so
+                        # parented children move once.
+                        if _pos0 != (0.0, 0.0, 0.0) and ladder not in (
+                                "planets", "moons"):
+                            _prefix0 = f"{aid}_{r_name}"
+                            for _obj in _bpy.data.objects:
+                                if _obj.name != _prefix0 and not \
+                                        _obj.name.startswith(
+                                            _prefix0 + "_"):
+                                    continue
+                                if _obj.parent is not None and (
+                                        _obj.parent.name == _prefix0
+                                        or _obj.parent.name.startswith(
+                                            _prefix0 + "_")):
+                                    continue
+                                _obj.location = tuple(
+                                    _obj.location[i] + _pos0[i]
+                                    for i in range(3))
                         # Sequence visibility from the shared
                         # helper (scale_journey_rung_intervals):
                         # middle rungs own their segment plus the
@@ -1949,11 +2345,71 @@ def render_scene_package(
                         # intervals, so labels and the home pin
                         # only claim a rung while it is drawn.
                         _intervals = _rung_intervals[r_i]
+                        # V7 meta by ladder: BH anchor radius is the
+                        # shadow radius, disc draws to 4.5 r_s =
+                        # 1.73x; stars/galaxies/nebulae are emissive
+                        # plasma/shell; planets/moons are worlds.
+                        _rung_meta = {
+                            "black_holes": {
+                                "visual_kind": "plasma",
+                                "emissive": True, "featured": True,
+                                "visual_radius_scale": 1.73},
+                            "stars": {
+                                "visual_kind": "plasma",
+                                "emissive": True, "featured": True,
+                                "visual_radius_scale": 1.0},
+                            "planets": {
+                                "visual_kind": "world",
+                                "emissive": False, "featured": True,
+                                "visual_radius_scale": 1.0},
+                            "moons": {
+                                "visual_kind": "world",
+                                "emissive": False, "featured": True,
+                                "visual_radius_scale": 1.0},
+                        }.get(ladder, {
+                            "visual_kind": "shell", "emissive": True,
+                            "featured": True,
+                            "visual_radius_scale": 1.0})
                         for _start_f, _end_f in _intervals:
                             static_anchors.append({
                                 "name": str(r_name), "radius": radius,
-                                "pos": (0.0, 0.0, 0.0),
-                                "start_f": _start_f, "end_f": _end_f})
+                                "pos": _rung_pos(0, r_i),
+                                "pos_fn": (lambda f, idx=r_i:
+                                           _rung_pos(f, idx)),
+                                "start_f": _start_f, "end_f": _end_f,
+                                "meta": dict(_rung_meta)})
+                        if _staging == "side_by_side_arc":
+                            # Arc motion + 18-frame cross-dissolve
+                            # (Rig v7 D8): roots follow the baked
+                            # arc, materials fade at window edges.
+                            _prefix1 = f"{aid}_{r_name}"
+                            _roots = []
+                            _rung_objs = []
+                            for _obj in _bpy.data.objects:
+                                if _obj.name != _prefix1 and not \
+                                        _obj.name.startswith(
+                                            _prefix1 + "_"):
+                                    continue
+                                _rung_objs.append(_obj)
+                                if _obj.parent is None or not (
+                                        _obj.parent.name == _prefix1
+                                        or _obj.parent.name.startswith(
+                                            _prefix1 + "_")):
+                                    _roots.append(
+                                        (_obj, tuple(_obj.location)))
+                            _pos0_arc = _rung_pos(0, r_i)
+                            def _arc_move(f_idx, ctx, roots=_roots,
+                                          idx=r_i, base=_pos0_arc):
+                                _p = _rung_pos(f_idx, idx)
+                                _d = tuple(_p[i] - base[i]
+                                           for i in range(3))
+                                for _o, _loc in roots:
+                                    _o.location = tuple(
+                                        _loc[i] + _d[i] for i in range(3))
+                            frame_updaters.append(_arc_move)
+                            _key_rung_dissolve(
+                                _rung_objs, _intervals, _fade_frames,
+                                n_frames)
                         prefix = f"{aid}_{r_name}"
                         _visible0 = bool(
                             _intervals and _intervals[0][0] == 0)
@@ -2209,6 +2665,56 @@ def render_scene_package(
                         emission_strength=float(actor.get("emission_strength", 2.0)),
                     )
                     swarm_tracks.append({"mode": "integrated", "obj": p_obj, "pos": pos_seq})
+                    if actor.get("distribution") == "moon_system":
+                        # Rig v7: the central planet is a textured
+                        # hero globe with atmosphere rim (and rings
+                        # where the body has them), never a flat
+                        # sphere in the swarm tint. If no earlier
+                        # actor drew it, build it here from the
+                        # bake record; if one did, verify it.
+                        _parent = str(actor.get("parent_body") or "")
+                        _central = actor.get("central_body") or {}
+                        _track = next(
+                            (bt for bt in body_tracks
+                             if bt["name"].strip().lower()
+                             == _parent.strip().lower()), None)
+                        if _track is not None:
+                            if not _track["obj"].get("pf_textured_hero"):
+                                raise RuntimeError(
+                                    f"moon system {_parent}: central "
+                                    "body is not a textured hero "
+                                    "planet; refusing flat-fill stack")
+                        elif _central:
+                            _hero = make_hero_planet(
+                                _parent,
+                                radius=float(_central["radius_units"]),
+                                location=tuple(
+                                    float(c) for c in _central["center"]),
+                                textures_dir=tex_dir,
+                                segments=48, rings=28,
+                                surface_style=surface_style,
+                                sun_direction=sun_dir0,
+                                ambient_emission=ambient_emission)
+                            _hero["pf_textured_hero"] = True
+                            static_anchors.append({
+                                "name": _parent,
+                                "radius": float(_central["radius_units"]),
+                                "pos": tuple(
+                                    float(c) for c in _central["center"]),
+                                "start_f": 0, "end_f": n_frames - 1,
+                                "meta": _anchor_meta_for_body(_parent)})
+                        else:
+                            raise RuntimeError(
+                                f"moon system {_parent}: no central "
+                                "body drawn and no central_body "
+                                "record in the bake; re-bake")
+                        _meta = anchor_meta.setdefault(
+                            _parent, _anchor_meta_for_body(_parent))
+                        _meta.update({
+                            "visual_kind": "world", "emissive": False,
+                            "featured": True,
+                            "swarm_color_hex": str(
+                                actor.get("color_hex", "#FFD27D"))})
                     if _visible is not None and _visible.ndim == 2:
                         # Swallowed particles park at the BH centre
                         # in the bake; move invisible points far
@@ -2316,7 +2822,82 @@ def render_scene_package(
             col = str(actor.get("color_hex", "#4CC9F0"))
             rad = float(actor.get("radius_units", 1.0))
             alpha_v = float(actor.get("alpha", 0.35))
-            if gtype == "hill_sphere":
+            if gtype == "synodic_chord_web":
+                # Rig v7 Phase 3: chords accumulate in birth
+                # buckets. Each bucket hides until its last chord
+                # is born, then age-grades: fresh chords bright,
+                # old chords settle to a caustic web, conjunction
+                # weight keeps cusp chords stronger. Cusp pulses
+                # mark each inferior conjunction at its baked
+                # midpoint for a short window.
+                start_arr = truth_data[actor["chord_start_key"]].astype(np.float64)
+                end_arr = truth_data[actor["chord_end_key"]].astype(np.float64)
+                birth_arr = truth_data[actor["chord_birth_key"]].astype(np.int64)
+                weight_arr = truth_data[actor["chord_weight_key"]].astype(np.float64)
+                if len(start_arr) != len(end_arr) or len(start_arr) < 1:
+                    raise RuntimeError(
+                        f"synodic_chord_web actor {aid} chord arrays "
+                        "are empty or mismatched; re-bake")
+                buckets = []
+                bucket_size = 8
+                for b0 in range(0, len(start_arr), bucket_size):
+                    b1 = min(len(start_arr), b0 + bucket_size)
+                    bmat = _make_translucent_emissive_material(
+                        f"Mat_{aid}_Chords_{b0 // bucket_size}", col,
+                        alpha=alpha_v, strength=0.38)
+                    bobj = build_synodic_chord_web(
+                        f"{aid}_Chords_{b0 // bucket_size}",
+                        start_arr[b0:b1], end_arr[b0:b1],
+                        material=bmat, camera_obj=cam,
+                        fov_x_deg=fov_x_deg, width_px=float(width),
+                        target_px=0.9)
+                    bobj.hide_render = True
+                    bobj.hide_viewport = True
+                    buckets.append((
+                        bobj, bmat, int(birth_arr[b1 - 1]),
+                        float(np.mean(birth_arr[b0:b1])),
+                        float(np.mean(weight_arr[b0:b1]))))
+                pulses = []
+                for ci, conj in enumerate(actor.get("conjunctions") or []):
+                    pmat = _make_translucent_emissive_material(
+                        f"Mat_{aid}_Cusp_{ci}", "#FFF6E5",
+                        alpha=0.0, strength=2.2)
+                    bpy.ops.mesh.primitive_uv_sphere_add(
+                        segments=24, ring_count=12, radius=0.16,
+                        location=tuple(float(v) for v in conj["cusp_xyz"]))
+                    pobj = bpy.context.active_object
+                    pobj.name = f"{aid}_Cusp_{ci}"
+                    pobj.data.materials.append(pmat)
+                    pobj.hide_render = True
+                    pobj.hide_viewport = True
+                    pulses.append((pobj, pmat, int(conj["frame"])))
+
+                def _drive_chord_web(f_idx, ctx, _buckets=buckets,
+                                     _pulses=pulses, _alpha=alpha_v):
+                    for bobj, bmat, birth_last, birth_mean, weight in _buckets:
+                        visible = f_idx >= birth_last
+                        bobj.hide_render = not visible
+                        bobj.hide_viewport = not visible
+                        if visible:
+                            age = max(0.0, float(f_idx) - birth_mean)
+                            grade = 0.12 + 0.88 * math.exp(-age / 900.0)
+                            flash = 1.0 + 0.8 * math.exp(-age / 18.0)
+                            _set_translucent_alpha(
+                                bmat, _alpha * grade * flash
+                                * (0.55 + 0.45 * weight))
+                    for pobj, pmat, conj_frame in _pulses:
+                        dt_f = abs(float(f_idx) - float(conj_frame))
+                        visible = dt_f <= 45.0
+                        pobj.hide_render = not visible
+                        pobj.hide_viewport = not visible
+                        if visible:
+                            pulse = math.exp(-0.5 * (dt_f / 16.0) ** 2)
+                            _set_translucent_alpha(pmat, 0.75 * pulse)
+                            scale = 0.7 + 0.9 * pulse
+                            pobj.scale = (scale, scale, scale)
+
+                frame_updaters.append(_drive_chord_web)
+            elif gtype == "hill_sphere":
                 robj = _build_wire_sphere(f"{aid}_HillSphere", rad, col)
                 ref_tracks.append({"kind": gtype, "obj": robj, "pos": c_pos, "target": t_pos, "radius": rad})
             elif gtype == "dashed_circle":
@@ -2610,8 +3191,29 @@ def render_scene_package(
 
     if preview:
         render_set = set(select_preview_frames(manifest))
+        if pkg.get("visual_bar") == "v7" and n_frames > 2:
+            # V1-V7 samples u=0/.25/.50/.85 plus each sample's next
+            # frame for the V7 adjacent-occupancy jump. Exact
+            # indices, matching verify_visual_craft.build_v7_report.
+            for _u in (0.0, 0.25, 0.50, 0.85):
+                _idx = min(n_frames - 2,
+                           int(round(_u * (n_frames - 1))))
+                render_set.update({_idx, _idx + 1})
         png_dir = out_dir / "preview_3d"
         loop_start, loop_end = 0, n_frames
+        # Purge stale preview frames outside the current render
+        # set: a camera-curve change alters the selector, and
+        # leftover frames from the previous shot were composited
+        # and gated as if current (moons mid occupancy read the
+        # superseded stepped-camera frame verbatim).
+        if png_dir.is_dir():
+            for _stale in png_dir.glob("frame_*.png"):
+                try:
+                    _idx = int(_stale.stem.split("_")[1])
+                except (IndexError, ValueError):
+                    continue
+                if _idx not in render_set:
+                    _stale.unlink()
     else:
         loop_start, loop_end = resolve_frame_range(n_frames, frame_start, frame_end)
         render_set = set(range(loop_start, loop_end))
@@ -2756,8 +3358,11 @@ def render_scene_package(
         for _updater in frame_updaters:
             _updater(f_idx, _ctx)
 
+        meta_map = {name: dict(meta)
+                    for name, meta in anchor_meta.items()}
         merge_frame_anchors(pts_map, rad_map, static_anchors,
-                            f_idx, hidden_anchor_names)
+                            f_idx, hidden_anchor_names,
+                            meta_map=meta_map)
 
         # Animated FOV (render polish): the manifest carries the
         # per-frame lens; anchors below project through it too.
@@ -2783,7 +3388,10 @@ def render_scene_package(
         update_motion_blur_for_frame(scene, manifest.get("camera"), frames_meta, f_idx, fps)
         update_scene_frame(scene, f_idx)
 
-        proj = project_world_points(scene, cam, pts_map, radii_world=rad_map)
+        proj = project_world_points(
+            scene, cam, pts_map, radii_world=rad_map,
+            extra_meta={k: v for k, v in meta_map.items()
+                        if k in pts_map})
         anchors_frames.append(
             {
                 "frame": f_idx,

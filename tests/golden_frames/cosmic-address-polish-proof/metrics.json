@@ -1,0 +1,17 @@
+{
+  "slug": "cosmic-address-polish-proof",
+  "size": [
+    270,
+    480
+  ],
+  "frames": {
+    "frame_0000": {
+      "occupancy": 0.4827,
+      "bytes": 54498
+    },
+    "frame_mid": {
+      "occupancy": 0.1361,
+      "bytes": 21259
+    }
+  }
+}

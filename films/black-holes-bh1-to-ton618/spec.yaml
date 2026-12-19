@@ -1,3 +1,5 @@
+# black-holes-bh1-to-ton618: Rig v7 Phase 4 proof. Side-by-side arc staging
+# with 18-frame cross-dissolves; range truth on range rungs.
 schema_version: 3
 slug: black-holes-bh1-to-ton618
 template: composable
@@ -11,14 +13,17 @@ variants:
 - 30.0
 - 54.0
 packaging:
-  title: This Black Hole Swallows a Light-Day Whole
+  title: This Black Hole Swallows A Light-Day
   topic_class: superlative_scale
+  awe_film: false
   is_news_peg: false
   series_id: scale_journey
   script_contract: v6
   hero_object: TON 618
-  hero_number: 31
-  comparison: false
+  hero_number:
+  - 24
+  - 39
+  comparison: true
   time_compression:
     factor: 1577880
     disclosure: Time runs 1,577,880 times faster than real time.
@@ -33,12 +38,12 @@ packaging:
     tol: 0.1
   - label: TON 618 mass about 40 to 66 billion Suns
     truth_key: black_holes_last_rung_size
-    expected: 53000000000.0
+    expected: 50000000000.0
     tol: 1000000000.0
-  - label: TON 618 shadow about 31 light-days wide
+  - label: TON 618 shadow about 24 to 39 light-days wide
     truth_key: black_holes_last_shadow_diameter_km
-    expected: 813338084016.0
-    tol: 210000000000.0
+    expected: 750000000000.0
+    tol: 10000000000.0
 hook_opening:
   mode: payoff_frame_zero
   trail_preroll_yr: 1.0
@@ -59,43 +64,27 @@ actors:
 - id: ladder
   kind: scale_journey
   ladder: black_holes
-  home_reference: Voyager light-day ring
+  home_reference: Sagittarius A*
+  staging: side_by_side_arc
+  cross_dissolve_frames: 18
 scale_map:
   scheme: scale_journey_v1
   inner_scale: 3.0
 camera:
   rig: continuous_orbit
   dist_interp: log
-  # Rig v6 Phase 2 proof: scale engulf pullback across the drawn
-  # rung radius band, 1.5 to 11 scene units (scale_journey_radii).
-  # Zoom 7.33x is that band ratio, so TON 618 ends at the same fill
-  # Gaia BH2 starts at. Continuous log cruise under the card-read
-  # dex cap.
-  # Fill sits at the preset band top (0.52 to 0.65). The opening
-  # reads on Gaia BH2 alone: Sagittarius A* is a ghost rung and
-  # enters only at its card (frame 664), so it no longer encloses
-  # the opening shadow. At fill 0.65 the Gaia BH2 shadow spans
-  # 0.65 of frame width and its disc ring (outer edge 4.5 r_s,
-  # 2.598 units) spans about 1.13 frame widths, so the ring
-  # crosses both frame edges and reads at thumbnail size. The
-  # Mac gate at fill 0.58 with the ghost drawn from frame 0
-  # measured 0.7% frame-0 occupancy; the shadow itself is black,
-  # so occupancy comes from the ring, photon ring and arches.
   shot:
     preset: scale_engulf_pullback
     hero: origin
-    # Resolved secondary anchor for Gate B0: the opening ladder
-    # rung at its drawn radius (1.5 units), drawn from frame 0.
-    # TON 618 itself enters late as the engulf reveal (u 0.58).
     secondary: Gaia BH2
     hero_radius_units: 1.5
     fill_frac: 0.65
     zoom_ratio: 7.33
-    zoom_curve: log_exp_cruise
+    zoom_curve: stepped_rung_log
     elev_start_deg: 20.0
     elev_end_deg: 24.0
-    azim_start_deg: 35.0
-    orbit_deg: 86.4
+    azim_start_deg: -18.0
+    orbit_deg: 36.0
     foreground_element: Gaia BH2 shadow edge
 hud:
   format: five_cards_v1
@@ -111,8 +100,8 @@ hud:
     u_start: 0.0
     u_end: 0.16
     headline:
-    - TON 618 shadow spans
-    - 31 light-days
+    - TON 618 spans 24 to 39
+    - light-days of shadow
   - id: c2_beat
     preset: beat_card
     u_start: 0.21
@@ -121,18 +110,16 @@ hud:
     rows:
     - label: Mass
       value: about 8.9 Suns
-    - label: Jet
-      value: none drawn, dormant
+    - label: Shadow
+      value: about 137 km wide
   - id: c3_beat
     preset: beat_card
-    u_start: 0.41000000000000003
+    u_start: 0.41
     u_end: 0.56
-    header: SAGITTARIUS A*
+    header: SAGITTARIUS A*, HOME
     rows:
     - label: Mass
-      value: 4.3 million Suns
-    - label: Jet
-      value: none drawn
+      value: about 4.3 million Suns
   - id: c4_beat
     preset: beat_card
     u_start: 0.61
@@ -140,9 +127,9 @@ hud:
     header: TON 618
     rows:
     - label: Mass
-      value: about 40-66 billion Suns
+      value: 40 to 66 billion Suns
     - label: Shadow
-      value: about 24 to 39 light-days
+      value: 24 to 39 light-days
   - id: c5_ref
     preset: reference_end_card
     u_start: 0.82
@@ -151,23 +138,24 @@ hud:
     rows:
     - label: Gaia BH2
       value: about 8.9 Suns
-    - label: M87*
-      value: 6.5 billion Suns
+    - label: Sagittarius A*
+      value: about 4.3 million Suns
     - label: TON 618
-      value: about 40 to 66 billion Suns
+      value: 40 to 66 billion Suns
     takeaway: SCALE JOURNEY · BLACK HOLES
 score:
   style: pedal_drone_swell
   loop_turnaround: true
+  swell:
+    texture: cathedral_swell_pad
+    cutoff_start_hz: 420.0
+    cutoff_peak_hz: 3800.0
+    reverb_decay_sec: 3.0
+    peak_u: 0.82
 look:
   surface_style: observatory_physical
-  # Jets and dust torus only on the cited active rungs. Dormant
-  # rungs and Sagittarius A* draw neither (Rig v6 D6).
-  black_hole_jets:
-  - M87*
-  - TON 618
-  black_hole_dust_torus:
-  - M87*
-  - TON 618
-  black_hole_jets_citation: 'M87*: Event Horizon Telescope Collaboration 2019, ApJ 875, L6. TON 618: Shemmer et al. 2004, ApJ 614, L81; Ge et al. 2019, ApJ 871, 144.'
+  black_hole_jets: [M87*, TON 618]
+  black_hole_dust_torus: [M87*, TON 618]
+  black_hole_jets_citation: "Event Horizon Telescope Collaboration 2019, ApJ 875, L6 (M87*); Shemmer et al. 2004, ApJ 614, L81 (TON 618)."
+  disc_strength: 1.3
   bg_hex: '#05070B'

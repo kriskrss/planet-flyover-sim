@@ -1,3 +1,5 @@
+# star-types-ladder: Rig v7 Phase 4 proof. Side-by-side arc staging
+# with 18-frame cross-dissolves; range truth on range rungs.
 schema_version: 3
 slug: star-types-ladder
 template: composable
@@ -11,31 +13,37 @@ variants:
 - 30.0
 - 54.0
 packaging:
-  title: This Star Is 136 Million Times Wider
+  title: Stephenson 2-18 May Be The Widest Star
   topic_class: superlative_scale
   awe_film: true
   is_news_peg: false
   series_id: scale_journey
   script_contract: v6
   hero_object: Stephenson 2-18
-  hero_number: 136
-  comparison: false
+  hero_number:
+  - 1900
+  - 2150
+  comparison: true
   time_compression:
     factor: 1577880
     disclosure: Time runs 1,577,880 times faster than real time.
   claims:
-  - label: Crab Pulsar radius about 11 km
+  - label: Crab Pulsar radius about 10 to 12 km
     truth_key: stars_first_rung_size
-    expected: 11.0
-    tol: 1.0
-  - label: Stephenson 2-18 radius about 1.5 billion km
+    expected: 11.2
+    tol: 0.5
+  - label: Stephenson 2-18 radius about 1.32 to 1.50 billion km, disputed
     truth_key: stars_last_rung_size
-    expected: 1495755000.0
+    expected: 1410000000.0
+    tol: 10000000.0
+  - label: Star size ratio about 110 to 150 million
+    truth_key: stars_size_ratio_range
+    expected: 128000000.0
     tol: 1000000.0
-  - label: Star size ratio
-    truth_key: stars_size_ratio
-    expected: 136000000.0
-    tol: 1000000.0
+  - label: Star rung count 13
+    truth_key: stars_rung_count
+    expected: 13
+    tol: 0
 hook_opening:
   mode: payoff_frame_zero
   trail_preroll_yr: 1.0
@@ -57,49 +65,35 @@ actors:
   kind: scale_journey
   ladder: stars
   home_reference: Sun
+  staging: side_by_side_arc
+  cross_dissolve_frames: 18
 scale_map:
   scheme: scale_journey_v1
   inner_scale: 3.0
 camera:
   rig: continuous_orbit
   dist_interp: log
-  # Rig v6 Phase 2 proof: scale engulf pullback across the drawn
-  # rung radius band, 1.5 to 11 scene units (scale_journey_radii).
-  # Zoom 7.33x is that band ratio, so the largest rung ends at the
-  # same fill the smallest starts at. Continuous log cruise, not
-  # stepped stops: the Crab to Sirius B radius step would break
-  # the card-read dex cap as a stepped move.
   shot:
     preset: scale_engulf_pullback
     hero: origin
-    # Resolved secondary anchor for Gate B0: the opening ladder
-    # rung, ghost-visible all film at its drawn radius (1.5 units).
-    # Stephenson 2-18 itself enters late as the engulf reveal.
     secondary: Crab Pulsar
     hero_radius_units: 1.5
-    # Occupancy fix (Mac build Dec 17, 2026: frame_mid 77.3
-    # percent, cap 58): fill 0.58 to 0.521 (band floor edge) and
-    # zoom 7.33 to 8.4 put the mid-film camera 8.4^0.5/7.33^0.5
-    # = 1.07x farther with a 0.90x start fill, mid disc area
-    # x(0.521/0.58)^2 x (7.33/8.4) = 0.70, about 54 percent
-    # before the glare cut below. End fill settles at 0.521 x
-    # 7.33/8.4 = 0.45 of frame width. Preview re-measures.
     fill_frac: 0.521
-    zoom_ratio: 8.4
+    zoom_ratio: 11.0
     zoom_curve: log_exp_cruise
     elev_start_deg: 20.0
     elev_end_deg: 24.0
-    azim_start_deg: -35.0
-    orbit_deg: 86.4
+    azim_start_deg: -18.0
+    orbit_deg: 36.0
     foreground_element: Crab Pulsar disc edge
 hud:
   format: five_cards_v1
+  max_visible_labels: 4
+  min_card_gap_sec: 1.8
   sparkline:
     truth_key: actor_ladder_sizes
     card_index: 3
     height_px: 96
-  max_visible_labels: 4
-  min_card_gap_sec: 1.8
   home_pin:
     enabled: true
     target: sun
@@ -110,8 +104,8 @@ hud:
     u_start: 0.0
     u_end: 0.16
     headline:
-    - Stephenson 2-18 spans 136
-    - million Crab Pulsars
+    - Stephenson 2-18, disputed,
+    - 1,900 to 2,150 Suns wide
   - id: c2_beat
     preset: beat_card
     u_start: 0.21
@@ -122,9 +116,9 @@ hud:
       value: about 20 to 24 km wide
   - id: c3_beat
     preset: beat_card
-    u_start: 0.41000000000000003
+    u_start: 0.41
     u_end: 0.56
-    header: SUN
+    header: SUN, HOME
     rows:
     - label: Width
       value: 1.39 million km wide
@@ -135,7 +129,9 @@ hud:
     header: STEPHENSON 2-18
     rows:
     - label: Width
-      value: about 2.6 to 3.0 billion km wide
+      value: 1,900 to 2,150 Suns, disputed
+    - label: WOH G64
+      value: 1,540 Suns, largest confirmed
   - id: c5_ref
     preset: reference_end_card
     u_start: 0.82
@@ -147,7 +143,7 @@ hud:
     - label: Sun
       value: 1.39 million km wide
     - label: Stephenson 2-18
-      value: about 2.6 to 3.0 billion km wide
+      value: 1,900 to 2,150 Suns, disputed
     takeaway: SCALE JOURNEY · STARS
 score:
   style: pedal_drone_swell
@@ -160,8 +156,6 @@ score:
     peak_u: 0.82
 look:
   surface_style: observatory_physical
-  star_glare: true
-  # 0.35 to 0.22 with the occupancy fix above: glare streaks
-  # were part of the 77.3 percent mid-film blowout.
-  star_glare_strength: 0.22
   bg_hex: '#05070B'
+  star_glare: true
+  star_glare_strength: 0.22

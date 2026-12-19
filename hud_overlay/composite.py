@@ -54,7 +54,20 @@ from sim_core.spec_schema import load_spec
 # worst score 0.0011 at 6.1-6.7 MB per 3 s. The gate ceiling is
 # unchanged at 0.02. Makefile MASTER_CRF / X264_PARAMS override
 # these via the composite --crf / --x264-params flags.
+#
+# Rig v7 batch fix, Dec 19, 2026: the five visual_bar v7 masters
+# failed V7 banding at frame 0 only (0.0616..0.1499; u=.25/.50/.85
+# all passed). Preview-first batch measurement on the Mac captured
+# the first 150 composited frames of all five films and encoded
+# variants before any rebuild: crf 14, aq-strength 1.30, mbtree=0,
+# vignette 0 and vignette 0.15 (from 0.05) did not fix frame 0;
+# preset slow (trellis=2, subme=8) plus +-6 LSB dither in the five
+# v7 specs scored frame-0 banding 0.0007..0.0121 with no HUD
+# exclude boxes (gate scores run lower), at about 1.2x master
+# size. CRF stays 15 and vignette stays 0.05: the intra frame was
+# discarding grain under preset medium, not starving for bits.
 MASTER_CRF = 15
+MASTER_PRESET = "slow"
 X264_PARAMS = "aq-mode=3:aq-strength=1.00:psy-rd=1.5,0.15"
 # House dither amplitude for films whose spec declares none.
 # Schema default (sim_core LookSpec) is also 4.0; a film whose
@@ -68,6 +81,17 @@ def _spec_dither_amplitude(spec) -> float:
                          "dither_amplitude_lsb",
                          DEFAULT_DITHER_AMPLITUDE_LSB)
                  or DEFAULT_DITHER_AMPLITUDE_LSB)
+
+
+def _base_frames_dir(args, default_name: str) -> Path:
+    """Base frame dir: --base-frames (hybrid restyle) or the default.
+
+    Rig v7 Phase 2: cards composite after generation restyle, so
+    the hybrid build points this at out/frames_restyled. Without
+    the flag every path keeps reading frames_3d / preview_3d.
+    """
+    base = getattr(args, "base_frames", None)
+    return Path(base) if base else Path(args.out) / default_name
 
 
 def _grade_from_spec(spec) -> dict | None:
@@ -98,9 +122,10 @@ def _grade_from_spec(spec) -> dict | None:
 
 
 def _encode_settings(args) -> dict:
-    """Master crf / x264 params: CLI (Makefile) over house contract."""
+    """Master crf / preset / x264 params: CLI over house contract."""
     return {
         "crf": int(getattr(args, "crf", None) or MASTER_CRF),
+        "preset": getattr(args, "preset", None) or MASTER_PRESET,
         "x264_params": getattr(args, "x264_params", None) or X264_PARAMS,
     }
 
@@ -383,7 +408,7 @@ def encode_master_mp4(
     height: int = 1920,
     crf: int = MASTER_CRF,
     x264_params: str = X264_PARAMS,
-    preset: str = "medium",
+    preset: str = MASTER_PRESET,
     audio_bitrate: str = "192k",
     frame_pattern: str = "frame_%04d.png",
 ) -> Path:
@@ -612,13 +637,16 @@ def composite_sequence(
 def _load_clock_and_rates(
     frames_anchors: Sequence[dict[str, Any]],
     manifest_path: Path,
+    clock_format: str = "standard",
 ) -> tuple[list[str], list[str]]:
     if manifest_path.exists():
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         m_frames = manifest.get("frames", [])
         if len(m_frames) == len(frames_anchors):
             clock_texts = [
-                str(m_frames[i].get("clock_text", format_star_clock(frames_anchors[i]["t_yr"])))
+                str(m_frames[i].get("clock_text", format_star_clock(
+                    frames_anchors[i]["t_yr"],
+                    auto_scale=clock_format == "auto_scale")))
                 for i in range(len(frames_anchors))
             ]
             rate_labels = [
@@ -627,7 +655,9 @@ def _load_clock_and_rates(
             ]
             return clock_texts, rate_labels
 
-    clock_texts = [format_star_clock(f.get("t_yr", 0.0)) for f in frames_anchors]
+    clock_texts = [format_star_clock(f.get("t_yr", 0.0),
+                                     auto_scale=clock_format == "auto_scale")
+                   for f in frames_anchors]
     rate_labels = [str(f.get("rate_label", "")) for f in frames_anchors]
     return clock_texts, rate_labels
 
@@ -707,8 +737,9 @@ def _composite_no_hud(args: argparse.Namespace, spec: Any) -> int:
             raise RuntimeError(f"Gate B2 card bounds check failed: {gate.errors[:10]}")
 
     if args.preview:
-        assert_preview_fresh(args.out, Path(args.truth))
-        prev_3d_dir = args.out / "preview_3d"
+        if not getattr(args, "base_frames", None):
+            assert_preview_fresh(args.out, Path(args.truth))
+        prev_3d_dir = _base_frames_dir(args, "preview_3d")
         prev_comp_dir = args.out / "preview_comp"
         prev_comp_dir.mkdir(parents=True, exist_ok=True)
         matched: list[tuple[int, Path]] = []
@@ -760,7 +791,7 @@ def _composite_no_hud(args: argparse.Namespace, spec: Any) -> int:
         print(f"Wrote {len(out_pngs)} preview frames, {smart_sheet_path}, and {sheet_path} (hud.mode none)")
         return 0
 
-    frames_3d_dir = args.out / "frames_3d"
+    frames_3d_dir = _base_frames_dir(args, "frames_3d")
     frames_comp_dir = args.out / "frames_comp"
     frames_comp_dir.mkdir(parents=True, exist_ok=True)
     tasks: list[tuple[Any, ...]] = []
@@ -811,7 +842,7 @@ def _composite_no_hud(args: argparse.Namespace, spec: Any) -> int:
 def encode_master_pipe(frame_images, audio_wav, out_mp4, fps=30, width=1080,
                        height=1920, crf=MASTER_CRF, dither=True,
                        dither_amplitude_lsb=DEFAULT_DITHER_AMPLITUDE_LSB,
-                       x264_params=X264_PARAMS):
+                       x264_params=X264_PARAMS, preset=MASTER_PRESET):
     """Direct-pipe compositor encode (Rig v3 F1.2, v6 Phase 1 depth).
 
     Streams RGB24 frames into ffmpeg stdin. No intermediate PNG
@@ -832,7 +863,7 @@ def encode_master_pipe(frame_images, audio_wav, out_mp4, fps=30, width=1080,
         "-s", f"{int(width)}x{int(height)}", "-r", str(int(fps)),
         "-i", "-", "-i", str(audio_wav),
         "-c:v", "libx264", "-profile:v", "high", "-pix_fmt", "yuv420p",
-        "-crf", str(int(crf)), "-preset", "medium",
+        "-crf", str(int(crf)), "-preset", str(preset),
         "-x264-params", x264_params,
         "-r", str(int(fps)), "-c:a", "aac", "-b:a", "192k",
         "-ar", "48000", "-ac", "2", "-movflags", "+faststart",
@@ -867,7 +898,8 @@ def encode_master_pipe(frame_images, audio_wav, out_mp4, fps=30, width=1080,
 def encode_frames_dir_dithered(frames_dir, audio_wav, out_mp4, fps=30,
                                width=1080, height=1920,
                                dither_amplitude_lsb=DEFAULT_DITHER_AMPLITUDE_LSB,
-                               crf=MASTER_CRF, x264_params=X264_PARAMS):
+                               crf=MASTER_CRF, x264_params=X264_PARAMS,
+                               preset=MASTER_PRESET):
     """Encode a composited PNG sequence through the dither pipe.
 
     The legacy and no-HUD paths used to hand quantized PNGs straight
@@ -889,6 +921,7 @@ def encode_frames_dir_dithered(frames_dir, audio_wav, out_mp4, fps=30,
     return encode_master_pipe(
         frame_iter(), audio_wav, out_mp4, fps=fps, width=width,
         height=height, crf=crf, x264_params=x264_params,
+        preset=preset,
         dither_amplitude_lsb=float(dither_amplitude_lsb))
 
 
@@ -1107,6 +1140,58 @@ def _mission_segment_layer(spec: Any, truth_arrays: dict, frame_idx: int,
                            fill=(8, 12, 20, 200), outline=(*rgb, 220), width=2)
     draw.text((x0 + 18 * scale, y0 + 10 * scale), label, font=font,
               fill=(*rgb, 255))
+    return layer
+
+
+def _star_clock_layer(spec: Any, truth_arrays: dict, frame_idx: int,
+                      width: int, height: int, box=None):
+    """Persistent auto-scale Star Clock pill (Rig v7 Phase 3).
+
+    Drawn only for hud.clock_format: auto_scale. Clock text and
+    live rate read the baked t_yr / rate_yr_per_sec truth arrays,
+    digits in tabular cells inside the fixed hud_boxes slot, so
+    unit changes never resize or jitter the pill.
+    """
+    if getattr(getattr(spec, "hud", None), "clock_format",
+               "standard") != "auto_scale":
+        return None
+    t_arr = truth_arrays.get("t_yr")
+    if t_arr is None or frame_idx >= len(t_arr):
+        return None
+    from PIL import ImageDraw
+
+    from hud_overlay.draw_hud import draw_tabular_text, format_star_clock
+    from hud_overlay.five_cards import _load_font
+    from sim_core.milkyway import format_rate_label
+
+    rate_arr = truth_arrays.get("rate_yr_per_sec")
+    rate = (float(rate_arr[frame_idx])
+            if rate_arr is not None and frame_idx < len(rate_arr) else 0.0)
+    clock_text = format_star_clock(float(t_arr[frame_idx]), auto_scale=True)
+    rate_text = format_rate_label(rate)
+    scale = width / 1080.0
+    layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(layer)
+    if box is not None:
+        x0, y0, x1, y1 = (float(box[0]), float(box[1]),
+                          float(box[2]), float(box[3]))
+    else:
+        from hud_overlay.hud_boxes import star_clock_box
+
+        slot = star_clock_box(spec, size=(width, height))
+        if slot is None:
+            return None
+        x0, y0, x1, y1 = (float(slot[0]), float(slot[1]),
+                          float(slot[2]), float(slot[3]))
+    draw.rounded_rectangle([x0, y0, x1, y1], radius=16 * scale,
+                           fill=(8, 12, 20, 200),
+                           outline=(76, 201, 240, 220), width=2)
+    clock_font = _load_font(int(34 * scale), bold=True)
+    rate_font = _load_font(int(21 * scale), bold=False)
+    draw_tabular_text(draw, (x0 + 20 * scale, y0 + 12 * scale),
+                      clock_text, clock_font, (76, 201, 240, 255))
+    draw_tabular_text(draw, (x0 + 20 * scale, y0 + 58 * scale),
+                      rate_text, rate_font, (244, 247, 250, 230))
     return layer
 
 
@@ -1628,6 +1713,8 @@ def _composite_five_cards(args, spec) -> int:
                 avoid.append(hud_boxes["lissajous"])
         if "mission_segment" in hud_boxes and not card_locale:
             avoid.append(hud_boxes["mission_segment"])
+        if "star_clock" in hud_boxes and not card_locale:
+            avoid.append(hud_boxes["star_clock"])
         if phrase_box is not None:
             avoid.append(phrase_box)
         ctx = {"truth": truth, "card": card, "card_idx": card_idx,
@@ -1697,6 +1784,11 @@ def _composite_five_cards(args, spec) -> int:
             box=hud_boxes.get("mission_segment"))
         if seg_layer is not None:
             layers.append(seg_layer)
+        clock_layer = None if card_locale else _star_clock_layer(
+            spec, truth_arrays, frame_idx, width, height,
+            box=hud_boxes.get("star_clock"))
+        if clock_layer is not None:
+            layers.append(clock_layer)
         if lissajous_cfg is not None and not card_locale:
             from hud_overlay.lissajous import render_lissajous_layer
             lis_layer = render_lissajous_layer(
@@ -1714,8 +1806,9 @@ def _composite_five_cards(args, spec) -> int:
         return layers
 
     if args.preview:
-        assert_preview_fresh(args.out, Path(args.truth))
-        src_dir = args.out / "preview_3d"
+        if not getattr(args, "base_frames", None):
+            assert_preview_fresh(args.out, Path(args.truth))
+        src_dir = _base_frames_dir(args, "preview_3d")
         dst_dir = args.out / "preview_comp"
         dst_dir.mkdir(parents=True, exist_ok=True)
         made = []
@@ -1745,7 +1838,7 @@ def _composite_five_cards(args, spec) -> int:
         print(f"Wrote {len(made)} five-card preview frames into {dst_dir}")
         return 0
 
-    frames_3d_dir = args.out / "frames_3d"
+    frames_3d_dir = _base_frames_dir(args, "frames_3d")
     pngs = sorted(frames_3d_dir.glob("frame_*.png"))
     if not pngs:
         raise FileNotFoundError(f"No 3D frames found in {frames_3d_dir}")
@@ -1760,13 +1853,16 @@ def _composite_five_cards(args, spec) -> int:
         assert_frames_fresh, compute_render_stamp)
     _pkg = args.out / "scene_package.json"
     _manifest = args.out / "frame_manifest.json"
-    assert_frames_fresh(frames_3d_dir, compute_render_stamp(
-        truth_path=Path(args.truth) if getattr(args, "truth", None)
-        else None,
-        package_path=_pkg if _pkg.exists() else None,
-        manifest_path=_manifest if _manifest.exists() else None,
-        spec_path=Path(args.spec) if getattr(args, "spec", None)
-        else None))
+    # Hybrid restyled frames carry no render stamp; their gate is
+    # verify_hybrid_restyle, run before this composite.
+    if not getattr(args, "base_frames", None):
+        assert_frames_fresh(frames_3d_dir, compute_render_stamp(
+            truth_path=Path(args.truth) if getattr(args, "truth", None)
+            else None,
+            package_path=_pkg if _pkg.exists() else None,
+            manifest_path=_manifest if _manifest.exists() else None,
+            spec_path=Path(args.spec) if getattr(args, "spec", None)
+            else None))
     audio_wav = args.audio if args.audio is not None else (args.out / "score.wav")
     if not audio_wav.exists():
         raise FileNotFoundError(f"Score WAV not found: {audio_wav}")
@@ -1824,6 +1920,130 @@ def _composite_five_cards(args, spec) -> int:
 
 
 
+def _composite_stacked(args, spec) -> int:
+    """Stacked infographic HUD path (Rig v7 Phase 4).
+
+    Nine persistent rows locked to screen anchors, highlight sweep
+    top to bottom. Same preview/encode contract as five cards:
+    float base, grade before HUD, TPDF dither at encode, ig copy.
+    """
+    from hud_overlay.stacked_infographic import (
+        check_anchor_lock, render_stacked_image, validate_rows)
+
+    width, height = spec.resolution
+    rows = [r.model_dump() for r in spec.hud.stacked_rows]
+    errors = validate_rows(rows)
+    if errors:
+        raise ValueError("stacked infographic rows: " + "; ".join(errors))
+    anchors_path = args.anchors if getattr(args, "anchors", None) else None
+    if anchors_path is None or not Path(anchors_path).exists():
+        fallback = args.out / "screen_anchors.json"
+        anchors_path = fallback if fallback.exists() else None
+    anchors_frames = []
+    if anchors_path is not None and Path(anchors_path).exists():
+        anchors_frames = load_screen_anchors(anchors_path).get("frames", [])
+    lock_errors = check_anchor_lock(anchors_frames, rows,
+                                    size=(width, height))
+    if lock_errors:
+        raise ValueError(
+            "stacked infographic anchor lock: " + "; ".join(lock_errors[:10]))
+    grade = _grade_from_spec(spec)
+
+    def overlay_for(frame_idx, t_sec):
+        anchors = {}
+        if frame_idx < len(anchors_frames):
+            anchors = anchors_frames[frame_idx].get("anchors") or {}
+        return [render_stacked_image(
+            rows, anchors, t_sec, float(spec.duration_sec),
+            size=(width, height))]
+
+    if args.preview:
+        assert_preview_fresh(args.out, Path(args.truth))
+        src_dir = args.out / "preview_3d"
+        dst_dir = args.out / "preview_comp"
+        dst_dir.mkdir(parents=True, exist_ok=True)
+        made = []
+        for png in sorted(src_dir.glob("frame_*.png")):
+            m = re.fullmatch(r"frame_(\d+)", png.stem)
+            if not m:
+                continue
+            frame_idx = int(m.group(1))
+            t_sec = frame_idx / float(spec.fps)
+            base_f = _base_float(png, width, height)
+            frame_f = composite_layers_float(
+                base_f, overlay_for(frame_idx, t_sec), grade=grade)
+            out_png = dst_dir / png.name
+            Image.fromarray(_np.clip(_np.round(frame_f * 255.0), 0, 255)
+                            .astype(_np.uint8)).save(out_png)
+            made.append(out_png)
+        if not made:
+            raise FileNotFoundError(f"No preview frames found in {src_dir}")
+        write_preview_stamp(args.out, getattr(args, "spec", None),
+                            getattr(args, "truth", None), "preview")
+        print(f"Wrote {len(made)} stacked-infographic preview frames "
+              f"into {dst_dir}")
+        return 0
+
+    frames_3d_dir = args.out / "frames_3d"
+    pngs = sorted(frames_3d_dir.glob("frame_*.png"))
+    if not pngs:
+        raise FileNotFoundError(f"No 3D frames found in {frames_3d_dir}")
+    expected = int(round(float(spec.duration_sec) * float(spec.fps)))
+    if len(pngs) != expected:
+        raise ValueError(
+            f"frame count mismatch in {frames_3d_dir}: {len(pngs)} PNGs, "
+            f"expected {expected}")
+    from blender_kit.render_stamp import (
+        assert_frames_fresh, compute_render_stamp)
+    _pkg = args.out / "scene_package.json"
+    _manifest = args.out / "frame_manifest.json"
+    assert_frames_fresh(frames_3d_dir, compute_render_stamp(
+        truth_path=Path(args.truth) if getattr(args, "truth", None) else None,
+        package_path=_pkg if _pkg.exists() else None,
+        manifest_path=_manifest if _manifest.exists() else None,
+        spec_path=Path(args.spec) if getattr(args, "spec", None) else None))
+    audio_wav = args.audio if args.audio is not None else (args.out / "score.wav")
+    if not audio_wav.exists():
+        raise FileNotFoundError(f"Score WAV not found: {audio_wav}")
+    preview_dir = args.out / "preview_comp"
+    preview_dir.mkdir(parents=True, exist_ok=True)
+    for stale_png in preview_dir.glob("frame_*.png"):
+        stale_png.unlink()
+    preview_idx = {0, len(pngs) // 2, len(pngs) - 1}
+
+    def frame_iter():
+        for idx, png in enumerate(pngs):
+            t_sec = idx / float(spec.fps)
+            base_f = _base_float(png, width, height)
+            frame_f = composite_layers_float(
+                base_f, overlay_for(idx, t_sec), grade=grade)
+            if idx in preview_idx:
+                Image.fromarray(
+                    _np.clip(_np.round(frame_f * 255.0), 0, 255)
+                    .astype(_np.uint8)).save(
+                        preview_dir / f"frame_{idx:04d}.png")
+            yield frame_f
+
+    master_mp4 = args.out / "master.mp4"
+    encode_master_pipe(
+        frame_iter(), audio_wav, master_mp4,
+        fps=spec.fps, width=width, height=height,
+        dither_amplitude_lsb=_spec_dither_amplitude(spec),
+        **_encode_settings(args))
+    ig_mp4 = args.out / "ig.mp4"
+    if master_mp4.stat().st_size <= 80 * 1024 * 1024:
+        import shutil
+        shutil.copyfile(master_mp4, ig_mp4)
+    else:
+        encode_ig_mp4(master_mp4=master_mp4, out_ig_mp4=ig_mp4,
+                      duration_sec=spec.duration_sec,
+                      x264_params=_encode_settings(args)["x264_params"])
+    write_preview_stamp(args.out, getattr(args, "spec", None),
+                        getattr(args, "truth", None), "build")
+    print(f"Encoded {master_mp4} and {ig_mp4}")
+    return 0
+
+
 def main() -> int:
     from verify.verify_hud_bounds import verify_hud_bounds
 
@@ -1834,6 +2054,10 @@ def main() -> int:
     parser.add_argument("--out", type=Path, required=True, help="Film output directory")
     parser.add_argument("--audio", type=Path, default=None, help="Normalized score WAV path")
     parser.add_argument("--preview", action="store_true", help="Composite preview_3d frames + 4-up sheet")
+    parser.add_argument("--base-frames", type=Path, default=None,
+                        help="base frame dir instead of frames_3d "
+                             "(hybrid: out/frames_restyled, cards "
+                             "composite after restyle)")
     parser.add_argument("--force", action="store_true", help="Drop stale preview_comp frames before compositing")
     parser.add_argument("--workers", type=int, default=8, help="Parallel worker processes for HUD")
     parser.add_argument("--crf", type=int, default=None,
@@ -1842,6 +2066,9 @@ def main() -> int:
     parser.add_argument("--x264-params", default=None,
                         help="master x264-params (default X264_PARAMS; "
                              "Makefile X264_PARAMS)")
+    parser.add_argument("--preset", default=None,
+                        help="master x264 preset (default MASTER_PRESET; "
+                             "Makefile MASTER_PRESET)")
     parser.add_argument("--variant-config", type=Path, default=None,
                         help="films/<slug>/variants/<name>.yaml "
                              "(hi/te cards or the wordless awe arm)")
@@ -1865,6 +2092,8 @@ def main() -> int:
                 stale.unlink()
     if getattr(spec.hud, "format", "legacy") == "five_cards_v1":
         return _composite_five_cards(args, spec)
+    if getattr(spec.hud, "format", "legacy") == "stacked_infographic_v1":
+        return _composite_stacked(args, spec)
     if spec.hud.mode == "none":
         return _composite_no_hud(args, spec)
     if variant["wordless"] or variant["locale"]:
@@ -1879,7 +2108,9 @@ def main() -> int:
     manifest_path = args.out / "frame_manifest.json"
     if not manifest_path.exists():
         manifest_path = args.truth.parent / "frame_manifest.json"
-    clock_texts, rate_labels = _load_clock_and_rates(frames_anchors, manifest_path)
+    clock_texts, rate_labels = _load_clock_and_rates(
+        frames_anchors, manifest_path,
+        clock_format=str(getattr(spec.hud, "clock_format", "standard")))
 
     cards_per_frame = resolve_cards_for_sequence(
         spec=spec,
@@ -1916,8 +2147,9 @@ def main() -> int:
     print("Gate B2 HUD bounds:", json.dumps(gate.metrics))
 
     if args.preview:
-        assert_preview_fresh(args.out, Path(args.truth))
-        prev_3d_dir = args.out / "preview_3d"
+        if not getattr(args, "base_frames", None):
+            assert_preview_fresh(args.out, Path(args.truth))
+        prev_3d_dir = _base_frames_dir(args, "preview_3d")
         prev_comp_dir = args.out / "preview_comp"
         prev_comp_dir.mkdir(parents=True, exist_ok=True)
         matched: list[tuple[int, Path]] = []
@@ -1978,7 +2210,7 @@ def main() -> int:
         print(f"Wrote {len(out_pngs)} preview composite frames, {smart_sheet_path}, and {sheet_path}")
         return 0
 
-    frames_3d_dir = args.out / "frames_3d"
+    frames_3d_dir = _base_frames_dir(args, "frames_3d")
     frames_comp_dir = args.out / "frames_comp"
     composite_sequence(
         frames_3d_dir=frames_3d_dir,

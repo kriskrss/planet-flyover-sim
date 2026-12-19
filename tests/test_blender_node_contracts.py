@@ -876,12 +876,14 @@ def test_giant_elliptical_halo_graph_contract(
     assert _default(emission, "Color") == pytest.approx(
         [0.55, 0.38, 0.18, 1.0], abs=1e-6
     )
-    assert _default(emission, "Strength") == pytest.approx(0.05)
+    # Glow shell shared with other galaxy morphologies;
+    # strength raised for ladder occupancy (galaxy 2.1%).
+    assert _default(emission, "Strength") == pytest.approx(0.10)
     _assert_unlinked(emission, "Color")
     _assert_unlinked(emission, "Strength")
 
     # The halo is a 12% veil over transparency, not an opaque shell
     # hiding the Sersic point cloud.
-    assert _default(mix, "Fac") == pytest.approx(0.12)
+    assert _default(mix, "Fac") == pytest.approx(0.18)
     _assert_unlinked(mix, "Fac")
     _assert_transparent_emission_mix(graph, emission, mix)

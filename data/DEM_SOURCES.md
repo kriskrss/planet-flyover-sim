@@ -8,7 +8,9 @@ downloads on the VM). Binaries are gitignored under `data/dem/` and
 
 ## Honest pin state
 
-Every product is UNPINNED (`pin.sha256: null`, and `pin.download_url`,
+Every product was pinned Dec 18, 2026 by Mac derive-mac
+(see RIG-V7.md Phase 5); before that every product was
+UNPINNED (`pin.sha256: null`, and `pin.download_url`,
 `pin.size_bytes`, `pin.retrieved_on` all null): no binary has been
 fetched and verified yet, and no spec may claim a real surface map
 for that body. Hashes are never written from memory or from a
@@ -30,11 +32,42 @@ Pinning waits on an offline derive step: download the direct file
 (on the Mac; the VM's egress to planetarymaps.usgs.gov returned
 403 on HEAD and ranged GET on Dec 16, 2026), derive or downsample
 the 2048x1024 product, then record that derived file's real
-SHA-256, size, source URL and date in the manifest. Until a tool
-pins a locally derived file, the honest state stays UNPINNED and
-`make verify-data` prints it on every run via
+SHA-256, size, source URL and date in the manifest. Rig v7 Phase 1
+(Dec 18, 2026) built that tool as `tools/fetch_dem.py derive-mac`;
+until it has actually run on the Mac, the honest state stays
+UNPINNED and `make verify-data` prints it on every run via
 `tools/fetch_dem.py status` (schema validation plus pin state;
 UNPINNED is reported, not hidden, and does not fail the build).
+
+## derive-mac (Rig v7 Phase 1)
+
+Run on the Mac, where the USGS egress works and multi-GB sources
+are acceptable. `derive-mac` never downloads implicitly: either
+pass `--source-file` for a GeoTIFF already on disk, or opt in with
+`--download-source` (sources over 512 MiB also need
+`--allow-large-source`). It decimates the source to 2048x1024
+(windowed average via rasterio when present, else tifffile memmap
+block-mean, else Pillow), derives the normal map for DEM products
+with the body's true ground spacing and the disclosed slope gain,
+or percentile-stretches mosaics to a capped JPEG, verifies the
+written bytes decode at 2048x1024 under the product cap, installs
+atomically, and pins the derived file in the manifest with full
+provenance under `pin.derived` (source URL, source SHA-256, tool,
+dimensions). `validate_manifest` accepts a derived pin only with
+that provenance and rejects an UNPINNED product that lacks an
+`unpinned_reason` and a direct source URL.
+
+```
+.venv/bin/python tools/fetch_dem.py derive-mac --dry-run
+.venv/bin/python tools/fetch_dem.py derive-mac --id titan_mosaic_2k --download-source
+.venv/bin/python tools/fetch_dem.py derive-mac --id mars_mola_normal_2k --source-file /tmp/Mars_MGS_MOLA_DEM_mosaic_global_463m.tif
+.venv/bin/python tools/fetch_dem.py status
+.venv/bin/python tools/fetch_dem.py verify
+```
+
+As of Dec 18, 2026 derive-mac has only run `--dry-run` on the VM
+(all six products listed UNPINNED with their direct URLs) plus a
+synthetic-TIFF unit test. No product is pinned yet.
 
 Source fetch commands (Mac, one per product; these download the
 catalogue GeoTIFF for derivation, they do not pin anything):

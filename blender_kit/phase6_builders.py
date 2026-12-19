@@ -437,3 +437,49 @@ def build_comparative_lineup(rows: Sequence[dict[str, Any]],
     finally:
         prefs.keyframe_new_interpolation_type = old_interp
     return objects
+
+
+def build_vertical_solar_stack(rows: Sequence[dict[str, Any]],
+                               duration_sec: float = 45.0, fps: int = 30,
+                               name: str = "stack",
+                               textures_dir=None,
+                               radii_units: dict[str, Any] | None = None,
+                               sun_direction=None,
+                               ambient_emission: float = 0.01):
+    """Sun limb cap plus eight spinning hero planets, vertical stack.
+
+    Rows come from sim_core.script_shapes.vertical_solar_stack.
+    Planets reuse the comparative-lineup builder (textured hero
+    globes, Saturn/Uranus rings, shared-clock ZYX spin keys); the
+    Sun row is the granulated star build at the top of the column.
+    Object names match the lineup convention <name>_<body> so
+    anchors and visibility passes treat both layouts alike.
+    """
+    bpy = _require_bpy()
+    if not rows or str(rows[0]["body"]) != "Sun":
+        raise ValueError("vertical solar stack rows must start with Sun")
+    try:
+        from blender_kit import morphology as _morph
+    except ImportError:  # standalone module load inside Blender
+        import morphology as _morph  # type: ignore
+    sun_row = rows[0]
+    sun_radius = float((radii_units or {}).get(
+        "Sun", sun_row["display_radius_units"]))
+    sun = _morph.build_star(5778.0, name=f"{name}_sun",
+                            radius=sun_radius, include_corona=True,
+                            corona_strength=0.30, strength=0.82)
+    sun.location = tuple(float(c) for c in sun_row["position_units"])
+    tilt = math.radians(float(sun_row["axial_tilt_deg"]))
+    sun.rotation_mode = "ZYX"
+    for frame, angle_deg in lineup_spin_keyframes(
+            sun_row, duration_sec, fps):
+        sun.rotation_euler = (tilt, 0.0, math.radians(angle_deg))
+        sun.keyframe_insert(data_path="rotation_euler", frame=frame)
+    sun["sidereal_period_hours"] = float(sun_row["sidereal_period_hours"])
+    sun["axial_tilt_deg"] = float(sun_row["axial_tilt_deg"])
+    planets = build_comparative_lineup(
+        list(rows[1:]), duration_sec=duration_sec, fps=fps, name=name,
+        textures_dir=textures_dir, radii_units=radii_units,
+        sun_direction=sun_direction,
+        ambient_emission=ambient_emission)
+    return [sun, *planets]

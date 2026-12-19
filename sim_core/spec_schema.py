@@ -2168,6 +2168,14 @@ class ScaleMapSpec(BaseModel):
     r_min_clear: float | None = Field(default=None, gt=0.0)
     moon_offset_exaggeration: float | None = Field(default=None, ge=1.0)
     band_radius_units: float | None = Field(default=None, gt=0.0)
+    # Rig v7 Phase 3 multiscale_handoff_v1 declarations: r_ref may
+    # grow to r_ref_end across the origin handoff, the log field
+    # scale runs log_field_start_au to log_field_end_au (log10 AU),
+    # and handoff_u is the Sun-to-Galactic-centre blend window.
+    r_ref_end: float | None = Field(default=None, gt=0.0)
+    log_field_start_au: float | None = None
+    log_field_end_au: float | None = None
+    handoff_u: tuple[float, float] | None = None
     # Rig v6 Phase 6 P6.1/P6.2 declarations. Typed and validated;
     # the bake reads them for truth keys and actor records, the
     # runner reads them from the package scale_map block.
@@ -2226,6 +2234,9 @@ class ShotSpec(BaseModel):
         "impact_corotating_lock",
         "top_down_to_side_tracking",
         "observer_sky_to_space_handoff",
+        "oblique_to_polar_mandala",
+        "vertical_stack_infographic",
+        "group_stack_pullback_orbit",
     ]
     hero: str = Field(min_length=1)
     secondary: str | None = None
@@ -2244,6 +2255,12 @@ class ShotSpec(BaseModel):
     periapsis_u: float = Field(default=0.08, gt=0.0, lt=0.5)
     dwell_sec: float = Field(default=2.0, ge=1.5, le=2.5)
     top_down_reason: str | None = None
+    # Rig v7 Phase 3: hero-to-secondary camera target handoff over
+    # film fraction [u_start, u_end]. The shot compiler inserts
+    # bounding keyframes so the rig blend runs exactly in that
+    # window; secondary is required with it (checked in
+    # shot_design.compile_shot and here).
+    target_handoff_u: tuple[float, float] | None = None
     # Foreground edge rule (Rig v6): hero/awe presets
     # (periapsis_skim_to_system_reveal, home_anchor_horizon_widening,
     # observer_sky_to_space_handoff) must declare the foreground element
@@ -2458,6 +2475,20 @@ class SparklineSpec(BaseModel):
     height_px: int = Field(default=96, ge=32, le=240)
 
 
+class StackedRowSpec(BaseModel):
+    """One row of the stacked_infographic_v1 persistent HUD (Rig v7 P4).
+
+    Nine rows, Sun through Neptune, each locked by a leader tick to
+    its body's screen anchor. fact is the one checkable line beside
+    the body; truth_key optionally names a summary value the fact
+    must agree with (checked at composite time).
+    """
+
+    body: str = Field(min_length=1)
+    fact: str = Field(min_length=1)
+    truth_key: str | None = None
+
+
 class HudSpec(BaseModel):
     """2D vector HUD layout and numeric display configuration."""
 
@@ -2469,11 +2500,17 @@ class HudSpec(BaseModel):
     name_cards: bool = False
     cards: list[HudCardSpec] = Field(default_factory=list)
     # Rig v3: five_cards_v1 sparse timed-text format (Dec 15 house format).
-    format: Literal["legacy", "five_cards_v1"] = "legacy"
+    # Rig v7 Phase 4: stacked_infographic_v1, nine persistent rows.
+    format: Literal["legacy", "five_cards_v1", "stacked_infographic_v1"] = "legacy"
+    stacked_rows: list[StackedRowSpec] = Field(default_factory=list)
     min_card_gap_sec: float = Field(default=1.8, ge=0.0, le=10.0)
     home_pin: dict[str, Any] = Field(default_factory=dict)
     show_labels: bool = True
     sparkline: SparklineSpec | None = None
+    # Rig v7 Phase 3: auto_scale Star Clock (YR/KYR/MYR/BILLION YR
+    # with a live rate label) for log-time films. standard keeps
+    # the house clock byte-identical.
+    clock_format: Literal["standard", "auto_scale"] = "standard"
 
 
 class SwellSpec(BaseModel):
@@ -2647,7 +2684,7 @@ class LookSpec(BaseModel):
     # default +-4 (hud_overlay.composite encode contract). A film
     # whose dark gradient still bands at +-4 declares a stronger
     # amplitude here; the composite reads it, nothing else does.
-    dither_amplitude_lsb: float = Field(default=4.0, ge=0.0, le=4.0)
+    dither_amplitude_lsb: float = Field(default=4.0, ge=0.0, le=6.0)
     # Render polish final grade (Dec 17), applied in float in
     # hud_overlay.composite before dither on every composite path
     # (five-card, legacy, no-HUD). Defaults are identity, so
@@ -2665,6 +2702,18 @@ class LookSpec(BaseModel):
     # (phantom-field rule). The field stays so the error can
     # name it; remove the declaration from the spec.
     volumetric_glow_strength: float = Field(default=0.0, ge=0.0, le=2.0)
+    # Rig v7 Phase 1: HDR accretion-disc emission for active black
+    # holes (dormant Gaia holes stay at the runner's 0.06). The
+    # Dec 17 TON 618 master rendered at a hardcoded 0.35 and read
+    # dim grey-amber; 1.1 is the house active-disc strength and the
+    # calibrator may move it inside [0.4, 1.6] against V5.
+    disc_strength: float = Field(default=1.1, ge=0.4, le=1.6)
+    # Multiplier on translucent cosmic-shell core emission for
+    # wordless hybrid-guide passes (Fermi lobes must carry interior
+    # signal a restyle model can build on). 1.0 is the master look;
+    # values above 1 are a guide-pass declaration, not a way to buy
+    # master occupancy, so the cap stays tight.
+    hybrid_guide_boost: float = Field(default=1.0, ge=1.0, le=2.5)
 
     @model_validator(mode="after")
     def sync_legacy_bloom_alias(self) -> LookSpec:
@@ -2898,11 +2947,18 @@ class EphemerisBodiesActorSpec(BaseModel):
     # the spin-race lineup (script_shapes.comparative_lineup rows
     # baked as truth, phase6_builders.build_comparative_lineup in
     # the runner) instead of heliocentric ephemeris positions.
-    layout_mode: Literal["comparative_lineup"] | None = None
+    # Rig v7 Phase 4: vertical_solar_stack stages Sun through
+    # Neptune down the left column for stacked_infographic_v1.
+    layout_mode: Literal["comparative_lineup", "vertical_solar_stack"] | None = None
     trails: bool = True
     trail_px: float = Field(default=3.2, gt=0.0, le=20.0)
     radii_units: dict[str, float] = Field(default_factory=dict)
     colors: dict[str, str] = Field(default_factory=dict)
+    # Rig v7 Phase 3 relative-frame trail: every other body also
+    # trails r_body(t) - r_frame(t) at trail_frame_scale display
+    # scale (Venus from Earth draws the five-loop rosette).
+    trail_frame_body: str | None = None
+    trail_frame_scale: float = Field(default=1.0, gt=0.0)
 
 
 class KeplerBodiesActorSpec(BaseModel):
@@ -2914,6 +2970,8 @@ class KeplerBodiesActorSpec(BaseModel):
     epoch_jd: float = 2451545.0
     trails: bool = True
     trail_px: float = Field(default=3.0, gt=0.0, le=20.0)
+    trail_frame_body: str | None = None
+    trail_frame_scale: float = Field(default=1.0, gt=0.0)
 
 
 class PulsarPerturberSpec(BaseModel):
@@ -3093,6 +3151,20 @@ class ParticleSwarmActorSpec(BaseModel):
         return self
 
 
+class SpacecraftSpec(BaseModel):
+    """One pinned escape-state spacecraft in a star_field_6d actor.
+
+    pinned_path is relative to the data directory, e.g.
+    horizons_pinned/voyager1_escape.json. The record must carry a
+    citation; sim_core.galactic_probes validates it at bake time.
+    """
+
+    name: str = Field(min_length=1)
+    pinned_path: str = Field(min_length=1)
+    radius_units: float = Field(default=0.16, gt=0.0)
+    color_hex: str = "#FFD166"
+
+
 class StarField6DActorSpec(BaseModel):
     """HYG v4.4 / Gaia DR3 6D stellar neighborhood and binary star actor."""
 
@@ -3104,6 +3176,16 @@ class StarField6DActorSpec(BaseModel):
     max_bg_stars: int = Field(default=900, ge=0, le=50000)
     source: Literal["hyg", "gaia_dr3"] = "hyg"
     binaries: list[str] = Field(default_factory=list)
+    # Rig v7 Phase 3: pinned spacecraft integrated with the stars
+    # in the Galactic potential (adaptive substepping), plus the
+    # display declarations the runner needs for the combined body
+    # list. Empty spacecraft keeps the legacy star-only bake.
+    spacecraft: list[SpacecraftSpec] = Field(default_factory=list)
+    radii_units: dict[str, float] = Field(default_factory=dict)
+    colors: dict[str, str] = Field(default_factory=dict)
+    trails: bool = True
+    trail_px: float = Field(default=2.6, gt=0.0, le=20.0)
+    encounter_span_yr: float = Field(default=120000.0, gt=0.0)
 
 
 class PotentialSheetActorSpec(BaseModel):
@@ -3132,6 +3214,7 @@ class ReferenceGeometryActorSpec(BaseModel):
         "swept_sector",
         "connector_strut",
         "slope_tangent",
+        "synodic_chord_web",
     ]
     center_body: str | None = None
     target_body: str | None = None
@@ -3143,6 +3226,14 @@ class ReferenceGeometryActorSpec(BaseModel):
     angle_start_deg: float = 0.0
     angle_end_deg: float = 90.0
     label: str = ""
+    # Rig v7 Phase 3 synodic_chord_web: stamp a persistent
+    # center_body-to-target_body chord every chord_interval_days.
+    # kernel/epoch_jd let the bake scan the ephemeris daily for
+    # exact inferior-conjunction minima; without them conjunctions
+    # resolve on the frame grid.
+    chord_interval_days: float = Field(default=6.0, gt=0.0)
+    kernel: Literal["de421", "de440s"] | None = None
+    epoch_jd: float | None = None
 
 
 class BodyVectorsActorSpec(BaseModel):
@@ -3263,13 +3354,21 @@ class CosmicStructureActorSpec(BaseModel):
 
 
 class ScaleJourneyActorSpec(BaseModel):
-    """Continuous scale-journey ladder actor (Phase 4)."""
+    """Continuous scale-journey ladder actor (Phase 4).
+
+    staging side_by_side_arc (Rig v7 D8) stands adjacent rungs side
+    by side on a shared horizon arc with 18-frame alpha
+    cross-dissolves; concentric keeps the legacy origin stack with
+    hide_render windows so pre-v7 fixtures stay intact.
+    """
 
     kind: Literal["scale_journey"]
     id: str = Field(min_length=1)
-    ladder: Literal["galaxies", "black_holes", "stars"]
+    ladder: Literal["galaxies", "black_holes", "stars", "planets", "moons", "nebulae"]
     rungs: list[str] = Field(default_factory=list)
     home_reference: str = ""
+    staging: Literal["concentric", "side_by_side_arc"] = "concentric"
+    cross_dissolve_frames: int = Field(default=18, ge=1, le=60)
 
 
 class SkyDomeSpec(BaseModel):
@@ -3547,6 +3646,61 @@ ActorSpec = Annotated[
 ]
 
 
+class HybridSpec(BaseModel):
+    """Rig v7 Phase 2 generation-restyle declaration.
+
+    The rig owns structure and motion. Generation restyles only the
+    wordless 3D pass, then hud_overlay composites cards afterward.
+    Extra keys fail loud so a declaration nothing consumes cannot
+    silently ship. ``enabled: false`` is the explicit rig-only state.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = False
+    transport: Literal["flow_pack", "veo_api"] = "flow_pack"
+    style_preset: Literal[
+        "relativistic_plasma", "volumetric_gas", "planetary_cinema"
+    ] = "planetary_cinema"
+    protected_anchors: list[str] = Field(default_factory=list)
+    # Feathered 3D restore inside 1.15 * r_px (plan D3). 0 disables
+    # restore, which then makes a Neptune Guard miss a hard failure.
+    anchor_restore_alpha: float = Field(default=0.85, ge=0.0, le=1.0)
+    guide_boost: bool = True
+    # Fermi / diffuse-lobe occupancy floor on restyled frames.
+    # 0 disables the lobe gate for films with no diffuse subject.
+    lobe_occupancy_min: float = Field(default=0.10, ge=0.0, le=0.58)
+    envelope_correlation_min: float = Field(default=0.65, ge=0.0, le=1.0)
+    anchor_contrast_min: float = Field(default=0.12, ge=0.0, le=1.0)
+    # Veo only: hard per-run credit ceiling checked against the
+    # budget ledger before any call. Flow pack spends no API credits.
+    veo_credit_budget: float = Field(default=0.0, ge=0.0)
+    veo_credits_per_clip: float = Field(default=0.0, ge=0.0)
+
+    @field_validator("protected_anchors")
+    @classmethod
+    def _clean_anchors(cls, v: list[str]) -> list[str]:
+        cleaned = [str(a).strip() for a in v]
+        if any(not a for a in cleaned):
+            raise ValueError("hybrid.protected_anchors names must be non-empty")
+        if len(set(cleaned)) != len(cleaned):
+            raise ValueError("hybrid.protected_anchors must not repeat a name")
+        return cleaned
+
+    @model_validator(mode="after")
+    def _enabled_contract(self) -> HybridSpec:
+        if self.enabled and self.transport == "veo_api":
+            if self.veo_credit_budget <= 0 or self.veo_credits_per_clip <= 0:
+                raise ValueError(
+                    "hybrid veo_api needs veo_credit_budget and "
+                    "veo_credits_per_clip above zero; the ledger check "
+                    "is the spend guard")
+            if self.veo_credits_per_clip > self.veo_credit_budget:
+                raise ValueError(
+                    "hybrid.veo_credits_per_clip exceeds veo_credit_budget")
+        return self
+
+
 class FilmSpec(BaseModel):
     """Top-level declarative specification for a simulation short (v1, v2, v3)."""
 
@@ -3568,6 +3722,7 @@ class FilmSpec(BaseModel):
     score: ScoreSpec = Field(default_factory=ScoreSpec)
     sheet: SheetSpec = Field(default_factory=SheetSpec)
     look: LookSpec = Field(default_factory=LookSpec)
+    hybrid: HybridSpec = Field(default_factory=HybridSpec)
     frame: FrameSpec = Field(default_factory=FrameSpec)
     # Rig v3 fields. All optional so v1 and v2 specs load unchanged.
     extends: str | None = None
@@ -3576,6 +3731,14 @@ class FilmSpec(BaseModel):
     hook_opening: HookOpeningSpec = Field(default_factory=HookOpeningSpec)
     loop: LoopSpec = Field(default_factory=LoopSpec)
     series_id: str = ''
+    # Rig v7 Phase 1 visual quality bar. ``v7`` opts the film into
+    # hard V1-V7 checks in preview (verify_visual_craft), build and
+    # verify (verify_pixel_gate + verify_visual_craft on the
+    # master). Absent means the pre-v7 gates only, so untouched
+    # historical films stay warn-only on V3-V6 (plan D9 Option A).
+    # A v7 film may not carry an occupancy waiver: the bar is the
+    # point, and waived films compile publish_approved false.
+    visual_bar: Literal["v7"] | None = None
     sky_dome: SkyDomeSpec | None = None
     mission_segments: list[MissionSegmentSpec] = Field(default_factory=list)
     # Directory the spec was loaded from (load_spec sets it). The
@@ -3598,6 +3761,12 @@ class FilmSpec(BaseModel):
             raise ValueError(
                 "look.star_glare is awe films only: declare "
                 "packaging.awe_film: true or turn star_glare off")
+        if self.visual_bar == "v7" and self.look.occupancy_waiver_reason:
+            raise ValueError(
+                "visual_bar: v7 films may not carry "
+                "look.occupancy_waiver_reason; earn V1 occupancy "
+                "with staging and volumetric structure, or drop "
+                "the v7 bar and stay review-required")
         return self
 
     @model_validator(mode="after")
@@ -3845,12 +4014,13 @@ class FilmSpec(BaseModel):
         # or loop claim Gate B3 measures.
         v6 = getattr(self.packaging, "script_contract", "") == "v6"
         if (v6 or self.camera.shot is not None
-                or self.hud.format == "five_cards_v1") \
+                or self.hud.format in ("five_cards_v1",
+                                       "stacked_infographic_v1")) \
                 and self.schema_version < 3:
             raise ValueError(
-                "camera.shot / script_contract v6 / five_cards_v1 "
-                "requires schema_version: 3 (gate routing is "
-                "fail-closed, not opt-in by omission)")
+                "camera.shot / script_contract v6 / five_cards_v1 / "
+                "stacked_infographic_v1 requires schema_version: 3 "
+                "(gate routing is fail-closed, not opt-in by omission)")
         if self.schema_version >= 3 and not (
                 self.hook_opening.mode == "payoff_frame_zero"
                 or self.loop.seamless):
@@ -3967,6 +4137,32 @@ class FilmSpec(BaseModel):
                     raise ValueError(f"beat_card {c.id} has {words} words, max 14")
             if len(cards[4].rows) > 3:
                 raise ValueError("reference_end_card allows at most 3 rows")
+
+        if self.hud.format == "stacked_infographic_v1":
+            want = ["Sun", "Mercury", "Venus", "Earth", "Mars",
+                    "Jupiter", "Saturn", "Uranus", "Neptune"]
+            got = [r.body for r in self.hud.stacked_rows]
+            if got != want:
+                raise ValueError(
+                    "stacked_infographic_v1 needs exactly 9 rows "
+                    f"Sun through Neptune in order, got {got}")
+            if self.hud.cards:
+                raise ValueError(
+                    "stacked_infographic_v1 carries rows, not cards; "
+                    "drop hud.cards so no second HUD draws")
+            stack_actors = [
+                a for a in self.actors
+                if getattr(a, "layout_mode", None)
+                == "vertical_solar_stack"]
+            if len(stack_actors) != 1:
+                raise ValueError(
+                    "stacked_infographic_v1 needs exactly one "
+                    "ephemeris_bodies actor with layout_mode "
+                    f"vertical_solar_stack, got {len(stack_actors)}")
+            if list(stack_actors[0].bodies) != want:
+                raise ValueError(
+                    "vertical_solar_stack bodies must be Sun through "
+                    f"Neptune in order, got {stack_actors[0].bodies}")
 
         assert self.epoch is not None
         if self.epoch.clock_schedule[-1].t_sec + 1e-6 < self.duration_sec:

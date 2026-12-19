@@ -655,6 +655,56 @@ def _build_saturn_ring_object(
     )
 
 
+
+# Procedural palettes for ladder rungs with no pinned texture
+# (exoplanets, small moons). Colour is a class cue, disclosed in
+# film scripts as procedural morphology, not a surface map.
+_PROCEDURAL_BODY_PALETTES = {
+    "Kepler-22b": ((0.10, 0.35, 0.55), (0.55, 0.75, 0.80)),
+    "HAT-P-67 b": ((0.75, 0.55, 0.35), (0.95, 0.85, 0.65)),
+    "Deimos": ((0.35, 0.30, 0.27), (0.60, 0.55, 0.50)),
+    "Mimas": ((0.55, 0.58, 0.62), (0.85, 0.88, 0.92)),
+    "Miranda": ((0.45, 0.55, 0.60), (0.80, 0.88, 0.90)),
+    "Charon": ((0.40, 0.38, 0.36), (0.70, 0.68, 0.64)),
+    "Callisto": ((0.30, 0.28, 0.26), (0.65, 0.62, 0.58)),
+}
+
+
+def make_procedural_body_material(name: str,
+                                  ambient_emission: float = 0.01):
+    """Noise-mixed rock/ice material for untextured ladder rungs."""
+    b = _require_bpy()
+    dark, light = _PROCEDURAL_BODY_PALETTES.get(
+        name, ((0.35, 0.33, 0.30), (0.70, 0.68, 0.64)))
+    mat = b.data.materials.new(f"Mat_{name}_Procedural")
+    mat.use_nodes = True
+    nodes = mat.node_tree.nodes
+    nodes.clear()
+    out = nodes.new("ShaderNodeOutputMaterial")
+    bsdf = nodes.new("ShaderNodeBsdfPrincipled")
+    bsdf.inputs["Roughness"].default_value = 0.92
+    if "Emission Strength" in bsdf.inputs:
+        bsdf.inputs["Emission Strength"].default_value = float(
+            ambient_emission)
+    coord = nodes.new("ShaderNodeTexCoord")
+    noise = nodes.new("ShaderNodeTexNoise")
+    noise.inputs["Scale"].default_value = 6.0
+    noise.inputs["Detail"].default_value = 6.0
+    ramp = nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.elements[0].color = (*dark, 1.0)
+    ramp.color_ramp.elements[1].color = (*light, 1.0)
+    bump = nodes.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = 0.35
+    links = mat.node_tree.links
+    links.new(coord.outputs["Object"], noise.inputs["Vector"])
+    links.new(noise.outputs["Fac"], ramp.inputs["Fac"])
+    links.new(ramp.outputs["Color"], bsdf.inputs["Base Color"])
+    links.new(noise.outputs["Fac"], bump.inputs["Height"])
+    links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+    links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+    return mat
+
+
 def make_hero_planet(
     name: str,
     radius: float,
@@ -724,7 +774,12 @@ def make_hero_planet(
     eff_sun_dir = sun_direction if sun_direction is not None else (
         (1.0, 0.0, 0.0) if surface_style == "observatory_physical" else None)
 
-    if surface_style == "observatory_physical":
+    if canonical not in PLANET_TEXTURES and canonical != "Sun":
+        # Ladder rung with no pinned texture (exoplanet, small
+        # moon): procedural class material, never a crash.
+        mat = make_procedural_body_material(
+            canonical, ambient_emission=ambient_emission)
+    elif surface_style == "observatory_physical":
         if canonical == "Sun":
             mat = make_star_surface_material(
                 f"Mat_{canonical}_Star", teff_k=5778.0,
@@ -799,6 +854,27 @@ def make_hero_planet(
         )
         rim_obj.parent = obj
         rim_obj.location = (0.0, 0.0, 0.0)
+
+    if surface_style == "observatory_physical" and canonical == "Sun":
+        # Decaying halo shell child (1.6x R). Without it the
+        # ephemeris Sun was a hard-edged pale disc: V4 halo_excess
+        # measured 0.012 at Venus frame 0 and Voyager u=0.25
+        # (Dec 18, 2026 restage), under the 0.035 floor.
+        b.ops.mesh.primitive_uv_sphere_add(
+            segments=int(segments),
+            ring_count=int(rings),
+            radius=float(radius) * HALO_SHELL_RADIUS_FACTOR,
+            location=(0.0, 0.0, 0.0),
+        )
+        halo_obj = b.context.active_object
+        halo_obj.name = f"{name}_halo"
+        for poly in halo_obj.data.polygons:
+            poly.use_smooth = True
+        halo_obj.data.materials.append(
+            make_halo_shell_material(
+                f"Mat_{canonical}_Halo", teff_k=5778.0))
+        halo_obj.parent = obj
+        halo_obj.location = (0.0, 0.0, 0.0)
 
     if canonical == "Saturn" and add_saturn_ring:
         ring_obj = _build_saturn_ring_object(
@@ -2112,6 +2188,48 @@ def make_corona_shell_material(
     layer.inputs["Blend"].default_value = 0.5
     rim = _math_node(nt, "POWER", [layer.outputs["Facing"], float(power)], clamp=True)
     alpha = _math_node(nt, "MULTIPLY", [rim, float(alpha_scale)], clamp=True)
+    tint = blackbody_rgb(float(teff_k) * 0.92)
+    _transparent_emission_mix(
+        nt, out, (tint[0], tint[1], tint[2], 1.0), float(strength), alpha
+    )
+    return mat
+
+
+HALO_SHELL_RADIUS_FACTOR = 1.6
+
+
+def make_halo_shell_material(
+    name: str,
+    teff_k: float = 5778.0,
+    strength: float = 0.095,
+    power: float = 2.0,
+    alpha_scale: float = 0.45,
+) -> Any:
+    """Decaying halo shell for a 1.6x R sphere around a star.
+
+    Alpha is (1 - LayerWeight.Facing) ** power: brightest where
+    the shell faces the camera and falling to zero at the shell
+    limb, so projected brightness decays monotonically outward
+    from the photosphere. The corona shell material does the
+    opposite (luminous limb ring); measured Dec 18, 2026 it gave
+    V4 halo profile [0.119, 0.226, 0.010] on Venus frame 0, a
+    ring, not a halo. Bloom cannot carry this instead: the look
+    contract caps bloom halo strength at the house 0.35.
+    """
+    b = _require_bpy()
+    mat = b.data.materials.new(name)
+    mat.use_nodes = True
+    set_material_render_method(mat, "BLENDED")
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    layer = nt.nodes.new("ShaderNodeLayerWeight")
+    layer.inputs["Blend"].default_value = 0.5
+    facing = _math_node(
+        nt, "SUBTRACT", [1.0, layer.outputs["Facing"]], clamp=True)
+    falloff = _math_node(nt, "POWER", [facing, float(power)], clamp=True)
+    alpha = _math_node(
+        nt, "MULTIPLY", [falloff, float(alpha_scale)], clamp=True)
     tint = blackbody_rgb(float(teff_k) * 0.92)
     _transparent_emission_mix(
         nt, out, (tint[0], tint[1], tint[2], 1.0), float(strength), alpha

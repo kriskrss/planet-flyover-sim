@@ -254,9 +254,9 @@ def dwarf_galaxy_attributes(
     colors = np.column_stack([(1.0 - mix) * core + mix * rim, np.ones(n)])
     strengths = (0.35 + 1.15 * (1.0 - norm_r) ** 1.6).astype(np.float32)
     radii = np.clip(
-        rng.uniform(0.004, 0.010, n) * radius_scene,
-        radius_scene * 0.003,
-        radius_scene * 0.012,
+        rng.uniform(0.010, 0.024, n) * radius_scene,
+        radius_scene * 0.008,
+        radius_scene * 0.028,
     ).astype(np.float32)
     return {
         "positions": positions,
@@ -265,6 +265,64 @@ def dwarf_galaxy_attributes(
         "strengths": strengths,
         "norm_r": norm_r.astype(np.float32),
     }
+
+def fermi_bubble_assembly(lobe_height_scene: float,
+                          guide_boost: float = 1.0) -> dict:
+    """Layer plan for volumetric Fermi Bubbles, pure and testable.
+
+    Three nested plasma shells per lobe (outer shock shell, 0.82x
+    and 0.58x cores) with rising interior emission, internal
+    helical filament ribs, and a Galactic-centre X-ray collar.
+    ``guide_boost`` lifts core emission on wordless hybrid-guide
+    passes so a restyle model receives structured interior signal;
+    it never changes geometry or the pinned span ratios.
+    """
+    h = float(lobe_height_scene)
+    if h <= 0:
+        raise ValueError("lobe_height_scene must be positive")
+    boost = min(2.5, max(1.0, float(guide_boost)))
+    return {
+        "lobe_height_scene": h,
+        "guide_boost": boost,
+        "layers": [
+            {"scale": 1.00, "strength": 0.82 * boost,
+             "interior_alpha": 0.16},
+            {"scale": 0.82, "strength": 1.04 * boost,
+             "interior_alpha": 0.22},
+            {"scale": 0.58, "strength": 1.43 * boost,
+             "interior_alpha": 0.30},
+        ],
+        "filaments_per_lobe": 6,
+        "collar_major_radius": 0.20 * h,
+        "collar_minor_radius": 0.045 * h,
+    }
+
+
+def fermi_filament_points(lobe_height_scene: float, sign: float = 1.0,
+                          n_filaments: int = 6,
+                          n_points: int = 48) -> list[np.ndarray]:
+    """Helical shock-filament ribs inside one Fermi lobe, pure.
+
+    Each rib spirals from the Galactic centre to the lobe tip,
+    radius tapering with sin(pi t) so ribs stay inside the
+    ellipsoid and converge at base and tip. Deterministic phases.
+    """
+    h = float(lobe_height_scene)
+    if h <= 0 or n_filaments < 1 or n_points < 4:
+        raise ValueError("need h > 0, n_filaments >= 1, n_points >= 4")
+    t = np.linspace(0.0, 1.0, int(n_points))
+    out = []
+    for k in range(int(n_filaments)):
+        phase0 = 2.0 * math.pi * k / int(n_filaments)
+        radius = 0.24 * h * np.sin(math.pi * np.clip(t, 0.02, 0.98)) ** 0.7
+        theta = phase0 + sign * 2.4 * t
+        out.append(np.column_stack([
+            radius * np.cos(theta),
+            radius * np.sin(theta),
+            sign * t * h,
+        ]))
+    return out
+
 
 # ---------------------------------------------------------------------------
 # Materials.
@@ -302,6 +360,65 @@ def _rim_glow_material(name: str, hex_color: str, strength: float, rim_power: fl
     power.inputs[1].default_value = float(rim_power)
     nt.links.new(fresnel.outputs["Fac"], power.inputs[0])
     nt.links.new(power.outputs["Value"], mix.inputs["Fac"])
+    nt.links.new(transparent.outputs["BSDF"], mix.inputs[1])
+    nt.links.new(emission.outputs["Emission"], mix.inputs[2])
+    nt.links.new(mix.outputs["Shader"], out.inputs["Surface"])
+    return mat
+
+
+def _volumetric_plasma_material(name: str, hex_color: str,
+                                strength: float,
+                                interior_alpha: float = 0.2,
+                                noise_scale: float = 3.0) -> Any:
+    """Noise-modulated volumetric plasma shell material.
+
+    Unlike the rim-glow shell (transparent face-on, so a Fermi lobe
+    measured 1.5% occupancy and gave a restyle model an outline
+    with no interior), this mixes emission over transparency with
+    a floor alpha face-on plus a Fresnel rim, and modulates
+    emission strength with object-space noise so the interior
+    carries synchrotron structure (V3 gradient, V1 occupancy)
+    while inner structures still show through.
+    """
+    b = _require_bpy()
+    from blender_kit.compat_53 import (
+        ensure_node_tree,
+        hex_to_linear_rgba,
+        set_material_render_method,
+    )
+
+    mat = b.data.materials.new(name)
+    set_material_render_method(mat, "BLENDED")
+    nt = ensure_node_tree(mat)
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    mix = nt.nodes.new("ShaderNodeMixShader")
+    transparent = nt.nodes.new("ShaderNodeBsdfTransparent")
+    emission = nt.nodes.new("ShaderNodeEmission")
+    emission.inputs["Color"].default_value = hex_to_linear_rgba(hex_color)
+    # Noise modulation: strength * (0.55 + 0.9 * noise).
+    tex_coord = nt.nodes.new("ShaderNodeTexCoord")
+    noise = nt.nodes.new("ShaderNodeTexNoise")
+    noise.inputs["Scale"].default_value = float(noise_scale)
+    noise.inputs["Detail"].default_value = 5.0
+    noise.inputs["Roughness"].default_value = 0.75
+    mod = nt.nodes.new("ShaderNodeMath")
+    mod.operation = "MULTIPLY_ADD"
+    mod.inputs[1].default_value = 0.9 * float(strength)
+    mod.inputs[2].default_value = 0.55 * float(strength)
+    nt.links.new(tex_coord.outputs["Object"], noise.inputs["Vector"])
+    nt.links.new(noise.outputs["Fac"], mod.inputs[0])
+    nt.links.new(mod.outputs["Value"], emission.inputs["Strength"])
+    # Alpha: interior floor + Fresnel rim, clamped below opaque.
+    fresnel = nt.nodes.new("ShaderNodeFresnel")
+    fresnel.inputs["IOR"].default_value = 1.12
+    alpha = nt.nodes.new("ShaderNodeMath")
+    alpha.operation = "MULTIPLY_ADD"
+    alpha.use_clamp = True
+    alpha.inputs[1].default_value = 0.55
+    alpha.inputs[2].default_value = float(interior_alpha)
+    nt.links.new(fresnel.outputs["Fac"], alpha.inputs[0])
+    nt.links.new(alpha.outputs["Value"], mix.inputs["Fac"])
     nt.links.new(transparent.outputs["BSDF"], mix.inputs[1])
     nt.links.new(emission.outputs["Emission"], mix.inputs[2])
     nt.links.new(mix.outputs["Shader"], out.inputs["Surface"])
@@ -394,36 +511,83 @@ def build_fermi_bubbles(
     location: Sequence[float] = (0.0, 0.0, 0.0),
     include_erosita: bool = False,
     erosita_height_scene: float | None = None,
+    guide_boost: float = 1.0,
     name: str = "FermiBubbles",
 ) -> dict[str, Any]:
     """Twin bipolar Fermi Bubble lobes above and below the Galactic centre.
 
     ``lobe_height_scene`` is the pinned 25,000 ly lobe height after
     shell mapping; lobes are ellipsoids about 0.6 as wide as tall,
-    matching the published gamma-ray outline. The optional eROSITA
-    shell is the larger 45,000 ly X-ray bubble pair.
+    matching the published gamma-ray outline. Rig v7: each lobe is
+    a 3-layer volumetric plasma assembly (outer shock shell plus
+    0.82x/0.58x noise-modulated cores) with internal helical
+    filament ribs and a Galactic-centre X-ray collar, replacing
+    the empty Fresnel outline that measured 1.5% mid-film
+    occupancy. The optional eROSITA shell is the larger 45,000 ly
+    X-ray bubble pair, drawn as a faint volumetric veil.
     """
-    _require_bpy()
+    b = _require_bpy()
     record = get_structure("fermi_bubbles")
     assert record["total_span_ly"] == 2.0 * record["lobe_height_ly"]
-    mat = _rim_glow_material(f"{name}Mat", FERMI_VIOLET, strength=1.8)
-    h = float(lobe_height_scene)
+    plan = fermi_bubble_assembly(lobe_height_scene, guide_boost)
+    h = plan["lobe_height_scene"]
+    loc = np.asarray(location, dtype=float)
     objects: dict[str, Any] = {}
+    filament_mat = _emissive_material(
+        f"{name}FilamentMat", "#D8B4FE", strength=1.3 * plan["guide_boost"])
     for suffix, sign in (("North", 1.0), ("South", -1.0)):
-        centre = (location[0], location[1], location[2] + sign * h * 0.5)
-        objects[suffix.lower()] = _add_uv_sphere(
-            f"{name}{suffix}", centre, (h * 0.32, h * 0.32, h * 0.5), mat
-        )
+        centre = tuple(loc + np.array([0.0, 0.0, sign * h * 0.5]))
+        for layer in plan["layers"]:
+            scale = layer["scale"]
+            mat = _volumetric_plasma_material(
+                f"{name}{suffix}Mat{scale}", FERMI_VIOLET,
+                strength=layer["strength"],
+                interior_alpha=layer["interior_alpha"],
+                noise_scale=2.6 + 1.8 * (1.0 - scale))
+            key = suffix.lower() if scale == 1.0 else (
+                f"{suffix.lower()}_core_{scale}")
+            objects[key] = _add_uv_sphere(
+                f"{name}{suffix}" if scale == 1.0
+                else f"{name}{suffix}Core{scale}",
+                centre,
+                (h * 0.32 * scale, h * 0.32 * scale, h * 0.5 * scale),
+                mat)
+        ribs = []
+        for k, points in enumerate(fermi_filament_points(
+                h, sign=sign, n_filaments=plan["filaments_per_lobe"])):
+            ribs.append(_add_curve(
+                f"{name}{suffix}Filament{k}", points + loc,
+                bevel_depth=0.010 * h, material=filament_mat))
+        objects[f"{suffix.lower()}_filaments"] = ribs
+    # Galactic-centre bipolar X-ray collar: torus plus core glow.
+    collar_mat = _volumetric_plasma_material(
+        f"{name}CollarMat", EROSITA_BLUE,
+        strength=1.5 * plan["guide_boost"], interior_alpha=0.35,
+        noise_scale=4.0)
+    b.ops.mesh.primitive_torus_add(
+        major_radius=plan["collar_major_radius"],
+        minor_radius=plan["collar_minor_radius"],
+        major_segments=64, minor_segments=16,
+        location=tuple(loc))
+    collar = b.context.active_object
+    collar.name = f"{name}XrayCollar"
+    collar.data.materials.append(collar_mat)
+    objects["xray_collar"] = collar
+    objects["xray_core"] = _add_uv_sphere(
+        f"{name}XrayCore", tuple(loc),
+        (h * 0.10, h * 0.10, h * 0.07), collar_mat)
     if include_erosita:
         if erosita_height_scene is None:
             raise ValueError("erosita_height_scene is required with include_erosita")
-        e_mat = _rim_glow_material(f"{name}ErositaMat", EROSITA_BLUE, strength=0.8)
+        e_mat = _volumetric_plasma_material(
+            f"{name}ErositaMat", EROSITA_BLUE, strength=0.34,
+            interior_alpha=0.07, noise_scale=2.0)
         eh = float(erosita_height_scene)
         for suffix, sign in (("North", 1.0), ("South", -1.0)):
-            centre = (location[0], location[1], location[2] + sign * eh * 0.5)
+            centre = tuple(loc + np.array([0.0, 0.0, sign * eh * 0.5]))
             objects[f"erosita_{suffix.lower()}"] = _add_uv_sphere(
-                f"{name}Erosita{suffix}", centre, (eh * 0.36, eh * 0.36, eh * 0.5), e_mat
-            )
+                f"{name}Erosita{suffix}", centre,
+                (eh * 0.36, eh * 0.36, eh * 0.5), e_mat)
     return objects
 
 
@@ -452,6 +616,7 @@ def build_local_group_field(
     placements: Sequence[dict],
     diameter_scene_for_ly: Any,
     name: str = "LocalGroupField",
+    dense_home_spiral: bool = False,
 ) -> list[Any]:
     """Luminous galaxies at shell-mapped Local Group placements.
 
@@ -483,7 +648,16 @@ def build_local_group_field(
         tilt = (0.45 + 0.35 * math.sin(1.7 * i), 0.25 * math.cos(2.3 * i),
                 0.8 * i)
         if kind == "spiral":
-            n_stars = 3200 if placement["diameter_ly"] >= 100_000.0 else 2000
+            # Rig v7: the home Milky Way (origin, largest disk)
+            # draws the 24k dense spiral volume so the disk reads
+            # with 3D depth under the Fermi lobes; neighbours keep
+            # the lighter cloud.
+            is_home = (
+                dense_home_spiral
+                and placement["diameter_ly"] >= 100_000.0
+                and float(placement["distance_ly"]) == 0.0)
+            n_stars = 12000 if is_home else (
+                2400 if placement["diameter_ly"] >= 100_000.0 else 1600)
             obj = build_luminous_spiral_galaxy(
                 name=obj_name,
                 radius_units=r,
@@ -492,10 +666,11 @@ def build_local_group_field(
                 n_stars=n_stars,
                 seed=100 + i,
                 arms=2,
+                dense_particles=is_home,
             )
         else:
             attrs = dwarf_galaxy_attributes(
-                n_stars=900 if kind == "irregular" else 650,
+                n_stars=700 if kind == "irregular" else 500,
                 radius_scene=r,
                 seed=200 + i,
                 kind=kind,

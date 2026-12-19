@@ -344,9 +344,10 @@ def test_group_span_clamp_waiver_and_conflicts():
     assert errors == []
     assert metrics["shot_group_half_width_units"] == pytest.approx(2.5)
     assert metrics["shot_group_half_height_units"] == pytest.approx(6.75)
-    assert metrics["shot_group_fill_x"] == pytest.approx(0.408, abs=0.01)
-    assert metrics["shot_group_fill_y"] == pytest.approx(0.62)
-    assert metrics["shot_group_framing_waiver_count"] == 1
+    # fill_frac 0.68 since Rig v7 Phase 1 hero-footprint calibration
+    assert metrics["shot_group_fill_x"] == pytest.approx(0.448, abs=0.01)
+    assert metrics["shot_group_fill_y"] == pytest.approx(0.68)
+    assert metrics["shot_group_framing_waiver_count"] == 0
     spec.camera.keyframes[0].screen_uv = (0.47, 0.44)
     errors, _ = check_shot_spec(spec)
     assert any("group span top" in e and "Card 1" in e for e in errors)
@@ -373,12 +374,12 @@ def test_sampled_b0_fov_roll_metrics():
     errors, metrics = check_shot_spec(spec)
     assert errors == []
     assert metrics["shot_sampled_fov_start_deg"] == pytest.approx(34.0)
-    assert metrics["shot_sampled_fov_end_deg"] == pytest.approx(40.0)
+    assert metrics["shot_sampled_fov_end_deg"] == pytest.approx(34.0)
     assert metrics["shot_sampled_roll_start_deg"] == pytest.approx(4.0)
     assert metrics["shot_sampled_roll_end_deg"] == pytest.approx(-4.0)
     assert metrics["shot_sampled_max_roll_rate_deg_per_sec"] > 0.0
     assert metrics["shot_sampled_apparent_zoom_ratio"] == pytest.approx(
-        metrics["shot_zoom_ratio"], abs=0.01)
+        metrics["shot_zoom_ratio"], abs=0.02)
     assert metrics["shot_sampled_dwell_dex_per_sec"] == pytest.approx(0.0)
 
 

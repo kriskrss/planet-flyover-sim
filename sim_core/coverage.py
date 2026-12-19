@@ -14,9 +14,11 @@ COVERAGE: dict[str, list[str]] = {
     "kepler_bodies": ["asteroid flybys", "comet returns", "exoplanet transits"],
     "nbody_group": ["resonant chains", "binary systems", "moon systems"],
     "particle_swarm": ["rings", "belts", "debris and coma clouds"],
-    "star_field_6d": ["stellar neighbourhood", "hypervelocity stars"],
+    "star_field_6d": ["stellar neighbourhood", "hypervelocity stars",
+                      "galactic probe escapes"],
     "potential_sheet": ["gravity wells", "escape speed comparisons"],
-    "reference_geometry": ["hill spheres", "roche lobes", "reference circles"],
+    "reference_geometry": ["hill spheres", "roche lobes", "reference circles",
+                           "synodic chord webs"],
     "body_vectors": ["spin poles", "velocity and subsolar markers"],
     "trajectory_bodies": ["news pegs", "probe trajectories", "visitor flybys"],
     "curve_cloud": ["orbit families", "data curves", "ring sets"],
@@ -52,7 +54,7 @@ SHARED_ENGINE = {
     "capture", "ensemble", "geodesics", "horizon_landmark", "kerr",
     "limb_foreground", "pulsar_magnetosphere", "script_shapes",
     "tidal_disruption", "vector_field", "orbit_events", "moon_systems",
-    "grade_guard",
+    "grade_guard", "synodic_chords", "galactic_probes",
 }
 
 

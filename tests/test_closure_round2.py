@@ -27,7 +27,7 @@ def test_look_contract_caps_fail_loud() -> None:
         raw = yaml.safe_load(path.read_text()) or {}
         look = raw.get("look") or {}
         assert look.get("bloom_core_threshold", 0.7) >= 0.7, path
-        assert look.get("dither_amplitude_lsb", 4.0) <= 4.0, path
+        assert look.get("dither_amplitude_lsb", 4.0) <= 6.0, path
 
 
 def test_gate_routing_fail_closed() -> None:

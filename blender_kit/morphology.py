@@ -12,6 +12,7 @@ testable without Blender.
 from __future__ import annotations
 
 import math
+from typing import Any
 
 import numpy as np
 
@@ -416,19 +417,62 @@ def _point_cloud_object(name: str, points: np.ndarray, material=None,
     return obj
 
 
+
+def _galaxy_glow_shell(name: str, radius: float, rgb: tuple,
+                       strength: float = 0.14, fac: float = 0.22,
+                       flatten: float = 0.72):
+    """Diffuse unresolved-starlight shell for a ladder galaxy.
+
+    Point clouds alone measured 2.1%/1.6% occupancy on the Mac
+    galaxy ladder: a real galaxy disc is mostly unresolved
+    starlight between the bright points. The shell is a
+    transparent-mixed emission ellipsoid at the drawn radius, so
+    the disc footprint reads at phone size while points stay
+    visible through it. Same construction as the IC 1101 halo.
+    """
+    bpy = _bpy()
+    bpy.ops.mesh.primitive_uv_sphere_add(
+        radius=radius, segments=48, ring_count=24)
+    halo = bpy.context.active_object
+    halo.name = name + "_halo"
+    halo.scale = (1.0, 1.0, flatten)
+    halo_mat = bpy.data.materials.new(name + "_halo_mat")
+    halo_mat.use_nodes = True
+    if hasattr(halo_mat, "surface_render_method"):
+        halo_mat.surface_render_method = "BLENDED"
+    elif hasattr(halo_mat, "blend_method"):
+        halo_mat.blend_method = "BLEND"
+    nodes = halo_mat.node_tree.nodes
+    nodes.clear()
+    out = nodes.new("ShaderNodeOutputMaterial")
+    emit = nodes.new("ShaderNodeEmission")
+    emit.inputs["Color"].default_value = (*rgb, 1.0)
+    emit.inputs["Strength"].default_value = float(strength)
+    transparent = nodes.new("ShaderNodeBsdfTransparent")
+    mix = nodes.new("ShaderNodeMixShader")
+    mix.inputs["Fac"].default_value = float(fac)
+    halo_mat.node_tree.links.new(transparent.outputs["BSDF"], mix.inputs[1])
+    halo_mat.node_tree.links.new(emit.outputs["Emission"], mix.inputs[2])
+    halo_mat.node_tree.links.new(mix.outputs["Shader"], out.inputs["Surface"])
+    halo.data.materials.append(halo_mat)
+    return halo
+
+
 def build_dwarf_spheroidal(name: str = "dwarf_spheroidal", radius: float = 1.0,
-                           n_points: int = 900, seed: int = 5):
+                           n_points: int = 2600, seed: int = 5):
     """Sparse ancient golden star swarm, Segue 2 class."""
     rng = np.random.default_rng(seed)
     dirs = rng.normal(size=(n_points, 3))
     dirs /= np.linalg.norm(dirs, axis=1, keepdims=True)
     r = radius * rng.random(n_points) ** 0.45
-    mat = _emissive_material(name + "_mat", (1.0, 0.82, 0.55), 0.7)
-    return _point_cloud_object(name, dirs * r[:, None], mat, 0.005 * radius)
+    mat = _emissive_material(name + "_mat", (1.0, 0.82, 0.55), 0.85)
+    obj = _point_cloud_object(name, dirs * r[:, None], mat, 0.010 * radius)
+    _galaxy_glow_shell(name, radius, (0.62, 0.48, 0.28))
+    return obj
 
 
 def build_irregular_magellanic(name: str = "irregular_magellanic",
-                               radius: float = 1.0, n_points: int = 2600,
+                               radius: float = 1.0, n_points: int = 4600,
                                seed: int = 9):
     """Asymmetric bar plus star-forming knots, LMC and SMC class."""
     rng = np.random.default_rng(seed)
@@ -446,55 +490,37 @@ def build_irregular_magellanic(name: str = "irregular_magellanic",
             rng.normal(0.0, 0.04 * radius, k),
         ]))
     pts = np.vstack([bar] + knots)
-    mat = _emissive_material(name + "_mat", (0.75, 0.85, 1.0), 0.6)
-    return _point_cloud_object(name, pts, mat, 0.006 * radius)
+    mat = _emissive_material(name + "_mat", (0.75, 0.85, 1.0), 0.8)
+    obj = _point_cloud_object(name, pts, mat, 0.010 * radius)
+    _galaxy_glow_shell(name, radius, (0.42, 0.52, 0.72), flatten=0.45)
+    return obj
 
 
 def build_barred_spiral(name: str = "barred_spiral", radius: float = 1.0,
-                        n_points: int = 6000, seed: int = 7):
+                        n_points: int = 9000, seed: int = 7):
     """Barred spiral disc, Milky Way and M31 class."""
     pts = spiral_points(n_points, radius, arms=2, seed=seed)
-    colors, strengths = galaxy_point_attributes(pts, radius)
-    return _point_cloud_object(name, pts, None, 0.005 * radius,
-                               colors=colors, strengths=strengths)
+    colors, strengths = galaxy_point_attributes(
+        pts, radius, core_strength=1.8, arm_strength=0.55)
+    obj = _point_cloud_object(name, pts, None, 0.010 * radius,
+                              colors=colors, strengths=strengths)
+    _galaxy_glow_shell(name, radius, (0.45, 0.52, 0.72),
+                       strength=0.12, fac=0.20, flatten=0.28)
+    return obj
 
 
 def build_giant_elliptical_cd(name: str = "giant_elliptical_cd",
-                              radius: float = 1.0, n_points: int = 7000,
+                              radius: float = 1.0, n_points: int = 10000,
                               seed: int = 11):
     """Sersic n=4 golden ellipsoid plus diffuse halo shell, IC 1101 class."""
     pts = sersic_points(n_points, radius, n=4.0, seed=seed)
     colors, strengths = galaxy_point_attributes(
         pts, radius, arm_rgb=(1.0, 0.78, 0.45),
         core_strength=2.2, arm_strength=0.55)
-    obj = _point_cloud_object(name, pts, None, 0.005 * radius,
+    obj = _point_cloud_object(name, pts, None, 0.010 * radius,
                               colors=colors, strengths=strengths)
-    bpy = _bpy()
-    bpy.ops.mesh.primitive_uv_sphere_add(radius=radius, segments=48, ring_count=24)
-    halo = bpy.context.active_object
-    halo.name = name + "_halo"
-    halo.scale = (1.0, 1.0, 0.72)
-    # Emission ignores colour alpha: mix over Transparent BSDF so
-    # the halo is a 12% veil and the Sersic cloud stays visible.
-    halo_mat = bpy.data.materials.new(name + "_halo_mat")
-    halo_mat.use_nodes = True
-    if hasattr(halo_mat, "surface_render_method"):
-        halo_mat.surface_render_method = "BLENDED"
-    elif hasattr(halo_mat, "blend_method"):
-        halo_mat.blend_method = "BLEND"
-    nodes = halo_mat.node_tree.nodes
-    nodes.clear()
-    out = nodes.new("ShaderNodeOutputMaterial")
-    emit = nodes.new("ShaderNodeEmission")
-    emit.inputs["Color"].default_value = (0.55, 0.38, 0.18, 1.0)
-    emit.inputs["Strength"].default_value = 0.05
-    transparent = nodes.new("ShaderNodeBsdfTransparent")
-    mix = nodes.new("ShaderNodeMixShader")
-    mix.inputs["Fac"].default_value = 0.12
-    halo_mat.node_tree.links.new(transparent.outputs["BSDF"], mix.inputs[1])
-    halo_mat.node_tree.links.new(emit.outputs["Emission"], mix.inputs[2])
-    halo_mat.node_tree.links.new(mix.outputs["Shader"], out.inputs["Surface"])
-    halo.data.materials.append(halo_mat)
+    _galaxy_glow_shell(name, radius, (0.55, 0.38, 0.18),
+                       strength=0.10, fac=0.18, flatten=0.72)
     return obj
 
 
@@ -758,8 +784,12 @@ def build_black_hole(name: str = "black_hole", rs_units: float = 1.0,
             f"got {disc_strands!r}")
     # With strands carrying the disc, the flat annulus is only a
     # dim base under the shells, not a second full-strength disc.
+    # Rig v7: at HDR disc_strength 1.1 the strand shells peak near
+    # 4.6 with Doppler beaming; the base annulus under them sits at
+    # 0.40x so gaps read as plasma, not bare background, without a
+    # second full-strength disc blowing V1/V5.
     _base_strength = float(disc_strength) * (
-        0.25 if disc_strands == "mri_filaments" else 1.0)
+        0.40 if disc_strands == "mri_filaments" else 1.0)
     disc_data = accretion_disc_mesh_data(
         rs_units=rs_units, beta=beta, disc_strength=_base_strength)
     disc_mesh = bpy.data.meshes.new(name + "_accretion_disc")
@@ -1306,15 +1336,35 @@ def mri_disc_strand_mesh_data(
     omega_outer = kerr.omega_coord(2.0 * float(outer_rs), float(spin_a_star))
     out: list[dict] = []
     for shell in range(int(shells)):
+        # Rig v7: shells are radial bands (with vertical
+        # stratification), not five copies of the whole disc.
+        # Each band overlaps its neighbours by 35% and fades at
+        # its edges, and carries omega_ratio_to_inner =
+        # Omega(r_band, a*) / Omega(r_isco, a*) so the runner's
+        # rigid shell rotation is true differential Kerr shear:
+        # inner plasma laps outer plasma. Rotating five identical
+        # full-disc shells at invented rates sheared nothing.
         z_off = (shell - (int(shells) - 1) / 2.0) * float(aspect_h_over_r)
+        band_center_t = (shell + 0.5) / int(shells)
+        band_half_t = 0.5 / int(shells) * 1.35
+        band_lo_t = max(0.0, band_center_t - band_half_t)
+        band_hi_t = min(1.0, band_center_t + band_half_t)
+        band_center_rs = inner_rs * (
+            float(outer_rs) / inner_rs) ** band_center_t
+        omega_ratio = (
+            kerr.omega_coord(2.0 * band_center_rs, float(spin_a_star))
+            / omega_inner)
         verts, colors, strengths, alphas = [], [], [], []
         for ring in range(int(radial_rings)):
-            t = ring / (int(radial_rings) - 1)
+            local_t = ring / (int(radial_rings) - 1)
+            t = band_lo_t + (band_hi_t - band_lo_t) * local_t
             r_rs = inner_rs * (float(outer_rs) / inner_rs) ** t
             r = r_rs * rs_units
             color = mat.accretion_disc_ramp_color(t)
             temp_falloff = (inner_rs / r_rs) ** 1.2
-            edge_fade = min(1.0, t / 0.10, (1.0 - t) / 0.16 + 0.15)
+            band_fade = math.sin(math.pi * min(max(local_t, 0.0), 1.0)) ** 0.5
+            edge_fade = min(1.0, t / 0.10, (1.0 - t) / 0.16 + 0.15) \
+                * (0.25 + 0.75 * band_fade)
             # Kerr coordinate rate at this radius (r_g = 2 r_s).
             phase = (kerr.omega_coord(2.0 * r_rs, float(spin_a_star))
                      / omega_inner) * float(phase_time)
@@ -1341,9 +1391,15 @@ def mri_disc_strand_mesh_data(
             "verts": verts, "faces": faces, "colors": colors,
             "strengths": strengths, "alphas": alphas,
             "shell": shell, "z_offset_over_r": z_off,
-            "inner_radius": inner_rs * rs_units,
-            "outer_radius": float(outer_rs) * rs_units,
+            "inner_radius": inner_rs * (
+                float(outer_rs) / inner_rs) ** band_lo_t * rs_units,
+            "outer_radius": inner_rs * (
+                float(outer_rs) / inner_rs) ** band_hi_t * rs_units,
+            "disc_inner_rs": inner_rs,
+            "disc_outer_rs": float(outer_rs),
+            "band_center_rs": band_center_rs,
             "inner_rs": inner_rs,
+            "omega_ratio_to_inner": omega_ratio,
             "omega_shear_ratio": omega_inner / omega_outer,
         })
     return out
@@ -1558,6 +1614,8 @@ def build_mri_disc_strands(name: str, rs_units: float = 1.0,
         obj.rotation_mode = "ZYX"
         obj.rotation_euler = (tilt, 0.0, 0.0)
         obj["disc_tilt_rad"] = tilt
+        obj["omega_ratio_to_inner"] = float(data["omega_ratio_to_inner"])
+        obj["band_center_rs"] = float(data["band_center_rs"])
         mesh.materials.append(material)
         objects.append(obj)
     return objects
@@ -1679,3 +1737,243 @@ def build_pulsar_magnetosphere(
             f"{name}_light_cylinder{i}", segment,
             bevel_depth=0.014 * float(star_radius), material=lc_mat))
     return objects
+
+NEBULA_KINDS = (
+    "planetary_nebula_shell",
+    "supernova_remnant_filaments",
+    "hii_emission_complex",
+)
+
+
+def nebula_geometry(kind: str, radius: float = 1.0,
+                    seed: int = 42) -> dict:
+    """Pure geometry plan for one nebula class (headless-testable).
+
+    Returns shell scales/colours, filament polylines, knot and
+    cluster point clouds, and dust pillar placements in units of
+    the drawn radius. build_nebula draws exactly this plan, so a
+    test can assert structure without Blender.
+    """
+    if kind not in NEBULA_KINDS:
+        raise ValueError(f"unknown nebula kind {kind!r}, want {NEBULA_KINDS}")
+    if float(radius) <= 0.0:
+        raise ValueError("nebula radius must be positive")
+    r = float(radius)
+    rng = np.random.default_rng(int(seed))
+    if kind == "planetary_nebula_shell":
+        # O III cyan-green core inside H-alpha coral outer shell,
+        # hot white dwarf centre, radial cometary knots.
+        knots = []
+        for _ in range(90):
+            d = rng.normal(size=3)
+            d /= np.linalg.norm(d)
+            knots.append(d * r * rng.uniform(0.55, 0.92))
+        return {
+            "kind": kind,
+            "shells": [
+                {"scale": 0.62, "rgb": (0.25, 0.95, 0.80),
+                 "strength": 0.55, "alpha": 0.30},
+                {"scale": 1.0, "rgb": (1.0, 0.42, 0.32),
+                 "strength": 0.42, "alpha": 0.22},
+            ],
+            "centre_rgb": (0.85, 0.92, 1.0), "centre_scale": 0.07,
+            "knots": np.asarray(knots), "filaments": [],
+            "cluster": np.zeros((0, 3)), "pillars": [],
+        }
+    if kind == "supernova_remnant_filaments":
+        # Crab class: pulsar centre, expanding filament web. Each
+        # filament is a jittered radial arc, synchrotron blue-white
+        # alternating with shocked-gas orange.
+        filaments = []
+        for i in range(64):
+            d = rng.normal(size=3)
+            d /= np.linalg.norm(d)
+            side = rng.normal(size=3)
+            side -= d * np.dot(side, d)
+            side /= max(np.linalg.norm(side), 1e-9)
+            t = np.linspace(0.12, 1.0, 14)
+            pts = (np.outer(t, d) * r
+                   + np.outer(np.sin(t * math.pi) * 0.16 * r, side)
+                   + rng.normal(0.0, 0.02 * r, (14, 3)))
+            filaments.append({
+                "points": pts,
+                "rgb": (0.65, 0.82, 1.0) if i % 2 == 0
+                       else (1.0, 0.55, 0.28),
+            })
+        return {
+            "kind": kind, "shells": [
+                {"scale": 0.95, "rgb": (0.45, 0.55, 0.95),
+                 "strength": 0.16, "alpha": 0.10}],
+            "centre_rgb": (0.80, 0.90, 1.0), "centre_scale": 0.06,
+            "knots": np.zeros((0, 3)), "filaments": filaments,
+            "cluster": np.zeros((0, 3)), "pillars": [],
+        }
+    # H II emission complex: layered translucent clouds, embedded
+    # OB cluster, dark dust pillars in front.
+    cluster = rng.normal(0.0, 0.30 * r, (260, 3))
+    cluster[:, 2] *= 0.55
+    knots = []
+    for cx, cy in ((0.45, 0.25), (-0.4, 0.35), (0.1, -0.5), (-0.55, -0.3)):
+        knots.append(np.column_stack([
+            rng.normal(cx * r, 0.16 * r, 140),
+            rng.normal(cy * r, 0.16 * r, 140),
+            rng.normal(0.0, 0.08 * r, 140)]))
+    pillars = [
+        {"pos": (0.35 * r, -0.55 * r, -0.25 * r), "height": 0.85 * r},
+        {"pos": (-0.15 * r, -0.70 * r, 0.30 * r), "height": 0.70 * r},
+        {"pos": (0.62 * r, -0.40 * r, 0.45 * r), "height": 0.60 * r},
+    ]
+    return {
+        "kind": kind,
+        "shells": [
+            {"scale": 0.70, "rgb": (1.0, 0.45, 0.55),
+             "strength": 0.40, "alpha": 0.24},
+            {"scale": 1.0, "rgb": (0.95, 0.35, 0.30),
+             "strength": 0.30, "alpha": 0.16},
+            {"scale": 0.45, "rgb": (0.35, 0.85, 0.85),
+             "strength": 0.38, "alpha": 0.22},
+        ],
+        "centre_rgb": (0.90, 0.94, 1.0), "centre_scale": 0.05,
+        "knots": np.vstack(knots), "filaments": [],
+        "cluster": cluster, "pillars": pillars,
+    }
+
+
+def _translucent_shell(name: str, radius: float, rgb: tuple,
+                       strength: float, alpha: float):
+    """Emission shell mixed over transparent BSDF at alpha."""
+    bpy = _bpy()
+    bpy.ops.mesh.primitive_uv_sphere_add(
+        radius=float(radius), segments=64, ring_count=32)
+    obj = bpy.context.active_object
+    obj.name = name
+    for poly in obj.data.polygons:
+        poly.use_smooth = True
+    mat = bpy.data.materials.new(name + "_mat")
+    mat.use_nodes = True
+    if hasattr(mat, "surface_render_method"):
+        mat.surface_render_method = "BLENDED"
+    elif hasattr(mat, "blend_method"):
+        mat.blend_method = "BLEND"
+    nodes = mat.node_tree.nodes
+    nodes.clear()
+    out = nodes.new("ShaderNodeOutputMaterial")
+    emit = nodes.new("ShaderNodeEmission")
+    emit.inputs["Color"].default_value = (*rgb, 1.0)
+    emit.inputs["Strength"].default_value = float(strength)
+    transparent = nodes.new("ShaderNodeBsdfTransparent")
+    mix = nodes.new("ShaderNodeMixShader")
+    mix.inputs["Fac"].default_value = float(alpha)
+    mat.node_tree.links.new(transparent.outputs["BSDF"], mix.inputs[1])
+    mat.node_tree.links.new(emit.outputs["Emission"], mix.inputs[2])
+    mat.node_tree.links.new(mix.outputs["Shader"], out.inputs["Surface"])
+    obj.data.materials.append(mat)
+    return obj
+
+
+def build_nebula(kind: str = "planetary_nebula_shell",
+                 name: str = "Nebula", radius: float = 1.0,
+                 seed: int = 42) -> dict:
+    """Draw one nebula rung: shells, centre, knots/filaments/cluster.
+
+    Every object name carries the rung prefix so the runner's
+    visibility and cross-dissolve passes include the whole build.
+    Returns the object dict by part.
+    """
+    plan = nebula_geometry(kind, radius, seed=seed)
+    bpy = _bpy()
+    objects: dict[str, Any] = {"shells": [], "filaments": []}
+    for i, shell in enumerate(plan["shells"]):
+        objects["shells"].append(_translucent_shell(
+            f"{name}_shell{i}", float(radius) * shell["scale"],
+            shell["rgb"], shell["strength"], shell["alpha"]))
+    bpy.ops.mesh.primitive_uv_sphere_add(
+        radius=float(radius) * plan["centre_scale"],
+        segments=32, ring_count=16)
+    centre = bpy.context.active_object
+    centre.name = f"{name}_centre"
+    centre.data.materials.append(_emissive_material(
+        f"{name}_centre_mat", plan["centre_rgb"], 2.4))
+    objects["centre"] = centre
+    if len(plan["knots"]):
+        knot_rgb = (0.55, 0.95, 0.85) if kind == "planetary_nebula_shell" \
+            else (1.0, 0.62, 0.45)
+        objects["knots"] = _point_cloud_object(
+            f"{name}_knots", plan["knots"],
+            _emissive_material(f"{name}_knots_mat", knot_rgb, 0.9),
+            0.016 * float(radius))
+    for i, filament in enumerate(plan["filaments"]):
+        objects["filaments"].append(_curve_object(
+            f"{name}_filament{i}", filament["points"],
+            bevel_depth=0.012 * float(radius),
+            material=_emissive_material(
+                f"{name}_filament{i}_mat", filament["rgb"], 1.1)))
+    if len(plan["cluster"]):
+        objects["cluster"] = _point_cloud_object(
+            f"{name}_cluster", plan["cluster"],
+            _emissive_material(f"{name}_cluster_mat",
+                               (0.82, 0.90, 1.0), 1.6),
+            0.014 * float(radius))
+    for i, pillar in enumerate(plan["pillars"]):
+        bpy.ops.mesh.primitive_cone_add(
+            radius1=0.13 * float(radius), radius2=0.03 * float(radius),
+            depth=pillar["height"], vertices=24,
+            location=pillar["pos"])
+        cone = bpy.context.active_object
+        cone.name = f"{name}_pillar{i}"
+        cone.rotation_euler = (math.radians(180.0), 0.0,
+                               math.radians(12.0 * (i - 1)))
+        cone.data.materials.append(_emissive_material(
+            f"{name}_pillar{i}_mat", (0.03, 0.025, 0.03), 0.02))
+        objects.setdefault("pillars", []).append(cone)
+    return objects
+
+
+def build_disputed_envelope(name: str, radius: float,
+                            range_low: float, range_high: float) -> dict:
+    """Dashed translucent envelope at range_high over a solid low bound.
+
+    radius is the drawn radius at range_high. The envelope shell
+    plus three dashed great circles read as an uncertainty boundary,
+    never a measured surface. The caller draws the solid body at
+    radius * range_low / range_high.
+    """
+    if not 0.0 < float(range_low) < float(range_high):
+        raise ValueError("disputed envelope needs 0 < low < high")
+    shell = _translucent_shell(
+        f"{name}_disputed_envelope", float(radius),
+        (1.0, 0.72, 0.35), 0.30, 0.10)
+    mat = _emissive_material(f"{name}_disputed_dash_mat",
+                             (1.0, 0.80, 0.45), 1.2)
+    dashes = []
+    for axis in range(3):
+        for seg in range(12):
+            if seg % 2:
+                continue
+            t = np.linspace(seg / 12.0, (seg + 0.62) / 12.0, 10) \
+                * 2.0 * math.pi
+            pts = np.zeros((10, 3))
+            a, b = [i for i in range(3) if i != axis]
+            pts[:, a] = float(radius) * np.cos(t)
+            pts[:, b] = float(radius) * np.sin(t)
+            dashes.append(_curve_object(
+                f"{name}_disputed_dash{axis}_{seg}", pts,
+                bevel_depth=0.010 * float(radius), material=mat))
+    return {"envelope": shell, "dashes": dashes,
+            "inner_scale": float(range_low) / float(range_high)}
+
+
+def build_halo_veil(name: str, radius: float,
+                    halo_factor: float = 1.65) -> dict:
+    """Diffuse cD halo veil around a galaxy rung (IC 1101).
+
+    Drawn at halo_factor times the stellar drawn radius, faint and
+    translucent, so the 2 to 4 million ly halo reads as a separate
+    veil around the 400,000 to 550,000 ly stellar body. Display
+    compression is disclosed in the film script.
+    """
+    shell = _translucent_shell(
+        f"{name}_halo_veil", float(radius) * float(halo_factor),
+        (0.85, 0.62, 0.35), 0.22, 0.08)
+    shell.scale = (1.0, 1.0, 0.78)
+    return {"veil": shell}

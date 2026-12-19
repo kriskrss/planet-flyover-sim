@@ -38,7 +38,7 @@ import math
 from pathlib import Path
 from typing import Any
 
-from sim_core.scale_journey import ladder_rungs, rung_size
+from sim_core.scale_journey import ladder_rungs, range_truth_value, rung_size
 from sim_core.stellar_color import blackbody_linear_rgb, clamp_teff
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
@@ -316,13 +316,20 @@ def star_ladder_truth_summary() -> dict[str, Any]:
     """Truth keys for the star-types-ladder claims, from the ladder."""
     rungs = ladder_rungs("stars")
     sizes = [rung_size(r) for r in rungs]
+    first = range_truth_value(rungs[0])
+    last = range_truth_value(rungs[-1])
+    ratio_range = None
+    if isinstance(last, dict) and isinstance(first, dict):
+        ratio_range = {"min": last["min"] / first["max"],
+                       "max": last["max"] / first["min"]}
     return {
         "stars_rung_count": len(rungs),
         "stars_first_rung_name": rungs[0]["name"],
         "stars_last_rung_name": rungs[-1]["name"],
-        "stars_first_rung_size": float(sizes[0]),
-        "stars_last_rung_size": float(sizes[-1]),
+        "stars_first_rung_size": first,
+        "stars_last_rung_size": last,
         "stars_size_ratio": float(max(sizes) / min(sizes)),
+        "stars_size_ratio_range": ratio_range,
     }
 
 
@@ -456,19 +463,26 @@ def black_hole_ladder_truth_summary() -> dict[str, Any]:
     """Truth keys for the black-holes-bh1-to-ton618 claims."""
     rungs = ladder_rungs("black_holes")
     sizes = [rung_size(r) for r in rungs]
+    last_mass = range_truth_value(rungs[-1])
+    if isinstance(last_mass, dict):
+        last_shadow = {"min": shadow_diameter_km(last_mass["min"]),
+                       "max": shadow_diameter_km(last_mass["max"])}
+        last_shadow_ld = {"min": last_shadow["min"] / LIGHT_DAY_KM,
+                          "max": last_shadow["max"] / LIGHT_DAY_KM}
+    else:
+        last_shadow = shadow_diameter_km(sizes[-1])
+        last_shadow_ld = last_shadow / LIGHT_DAY_KM
     return {
         "black_holes_rung_count": len(rungs),
         "black_holes_first_rung_name": rungs[0]["name"],
         "black_holes_last_rung_name": rungs[-1]["name"],
-        "black_holes_first_rung_size": float(sizes[0]),
-        "black_holes_last_rung_size": float(sizes[-1]),
+        "black_holes_first_rung_size": range_truth_value(rungs[0]),
+        "black_holes_last_rung_size": range_truth_value(rungs[-1]),
         "black_holes_size_ratio": float(max(sizes) / min(sizes)),
         "black_holes_first_shadow_diameter_km":
             shadow_diameter_km(sizes[0]),
-        "black_holes_last_shadow_diameter_km":
-            shadow_diameter_km(sizes[-1]),
-        "black_holes_last_shadow_light_days":
-            shadow_diameter_km(sizes[-1]) / LIGHT_DAY_KM,
+        "black_holes_last_shadow_diameter_km": last_shadow,
+        "black_holes_last_shadow_light_days": last_shadow_ld,
         "black_holes_jet_rungs": [
             r["name"] for r in rungs if jet_policy(r["name"])["jet_drawn"]],
     }

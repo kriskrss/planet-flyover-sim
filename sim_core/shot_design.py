@@ -181,6 +181,38 @@ SHOT_PRESETS: dict[str, ShotPreset] = {
             symmetric=True,
             orbit_floor_deg=65.0,
         ),
+        # Group-stack pullback (Rig v7 batch fix, Dec 19, 2026):
+        # a tall group span (four moon systems, span height 0.68 of
+        # frame at the hook) cannot ride push_pull: its closest
+        # approach caps binding-axis fill at 0.90, so the span
+        # overflows the 0.42 open window at every mid-film knot and
+        # the film needs a framing waiver. This preset opens on the
+        # same hook fill, pulls back by zoom_ratio before the first
+        # open knot (u=0.36), then holds that distance while
+        # orbiting, so the span fits the open window with no waiver
+        # and u=0.85 occupancy stays over the V1 floor. The gradual
+        # log cruise cannot do both: reaching the fit distance by
+        # u=0.36 needs zoom 2.7x, which shrinks end occupancy
+        # under the floor.
+        ShotPreset(
+            name="group_stack_pullback_orbit",
+            zoom_curve="log_exp_cruise",
+            zoom_floor=1.40,
+            zoom_default=1.55,
+            fill_default=0.63,
+            fill_band=(0.58, 0.68),
+            elev_start=28.0,
+            elev_mid=32.0,
+            elev_end=30.0,
+            elev_band=(18.0, 45.0),
+            lens_mm=50.0,
+            lens_band=(40.0, 60.0),
+            orbit_deg=75.0,
+            azim_start_deg=40.0,
+            direction="pullback_hold",
+            symmetric=True,
+            orbit_floor_deg=65.0,
+        ),
         ShotPreset(
             name="impact_corotating_lock",
             zoom_curve="log_exp_cruise",
@@ -224,6 +256,36 @@ SHOT_PRESETS: dict[str, ShotPreset] = {
             direction="push_pull",
             symmetric=True,
             orbit_floor_deg=60.0,
+        ),
+        # Mandala staging (Dec 18, 2026 restage): open tight on the
+        # central body so frame 0 earns the V1/V2 visual bar, then
+        # pull back while tilting to the polar mandala. The old
+        # push_pull profile framed the whole pattern from frame 0,
+        # where one stamped chord measured 2.4% occupancy.
+        ShotPreset(name="oblique_to_polar_mandala",zoom_curve="log_exp_cruise",zoom_floor=2.5,zoom_default=3.0,fill_default=0.66,fill_band=(0.56,0.70),elev_start=26.0,elev_mid=58.0,elev_end=86.0,elev_band=(20.0,88.0),lens_mm=40.0,lens_band=(32.0,55.0),orbit_deg=72.0,azim_start_deg=-40.0,direction="pullback",symmetric=True),
+        # Rig v7 Phase 4: persistent nine-row infographic. The whole
+        # Sun-to-Neptune stack stays in frame all film; the camera
+        # only drifts a few degrees and breathes 6 percent so rows
+        # stay locked to their anchors. Five-card window rules do
+        # not bind this preset (check_shot_keyframes branches); the
+        # dual-platform safe zone does.
+        ShotPreset(
+            name="vertical_stack_infographic",
+            zoom_curve="log_exp_cruise",
+            zoom_floor=1.05,
+            zoom_default=1.06,
+            fill_default=0.66,
+            fill_band=(0.58, 0.72),
+            elev_start=2.0,
+            elev_mid=3.5,
+            elev_end=5.0,
+            elev_band=(0.0, 10.0),
+            lens_mm=50.0,
+            lens_band=(40.0, 65.0),
+            orbit_deg=6.0,
+            azim_start_deg=-93.0,
+            direction="infographic_drift",
+            symmetric=True,
         ),
         ShotPreset(
             name="observer_sky_to_space_handoff",
@@ -573,8 +635,10 @@ def _resolved(shot: Mapping[str, Any], duration_sec: float) -> dict[str, Any]:
     orbit = shot.get("orbit_deg")
     if orbit is None:
         # Default sweep keeps azimuth drift at or above the floor for the
-        # whole film, including the distance dwell windows.
-        orbit = max(preset.orbit_deg, 1.6 * float(duration_sec))
+        # whole film, including the distance dwell windows. The
+        # infographic preset drifts slowly by design.
+        orbit = preset.orbit_deg if preset.name == "vertical_stack_infographic" \
+            else max(preset.orbit_deg, 1.6 * float(duration_sec))
     return {
         "preset": preset,
         "hero": str(shot["hero"]),
@@ -596,7 +660,13 @@ def _resolved(shot: Mapping[str, Any], duration_sec: float) -> dict[str, Any]:
         "handedness": str(shot.get("handedness") or "left"),
         "dwell_sec": dwell,
         "periapsis_u": float(0.08 if shot.get("periapsis_u") is None else shot["periapsis_u"]),
+        # No auto-filled reason: the mandala preset names the move,
+        # the film states why the polar view is the payoff. An
+        # auto-filled "planar resonance pattern" let a spec claim
+        # the declaration without making it.
         "top_down_reason": shot.get("top_down_reason"),
+        "secondary": shot.get("secondary"),
+        "target_handoff_u": shot.get("target_handoff_u"),
         "foreground_element": shot.get("foreground_element"),
         "foreground_none_reason": shot.get("foreground_none_reason"),
         # Render polish (Dec 17): animated FOV, authored roll, and
@@ -613,6 +683,84 @@ def _resolved(shot: Mapping[str, Any], duration_sec: float) -> dict[str, Any]:
         "group_framing_waiver_reason": shot.get(
             "group_framing_waiver_reason"),
     }
+
+
+def _apply_target_handoff(
+    keyframes: list[dict[str, Any]],
+    duration: float,
+    hero: str,
+    secondary: str,
+    handoff_u: tuple[float, float],
+) -> list[dict[str, Any]]:
+    """Insert handoff bounding keyframes and retarget the tail.
+
+    Keyframes at or before u_start keep the hero target, keyframes
+    at or after u_end take the secondary, and the two inserted
+    boundary keyframes make the rig's quintic target blend run
+    exactly across [u_start, u_end]. Distances interpolate in log
+    space, angles and screen_uv linearly, from the compiled knots,
+    so the handoff changes where the camera looks, not how it
+    flies.
+    """
+    h0, h1 = handoff_u
+
+    def _interp(t: float) -> dict[str, Any]:
+        if t <= keyframes[0]["t_sec"]:
+            return dict(keyframes[0])
+        if t >= keyframes[-1]["t_sec"]:
+            return dict(keyframes[-1])
+        for a, b in zip(keyframes, keyframes[1:]):
+            if a["t_sec"] <= t <= b["t_sec"]:
+                span = float(b["t_sec"] - a["t_sec"]) or 1.0
+                w = (t - float(a["t_sec"])) / span
+                out = dict(a)
+                out["t_sec"] = round(float(t), 4)
+                out["dist"] = round(math.exp(
+                    (1.0 - w) * math.log(float(a["dist"]))
+                    + w * math.log(float(b["dist"]))), 6)
+                for key in ("elev_deg", "azim_deg"):
+                    out[key] = round(
+                        float(a[key]) + w * (float(b[key]) - float(a[key])), 4)
+                au, av = a["screen_uv"]
+                bu, bv = b["screen_uv"]
+                out["screen_uv"] = (
+                    round(float(au) + w * (float(bu) - float(au)), 4),
+                    round(float(av) + w * (float(bv) - float(av)), 4))
+                if "fov_x_deg" in a and "fov_x_deg" in b:
+                    out["fov_x_deg"] = round(
+                        float(a["fov_x_deg"])
+                        + w * (float(b["fov_x_deg"]) - float(a["fov_x_deg"])), 4)
+                if "roll_deg" in a and "roll_deg" in b:
+                    out["roll_deg"] = round(
+                        float(a["roll_deg"])
+                        + w * (float(b["roll_deg"]) - float(a["roll_deg"])), 4)
+                return out
+        return dict(keyframes[-1])
+
+    out: list[dict[str, Any]] = []
+    for kf in keyframes:
+        u = float(kf["t_sec"]) / duration
+        if h0 < u < h1:
+            continue  # inside the blend window: bounds carry it
+        kf = dict(kf)
+        kf["target"] = hero if u <= h0 else secondary
+        out.append(kf)
+    start = _interp(h0 * duration)
+    start["target"] = hero
+    end = _interp(h1 * duration)
+    end["target"] = secondary
+    out.extend([start, end])
+    out.sort(key=lambda k: float(k["t_sec"]))
+    # Drop exact-time duplicates the insertion created, keeping the
+    # boundary keyframe (later in sort order at equal t).
+    deduped: list[dict[str, Any]] = []
+    for kf in out:
+        if deduped and abs(float(kf["t_sec"])
+                           - float(deduped[-1]["t_sec"])) < 1e-9:
+            deduped[-1] = kf
+        else:
+            deduped.append(kf)
+    return deduped
 
 
 def compile_shot(
@@ -643,6 +791,34 @@ def compile_shot(
             f"shot {preset.name} requires foreground_element or "
             "foreground_none_reason (foreground edge rule)"
         )
+    if preset.name == "oblique_to_polar_mandala" and not _declared(
+            r["top_down_reason"]):
+        raise ValueError(
+            "oblique_to_polar_mandala needs camera.shot.top_down_reason: "
+            "the film declares why the polar mandala view is the payoff")
+    handoff = r["target_handoff_u"]
+    if handoff is not None:
+        try:
+            h0, h1 = float(handoff[0]), float(handoff[1])
+        except (TypeError, IndexError, ValueError):
+            raise ValueError(
+                f"target_handoff_u must be [u_start, u_end], got {handoff!r}")
+        if not 0.0 < h0 < h1 < 1.0:
+            raise ValueError(
+                f"target_handoff_u must satisfy 0 < u_start < u_end < 1, "
+                f"got [{h0}, {h1}]")
+        if not _declared(r["secondary"]):
+            raise ValueError(
+                "target_handoff_u needs camera.shot.secondary: the "
+                "target the camera hands off to")
+        if str(r["secondary"]).strip().lower() == r["hero"].strip().lower():
+            raise ValueError(
+                "target_handoff_u secondary must differ from hero")
+        if preset.direction == "loop":
+            raise ValueError(
+                "target_handoff_u does not combine with a loop shot: "
+                "the seam would jump targets")
+        r["target_handoff_u"] = (h0, h1)
     if r["zoom_curve"] not in ZOOM_CURVES:
         raise ValueError(f"unknown zoom_curve {r['zoom_curve']!r}, want one of {ZOOM_CURVES}")
     if not DWELL_MIN_SEC <= r["dwell_sec"] <= DWELL_MAX_SEC:
@@ -739,7 +915,12 @@ def compile_shot(
             knot_u[1] = r["periapsis_u"]
         times = [u * duration for u in knot_u]
         zoom = r["zoom_ratio"]
-        if preset.direction == "push_pull":
+        if preset.direction == "pullback_hold":
+            # Pull back by the full zoom before the first open
+            # knot, then hold: ratios[2] is the u=0.36 knot.
+            ratios = [1.0, 1.0, zoom, zoom, zoom, zoom, zoom]
+            dists = [dist_start * x for x in ratios]
+        elif preset.direction == "push_pull":
             end_ratio = r["fill_frac"] / 0.54  # settle at 0.54 width for Card 5
             # Closest approach caps hero fill at 0.90 of frame width.
             # The uncapped 1/zoom ratio at the preset defaults
@@ -755,6 +936,14 @@ def compile_shot(
             dists = [dist_start * x for x in ratios]
         elif preset.direction == "loop":
             ratios = [1.0, 1.0, 1.0 / 1.45, 1.0 / (zoom * 0.86), 1.0 / zoom, 1.0 / 1.6, 1.0]
+            dists = [dist_start * x for x in ratios]
+        elif preset.direction == "infographic_drift":
+            # Gentle push-in and settle back: max/min apparent zoom
+            # is the declared zoom_ratio, ends match frame 0 so the
+            # nine rows end where they started.
+            push = 1.0 / zoom
+            ratios = [1.0, 1.0, math.sqrt(push), push,
+                      math.sqrt(push), 1.0, 1.0]
             dists = [dist_start * x for x in ratios]
         elif r["zoom_curve"] == "periapsis_hyperbolic":
             dists = [
@@ -801,12 +990,18 @@ def compile_shot(
             # Card 1 is up through u 0.16, so the hook placement
             # (span top clear of Card 1) holds through the dwell,
             # not only at t=0.
-            centre_uv, _feasible = card_aware_group_uv(
-                ext["r_u"], ext["r_v"],
-                "hook" if u < 0.16 else "open",
-                handedness=r["handedness"],
-                symmetric=preset.symmetric,
-            )
+            if preset.name == "vertical_stack_infographic":
+                # No cards: body column at x_u 0.24, HUD rows right
+                # of it inside the safe zone. Card-window placement
+                # would push the tall span out of the safe zone.
+                centre_uv, _feasible = (0.24, 0.46), True
+            else:
+                centre_uv, _feasible = card_aware_group_uv(
+                    ext["r_u"], ext["r_v"],
+                    "hook" if u < 0.16 else "open",
+                    handedness=r["handedness"],
+                    symmetric=preset.symmetric,
+                )
             # Shift the framing point by the group centroid so the
             # span centres on the card-aware point, not the target.
             cx, cy = group["centroid"]
@@ -862,6 +1057,11 @@ def compile_shot(
         # The hook/open uv difference alone left a 0.08-unit seam.
         keyframes[-1]["screen_uv"] = keyframes[0]["screen_uv"]
 
+    if r["target_handoff_u"] is not None:
+        keyframes = _apply_target_handoff(
+            keyframes, duration, r["hero"], str(r["secondary"]),
+            r["target_handoff_u"])
+
     errors = check_shot_keyframes(
         preset.name,
         keyframes,
@@ -888,6 +1088,11 @@ def compile_shot(
             "fill_frac_frame0": round(fill_frac_at(hero_radius, dists[0], fov_x), 4),
             "dist_start": round(dists[0], 4),
             "dist_end": round(dists[-1], 4),
+            "target_handoff_u": (
+                list(r["target_handoff_u"])
+                if r["target_handoff_u"] is not None else None),
+            "target_handoff_secondary": (
+                r["secondary"] if r["target_handoff_u"] is not None else None),
             "foreground_element": r["foreground_element"],
             "foreground_none_reason": r["foreground_none_reason"],
             # fov/roll start/end/min/max come from shot_metrics
@@ -1006,6 +1211,9 @@ def check_shot_keyframes(
     need an explicit group_framing_waiver_reason.
     """
     preset = SHOT_PRESETS[preset_name]
+    # Mandala elevation past the top-down line needs the film's own
+    # declared reason; no auto-fill here either (Gate B0 passes the
+    # spec value through).
     errors: list[str] = []
     if preset_name in FOREGROUND_REQUIRED_PRESETS and not (
         _declared(foreground_element) or _declared(foreground_none_reason)
@@ -1032,7 +1240,7 @@ def check_shot_keyframes(
             f"shot {preset_name} apparent zoom {zoom:.2f}x under floor "
             f"{preset.zoom_floor:.2f}x (dist * tan(fov/2), not distance alone)"
         )
-    if preset.direction == "pullback" and apparent[-1] / apparent[0] < preset.zoom_floor - 1e-9:
+    if preset.direction in ("pullback", "pullback_hold") and apparent[-1] / apparent[0] < preset.zoom_floor - 1e-9:
         errors.append(
             f"shot {preset_name} end/start apparent zoom "
             f"{apparent[-1] / apparent[0]:.2f}x "
@@ -1147,7 +1355,20 @@ def check_shot_keyframes(
             r_v = fill_here * width / (2.0 * height)
             label = "hero disc"
         u_kf = float(k["t_sec"]) / float(duration_sec)
-        if idx == 0 or (group is not None and u_kf < 0.16):
+        if preset_name == "vertical_stack_infographic":
+            # Safe zone, not card windows: span inside x 64..890
+            # below the icon split and y 180..1540 at 1080x1920.
+            if v_s - r_v < 180.0 / 1920.0 or v_s + r_v > 1540.0 / 1920.0:
+                errors.append(
+                    f"keyframe {idx} {label} v span "
+                    f"{v_s - r_v:.3f}..{v_s + r_v:.3f} outside the "
+                    "safe zone 0.094..0.802")
+            if u_s - r_u < 64.0 / 1080.0 or u_s + r_u > ICON_STACK_LEFT_U:
+                errors.append(
+                    f"keyframe {idx} {label} u span "
+                    f"{u_s - r_u:.3f}..{u_s + r_u:.3f} outside the "
+                    "safe zone 0.059..0.824")
+        elif idx == 0 or (group is not None and u_kf < 0.16):
             # Card 1 is up through u 0.16: frame 0 for every shot,
             # and the dwell keyframe for a group span tall enough
             # to reach it.
@@ -1231,14 +1452,24 @@ def check_shot_keyframes(
             errors.append(
                 f"angular rate {ang:.1f} deg/s in segment {idx} over cap {ANGULAR_CAP_DEG_S} deg/s"
             )
-        if is_dwell and az_rate < DRIFT_FLOOR_DEG_S - 1e-9:
+        # Infographic rows must stay locked to anchors: slow drift
+        # is the design, so the dwell drift floor does not bind.
+        # Side-by-side arc ladders (Rig v7 D8) declare a small orbit
+        # so world X stays screen-horizontal; their motion comes
+        # from rungs sliding along the arc, not camera sweep.
+        _arc_camera = preset_name == "scale_engulf_pullback" and \
+            abs(float(keyframes[-1]["azim_deg"])
+                - float(keyframes[0]["azim_deg"])) <= 40.0
+        if is_dwell and preset_name != "vertical_stack_infographic" \
+                and not _arc_camera \
+                and az_rate < DRIFT_FLOOR_DEG_S - 1e-9:
             errors.append(
                 f"azimuth drift {az_rate:.2f} deg/s during dwell segment {idx} "
                 f"under floor {DRIFT_FLOOR_DEG_S} deg/s"
             )
         delta = math.log(apparent[idx + 1] / apparent[idx])
         sign = 0 if abs(delta) < 1e-9 else (1 if delta > 0 else -1)
-        if sign and prev_sign and sign != prev_sign and (zoom_curve or preset.zoom_curve) != "periapsis_hyperbolic":
+        if sign and prev_sign and sign != prev_sign and preset_name != "vertical_stack_infographic" and (zoom_curve or preset.zoom_curve) != "periapsis_hyperbolic":
             u_start = float(a["t_sec"]) / float(duration_sec)
             if min(abs(u_start - c) for c in CARD_BOUNDARY_U) > 0.03:
                 errors.append(

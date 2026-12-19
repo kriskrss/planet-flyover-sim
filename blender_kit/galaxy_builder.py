@@ -649,6 +649,64 @@ def luminous_spiral_galaxy_attributes(
     }
 
 
+def dense_spiral_galaxy_attributes(
+    n_stars: int = 24000,
+    radius_units: float = 1.0,
+    seed: int = 42,
+    arms: int = 2,
+    camera_pos=None,
+) -> dict[str, np.ndarray]:
+    """24k dense spiral volume attributes (Rig v7 Phase 1).
+
+    Wires render_polish.dense_spiral_particles (log-spiral arms,
+    flared thickness, inward density bias) into the galaxy
+    builder, with per-particle colour/strength by norm_r and
+    log-depth size/alpha falloff from spiral_particle_depth when
+    a camera position is known; without one, size falls with
+    norm_r so outer-arm particles stay fine. Deterministic.
+    """
+    from blender_kit.render_polish import (
+        dense_spiral_particles, spiral_particle_depth)
+
+    if radius_units <= 0 or n_stars < 100:
+        raise ValueError("radius_units > 0 and n_stars >= 100 required")
+    r = float(radius_units)
+    pts = dense_spiral_particles(
+        n_particles=int(n_stars), radius_units=r, arms=int(arms),
+        thickness_units=0.035 * r, seed=int(seed))
+    positions = pts["positions"]
+    norm_r = pts["norm_r"]
+    rng = np.random.default_rng(int(seed) + 7)
+    gold = np.array([1.0, 0.82, 0.52])
+    blue = np.array([0.62, 0.78, 1.0])
+    mix = np.clip(norm_r / 0.75, 0.0, 1.0)[:, None]
+    colors = np.column_stack([
+        (1.0 - mix) * gold + mix * blue,
+        np.ones(len(norm_r))]).astype(np.float32)
+    strengths = ((0.22 + 1.3 * (1.0 - norm_r) ** 1.7)
+                 * rng.uniform(0.6, 1.25, len(norm_r))).astype(np.float32)
+    radii = np.clip(
+        rng.uniform(0.0028, 0.0075, len(norm_r)) * r
+        * (1.3 - 0.6 * norm_r),
+        r * 0.0022, r * 0.010).astype(np.float32)
+    if camera_pos is not None:
+        cam = np.asarray(camera_pos, dtype=float)
+        dist = float(np.linalg.norm(cam))
+        depth = spiral_particle_depth(
+            positions, cam, near_dist=max(dist - r, 0.1),
+            far_dist=dist + r)
+        radii = (radii * depth["size_scale"]).astype(np.float32)
+        strengths = (strengths * depth["alpha_scale"]).astype(np.float32)
+    return {
+        "positions": positions,
+        "radii": radii,
+        "colors": colors,
+        "strengths": strengths,
+        "norm_r": norm_r,
+        "arm": pts["arm"],
+    }
+
+
 def _build_textured_glow_plane(
     name: str,
     radius_units: float,
@@ -698,6 +756,8 @@ def build_luminous_spiral_galaxy(
     textures_dir: Path | str | None = None,
     include_disk_plane: bool = True,
     include_glow_plane: bool = True,
+    dense_particles: bool = False,
+    camera_pos=None,
 ) -> Any:
     """Luminous 3D spiral galaxy: disk plane, glow plane, star cloud.
 
@@ -742,17 +802,33 @@ def build_luminous_spiral_galaxy(
             )
         disk.parent = root
 
-    attrs = luminous_spiral_galaxy_attributes(
-        n_stars=n_stars, radius_units=r, seed=seed, arms=arms
-    )
+    if dense_particles:
+        # 24k volume: subdiv 0 instances keep the realized mesh
+        # near 0.5M tris; subdiv 1 would quadruple it for dots
+        # that read as points either way.
+        # Caller count stands: forcing 24k here made the cosmic
+        # home spiral a saturated white ring (V4 halo 0.264,
+        # Earth V6 contrast 0.076 on Mac preview) and OOM-killed
+        # the VM preview at the local-group frame.
+        attrs = dense_spiral_galaxy_attributes(
+            n_stars=int(n_stars), radius_units=r,
+            seed=seed, arms=arms, camera_pos=camera_pos)
+        subdivisions = 0
+    else:
+        attrs = luminous_spiral_galaxy_attributes(
+            n_stars=n_stars, radius_units=r, seed=seed, arms=arms
+        )
+        subdivisions = 1
     stars = build_point_cloud_starfield(
         name=f"{name}_SpiralStars",
         positions=attrs["positions"],
         radii=attrs["radii"],
         colors_linear=attrs["colors"],
         strengths=attrs["strengths"],
-        subdivisions=1,
+        subdivisions=subdivisions,
     )
+    stars["pf_dense_particles"] = bool(dense_particles)
+    stars["pf_particle_count"] = int(len(attrs["positions"]))
     stars.parent = root
     return root
 

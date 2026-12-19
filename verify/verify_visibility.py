@@ -570,7 +570,8 @@ def _extract_hero_targets(
                     int(n_frames_hint),
                     cam_distances=cam_distances,
                     featured_cards=_cards,
-                    phase6_target=_phase6_target)
+                    phase6_target=_phase6_target,
+                    staging=str(actor.get("staging", "concentric")))
             for idx, name in enumerate(names):
                 if idx >= xyz.shape[1]:
                     break

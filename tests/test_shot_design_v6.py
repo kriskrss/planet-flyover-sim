@@ -47,6 +47,10 @@ def _default_shot(name: str) -> dict:
     }
     if name == "top_down_to_side_tracking":
         shot["top_down_reason"] = "plane view opens the film"
+    if name == "oblique_to_polar_mandala":
+        # Phase 3: the mandala reason is declared by the film,
+        # never auto-filled by the compiler.
+        shot["top_down_reason"] = "planar pattern reads from over the plane"
     if name == "scale_engulf_pullback":
         # Rung ratio 2 per jump: segment dex 0.067 at 45 s, inside the
         # card-read cap. Ratio 4 jumps (dex 0.134) now fail that cap;
@@ -64,6 +68,9 @@ def test_registry_matches_schema_literals() -> None:
         "impact_corotating_lock",
         "top_down_to_side_tracking",
         "observer_sky_to_space_handoff",
+        "oblique_to_polar_mandala",
+        "vertical_stack_infographic",
+        "group_stack_pullback_orbit",
     }
     assert set(ZOOM_CURVES) == {"log_exp_cruise", "periapsis_hyperbolic", "stepped_rung_log"}
     for name in SHOT_NAMES:
@@ -398,7 +405,6 @@ RAW_WAIVED_FILMS = [
     "dart-dimorphos-loop-v3",
     "earth-in-the-cosmic-web",
     "g5-solar-storm",
-    "galaxy-sizes-segue2-to-ic1101",
     "ladder-stars-data-only",
     "our-cosmic-address-fermi-bubbles",
     "peg-visitor-data-only",
@@ -411,6 +417,7 @@ RESHOT_FILMS = {
     "black-holes-bh1-to-ton618": "scale_engulf_pullback",
     "inside-europa-ocean": "oblique_cutaway_orbit",
     "star-types-ladder": "scale_engulf_pullback",
+    "galaxy-sizes-segue2-to-ic1101": "scale_engulf_pullback",
 }
 
 

@@ -12,6 +12,7 @@
 # ghost-visible from frame 0; strand shells spin one ISCO
 # revolution across the film via the per-frame hook.
 schema_version: 3
+visual_bar: v7
 slug: ton618-kerr-strands-and-subrings
 template: composable
 mode: silent_sim
@@ -51,7 +52,7 @@ packaging:
     truth_key: ton618_time_compression_x
     expected: 260281
     tol: 3000
-  - label: TON 618 mass about 40 to 66 billion Suns
+  - label: TON 618 mass midpoint of about 40 to 66 billion Suns
     truth_key: black_holes_last_rung_size
     expected: 53000000000.0
     tol: 1000000000.0
@@ -147,10 +148,10 @@ hud:
     u_end: 0.36
     header: TON 618
     rows:
+    - label: Mass
+      value: 40 to 66 billion Suns
     - label: Spin
       value: a* = 0.6 assumed
-    - label: Speedup
-      value: 260,000x
   - id: c3_beat
     preset: beat_card
     u_start: 0.41
@@ -186,6 +187,8 @@ hud:
     takeaway: SPIN ASSUMED · SPEEDUP 260,000x
 look:
   surface_style: observatory_physical
+  # Rig v7 HDR active-disc emission (was hardcoded 0.35).
+  disc_strength: 1.1
   black_hole_jets:
   - TON 618
   black_hole_dust_torus:
@@ -204,7 +207,23 @@ look:
   # (Mach 0.0326 vs 0.02 ceiling, Dec 16, 2026 Mac rebuild).
   # Two-scale sky grain at +-5 plus crf 15 / aq-strength 1.00;
   # gate ceiling unchanged.
-  dither_amplitude_lsb: 4.0
+  vignette_strength: 0.05
+  dither_amplitude_lsb: 6.0
 score:
   style: pedal_drone_swell
   loop_turnaround: true
+# Rig v7 Phase 2: plasma restyle route. Rig owns Kerr structure and
+# motion; generation restyles the wordless pass; cards composite after.
+hybrid:
+  # Rig-only master: no generation restyle was run for this cut,
+  # so the declaration is disabled and the upload pack compiles
+  # generation_route rig_only with the Instagram AI label off.
+  # Re-enable only when a bound hybrid_report.json from an actual
+  # restyle composite exists for the exact spec and master.
+  enabled: false
+  transport: flow_pack
+  style_preset: relativistic_plasma
+  protected_anchors: [TON 618]
+  anchor_restore_alpha: 0.85
+  guide_boost: true
+  lobe_occupancy_min: 0.10

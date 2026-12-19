@@ -74,7 +74,7 @@ def test_star_ladder_opening_is_crab_only():
     assert _visible_at(iv, 0) == [0]
     # Sun enters at its own segment (rung 4 of 12, u 1/3), before
     # its card at u 0.41, and stays as the reference frame.
-    assert iv[sun] == [(int(4 * N / 12), N - 1)]
+    assert iv[sun] == [(int(4 * N / 13), N - 1)]
     assert iv[sun][0][0] < int(0.41 * N)
     # Crab ghost stays drawn all film; Stephenson engulf entry
     # stays at u 0.58.

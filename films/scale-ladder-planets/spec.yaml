@@ -1,0 +1,153 @@
+# scale-ladder-planets: Rig v7 Phase 4 proof. Side-by-side arc staging
+# with 18-frame cross-dissolves; range truth on range rungs.
+schema_version: 3
+slug: scale-ladder-planets
+template: composable
+mode: silent_sim
+duration_sec: 54.0
+fps: 30
+resolution:
+- 1080
+- 1920
+variants:
+- 30.0
+- 54.0
+packaging:
+  title: This Planet Spans 304 Ceres Widths
+  topic_class: superlative_scale
+  awe_film: false
+  is_news_peg: false
+  series_id: scale_journey
+  script_contract: v6
+  hero_object: HAT-P-67 b
+  hero_number: 304
+  comparison: false
+  time_compression:
+    factor: 1577880
+    disclosure: Time runs 1,577,880 times faster than real time.
+  claims:
+  - label: Ceres diameter about 940 km
+    truth_key: planets_first_rung_size
+    expected: 940.0
+    tol: 1.0
+  - label: HAT-P-67 b diameter about 286,000 km
+    truth_key: planets_last_rung_size
+    expected: 286000.0
+    tol: 100.0
+  - label: Planet size ratio about 304
+    truth_key: planets_size_ratio
+    expected: 304.25
+    tol: 0.5
+  - label: Planet rung count 12
+    truth_key: planets_rung_count
+    expected: 12
+    tol: 0
+hook_opening:
+  mode: payoff_frame_zero
+  trail_preroll_yr: 1.0
+loop:
+  seamless: false
+series_id: scale_journey
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+  - t_sec: 0.0
+    rate_yr_per_sec: 0.05
+    label: SIM TIME
+  - t_sec: 54.0
+    rate_yr_per_sec: 0.05
+    label: SIM TIME
+actors:
+- id: ladder
+  kind: scale_journey
+  ladder: planets
+  home_reference: Earth
+  staging: side_by_side_arc
+  cross_dissolve_frames: 18
+scale_map:
+  scheme: scale_journey_v1
+  inner_scale: 3.0
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  shot:
+    preset: scale_engulf_pullback
+    hero: origin
+    secondary: Ceres
+    hero_radius_units: 1.5
+    fill_frac: 0.525
+    zoom_ratio: 11.0
+    zoom_curve: log_exp_cruise
+    elev_start_deg: 20.0
+    elev_end_deg: 24.0
+    azim_start_deg: -18.0
+    orbit_deg: 36.0
+    foreground_element: Ceres disc edge
+hud:
+  format: five_cards_v1
+  max_visible_labels: 4
+  min_card_gap_sec: 1.8
+  home_pin:
+    enabled: true
+    target: earth
+    label: YOU ARE HERE
+  cards:
+  - id: c1_hook
+    preset: hook_payoff_card
+    u_start: 0.0
+    u_end: 0.16
+    headline:
+    - HAT-P-67 b spans 304
+    - Ceres widths
+  - id: c2_beat
+    preset: beat_card
+    u_start: 0.21
+    u_end: 0.36
+    header: CERES
+    rows:
+    - label: Width
+      value: about 940 km across
+  - id: c3_beat
+    preset: beat_card
+    u_start: 0.41
+    u_end: 0.56
+    header: EARTH, HOME
+    rows:
+    - label: Width
+      value: 12,742 km across
+    - label: Kepler-22b
+      value: about 27,000 to 34,000 km across
+  - id: c4_beat
+    preset: beat_card
+    u_start: 0.61
+    u_end: 0.76
+    header: HAT-P-67 B
+    rows:
+    - label: Width
+      value: about 286,000 km across
+  - id: c5_ref
+    preset: reference_end_card
+    u_start: 0.82
+    u_end: 0.98
+    header: PLANET SIZES
+    rows:
+    - label: Ceres
+      value: about 940 km across
+    - label: Earth
+      value: 12,742 km across
+    - label: HAT-P-67 b
+      value: about 286,000 km across
+    takeaway: SCALE JOURNEY · PLANETS
+score:
+  style: pedal_drone_swell
+  loop_turnaround: true
+  swell:
+    texture: cathedral_swell_pad
+    cutoff_start_hz: 420.0
+    cutoff_peak_hz: 3800.0
+    reverb_decay_sec: 3.0
+    peak_u: 0.82
+look:
+  surface_style: observatory_physical
+  bg_hex: '#05070B'

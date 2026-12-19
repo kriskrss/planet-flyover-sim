@@ -319,6 +319,11 @@ def test_dark_space_encode_contract():
     # Dec 16, 2026 Mac rebuild (0.0493 / 0.0326 / 0.0354 vs the
     # unchanged 0.02 ceiling); synthetic equivalent now 0.0011.
     assert composite.MASTER_CRF == 15
+    # Preset slow, not medium: medium discarded +-4 grain on the
+    # intra frame and all five v7 masters banded at frame 0 only
+    # (Dec 19, 2026 preview-first batch; slow + +-6 in v7 specs
+    # measured 0.0007..0.0121, crf and vignette unchanged).
+    assert composite.MASTER_PRESET == "slow"
     assert composite.X264_PARAMS == \
         "aq-mode=3:aq-strength=1.00:psy-rd=1.5,0.15"
     assert inspect.signature(
@@ -328,19 +333,25 @@ def test_dark_space_encode_contract():
         composite.encode_master_mp4).parameters["crf"].default == 15
     assert inspect.signature(
         composite.encode_master_pipe).parameters["crf"].default == 15
+    assert inspect.signature(
+        composite.encode_master_pipe).parameters["preset"].default == "slow"
+    assert inspect.signature(
+        composite.encode_master_mp4).parameters["preset"].default == "slow"
     src = inspect.getsource(composite)
     assert "aq-strength=0.85" not in src
     # Makefile encode settings stay in sync with the contract.
     makefile = (Path(__file__).resolve().parents[1]
                 / "Makefile").read_text()
     assert "MASTER_CRF ?= 15" in makefile
+    assert "MASTER_PRESET ?= slow" in makefile
     assert "X264_PARAMS ?= " + composite.X264_PARAMS in makefile
-    # The three banding-fail specs declare the stronger grain.
+    # The Dec 16 banding-fail specs declare +-4 grain; TON 618 is
+    # also a v7 film and now declares +-6 (Dec 19 batch above).
     from sim_core.spec_schema import load_spec
 
-    for slug in ("planets-at-moon-distance-horizon",
-                 "ton618-kerr-strands-and-subrings",
-                 "same-stars-every-night-recut-v6"):
+    for slug, amp in (("planets-at-moon-distance-horizon", 4.0),
+                      ("ton618-kerr-strands-and-subrings", 6.0),
+                      ("same-stars-every-night-recut-v6", 4.0)):
         spec = load_spec(Path(__file__).resolve().parents[1]
                          / "films" / slug / "spec.yaml")
-        assert spec.look.dither_amplitude_lsb == 4.0, slug
+        assert spec.look.dither_amplitude_lsb == amp, slug

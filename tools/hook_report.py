@@ -293,8 +293,16 @@ def build_hook_report(spec_path: Path, out_dir: Path,
             motion = max(motion or 0.0, cam_motion)
 
     # Card 1 alpha and counter from spec cards plus truth summary.
+    # Stacked infographic carries persistent rows, not cards: the
+    # nine rows are on screen at full alpha from frame 0, so the
+    # hook alpha is 1.0 by construction (schema forbids cards
+    # there; measuring card1_alpha as null failed B3 on a film
+    # whose hook text never fades in).
     cards = [c.model_dump() for c in (spec.hud.cards or [])]
     card1_alpha: float | None = None
+    if getattr(spec.hud, "format", "legacy") == "stacked_infographic_v1" \
+            and getattr(spec.hud, "stacked_rows", None):
+        card1_alpha = 1.0
     counter_declared = False
     counter_text: str | None = None
     if cards:

@@ -1,13 +1,13 @@
-# This Star Is 136 Million Times Wider
+# Stephenson 2-18 May Be The Widest Star
 
-Stephenson 2-18 spans about 136 million Crab Pulsars laid side by side. That ratio uses the pinned central sizes. The Crab Pulsar is about 20 to 24 kilometres wide. Stephenson 2-18 is about 2.6 to 3.0 billion kilometres wide, from a radius range of 1,900 to 2,150 Suns. The Sun sits between them at 1.39 million kilometres wide.
+Stephenson 2-18 reaches about 1,900 to 2,150 Suns wide if it sits in cluster RSGC2. That membership is disputed, so the film draws a solid body at the low bound and a dashed envelope at the high bound. The Crab Pulsar is about 20 to 24 km wide. The Sun, home, is 1.39 million km wide. WOH G64, about 1,540 Suns wide, is the largest confirmed red supergiant in the ladder.
 
-Star radii and temperatures come from the pinned scale ladder catalogue, with a citation on every record. Rungs appear in size order. Rung sizes are scaled for visibility, log-compressed so every rung fits. Readouts show true widths. Procedural shaders represent morphological class and physical scale, not photographs.
+Radii come from the pinned scale ladder catalogue, with a citation on every record. Stephenson 2-18 cites Negueruela et al. 2012. The dispute cites Fok et al. 2012 and Humphreys et al. 2020. WOH G64 cites Ohnaka et al. 2008 and 2024.
 
-Surface color follows each pinned temperature. Stellar color caps at 45,000 K, so the Crab Pulsar renders at the cap color, not its true million-degree color. Surface brightness is a compressed display exposure, set so limb darkening and granulation stay visible; it is not a brightness or flux ratio between rungs. Limb darkening, granulation, and corona shells are display parameters, not measurements. Granulation cells draw larger than true scale so they read on a phone. Star glare sits before the text cards, so the cards stay readable.
+Rung sizes on screen are log-compressed so the smallest rung stays visible beside the largest. Readouts show true values. Adjacent rungs stand side by side on a shallow arc and cross-dissolve at each handoff. Procedural shaders represent morphological class and physical scale, not photographs. Synthetic simulation scene. Sizes and distances on screen are scaled for visibility unless a card states a true value.
 
 Time runs 1,577,880 times faster than real time.
 
 Silent sim. Five timed text cards. Licensed music added in Edits at full volume. House score stays in the master. Edit cues in out/edit_cues.json.
 
-Caption: Stephenson 2-18 spans about 136 million Crab Pulsars. Source: pinned scale ladder catalogue, per-record citations inside. Which end of the ladder surprised you more?
+Caption: Stephenson 2-18 may reach 1,900 to 2,150 Suns wide, and its cluster membership is disputed. Source: Negueruela et al. 2012, Fok et al. 2012, Humphreys et al. 2020. Should a disputed record hold the crown?

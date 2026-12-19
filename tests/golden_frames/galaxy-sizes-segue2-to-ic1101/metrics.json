@@ -1,0 +1,17 @@
+{
+  "slug": "galaxy-sizes-segue2-to-ic1101",
+  "size": [
+    270,
+    480
+  ],
+  "frames": {
+    "frame_0000": {
+      "occupancy": 0.207,
+      "bytes": 31231
+    },
+    "frame_mid": {
+      "occupancy": 0.2316,
+      "bytes": 18032
+    }
+  }
+}

@@ -9,6 +9,7 @@ SLUG ?= same-stars-every-night
 # dither and three masters failed Mach banding (0.0493 / 0.0326 /
 # 0.0354 vs the 0.02 ceiling, Dec 16, 2026 Mac rebuild).
 MASTER_CRF ?= 15
+MASTER_PRESET ?= slow
 X264_PARAMS ?= aq-mode=3:aq-strength=1.00:psy-rd=1.5,0.15
 FILM_DIR := films/$(SLUG)
 SCRIPT_MD := $(FILM_DIR)/SCRIPT.md
@@ -82,23 +83,17 @@ build: verify-spec verify-data bake score
 	@TEMPLATE=$$($(UV) run python -c "from sim_core.spec_schema import load_spec; s=load_spec('$(SPEC)'); print('composable' if (s.schema_version>=2 or s.template=='composable') else s.template)"); \
 	$(UV) run python tools/render_sharded.py --template $${TEMPLATE} --spec $(SPEC) --truth $(OUT_DIR)/truth_frames.npz --out $(OUT_DIR) --jobs $(JOBS) --blender $(BLENDER)
 	$(UV) run python -m verify.verify_hud_bounds $(OUT_DIR)/screen_anchors.json --spec $(SPEC) --truth $(OUT_DIR)/truth_frames.npz
-	$(UV) run python -m hud_overlay.composite --spec $(SPEC) --truth $(OUT_DIR)/truth_frames.npz --anchors $(OUT_DIR)/screen_anchors.json --audio $(OUT_DIR)/score.wav --out $(OUT_DIR) --crf $(MASTER_CRF) --x264-params "$(X264_PARAMS)"
-	@FRAMES_FLAG=""; \
-	if [ -d "$(OUT_DIR)/frames_comp" ]; then FRAMES_FLAG="--frames-dir $(OUT_DIR)/frames_comp"; fi; \
-	$(UV) run python -m verify.verify_film $(OUT_DIR)/master.mp4 --spec $(SPEC) $$FRAMES_FLAG --ig-mp4 $(OUT_DIR)/ig.mp4 --extract-dir $(OUT_DIR)/gate_frames
-	$(UV) run python -m verify.verify_pixel_gate $(OUT_DIR)/master.mp4 --spec $(SPEC)
-	$(UV) run python -m verify.verify_visual_craft --out-dir $(OUT_DIR) --spec $(SPEC) --master $(OUT_DIR)/master.mp4
-	@$(MAKE) --no-print-directory verify-hook SLUG=$(SLUG) $(if $(VARIANT),VARIANT=$(VARIANT),)
+	$(UV) run python -m hud_overlay.composite --spec $(SPEC) --truth $(OUT_DIR)/truth_frames.npz --anchors $(OUT_DIR)/screen_anchors.json --audio $(OUT_DIR)/score.wav --out $(OUT_DIR) --crf $(MASTER_CRF) --preset $(MASTER_PRESET) --x264-params "$(X264_PARAMS)"
+	@# Publish gates: the writer runs every named gate on this master
+	@# and binds gate_results.json to spec+master sha256; gate-record
+	@# then compiles publish_approved from that bound record only.
+	$(UV) run python -m tools.gate_results films/$(SLUG) --out-dir $(OUT_DIR) --spec $(SPEC)
+	$(if $(VARIANT),@echo "variant build: gate record stays with the base film",$(UV) run python -m tools.gate_record films/$(SLUG))
 	$(UV) run python -m tools.scratch_gc --slug $(SLUG) --apply
 
 verify:
-	@IG_FLAG=""; FRAMES_FLAG=""; \
-	if [ -f "$(OUT_DIR)/ig.mp4" ]; then IG_FLAG="--ig-mp4 $(OUT_DIR)/ig.mp4"; fi; \
-	if [ -d "$(OUT_DIR)/frames_comp" ]; then FRAMES_FLAG="--frames-dir $(OUT_DIR)/frames_comp"; fi; \
-	$(UV) run python -m verify.verify_film $(OUT_DIR)/master.mp4 --spec $(SPEC) $$IG_FLAG $$FRAMES_FLAG --extract-dir $(OUT_DIR)/gate_frames
-	$(UV) run python -m verify.verify_pixel_gate $(OUT_DIR)/master.mp4 --spec $(SPEC)
-	$(UV) run python -m verify.verify_visual_craft --out-dir $(OUT_DIR) --spec $(SPEC) --master $(OUT_DIR)/master.mp4
-	@$(MAKE) --no-print-directory verify-hook SLUG=$(SLUG) $(if $(VARIANT),VARIANT=$(VARIANT),)
+	$(UV) run python -m tools.gate_results films/$(SLUG) --out-dir $(OUT_DIR) --spec $(SPEC)
+	$(if $(VARIANT),@echo "variant verify: gate record stays with the base film",$(UV) run python -m tools.gate_record films/$(SLUG))
 
 sync:
 	./scripts/sync_to_channel.sh $(SLUG)
@@ -170,7 +165,12 @@ animatic:
 	$(UV) run python -m tools.animatic films/$(SLUG)/spec.yaml --out films/$(SLUG)/out
 
 gate-record:
-	$(UV) run python -m tools.gate_record films/$(SLUG)/spec.yaml --out films/$(SLUG)/out
+	$(UV) run python -m tools.gate_record films/$(SLUG)
+
+# Run the named publish gates on the current master and write the
+# hash-bound out/gate_results.json (make build/verify do this too).
+gate-results:
+	$(UV) run python -m tools.gate_results films/$(SLUG) --out-dir $(OUT_DIR) --spec $(SPEC)
 
 # Preview-first batch calibration: METRICS=<json> or FRAMES=<dir>.
 # Dry run by default; APPLY=1 writes spec changes in one batch.
@@ -179,3 +179,18 @@ calibrate:
 
 verify-pixels:
 	$(UV) run python -m verify.verify_pixel_gate films/$(SLUG)/out/master.mp4 --spec films/$(SLUG)/spec.yaml
+
+# Rig v7 Phase 2 hybrid pipeline. base needs frames_3d from a render;
+# restyle writes the Flow Shot-Pack (or Veo request + budget check, no
+# spend); ingest normalizes Flow exports; build verifies Neptune Guard
+# and lobe occupancy, restores anchors if needed, composites cards
+# after restyle, and compiles upload_pack.json with the AI label on.
+.PHONY: hybrid-base hybrid-restyle hybrid-ingest hybrid-build
+hybrid-base:
+	$(UV) run python -m tools.hybrid_restyle base films/$(SLUG)
+hybrid-restyle:
+	$(UV) run python -m tools.hybrid_restyle restyle films/$(SLUG)
+hybrid-ingest:
+	$(UV) run python -m tools.hybrid_restyle ingest films/$(SLUG)
+hybrid-build:
+	$(UV) run python -m tools.hybrid_restyle build films/$(SLUG)

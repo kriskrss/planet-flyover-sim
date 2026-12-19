@@ -399,3 +399,82 @@ def spin_race_truth(bodies: Sequence[str] = PLANET_ORDER,
         truth[f"{key}_axial_tilt_deg"] = row["axial_tilt_deg"]
         truth[f"{key}_revolutions_in_film"] = row["revolutions_in_film"]
     return truth
+
+
+# ------------------------------------------------- vertical solar stack
+
+STACK_ORDER = ("Sun",) + PLANET_ORDER
+# Display radii are log-compressed like the lineup (true radii would
+# make Mercury a dot beside Jupiter and the Sun would fill the
+# frame). The Sun row draws a granulated limb disc at 0.58 units.
+# Adjacent radii sum to less than the 1.0-unit row step, so no
+# globe overlaps its neighbour; Saturn's ring outer edge
+# (2.35 x 0.40 = 0.94) also stays inside one step. The first
+# cut (Jupiter 0.54 + Saturn 0.50) overlapped in preview.
+STACK_DISPLAY_RADII = {
+    "Sun": 0.58, "Mercury": 0.26, "Venus": 0.35, "Earth": 0.36,
+    "Mars": 0.30, "Jupiter": 0.46, "Saturn": 0.40, "Uranus": 0.38,
+    "Neptune": 0.37,
+}
+STACK_X_UNITS = -2.05
+STACK_TOP_Z_UNITS = 4.0
+STACK_STEP_Z_UNITS = 1.0
+
+
+def vertical_solar_stack(clock_hours_per_sec: float = 6.0,
+                         duration_sec: float = 45.0) -> list[dict[str, Any]]:
+    """Nine-row vertical stack rows, Sun limb cap to Neptune.
+
+    Bodies stack down the left column (x_u about 0.24 at the
+    infographic framing) at 1.0-unit z steps, spinning on one shared
+    clock at true signed IAU 2018 sidereal periods, same truth as
+    comparative_lineup. The Sun row carries the granulated star
+    build; its spin uses the equatorial sidereal period about
+    25.4 days. Display radii are log-compressed and disclosed.
+    """
+    if float(clock_hours_per_sec) <= 0.0 or float(duration_sec) <= 0.0:
+        raise ValueError("clock and duration must be positive")
+    film_hours = float(clock_hours_per_sec) * float(duration_sec)
+    rows = []
+    for index, body in enumerate(STACK_ORDER):
+        if body == "Sun":
+            period_hours = 25.38 * 24.0
+            tilt = 7.25
+        else:
+            period_hours = sidereal_period_days(body) * 24.0
+            tilt = axial_tilt_deg(body, 2451545.0)
+        rows.append({
+            "body": body,
+            "index": index,
+            "position_units": (
+                STACK_X_UNITS, 0.0,
+                STACK_TOP_Z_UNITS - index * STACK_STEP_Z_UNITS),
+            "radius_km": BODY_RADII_KM[body],
+            "diameter_km": 2.0 * BODY_RADII_KM[body],
+            "display_radius_units": STACK_DISPLAY_RADII[body],
+            "sidereal_period_hours": period_hours,
+            "axial_tilt_deg": tilt,
+            "retrograde": period_hours < 0.0,
+            "revolutions_in_film": film_hours / period_hours,
+            "clock_hours_per_sec": float(clock_hours_per_sec),
+        })
+    return rows
+
+
+def vertical_stack_truth(clock_hours_per_sec: float = 6.0,
+                         duration_sec: float = 45.0) -> dict[str, float]:
+    """Flat truth dict for stacked-infographic claims and rows."""
+    rows = vertical_solar_stack(clock_hours_per_sec, duration_sec)
+    truth: dict[str, float] = {
+        "stack_body_count": float(len(rows)),
+        "stack_clock_hours_per_sec": float(clock_hours_per_sec),
+    }
+    for row in rows:
+        key = row["body"].lower()
+        truth[f"{key}_diameter_km"] = float(row["diameter_km"])
+        truth[f"{key}_sidereal_period_hours"] = abs(
+            row["sidereal_period_hours"])
+        truth[f"{key}_axial_tilt_deg"] = float(row["axial_tilt_deg"])
+        truth[f"{key}_revolutions_in_film"] = float(
+            row["revolutions_in_film"])
+    return truth

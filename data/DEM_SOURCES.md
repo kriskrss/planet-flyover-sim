@@ -8,7 +8,9 @@ downloads on the VM). Binaries are gitignored under `data/dem/` and
 
 ## Honest pin state
 
-Every product is UNPINNED (`pin.sha256: null`, and `pin.download_url`,
+Every product was pinned Dec 18, 2026 by Mac derive-mac
+(see RIG-V7.md Phase 5); before that every product was
+UNPINNED (`pin.sha256: null`, and `pin.download_url`,
 `pin.size_bytes`, `pin.retrieved_on` all null): no binary has been
 fetched and verified yet, and no spec may claim a real surface map
 for that body. Hashes are never written from memory or from a

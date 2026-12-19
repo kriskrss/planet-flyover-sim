@@ -96,8 +96,14 @@ def solve(m: dict, spec: dict) -> dict:
         elif occ0 < occ_lo:
             fill_scale = math.sqrt(OCC_TARGET_LO / max(occ0, 1e-4))
         if fill_scale != 1.0:
-            new_fill = min(FILL_MAX, max(FILL_MIN, fill * fill_scale))
-            if new_fill in (FILL_MIN, FILL_MAX) and fill_scale != new_fill / fill:
+            # Shot preset fill band binds first (Mac Phase 5:
+            # solver fill 0.428 broke scale_engulf_pullback
+            # band 0.52..0.65 and Gate A rejected 7 specs).
+            band = spec.get("fill_band")
+            lo, hi = ((band[0] + 0.005, band[1] - 0.005) if band
+                      else (FILL_MIN, FILL_MAX))
+            new_fill = min(hi, max(lo, fill * fill_scale))
+            if new_fill in (lo, hi) and fill_scale != new_fill / fill:
                 notes.append("fill capped; predicted occupancy may "
                              "stay outside target, shot redesign needed")
             if abs(new_fill - fill) > 0.005:
@@ -118,7 +124,13 @@ def solve(m: dict, spec: dict) -> dict:
             new_zoom = zoom * pred_mid / OCC_TARGET_LO
         else:
             new_zoom = zoom
-        new_zoom = min(ZOOM_MAX, max(ZOOM_MIN, new_zoom))
+        if new_zoom != zoom:
+            # Clamp only a solved change; clamping an in-band
+            # zoom (stacked infographic 1.06) invents a change.
+            # Preset zoom floor binds (galaxy solver zoom 1.35
+            # broke scale_engulf_pullback floor 6.0).
+            floor = max(ZOOM_MIN, float(spec.get("zoom_floor") or 0) * 1.05)
+            new_zoom = min(ZOOM_MAX, max(floor, new_zoom))
         if abs(new_zoom - zoom) > 0.05:
             changes["zoom_ratio"] = round(new_zoom, 2)
             pred_mid = pred_mid * zoom / new_zoom
@@ -187,6 +199,16 @@ def read_spec_values(spec_path: Path) -> dict:
     bar = re.search(r"^visual_bar:\s*(\S+)", text, re.M)
     if bar:
         out["visual_bar"] = bar.group(1)
+    preset = re.search(r"^\s+preset:\s*(\S+)", text, re.M)
+    if preset:
+        try:
+            from sim_core.shot_design import SHOT_PRESETS
+            sp = SHOT_PRESETS.get(preset.group(1))
+        except Exception:
+            sp = None
+        if sp is not None:
+            out["fill_band"] = sp.fill_band
+            out["zoom_floor"] = sp.zoom_floor
     return out
 
 

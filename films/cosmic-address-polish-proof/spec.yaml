@@ -94,7 +94,7 @@ camera:
     hero_radius_units: 1.08
     zoom_ratio: 2.7
     foreground_element: Fermi bubble shell edge
-    fill_frac: 0.67
+    fill_frac: 0.545
     orbit_deg: 70.0
     fov_start_deg: 30.0
     fov_end_deg: 44.0

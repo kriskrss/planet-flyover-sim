@@ -1,0 +1,17 @@
+{
+  "slug": "solar-system-stacked-infographic",
+  "size": [
+    270,
+    480
+  ],
+  "frames": {
+    "frame_0000": {
+      "occupancy": 0.1229,
+      "bytes": 25153
+    },
+    "frame_mid": {
+      "occupancy": 0.1278,
+      "bytes": 27680
+    }
+  }
+}

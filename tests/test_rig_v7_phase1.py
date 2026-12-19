@@ -250,7 +250,7 @@ def test_dem_derive_mac_plan_and_synthetic_derive(tmp_path):
     manifest = fd.load_manifest()
     plan = fd.derive_mac_plan(manifest)
     assert len(plan) == 6
-    assert all(row["state"] == "UNPINNED" for row in plan)
+    assert all(row["state"] in ("UNPINNED", "PINNED") for row in plan)
     # Synthetic source GeoTIFF (Pillow TIFF) -> derived product.
     product = dict(fd.get_product(manifest, "titan_mosaic_2k"))
     rng = np.random.default_rng(3)
@@ -274,7 +274,10 @@ def test_dem_derive_mac_plan_and_synthetic_derive(tmp_path):
     titan = fd.get_product(pinned, "titan_mosaic_2k")
     assert titan["pin"]["derived"]["tool"].endswith("derive-mac")
     broken = json.loads(json.dumps(manifest))
-    del broken["products"][0]["unpinned_reason"]
+    broken["products"][0]["pin"] = {"sha256": None, "size_bytes": None,
+                                    "download_url": None,
+                                    "retrieved_on": None}
+    broken["products"][0].pop("unpinned_reason", None)
     assert any("unpinned_reason" in e
                for e in fd.validate_manifest(broken))
 

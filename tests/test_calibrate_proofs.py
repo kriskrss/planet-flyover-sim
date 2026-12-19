@@ -50,3 +50,24 @@ def test_missing_knobs_note_not_guess():
     r = solve({"frame0_occupancy": 0.9, "mid_occupancy": 0.9}, {})
     assert r["changes"] == {}
     assert len(r["notes"]) == 2
+
+
+def test_in_band_mid_with_sub_min_zoom_is_no_change():
+    # Stacked infographic: zoom 1.06 (below solver ZOOM_MIN),
+    # mid occupancy in band. Clamp must not invent a change.
+    r = solve({"frame0_occupancy": 0.086, "mid_occupancy": 0.094},
+              {"fill_frac": 0.62, "zoom_ratio": 1.06})
+    assert r["changes"] == {}
+
+
+def test_solver_respects_shot_preset_band_and_floor():
+    # Mac Phase 5: unconstrained solver broke Gate A on 7 specs.
+    r = solve({"frame0_occupancy": 0.772, "mid_occupancy": 0.340},
+              {"fill_frac": 0.58, "zoom_ratio": 7.33,
+               "fill_band": (0.52, 0.65), "zoom_floor": 6.0})
+    assert r["changes"]["fill_frac"] == 0.525
+    r = solve({"frame0_occupancy": 0.018, "mid_occupancy": 0.014},
+              {"fill_frac": 0.58, "zoom_ratio": 7.33,
+               "fill_band": (0.52, 0.65), "zoom_floor": 6.0})
+    assert r["changes"]["fill_frac"] == 0.645
+    assert r["changes"].get("zoom_ratio", 7.33) >= 6.0

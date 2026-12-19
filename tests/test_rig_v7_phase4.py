@@ -263,3 +263,10 @@ def test_bake_nebulae_morphology_and_stacked(tmp_path):
     actor = pkg["actors"][0]
     assert actor["layout_mode"] == "vertical_solar_stack"
     assert [r["body"] for r in actor["lineup_rows"]] == list(ROWS)
+
+
+def test_black_hole_ladder_dispatch_never_builds_galaxy():
+    # Mac Phase 5 preview: BH rungs built, then fell through to
+    # build_galaxy("relativistic_shadow") and crashed the ladder.
+    src = (REPO / "blender_kit/scene_runner.py").read_text()
+    assert 'if ladder == "black_holes":\n                            pass' in src

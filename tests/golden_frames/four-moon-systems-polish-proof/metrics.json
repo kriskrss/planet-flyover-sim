@@ -1,0 +1,17 @@
+{
+  "slug": "four-moon-systems-polish-proof",
+  "size": [
+    270,
+    480
+  ],
+  "frames": {
+    "frame_0000": {
+      "occupancy": 0.1717,
+      "bytes": 42891
+    },
+    "frame_mid": {
+      "occupancy": 0.2138,
+      "bytes": 49960
+    }
+  }
+}

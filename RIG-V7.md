@@ -254,3 +254,40 @@ Shared: Sun gains a decaying halo shell (`make_halo_shell_material`,
 excess lands in band without buying occupancy with bloom. Golden
 stills for both films are still missing; they are created on the
 Mac from an approved master.
+
+## Phase 5: Mac validation, Dec 18, 2026
+
+DEM derive-mac pinned all six products (Titan, Europa, Mercury,
+Mars, Moon in the first sequence; Venus rerun after rasterio
+1.5.2 landed in the Mac venv). `fetch_dem status` and `verify`
+exit 0. Manifest sha256
+3ed87a8be0019511611a82255d327bd427fec9e8bf7e30a243157eba63165a6c.
+Derived hashes: Mars bf11c955, Mercury 0020df5f, Venus 37cabb9e,
+Europa b3f001d7, Moon 748b9d3d, Titan 229efac3 (full hashes in
+`data/dem_manifest.json`).
+
+Preview batch measured all 12 proof films. First calibration
+apply broke Gate A on 7 specs: the solver ignored shot preset
+fill bands and zoom floors. Solver now clamps to the preset
+band (inset 0.005) and zoom floor x1.05; specs were reverted
+and the corrected calibration applied once (7 films changed,
+all capped by preset bands, shot redesign still needed for
+galaxy/voyager/venus frame 0 and ladder occupancy). Also fixed:
+black-hole ladder rungs fell through to
+`build_galaxy("relativistic_shadow")` and crashed the preview.
+
+One Mac validation build stream ran all 12 films with
+gate-record/upload_pack per film. All 12 builds exit 2 (fail):
+stacked B3 hook, ladders/galaxy/voyager/venus Gate A under the
+first (invalid) calibration, black-holes golden SSIM plus mid
+occupancy 2.7%, TON V7 banding 0.0776, four-moons and cosmic
+visual craft. Masters exist for stacked, star, black-holes,
+TON, four-moons, cosmic. Corrected-calibration previews pass
+for moons, Venus, Voyager; planets 69.2%, nebulae 69.9%,
+galaxy 2.1%/1.6%, cosmic V1 u=0.85 3.3% still fail.
+
+Goldens created on the Mac for stacked, four-moon-systems and
+cosmic-address; checks pass for those three, fail or missing
+for the other nine. Full suite: 1400 passed, 6 failed,
+3 skipped; all 6 failures reproduce on clean HEAD 3a92085.
+No posting.

@@ -13,10 +13,18 @@
       "local_path": "data/dem/mars_mola_normal_2k.png",
       "max_bytes": 4194304,
       "pin": {
+        "sha256": "bf11c955d4b7551e0c5fbf94151b3485345328528cf1f2c93c26fe7707b43180",
+        "size_bytes": 1396460,
         "download_url": null,
-        "retrieved_on": null,
-        "sha256": null,
-        "size_bytes": null
+        "retrieved_on": "2026-12-18",
+        "derived": {
+          "source_url": "https://planetarymaps.usgs.gov/mosaic/Mars_MGS_MOLA_DEM_mosaic_global_463m.tif",
+          "source_sha256": "38a4eb0b4452855b8dabfac40a367b458555ab4c01b31235807ad0a53c031f4c",
+          "tool": "tools/fetch_dem.py derive-mac",
+          "derived_on": "2026-12-18",
+          "width": 2048,
+          "height": 1024
+        }
       },
       "slope_gain": 1.5,
       "slope_gain_disclosure": "Slope gain 1.5: height gradients are multiplied by 1.5 before tangent-space normal encoding, so rendered relief slopes read 1.5x steeper than the DEM gradient per pixel. Display exaggeration only, not measured topography.",
@@ -29,7 +37,6 @@
         "license": "Public domain (NASA)",
         "product_id": "Mars MGS MOLA DEM 463m (USGS Astropedia; MGS-M-MOLA-5-MEGDR-L3-V1.0)"
       },
-      "unpinned_reason": "Catalogue direct file is 2 GB GeoTIFF, over the 4194304-byte derived-product cap and not a 2048x1024 PNG normal map; UNPINNED until an offline derive/downsample produces the 2K product and its real digest is recorded. No hash is claimed.",
       "width": 2048
     },
     {
@@ -40,10 +47,18 @@
       "local_path": "data/dem/mercury_mdis_normal_2k.png",
       "max_bytes": 4194304,
       "pin": {
+        "sha256": "0020df5f80e70cdb4feb39c20672b7881b70be5800462fd8c7d4475c5047430a",
+        "size_bytes": 2560847,
         "download_url": null,
-        "retrieved_on": null,
-        "sha256": null,
-        "size_bytes": null
+        "retrieved_on": "2026-12-18",
+        "derived": {
+          "source_url": "https://planetarymaps.usgs.gov/mosaic/Mercury_Messenger_USGS_DEM_Global_665m_v2.tif",
+          "source_sha256": "defce776241dcaf44cb0f081ee508c17dbea28aa5a22880bf7a5e8c25f96cbea",
+          "tool": "tools/fetch_dem.py derive-mac",
+          "derived_on": "2026-12-18",
+          "width": 2048,
+          "height": 1024
+        }
       },
       "slope_gain": 1.5,
       "slope_gain_disclosure": "Slope gain 1.5: height gradients are multiplied by 1.5 before tangent-space normal encoding, so rendered relief slopes read 1.5x steeper than the DEM gradient per pixel. Display exaggeration only, not measured topography.",
@@ -56,7 +71,6 @@
         "license": "Public domain (NASA)",
         "product_id": "Mercury MESSENGER Global DEM 665m v2 (USGS Astropedia)"
       },
-      "unpinned_reason": "Catalogue direct file is 506 MB GeoTIFF, over the 4194304-byte derived-product cap and not a 2048x1024 PNG normal map; UNPINNED until an offline derive/downsample produces the 2K product and its real digest is recorded. No hash is claimed.",
       "width": 2048
     },
     {
@@ -67,10 +81,18 @@
       "local_path": "data/dem/venus_magellan_normal_2k.png",
       "max_bytes": 4194304,
       "pin": {
+        "sha256": "37cabb9e45933f93a0c9194540098ddf1a04248e5e1213e2f4df0ddc4e93f3dd",
+        "size_bytes": 1068380,
         "download_url": null,
-        "retrieved_on": null,
-        "sha256": null,
-        "size_bytes": null
+        "retrieved_on": "2026-12-18",
+        "derived": {
+          "source_url": "https://planetarymaps.usgs.gov/mosaic/Venus_Magellan_Topography_Global_4641m_v02.tif",
+          "source_sha256": "92dd2c8850b128f9dcceb400f1367e3df96229f5309840fee4275b74f192ea11",
+          "tool": "tools/fetch_dem.py derive-mac",
+          "derived_on": "2026-12-18",
+          "width": 2048,
+          "height": 1024
+        }
       },
       "slope_gain": 2.0,
       "slope_gain_disclosure": "Slope gain 2.0: height gradients are multiplied by 2.0 before tangent-space normal encoding, so rendered relief slopes read 2.0x steeper than the DEM gradient per pixel. Display exaggeration only, not measured topography.",
@@ -83,7 +105,6 @@
         "license": "Public domain (NASA)",
         "product_id": "Venus Magellan Global Topography 4641m v02 (USGS Astropedia)"
       },
-      "unpinned_reason": "Catalogue direct file is 65 MB GeoTIFF, over the 4194304-byte derived-product cap and not a 2048x1024 PNG normal map; UNPINNED until an offline derive/downsample produces the 2K product and its real digest is recorded. No hash is claimed.",
       "width": 2048
     },
     {
@@ -94,10 +115,18 @@
       "local_path": "data/moons/moon_wac_2k.jpg",
       "max_bytes": 4194304,
       "pin": {
+        "sha256": "748b9d3df4714fa0d89c2d70aea244b2e628557a56704c2a5ae97748ef9a99e1",
+        "size_bytes": 957508,
         "download_url": null,
-        "retrieved_on": null,
-        "sha256": null,
-        "size_bytes": null
+        "retrieved_on": "2026-12-18",
+        "derived": {
+          "source_url": "https://planetarymaps.usgs.gov/mosaic/Lunar_LRO_LROC-WAC_Mosaic_global_100m_June2013.tif",
+          "source_sha256": "87159ead1888ae31bb647e957ec60943022b707ec804cb5353a304575936fd55",
+          "tool": "tools/fetch_dem.py derive-mac",
+          "derived_on": "2026-12-18",
+          "width": 2048,
+          "height": 1024
+        }
       },
       "slope_gain": null,
       "slope_gain_disclosure": null,
@@ -110,7 +139,6 @@
         "license": "Public domain (NASA/USGS)",
         "product_id": "Moon LRO LROC WAC Global Morphology Mosaic 100m (USGS Astropedia)"
       },
-      "unpinned_reason": "Catalogue direct file is 5.5 GB GeoTIFF, over the 4194304-byte derived-product cap and not a 2048x1024 JPG mosaic; UNPINNED until an offline derive/downsample produces the 2K product and its real digest is recorded. No hash is claimed.",
       "width": 2048
     },
     {
@@ -121,10 +149,18 @@
       "local_path": "data/moons/europa_mosaic_2k.jpg",
       "max_bytes": 4194304,
       "pin": {
+        "sha256": "b3f001d7490d29a700b861ff8b404382d85bd7e3873932729ae79372b21111a5",
+        "size_bytes": 581548,
         "download_url": null,
-        "retrieved_on": null,
-        "sha256": null,
-        "size_bytes": null
+        "retrieved_on": "2026-12-18",
+        "derived": {
+          "source_url": "https://planetarymaps.usgs.gov/mosaic/Europa_Voyager_GalileoSSI_global_mosaic_500m.tif",
+          "source_sha256": "a323f0c9ccb47d5af9902ea8297fe81f9a9708795645b80801f103c3f7c9a624",
+          "tool": "tools/fetch_dem.py derive-mac",
+          "derived_on": "2026-12-18",
+          "width": 2048,
+          "height": 1024
+        }
       },
       "slope_gain": null,
       "slope_gain_disclosure": null,
@@ -137,7 +173,6 @@
         "license": "Public domain (NASA/USGS)",
         "product_id": "Europa Voyager-Galileo SSI Global Mosaic 500m (USGS Astropedia)"
       },
-      "unpinned_reason": "Catalogue direct file is 184 MB GeoTIFF, over the 4194304-byte derived-product cap and not a 2048x1024 JPG mosaic; UNPINNED until an offline derive/downsample produces the 2K product and its real digest is recorded. No hash is claimed.",
       "width": 2048
     },
     {
@@ -148,10 +183,18 @@
       "local_path": "data/moons/titan_mosaic_2k.jpg",
       "max_bytes": 4194304,
       "pin": {
+        "sha256": "229efac3ea0f22b9b127fd9df3b643878f692a1133b763722a6555c490168767",
+        "size_bytes": 411446,
         "download_url": null,
-        "retrieved_on": null,
-        "sha256": null,
-        "size_bytes": null
+        "retrieved_on": "2026-12-18",
+        "derived": {
+          "source_url": "https://planetarymaps.usgs.gov/mosaic/Titan_ISS_P19658_Mosaic_Global_4km.tif",
+          "source_sha256": "ca0fe5f6f9bdba1b6d03245969a42336a010ddc17d636e5e06fffa939d10ca83",
+          "tool": "tools/fetch_dem.py derive-mac",
+          "derived_on": "2026-12-18",
+          "width": 2048,
+          "height": 1024
+        }
       },
       "slope_gain": null,
       "slope_gain_disclosure": null,
@@ -164,7 +207,6 @@
         "license": "Public domain (NASA/USGS)",
         "product_id": "Titan Cassini ISS Global Mosaic 4005m (USGS Astropedia)"
       },
-      "unpinned_reason": "Catalogue direct file is 7.8 MB GeoTIFF, over the 4194304-byte derived-product cap and not a 2048x1024 JPG mosaic; UNPINNED until an offline derive/downsample produces the 2K product and its real digest is recorded. No hash is claimed.",
       "width": 2048
     }
   ],

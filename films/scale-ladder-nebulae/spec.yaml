@@ -76,7 +76,7 @@ camera:
     hero: origin
     secondary: Cat's Eye NGC 6543
     hero_radius_units: 1.5
-    fill_frac: 0.6
+    fill_frac: 0.525
     zoom_ratio: 7.33
     zoom_curve: log_exp_cruise
     elev_start_deg: 20.0

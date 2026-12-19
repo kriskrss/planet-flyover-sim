@@ -2250,7 +2250,10 @@ def render_scene_package(
                                             0.0, ang * ratio)
                                 frame_updaters.append(_spin_strands)
                         _pos0 = _rung_pos(0, r_i)
-                        if ladder in ("planets", "moons"):
+                        if ladder == "black_holes":
+                            pass  # built above; morphology is
+                            # relativistic_shadow, not a galaxy
+                        elif ladder in ("planets", "moons"):
                             # Builder name is the texture key; the
                             # object then takes the rung prefix so
                             # visibility/arc passes include it.

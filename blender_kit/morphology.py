@@ -517,7 +517,7 @@ def build_galaxy(morphology: str, name: str | None = None, radius: float = 1.0,
 
 def build_star_material(teff_k: float, name: str = "star",
                         strength: float | None = None,
-                        granulation_contrast: float = 1.0,
+                        granulation_contrast: float = 0.25,
                         granulation_scale: float = 7.0):
     """Emissive star material: granulation plus limb darkening.
 
@@ -758,8 +758,12 @@ def build_black_hole(name: str = "black_hole", rs_units: float = 1.0,
             f"got {disc_strands!r}")
     # With strands carrying the disc, the flat annulus is only a
     # dim base under the shells, not a second full-strength disc.
+    # Rig v7: at HDR disc_strength 1.1 the strand shells peak near
+    # 4.6 with Doppler beaming; the base annulus under them sits at
+    # 0.40x so gaps read as plasma, not bare background, without a
+    # second full-strength disc blowing V1/V5.
     _base_strength = float(disc_strength) * (
-        0.65 if disc_strands == "mri_filaments" else 1.0)
+        0.40 if disc_strands == "mri_filaments" else 1.0)
     disc_data = accretion_disc_mesh_data(
         rs_units=rs_units, beta=beta, disc_strength=_base_strength)
     disc_mesh = bpy.data.meshes.new(name + "_accretion_disc")
@@ -1306,15 +1310,35 @@ def mri_disc_strand_mesh_data(
     omega_outer = kerr.omega_coord(2.0 * float(outer_rs), float(spin_a_star))
     out: list[dict] = []
     for shell in range(int(shells)):
+        # Rig v7: shells are radial bands (with vertical
+        # stratification), not five copies of the whole disc.
+        # Each band overlaps its neighbours by 35% and fades at
+        # its edges, and carries omega_ratio_to_inner =
+        # Omega(r_band, a*) / Omega(r_isco, a*) so the runner's
+        # rigid shell rotation is true differential Kerr shear:
+        # inner plasma laps outer plasma. Rotating five identical
+        # full-disc shells at invented rates sheared nothing.
         z_off = (shell - (int(shells) - 1) / 2.0) * float(aspect_h_over_r)
+        band_center_t = (shell + 0.5) / int(shells)
+        band_half_t = 0.5 / int(shells) * 1.35
+        band_lo_t = max(0.0, band_center_t - band_half_t)
+        band_hi_t = min(1.0, band_center_t + band_half_t)
+        band_center_rs = inner_rs * (
+            float(outer_rs) / inner_rs) ** band_center_t
+        omega_ratio = (
+            kerr.omega_coord(2.0 * band_center_rs, float(spin_a_star))
+            / omega_inner)
         verts, colors, strengths, alphas = [], [], [], []
         for ring in range(int(radial_rings)):
-            t = ring / (int(radial_rings) - 1)
+            local_t = ring / (int(radial_rings) - 1)
+            t = band_lo_t + (band_hi_t - band_lo_t) * local_t
             r_rs = inner_rs * (float(outer_rs) / inner_rs) ** t
             r = r_rs * rs_units
             color = mat.accretion_disc_ramp_color(t)
             temp_falloff = (inner_rs / r_rs) ** 1.2
-            edge_fade = min(1.0, t / 0.10, (1.0 - t) / 0.16 + 0.15)
+            band_fade = math.sin(math.pi * min(max(local_t, 0.0), 1.0)) ** 0.5
+            edge_fade = min(1.0, t / 0.10, (1.0 - t) / 0.16 + 0.15) \
+                * (0.25 + 0.75 * band_fade)
             # Kerr coordinate rate at this radius (r_g = 2 r_s).
             phase = (kerr.omega_coord(2.0 * r_rs, float(spin_a_star))
                      / omega_inner) * float(phase_time)
@@ -1341,9 +1365,15 @@ def mri_disc_strand_mesh_data(
             "verts": verts, "faces": faces, "colors": colors,
             "strengths": strengths, "alphas": alphas,
             "shell": shell, "z_offset_over_r": z_off,
-            "inner_radius": inner_rs * rs_units,
-            "outer_radius": float(outer_rs) * rs_units,
+            "inner_radius": inner_rs * (
+                float(outer_rs) / inner_rs) ** band_lo_t * rs_units,
+            "outer_radius": inner_rs * (
+                float(outer_rs) / inner_rs) ** band_hi_t * rs_units,
+            "disc_inner_rs": inner_rs,
+            "disc_outer_rs": float(outer_rs),
+            "band_center_rs": band_center_rs,
             "inner_rs": inner_rs,
+            "omega_ratio_to_inner": omega_ratio,
             "omega_shear_ratio": omega_inner / omega_outer,
         })
     return out
@@ -1558,6 +1588,8 @@ def build_mri_disc_strands(name: str, rs_units: float = 1.0,
         obj.rotation_mode = "ZYX"
         obj.rotation_euler = (tilt, 0.0, 0.0)
         obj["disc_tilt_rad"] = tilt
+        obj["omega_ratio_to_inner"] = float(data["omega_ratio_to_inner"])
+        obj["band_center_rs"] = float(data["band_center_rs"])
         mesh.materials.append(material)
         objects.append(obj)
     return objects

@@ -12,6 +12,7 @@
 # ghost-visible from frame 0; strand shells spin one ISCO
 # revolution across the film via the per-frame hook.
 schema_version: 3
+visual_bar: v7
 slug: ton618-kerr-strands-and-subrings
 template: composable
 mode: silent_sim
@@ -186,6 +187,8 @@ hud:
     takeaway: SPIN ASSUMED · SPEEDUP 260,000x
 look:
   surface_style: observatory_physical
+  # Rig v7 HDR active-disc emission (was hardcoded 0.35).
+  disc_strength: 1.1
   black_hole_jets:
   - TON 618
   black_hole_dust_torus:

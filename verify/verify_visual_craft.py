@@ -111,7 +111,7 @@ def scene_occupancy(frame, exclude_boxes=()) -> float:
     return float((luma[keep] > OCCUPANCY_LUMA).mean())
 
 
-def surface_std(frame, center_xy, r_px) -> float:
+def surface_std(frame, center_xy, r_px, exclude_boxes=()) -> float:
     """Luma std inside a hero disc, in [0, 1] units.
 
     Carbon floor for non-emissive observatory_physical heroes:
@@ -121,12 +121,13 @@ def surface_std(frame, center_xy, r_px) -> float:
     h, w = luma.shape
     yy, xx = np.mgrid[0:h, 0:w]
     disc = (xx - center_xy[0]) ** 2 + (yy - center_xy[1]) ** 2 <= float(r_px) ** 2
+    disc &= _keep_mask(luma.shape, exclude_boxes)
     if disc.sum() < 16:
         return 0.0
     return float(luma[disc].std())
 
 
-def halo_excess(frame, center_xy, r_px) -> float:
+def halo_excess(frame, center_xy, r_px, exclude_boxes=()) -> float:
     """Mean luma in the 1.05r..1.6r annulus minus far background.
 
     Carbon floor for emissive stars / active black holes: >= 0.03,
@@ -137,8 +138,9 @@ def halo_excess(frame, center_xy, r_px) -> float:
     h, w = luma.shape
     yy, xx = np.mgrid[0:h, 0:w]
     dist = np.sqrt((xx - center_xy[0]) ** 2 + (yy - center_xy[1]) ** 2)
-    annulus = (dist >= 1.05 * r_px) & (dist <= 1.6 * r_px)
-    far = dist > 2.5 * r_px
+    keep = _keep_mask(luma.shape, exclude_boxes)
+    annulus = (dist >= 1.05 * r_px) & (dist <= 1.6 * r_px) & keep
+    far = (dist > 2.5 * r_px) & keep
     if annulus.sum() < 16 or far.sum() < 16:
         return 0.0
     return float(luma[annulus].mean() - np.median(luma[far]))
@@ -670,6 +672,15 @@ def resolve_frames(frame_0=None, frame_mid=None, out_dir=None,
             "occupancy not measured (schema grade cap still "
             "applies)")
     return {
+        "visual_bar": raw.get("visual_bar"),
+        "awe_film": bool((raw.get("packaging") or {}).get("awe_film")),
+        "fps": fps,
+        "spec_path": Path(spec_path) if spec_path else None,
+        "out_dir": out_dir,
+        "master": master,
+        "search_dirs": search_dirs,
+        "cards": cards,
+        "truth": truth,
         "pre_grade_frame_0": pre_0,
         "pre_grade_frame_mid": pre_mid,
         "grade_declared": grade_declared,
@@ -690,6 +701,205 @@ def resolve_frames(frame_0=None, frame_mid=None, out_dir=None,
             sparkline=(raw.get("hud") or {}).get("sparkline"))
         + hud_boxes[1],
     }
+
+
+def _load_rgb(path: Path) -> np.ndarray:
+    with Image.open(path) as img:
+        return np.asarray(img.convert("RGB"), dtype=np.uint8)
+
+
+def _anchors_by_frame(search_dirs) -> dict:
+    """{frame_idx: [anchor records with name]} from screen_anchors."""
+    for d in search_dirs or ():
+        if d is None:
+            continue
+        path = Path(d) / "screen_anchors.json"
+        if not path.is_file():
+            continue
+        from blender_kit.project_2d import load_screen_anchors
+
+        payload = load_screen_anchors(path)
+        out = {}
+        for rec in payload.get("frames", []) or []:
+            idx = int(rec.get("frame", len(out)))
+            out[idx] = [
+                {"name": name, **(entry or {})}
+                for name, entry in (rec.get("anchors") or {}).items()
+            ]
+        return out
+    return {}
+
+
+def build_v7_report(resolved: dict, tmp_dir) -> dict:
+    """V1-V7 report for a visual_bar: v7 film (preview or master).
+
+    Preview mode reads preview_comp frames at the exact v7 sample
+    indices plus each sample's next frame (the runner renders both
+    for v7 films); a missing sample is an error, not a nearest-frame
+    substitution, because occupancy at u=0.55 does not prove u=0.50.
+    Master mode extracts the same indices with ffmpeg. HUD/card
+    exclude boxes, Mach banding and card WCAG contrast use the same
+    helpers and boxes as the occupancy gate and the pixel gate, so
+    preview, build and verify measure the same pixels.
+    """
+    from verify.verify_pixel_gate import (
+        card_contrast_ratio, mach_banding_score, preview_banding_luma)
+    from verify.visual_bar_v7 import SAMPLE_US, check_v7
+
+    errors: list[str] = []
+    duration = resolved.get("duration_sec")
+    fps = resolved.get("fps") or 30.0
+    if not duration:
+        return {"passed": False, "warnings": [], "metrics": {},
+                "errors": ["V1-V7 unmeasurable: spec has no duration_sec"]}
+    n_frames = int(round(duration * fps))
+    targets = [min(n_frames - 2, int(round(u * (n_frames - 1))))
+               for u in SAMPLE_US]
+    mode = resolved.get("mode")
+    sample_paths: dict[int, Path] = {}
+    if mode == "preview_comp":
+        preview = dict(_preview_frames(resolved.get("out_dir")))
+        for idx in targets:
+            for want in (idx, idx + 1):
+                if want in preview:
+                    sample_paths[want] = preview[want]
+                else:
+                    errors.append(
+                        f"V1-V7 preview frame {want} missing from "
+                        "preview_comp; re-run make preview (v7 films "
+                        "render u=0/.25/.50/.85 plus adjacent frames)")
+    elif mode == "master":
+        master = resolved.get("master") or (
+            Path(resolved["out_dir"]) / "master.mp4")
+        tmp = Path(tmp_dir)
+        tmp.mkdir(parents=True, exist_ok=True)
+        for idx in targets:
+            for want in (idx, idx + 1):
+                dest = tmp / f"v7_frame_{want:04d}.png"
+                try:
+                    sample_paths[want] = _extract_master_frame(
+                        master, want / fps, dest)
+                except Exception as exc:
+                    errors.append(
+                        f"V1-V7 master frame {want} extract failed: {exc}")
+    else:
+        errors.append(
+            "V1-V7 needs preview_comp frames or a master; two "
+            "positional frames cannot prove u=.25/.85 or temporal "
+            "continuity")
+    if errors:
+        return {"passed": False, "errors": errors, "warnings": [],
+                "metrics": {}}
+
+    anchors_map = _anchors_by_frame(resolved.get("search_dirs"))
+    if not anchors_map:
+        return {"passed": False, "warnings": [], "metrics": {},
+                "errors": [
+                    "V1-V7 unmeasurable: no screen_anchors.json "
+                    "beside the frames; V3/V4/V6 need anchor "
+                    "geometry from the render"]}
+
+    times = []
+    for idx in targets:
+        times += [idx / fps, (idx + 1) / fps]
+    size = _frame_size(sample_paths[targets[0]])
+    hud_boxes, hud_warnings = _hud_exclude_boxes(
+        resolved.get("spec_path"), size, times=times,
+        dirs=resolved.get("search_dirs"), truth=resolved.get("truth"))
+    cards = resolved.get("cards") or []
+    truth = resolved.get("truth") or {}
+    raw_spark = None
+    if resolved.get("spec_path"):
+        raw_spark = (_load_spec_raw(resolved["spec_path"]).get("hud")
+                     or {}).get("sparkline")
+
+    def boxes_at(pos: int, t_sec: float):
+        return (_active_card_boxes(cards, truth, t_sec, duration, size,
+                                   sparkline=raw_spark)
+                + hud_boxes[pos])
+
+    samples = []
+    adjacent = []
+    banding_scores = []
+    banding_dark_unscored = False
+    wcag_values = []
+    for i, (u, idx) in enumerate(zip(SAMPLE_US, targets)):
+        frame = _load_rgb(sample_paths[idx])
+        nxt = _load_rgb(sample_paths[idx + 1])
+        boxes = boxes_at(2 * i, idx / fps)
+        boxes_next = boxes_at(2 * i + 1, (idx + 1) / fps)
+        samples.append({
+            "u": u, "frame": frame, "exclude_boxes": boxes,
+            "anchors": anchors_map.get(idx, []),
+        })
+        adjacent.append((scene_occupancy(frame, boxes),
+                         scene_occupancy(nxt, boxes_next)))
+        if mode == "preview_comp":
+            # Preview PNGs are undithered by design; the master
+            # encode TPDF-dithers, so banding must measure the
+            # post-dither pixels or every smooth shell fails V7
+            # in preview and passes on the master.
+            amp = 4.0
+            if resolved.get("spec_path"):
+                amp = float((_load_spec_raw(resolved["spec_path"])
+                             .get("look") or {}).get(
+                                 "dither_amplitude_lsb", 4.0))
+            band_luma = preview_banding_luma(frame, seed=idx,
+                                             amplitude_lsb=amp)
+        else:
+            band_luma = _as_luma(frame)
+        band = mach_banding_score(band_luma, exclude_boxes=boxes)
+        if band.get("score") is not None:
+            banding_scores.append(band["score"])
+        elif band.get("dark_total_px", 0) > 0.40 * size[0] * size[1]:
+            banding_dark_unscored = True
+        card_boxes = _active_card_boxes(
+            cards, truth, idx / fps, duration, size, sparkline=raw_spark)
+        if card_boxes:
+            box = card_boxes[0]
+            x0, y0 = int(max(0, box[0])), int(max(0, box[1]))
+            x1, y1 = int(min(size[0], box[2])), int(min(size[1], box[3]))
+            got = card_contrast_ratio(_as_luma(frame)[y0:y1, x0:x1])
+            if got["contrast"] is None:
+                errors.append(
+                    f"V7 WCAG unmeasurable at u={u:.2f}: card box "
+                    f"bright_frac {got['bright_frac']} outside the "
+                    "measurable ink band")
+            else:
+                wcag_values.append(got["contrast"])
+    if banding_dark_unscored and not banding_scores:
+        errors.append(
+            "V7 Mach banding unscored on a dark-sky film: no "
+            "qualifying tiles but over 40% dark pixels")
+    # A declared payoff_frame_zero hook renders frame 0 as the
+    # payoff thumbnail state, so the frame0->frame1 occupancy step
+    # is the designed hook cut, not a pop-in; temporal continuity
+    # is proven on the u=.25/.50/.85 adjacent pairs. Without the
+    # declaration every pair counts.
+    temporal_note = None
+    if resolved.get("spec_path"):
+        hook = (_load_spec_raw(resolved["spec_path"])
+                .get("hook_opening") or {})
+        if hook.get("mode") == "payoff_frame_zero" and adjacent:
+            adjacent = adjacent[1:]
+            temporal_note = (
+                "u=0 adjacent pair skipped: declared "
+                "payoff_frame_zero hook cut")
+    report = check_v7(
+        samples,
+        banding=max(banding_scores) if banding_scores else None,
+        wcag=min(wcag_values) if wcag_values else None,
+        adjacent_occupancies=adjacent,
+        awe=bool(resolved.get("awe_film")),
+    )
+    if temporal_note:
+        report["metrics"]["temporal_note"] = temporal_note
+    report["errors"] = errors + report["errors"]
+    report["warnings"] = list(hud_warnings) + report["warnings"]
+    report["passed"] = not report["errors"]
+    report["metrics"]["mode"] = mode
+    report["metrics"]["sample_frames"] = targets
+    return report
 
 
 def main(argv=None) -> int:
@@ -751,17 +961,33 @@ def main(argv=None) -> int:
                               "source": source}, indent=2))
             return 0
         waiver = resolved.get("occupancy_waiver_reason")
+        is_v7 = resolved.get("visual_bar") == "v7"
         report = check_visual_craft(
             resolved["frame_0"], resolved["frame_mid"],
             slug=resolved["slug"], golden_root=args.golden_root,
             exclude_boxes_0=resolved["exclude_boxes_0"],
             exclude_boxes_mid=resolved["exclude_boxes_mid"],
-            occupancy_bounds=(0.008, OCCUPANCY_MAX) if waiver
+            occupancy_bounds=(0.008, OCCUPANCY_MAX)
+            if waiver and not is_v7
             else (OCCUPANCY_MIN, OCCUPANCY_MAX),
+            thumbnail_contrast_min=0.22 if is_v7
+            else THUMBNAIL_CONTRAST_MIN,
             pre_grade_frame_0=resolved.get("pre_grade_frame_0"),
             pre_grade_frame_mid=resolved.get("pre_grade_frame_mid"))
         report["warnings"].extend(resolved.get("warnings") or [])
-        if waiver:
+        if is_v7:
+            # Rig v7 Phase 1: V1-V7 hard gate on preview and master.
+            if waiver:
+                report["errors"].append(
+                    "visual_bar: v7 film carries an occupancy "
+                    f"waiver ({waiver}); v7 publish approval "
+                    "requires zero waivers")
+            v7 = build_v7_report(resolved, tmp)
+            report["metrics"]["visual_bar_v7"] = v7["metrics"]
+            report["errors"].extend(v7["errors"])
+            report["warnings"].extend(v7["warnings"])
+            report["passed"] = not report["errors"]
+        if waiver and not is_v7:
             # Explicit spec waiver, counted in metrics, never silent:
             # line-art orbit systems cannot meet a hero-disc floor.
             report["metrics"]["occupancy_waiver_reason"] = waiver

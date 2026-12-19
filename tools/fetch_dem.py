@@ -151,9 +151,21 @@ def validate_manifest(manifest: dict) -> list[str]:
         sha = pin.get("sha256")
         if sha is not None and not _SHA256_RE.match(str(sha)):
             errors.append(f"{where}: pin.sha256 must be null (UNPINNED) or 64 lowercase hex")
-        if sha is None and any(pin.get(k) is not None
-                               for k in ("size_bytes", "retrieved_on")):
-            errors.append(f"{where}: UNPINNED product must not record size/date as if fetched")
+        if sha is None:
+            if any(pin.get(k) is not None
+                   for k in ("size_bytes", "retrieved_on", "derived")):
+                errors.append(f"{where}: UNPINNED product must not record size/date as if fetched")
+            # Honest UNPINNED: the manifest must say why, and name
+            # the real catalogue source a derive-mac run would use.
+            if not prod.get("unpinned_reason"):
+                errors.append(
+                    f"{where}: UNPINNED product needs unpinned_reason "
+                    "(no silent unpinned state)")
+            direct = source.get("direct_product_url")
+            if not direct or not str(direct).startswith("https://"):
+                errors.append(
+                    f"{where}: UNPINNED product needs https "
+                    "source.direct_product_url for derive-mac")
         if sha is not None:
             if not isinstance(pin.get("size_bytes"), int) or pin["size_bytes"] <= 0:
                 errors.append(f"{where}: pinned product needs positive pin.size_bytes")
@@ -161,9 +173,37 @@ def validate_manifest(manifest: dict) -> list[str]:
                 errors.append(f"{where}: pinned size exceeds max_bytes cap")
             if not pin.get("retrieved_on"):
                 errors.append(f"{where}: pinned product needs pin.retrieved_on")
-            url = pin.get("download_url")
-            if not url or not str(url).startswith("https://"):
-                errors.append(f"{where}: pinned product needs an https pin.download_url")
+            derived = pin.get("derived")
+            if derived is not None:
+                # Derived pin (derive-mac): the pinned bytes were
+                # produced locally from the catalogue source, so
+                # provenance is the source record, not a download
+                # URL for bytes nobody hosts.
+                if not isinstance(derived, dict):
+                    errors.append(f"{where}: pin.derived must be an object")
+                else:
+                    src_url = derived.get("source_url")
+                    if not src_url or not str(src_url).startswith("https://"):
+                        errors.append(
+                            f"{where}: derived pin needs https "
+                            "pin.derived.source_url")
+                    src_sha = derived.get("source_sha256")
+                    if src_sha is not None and not _SHA256_RE.match(str(src_sha)):
+                        errors.append(
+                            f"{where}: pin.derived.source_sha256 must "
+                            "be 64 lowercase hex or null")
+                    if not derived.get("tool"):
+                        errors.append(
+                            f"{where}: derived pin needs pin.derived.tool")
+                    if (derived.get("width"), derived.get("height")) != (
+                            EXPECTED_WIDTH, EXPECTED_HEIGHT):
+                        errors.append(
+                            f"{where}: derived pin must record "
+                            f"{EXPECTED_WIDTH}x{EXPECTED_HEIGHT} output")
+            else:
+                url = pin.get("download_url")
+                if not url or not str(url).startswith("https://"):
+                    errors.append(f"{where}: pinned product needs an https pin.download_url")
 
     if total_cap > MAX_TOTAL_BYTES:
         errors.append(
@@ -433,6 +473,249 @@ def pin_product(manifest_path: str | Path, product_id: str, *,
     return product
 
 
+# ------------------------------------------------------------- derive-mac
+#
+# Rig v7 Phase 1. The catalogue direct files are GeoTIFFs from
+# 7.8 MB to 5.5 GB: none is the 2048x1024 derived product, so none
+# can be pinned as-is. derive-mac runs on the Mac (VM egress to
+# planetarymaps.usgs.gov returned 403, Dec 16 2026): it reads a
+# locally downloaded source GeoTIFF (or downloads it only when
+# explicitly told, with a large-source guard), decimates to
+# 2048x1024, derives the normal map or mosaic JPEG under the
+# 4 MiB cap, and pins the derived bytes with full provenance.
+# Until that runs, every product stays honestly UNPINNED.
+
+#: Body radii (km) for ground-spacing at 2048 px across 360 deg.
+_BODY_RADIUS_KM = {"Mars": 3389.5, "Mercury": 2439.7, "Venus": 6051.8,
+                   "Moon": 1737.4, "Europa": 1560.8, "Titan": 2574.7}
+#: Refuse source downloads above this without --allow-large-source.
+LARGE_SOURCE_BYTES = 512 * 1024 * 1024
+
+
+def meters_per_pixel(product: dict) -> float:
+    """Ground spacing of the 2048-wide derived product, metres."""
+    radius_km = _BODY_RADIUS_KM.get(str(product.get("body")))
+    if not radius_km:
+        raise ManifestError(
+            f"no body radius on record for {product.get('body')!r}; "
+            "pass meters-per-pixel explicitly")
+    import math as _math
+
+    return 2.0 * _math.pi * radius_km * 1000.0 / EXPECTED_WIDTH
+
+
+def _read_geotiff_decimated(path: Path, out_h: int, out_w: int) -> np.ndarray:
+    """Read a GeoTIFF decimated to (out_h, out_w[, bands]).
+
+    Prefers rasterio windowed decimation (never loads a 5.5 GB
+    source whole), then tifffile memmap block-mean, then Pillow.
+    Raises FetchError naming the missing reader instead of
+    guessing at bytes.
+    """
+    try:
+        import rasterio  # type: ignore
+        from rasterio.enums import Resampling  # type: ignore
+
+        with rasterio.open(path) as src:
+            bands = min(src.count, 3)
+            data = src.read(
+                list(range(1, bands + 1)),
+                out_shape=(bands, out_h, out_w),
+                resampling=Resampling.average)
+        arr = np.moveaxis(data, 0, -1).astype(np.float64)
+        return arr[:, :, 0] if bands == 1 else arr
+    except ImportError:
+        pass
+    try:
+        import tifffile  # type: ignore
+
+        arr = tifffile.memmap(str(path))
+        arr = np.asarray(arr, dtype=np.float64)
+        if arr.ndim == 3 and arr.shape[2] > 3:
+            arr = arr[:, :, :3]
+        return _block_decimate(arr, out_h, out_w)
+    except ImportError:
+        pass
+    try:
+        from PIL import Image
+
+        Image.MAX_IMAGE_PIXELS = None
+        with Image.open(path) as img:
+            img = img.resize((out_w, out_h), Image.Resampling.BILINEAR)
+            return np.asarray(img, dtype=np.float64)
+    except Exception as exc:
+        raise FetchError(
+            f"cannot read GeoTIFF {path}: no rasterio/tifffile and "
+            f"Pillow failed ({exc}); install rasterio on the Mac "
+            "for derive-mac") from exc
+
+
+def _block_decimate(arr: np.ndarray, out_h: int, out_w: int) -> np.ndarray:
+    """Block-mean decimate a 2D/3D array to (out_h, out_w[, c])."""
+    h, w = arr.shape[:2]
+    if h < out_h or w < out_w:
+        # Upsampling path: bilinear via the height resampler per band.
+        if arr.ndim == 2:
+            return resize_height_bilinear(arr, out_h, out_w)
+        return np.stack([
+            resize_height_bilinear(arr[:, :, c], out_h, out_w)
+            for c in range(arr.shape[2])], axis=-1)
+    ys = np.linspace(0, h, out_h + 1).astype(int)
+    xs = np.linspace(0, w, out_w + 1).astype(int)
+    out_shape = (out_h, out_w) + arr.shape[2:]
+    out = np.zeros(out_shape, dtype=np.float64)
+    for i in range(out_h):
+        rows = arr[ys[i]:ys[i + 1]]
+        for j in range(out_w):
+            block = rows[:, xs[j]:xs[j + 1]]
+            finite = np.isfinite(block)
+            out[i, j] = (np.where(finite, block, 0).sum(axis=(0, 1))
+                         / np.maximum(finite.sum(axis=(0, 1)), 1))
+    return out
+
+
+def derive_product_from_source(product: dict, source_path: Path,
+                               root: str | Path = REPO_ROOT) -> dict:
+    """Derive the 2048x1024 product from a local source GeoTIFF.
+
+    Writes under the product cap or raises and leaves no partial
+    product. Returns the pin record fields (sha, size, provenance)
+    without touching the manifest; the caller pins atomically.
+    """
+    source_path = Path(source_path)
+    if not source_path.is_file():
+        raise FetchError(f"source GeoTIFF not found: {source_path}")
+    raw = _read_geotiff_decimated(
+        source_path, EXPECTED_HEIGHT, EXPECTED_WIDTH)
+    dest = Path(root) / product["local_path"]
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(dir=dest.parent, suffix=".part")
+    os.close(fd)
+    tmp = Path(tmp_name)
+    try:
+        if product["kind"] == "dem_normal":
+            height = raw[:, :, 0] if raw.ndim == 3 else raw
+            finite = np.isfinite(height)
+            if finite.mean() < 0.5:
+                raise FetchError(
+                    f"{product['id']}: source DEM is "
+                    f"{100 * (1 - finite.mean()):.0f}% voids; "
+                    "refusing to derive from mostly-empty heights")
+            if not finite.all():
+                height = np.where(
+                    finite, height, np.median(height[finite]))
+            rgb, disclosure = derive_normal_map(
+                height, product, meters_per_pixel(product))
+            save_normal_png(rgb, tmp)
+        else:
+            disclosure = None
+            from PIL import Image
+
+            arr = raw
+            if arr.ndim == 2:
+                arr = np.stack([arr] * 3, axis=-1)
+            lo, hi = np.nanpercentile(arr, [0.5, 99.5])
+            scaled = np.clip((arr - lo) / max(hi - lo, 1e-9), 0, 1)
+            img = Image.fromarray(
+                np.round(scaled * 255).astype(np.uint8), mode="RGB")
+            if img.size != (EXPECTED_WIDTH, EXPECTED_HEIGHT):
+                img = img.resize((EXPECTED_WIDTH, EXPECTED_HEIGHT),
+                                 Image.Resampling.BILINEAR)
+            for quality in (90, 84, 78, 70, 60):
+                img.save(tmp, format="JPEG", quality=quality)
+                if tmp.stat().st_size <= int(product["max_bytes"]):
+                    break
+        size = tmp.stat().st_size
+        if size > int(product["max_bytes"]):
+            raise FetchError(
+                f"{product['id']}: derived product {size} bytes "
+                f"exceeds cap {product['max_bytes']}; not installed")
+        # Verify dimensions of what will be pinned, from the bytes.
+        from PIL import Image
+
+        with Image.open(tmp) as check:
+            if check.size != (EXPECTED_WIDTH, EXPECTED_HEIGHT):
+                raise FetchError(
+                    f"{product['id']}: derived size {check.size} "
+                    f"!= {(EXPECTED_WIDTH, EXPECTED_HEIGHT)}")
+        os.replace(tmp, dest)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+    return {
+        "id": product["id"],
+        "local_path": product["local_path"],
+        "sha256": sha256_file(dest),
+        "size_bytes": dest.stat().st_size,
+        "source_sha256": sha256_file(source_path),
+        "source_path": str(source_path),
+        "slope_gain_disclosure": disclosure,
+    }
+
+
+def pin_derived_product(manifest_path: str | Path, product_id: str, *,
+                        sha256: str, size_bytes: int, source_url: str,
+                        source_sha256: str | None,
+                        derived_on: str | None = None) -> dict:
+    """Record a derive-mac pin atomically, with provenance."""
+    path = Path(manifest_path)
+    manifest = load_manifest(path)
+    product = get_product(manifest, product_id)
+    today = derived_on or date.today().isoformat()
+    product["pin"] = {
+        "sha256": sha256,
+        "size_bytes": int(size_bytes),
+        "download_url": None,
+        "retrieved_on": today,
+        "derived": {
+            "source_url": source_url,
+            "source_sha256": source_sha256,
+            "tool": "tools/fetch_dem.py derive-mac",
+            "derived_on": today,
+            "width": EXPECTED_WIDTH,
+            "height": EXPECTED_HEIGHT,
+        },
+    }
+    product.pop("unpinned_reason", None)
+    errors = validate_manifest(manifest)
+    if errors:
+        raise ManifestError("; ".join(errors))
+    fd, tmp_name = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(manifest, handle, indent=2)
+            handle.write("\n")
+        os.replace(tmp_name, path)
+    except BaseException:
+        Path(tmp_name).unlink(missing_ok=True)
+        raise
+    return product
+
+
+def derive_mac_plan(manifest: dict, product_ids=None) -> list[dict]:
+    """What derive-mac would do per product. No network, no writes."""
+    rows = []
+    for product in manifest["products"]:
+        if product_ids and product["id"] not in product_ids:
+            continue
+        pinned = (product.get("pin") or {}).get("sha256") is not None
+        rows.append({
+            "id": product["id"], "body": product["body"],
+            "kind": product["kind"],
+            "state": "PINNED" if pinned else "UNPINNED",
+            "source_url": (product.get("source") or {}).get(
+                "direct_product_url"),
+            "catalogue_file_size": (product.get("source") or {}).get(
+                "catalogue_file_size"),
+            "local_path": product["local_path"],
+            "max_bytes": product["max_bytes"],
+            "action": ("already pinned; skip" if pinned else
+                       "download source on Mac, derive 2048x1024, "
+                       "pin derived bytes with provenance"),
+        })
+    return rows
+
+
 # ---------------------------------------------------------------------- CLI
 
 def main(argv: list[str] | None = None, *,
@@ -455,6 +738,20 @@ def main(argv: list[str] | None = None, *,
     derive.add_argument("--id", required=True)
     derive.add_argument("--input", required=True, help=".npy float height grid")
     derive.add_argument("--meters-per-pixel", type=float, default=1.0)
+    dmac = sub.add_parser(
+        "derive-mac",
+        help="Mac: derive 2048x1024 product from catalogue GeoTIFF and pin it")
+    dmac.add_argument("--id", help="one product id (default: all UNPINNED)")
+    dmac.add_argument("--source-file",
+                      help="local source GeoTIFF already downloaded on the Mac")
+    dmac.add_argument("--download-source", action="store_true",
+                      help="download the catalogue source first (explicit)")
+    dmac.add_argument("--allow-large-source", action="store_true",
+                      help="allow source downloads over 512 MiB")
+    dmac.add_argument("--source-dir", default="/tmp/dem-sources",
+                      help="where downloaded sources land (outside git)")
+    dmac.add_argument("--dry-run", action="store_true",
+                      help="print the plan; no network, no writes")
     args = parser.parse_args(argv)
 
     try:
@@ -468,6 +765,62 @@ def main(argv: list[str] | None = None, *,
             if args.command == "verify" and any(r["status"] != "PINNED_OK" for r in rows):
                 print("verify: not all products PINNED_OK", file=sys.stderr)
                 return 1
+            return 0
+        if args.command == "derive-mac":
+            ids = [args.id] if args.id else None
+            plan = derive_mac_plan(manifest, ids)
+            if args.dry_run:
+                print(json.dumps({"derive_mac_plan": plan}, indent=2))
+                return 0
+            if args.source_file and not args.id:
+                raise FetchError("--source-file needs --id (one product)")
+            reports = []
+            for row in plan:
+                if row["state"] == "PINNED":
+                    reports.append({**row, "status": "SKIPPED_PINNED"})
+                    continue
+                product = get_product(manifest, row["id"])
+                source_path = Path(args.source_file) if args.source_file else None
+                if source_path is None:
+                    if not args.download_source:
+                        raise FetchError(
+                            f"{row['id']}: pass --source-file <GeoTIFF> "
+                            "or --download-source; derive-mac never "
+                            "downloads a catalogue source implicitly")
+                    source_dir = Path(args.source_dir)
+                    source_dir.mkdir(parents=True, exist_ok=True)
+                    source_path = source_dir / Path(row["source_url"]).name
+                    if not source_path.exists():
+                        size = 0
+                        with urllib.request.urlopen(
+                                urllib.request.Request(
+                                    row["source_url"], headers=_UA),
+                                timeout=120) as response, \
+                                open(source_path, "wb") as handle:
+                            while True:
+                                chunk = response.read(1024 * 1024)
+                                if not chunk:
+                                    break
+                                size += len(chunk)
+                                if size > LARGE_SOURCE_BYTES and \
+                                        not args.allow_large_source:
+                                    handle.close()
+                                    source_path.unlink(missing_ok=True)
+                                    raise FetchError(
+                                        f"{row['id']}: source over "
+                                        f"{LARGE_SOURCE_BYTES} bytes; "
+                                        "re-run with "
+                                        "--allow-large-source on the Mac")
+                                handle.write(chunk)
+                report = derive_product_from_source(
+                    product, source_path, args.root)
+                pin_derived_product(
+                    args.manifest, row["id"], sha256=report["sha256"],
+                    size_bytes=report["size_bytes"],
+                    source_url=row["source_url"],
+                    source_sha256=report["source_sha256"])
+                reports.append({**report, "status": "PINNED_OK"})
+            print(json.dumps({"derive_mac": reports}, indent=2))
             return 0
         product = get_product(manifest, args.id)
         if args.command == "fetch":

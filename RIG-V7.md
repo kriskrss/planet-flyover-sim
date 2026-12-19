@@ -1,3 +1,98 @@
 # Rig v7
 
-Scaffold only. Spark BLOCKED Dec 18. Do not merge. Remaining: full Phase 1-4 wiring, proof specs Gate A and preview, DEM pinning, hybrid transport, visual bar wiring, batch calibration, validation stream.
+Phase 1 deep implementation on branch `rig-v7-p1` (from `rig-v7`
+3d01e01), Dec 18, 2026. Plan:
+`~/workspace/documentation/101-rig-v7-plan-carbon.md`.
+Phases 2-5 remain scaffold; do not merge as a whole without
+their own proof passes.
+
+## Phase 1: visual bar V1-V7, wired
+
+A film opts in with top-level `visual_bar: v7`. It may not carry
+`look.occupancy_waiver_reason` (schema error). Pre-v7 films keep
+the old gates (plan D9 Option A).
+
+- `verify/visual_bar_v7.py` measures V1 occupancy 4.5-58% at
+  u=0/.25/.50/.85, V2 thumbnail contrast >=0.22 and hero area
+  >=8% (single disc or occupied group footprint), V3 internal
+  structure, V4 emissive halo 0.035-0.220 with decaying profile,
+  V5 p99.5 >=0.62 and white_frac <=6% for awe/emissive films,
+  V6 disc contrast >=0.12 plus swarm-tint separation >=0.10,
+  V7 Mach banding <=0.02, card WCAG >=4.5, adjacent-frame
+  occupancy jump <=0.08. Unmeasured checks are errors.
+- Wiring: preview and build/verify run it through
+  `verify_visual_craft.build_v7_report`; the pixel gate runs the
+  same report on the master. The runner renders the exact sample
+  frames plus each adjacent frame for v7 previews.
+- Anchor metadata (`visual_kind`, `emissive`, `featured`,
+  `visual_radius_scale`, `swarm_color_hex`) is written by the
+  runner into `screen_anchors.json`. Off-frame annuli skip that
+  sample instead of scoring a fake 0.000; the bar must measure
+  at another sampled u.
+- Preview banding measures post-dither pixels
+  (`preview_banding_luma`): preview PNGs are undithered by
+  design and the master encode TPDF-dithers, so raw preview
+  banding scored 0.23-0.80 on cosmic shells that ship at 0.0000.
+- A declared `payoff_frame_zero` hook skips the u=0 temporal
+  pair (designed hook cut); u=.25/.50/.85 pairs still gate.
+
+## Shader and builder fixes
+
+- TON 618 disc: `look.disc_strength` (default 1.1, range
+  0.4-1.6) replaces the hardcoded 0.35; MRI strand shells are
+  radial bands spinning at true Kerr omega ratios (inner >0.7,
+  outer <0.35 of ISCO rate), base annulus 0.40x disc strength.
+  The runner's undefined-`look` BH bug is fixed.
+- Fermi Bubbles are volumetric: three nested noise-modulated
+  shells per lobe with interior alpha, six helical filaments,
+  Galactic-centre collar, eROSITA veil. `look.hybrid_guide_boost`
+  (1.0-2.5) scales shell-core emission for guide passes.
+- Dense spiral: local-group home Milky Way uses 24,000
+  depth-sized particles on v7 films.
+- Moon stack: central body must be a textured hero (flat fill
+  raises), regular moons orbit outside 1.65x planet radius,
+  swarm tint is the system colour mixed 72% toward white
+  (Neptune Guard), bake records `central_body`. Schematic stack
+  films light from the declared +X fallback instead of along
+  the stack axis (night-side discs, V6 0.02-0.07 before).
+- Nested cosmic shells: Milky Way shell anchor is the emissive
+  hero (visual radius scale 4.5, geometric-mean drawn extent);
+  the Sun marker is not featured there.
+
+## Calibrator parity
+
+`tools/calibrate_proofs.py` measures with per-frame gate exclude
+boxes, non-HUD black/white/p99.5, post-dither banding, v7
+targets (occupancy 8-46%, thumbnail contrast 0.28, p99.5 0.72,
+white 3%) and a disc-strength knob for V5.
+
+## DEM pinning: derive-mac, still UNPINNED
+
+`tools/fetch_dem.py derive-mac` decimates a USGS GeoTIFF source
+to the 2048x1024 product, derives the normal map or mosaic,
+verifies written bytes under cap, installs atomically and pins
+with `pin.derived` provenance. It never downloads implicitly
+(`--source-file` or `--download-source`, large sources need
+`--allow-large-source`). Manifest validation rejects UNPINNED
+products without reason/direct URL and derived pins without
+provenance. As of Dec 18, 2026 all six products remain honestly
+UNPINNED; derive-mac has run `--dry-run` plus a synthetic-TIFF
+unit test. Pinning still needs the Mac run. See
+`data/DEM_SOURCES.md`.
+
+## Proof films
+
+TON 618, four-moon-systems and cosmic-address declare
+`visual_bar: v7`; cosmic's occupancy waiver is removed.
+Gate A, bake, truth, B0 visibility, A2 claims and HUD bounds
+pass on the VM for all three. Preview proofs ran on the VM at
+`--samples 1` (software EEVEE; Mac default is 16) and all three
+pass visual craft V1-V7: TON occupancy 14.2/8.7/40.2/10.6%,
+four-moons 16.8/19.6/22.1/6.8% with hero footprint 8.4%,
+cosmic 50.7/28.4/13.8/4.8% with hero footprint 31.1%; banding
+0.0000 and WCAG 13.6-13.7 on all three. Targeted tests: 106
+passed across phase1/calibrator/cosmic/DEM/render-polish/
+morphology/claims, plus 45 pixel-gate/gates/cosmic/calibrator.
+No posting, no Mac full rebuild. Mac preview/build validation
+at default samples and the DEM derive-mac pinning run remain
+open.

@@ -1121,7 +1121,7 @@ def _build_body_object(
             {"hero_world_texture": bool(cfg.get("hero_world_texture", False)),
              "dem_slope_gain": float(cfg.get("dem_slope_gain", 1.0))},
             f"hero body {name}")
-        return make_hero_planet(
+        obj = make_hero_planet(
             name,
             radius=float(radius),
             location=location,
@@ -1133,6 +1133,11 @@ def _build_body_object(
             ambient_emission=float(ambient_emission),
             **hero_kwargs,
         )
+        # Rig v7: moon-stack and V6 checks assert the central body
+        # is the textured hero (atmosphere rim + rings included),
+        # not a flat fill sphere sharing the swarm tint.
+        obj["pf_textured_hero"] = True
+        return obj
 
     if surface_style == "observatory_physical" and low in BH_LENS_NAMES:
         bpy.ops.mesh.primitive_circle_add(
@@ -1264,7 +1269,8 @@ def _build_wire_sphere(name: str, radius: float, color_hex: str) -> Any:
 
 
 def merge_frame_anchors(pts_map, rad_map, static_anchors,
-                        f_idx: int, hidden_names=()) -> None:
+                        f_idx: int, hidden_names=(),
+                        meta_map=None) -> None:
     """Merge static stage anchors into one frame's anchor maps.
 
     A body whose ephemeris track is hidden (horizon landmark cast,
@@ -1281,12 +1287,39 @@ def merge_frame_anchors(pts_map, rad_map, static_anchors,
         if name.strip().lower() in hidden:
             del pts_map[name]
             rad_map.pop(name, None)
+            if meta_map is not None:
+                meta_map.pop(name, None)
     for sa in static_anchors:
         if sa["start_f"] <= f_idx <= sa["end_f"] \
                 and sa["name"] not in pts_map:
             pts_map[sa["name"]] = np.asarray(
                 sa.get("pos") or (0.0, 0.0, 0.0), dtype=np.float64)
             rad_map[sa["name"]] = float(sa["radius"])
+            if meta_map is not None and sa.get("meta"):
+                merged = dict(sa["meta"])
+                merged.update(meta_map.get(sa["name"]) or {})
+                meta_map[sa["name"]] = merged
+
+
+def _anchor_meta_for_body(name: str) -> dict[str, Any]:
+    """V7 visual-bar metadata for a drawn body anchor.
+
+    Textured planets/moons are worlds (V3 surface_std, V6 Neptune
+    Guard, no halo gate); the Sun and pulsar/BH-named bodies are
+    emissive plasma (V3 gradient, V4 halo, V5 punch). Everything
+    else is a shell: structure and halo are judged, surface
+    texture is not claimed.
+    """
+    low = str(name).strip().lower()
+    known = {k.lower() for k in PLANET_TEXTURES}
+    if low in known and low != "sun":
+        return {"visual_kind": "world", "emissive": False,
+                "featured": True, "visual_radius_scale": 1.0}
+    if low == "sun" or "pulsar" in low or "black hole" in low:
+        return {"visual_kind": "plasma", "emissive": True,
+                "featured": True, "visual_radius_scale": 1.0}
+    return {"visual_kind": "shell", "emissive": True,
+            "featured": True, "visual_radius_scale": 1.0}
 
 
 def render_scene_package(
@@ -1409,6 +1442,19 @@ def render_scene_package(
     # structures): labels and the home pin need a real anchor, not a
     # fallback point. start_f/end_f bound rung segment visibility.
     static_anchors: list[dict[str, Any]] = []
+    # Rig v7 visual-bar metadata per anchor name, written into
+    # screen_anchors.json so V3-V6 judge the drawn hero, not a
+    # name guess. Swarm actors add swarm_color_hex for their
+    # parent planet (V6 tint separation).
+    anchor_meta: dict[str, dict[str, Any]] = {}
+    # Nested cosmic-shell films: the shell system is the emissive
+    # hero (Milky Way anchor, V4-judged); the Sun body is a small
+    # central marker whose halo annulus is the surrounding shells
+    # (measured halo_excess 0.76..0.82, cosmic preview Dec 18
+    # 2026), so it is not a featured V4/V6 subject there.
+    _nested_shells = any(
+        a.get("kind") == "cosmic_structure"
+        for a in pkg.get("actors", []))
     # Lowercase names of ephemeris bodies hidden in favour of a
     # stage disc (horizon cast, limb Sun/Moon): their tracks must
     # not anchor labels or the home pin (merge_frame_anchors).
@@ -1501,6 +1547,10 @@ def render_scene_package(
                 quat_key = f"actor_{aid}_quat_wxyz_{b_name}"
                 quat_arr = truth_data[quat_key].astype(np.float64) if quat_key in truth_data else None
                 body_tracks.append({"name": b_name, "obj": obj, "pos": pos_arr[:, b_i, :], "radius": rad, "quat": quat_arr})
+                _bmeta = _anchor_meta_for_body(b_name)
+                if _nested_shells and b_name.strip().lower() == "sun":
+                    _bmeta = {**_bmeta, "featured": False}
+                anchor_meta.setdefault(b_name, _bmeta)
                 if obj.get("bh_lens"):
                     billboard_objs.append(obj)
                 phase4_bodies_seen.add(b_name.strip().lower())
@@ -1793,6 +1843,8 @@ def render_scene_package(
                         _cb.build_fermi_bubbles(
                             radius, include_erosita=True,
                             erosita_height_scene=radius * 1.8,
+                            guide_boost=float(
+                                look_cfg.get("hybrid_guide_boost", 1.0)),
                             name=f"{aid}_FermiBubbles")
                         _cb.build_radcliffe_wave(
                             radius * 8800.0 / 25000.0,
@@ -1805,6 +1857,8 @@ def render_scene_package(
                                 lambda ly: _cb.local_group_distance_scene(radius, ly),
                                 galaxies=_cb.local_group_members()),
                             lambda ly: _cb.local_group_diameter_scene(radius, ly),
+                            dense_home_spiral=(
+                                pkg.get("visual_bar") == "v7"),
                             name=f"{aid}_LocalGroup")
                     elif structure == "cosmic_web_filament":
                         _cb.build_cosmic_web_filament(radius, name=f"{aid}_CosmicWeb")
@@ -1820,10 +1874,27 @@ def render_scene_package(
                         "cosmic_web_filament": "Local Group",
                     }.get(structure)
                     if anchor_name:
+                        # V7 meta: galactic anchor radius is a label
+                        # radius (0.2x Fermi lobe height). The drawn
+                        # system is the Fermi+eROSITA pair: vertical
+                        # half-extent 1.8x lobe height, horizontal
+                        # ~0.45x, geometric-mean radius ~0.9x lobe
+                        # height, so visual scale 4.5x the label
+                        # radius. At 2.5 the V4 annulus sat inside
+                        # the bright shells (halo 0.35..0.43,
+                        # cosmic preview Dec 18 2026).
+                        _meta = {
+                            "visual_kind": "shell", "emissive": True,
+                            "featured": True,
+                            "visual_radius_scale": (
+                                4.5 if structure == "galactic_structure"
+                                else 1.0),
+                        }
                         static_anchors.append({
                             "name": anchor_name, "radius": max(radius * 0.2, 0.3),
                             "pos": (0.0, 0.0, 0.0),
-                            "start_f": 0, "end_f": n_frames - 1})
+                            "start_f": 0, "end_f": n_frames - 1,
+                            "meta": _meta})
                 elif kind == "curve_cloud":
                     from blender_kit.curve_cloud_builder import build_curve_cloud, curve_cloud_polylines
                     build_curve_cloud(aid, curve_cloud_polylines(actor.get("curves", [])))
@@ -1910,9 +1981,18 @@ def render_scene_package(
                             if _p6_kwargs:
                                 bh_kwargs.update(_p6_kwargs)
                                 phase6_seen.add("black_hole")
+                            # Rig v7: active discs at HDR 1.1 (look
+                            # may calibrate inside the schema band);
+                            # dormant Gaia holes stay dim. The old
+                            # hardcoded 0.35 rendered TON 618 as a
+                            # dim grey-amber ring that passed gates.
+                            _disc_strength = 0.06 if dormant else min(
+                                1.6, max(0.4, float(look_cfg.get(
+                                    "disc_strength", 1.1))))
                             _bh_built = _morph.build_black_hole(
                                 name=f"{aid}_{r_name}", rs_units=radius / 2.598,
-                                disc_strength=0.06 if dormant else float((look or {}).get("disc_strength",1.1)) if isinstance(look,dict) else 1.1, tilt_deg=72.0 - 2.0 * r_i,
+                                disc_strength=_disc_strength,
+                                tilt_deg=72.0 - 2.0 * r_i,
                                 **bh_kwargs)
                             if _bh_built.get("disc_strands"):
                                 # One ISCO revolution across the
@@ -1922,14 +2002,23 @@ def render_scene_package(
                                     _bh_built["disc_strands"])
                                 def _spin_strands(f_idx, ctx,
                                                   shells=_shells):
+                                    # One ISCO revolution across the
+                                    # film at the inner shell; each
+                                    # radial shell turns at its baked
+                                    # Kerr Omega(r, a*) ratio to the
+                                    # inner shell, so inner plasma
+                                    # shears ahead of outer plasma.
+                                    # ZYX keeps the spin about the
+                                    # tilted disc axis, not world Z.
                                     ang = 2.0 * math.pi * f_idx / max(
                                         ctx["n_frames"] - 1, 1)
-                                    for i, sh in enumerate(shells):
+                                    for sh in shells:
                                         sh.rotation_mode = "ZYX"
-                                        shear = 1.0 + 0.35 * (len(shells)-1-i)
+                                        ratio = float(sh.get(
+                                            "omega_ratio_to_inner", 1.0))
                                         sh.rotation_euler = (
                                             float(sh["disc_tilt_rad"]),
-                                            0.0, ang * shear)
+                                            0.0, ang * ratio)
                                 frame_updaters.append(_spin_strands)
                         elif ladder in ("planets","moons"):
                             make_hero_planet(str(r_name), radius=radius, location=(0,0,0))
@@ -1955,11 +2044,37 @@ def render_scene_package(
                         # intervals, so labels and the home pin
                         # only claim a rung while it is drawn.
                         _intervals = _rung_intervals[r_i]
+                        # V7 meta by ladder: BH anchor radius is the
+                        # shadow radius, disc draws to 4.5 r_s =
+                        # 1.73x; stars/galaxies/nebulae are emissive
+                        # plasma/shell; planets/moons are worlds.
+                        _rung_meta = {
+                            "black_holes": {
+                                "visual_kind": "plasma",
+                                "emissive": True, "featured": True,
+                                "visual_radius_scale": 1.73},
+                            "stars": {
+                                "visual_kind": "plasma",
+                                "emissive": True, "featured": True,
+                                "visual_radius_scale": 1.0},
+                            "planets": {
+                                "visual_kind": "world",
+                                "emissive": False, "featured": True,
+                                "visual_radius_scale": 1.0},
+                            "moons": {
+                                "visual_kind": "world",
+                                "emissive": False, "featured": True,
+                                "visual_radius_scale": 1.0},
+                        }.get(ladder, {
+                            "visual_kind": "shell", "emissive": True,
+                            "featured": True,
+                            "visual_radius_scale": 1.0})
                         for _start_f, _end_f in _intervals:
                             static_anchors.append({
                                 "name": str(r_name), "radius": radius,
                                 "pos": (0.0, 0.0, 0.0),
-                                "start_f": _start_f, "end_f": _end_f})
+                                "start_f": _start_f, "end_f": _end_f,
+                                "meta": dict(_rung_meta)})
                         prefix = f"{aid}_{r_name}"
                         _visible0 = bool(
                             _intervals and _intervals[0][0] == 0)
@@ -2215,6 +2330,56 @@ def render_scene_package(
                         emission_strength=float(actor.get("emission_strength", 2.0)),
                     )
                     swarm_tracks.append({"mode": "integrated", "obj": p_obj, "pos": pos_seq})
+                    if actor.get("distribution") == "moon_system":
+                        # Rig v7: the central planet is a textured
+                        # hero globe with atmosphere rim (and rings
+                        # where the body has them), never a flat
+                        # sphere in the swarm tint. If no earlier
+                        # actor drew it, build it here from the
+                        # bake record; if one did, verify it.
+                        _parent = str(actor.get("parent_body") or "")
+                        _central = actor.get("central_body") or {}
+                        _track = next(
+                            (bt for bt in body_tracks
+                             if bt["name"].strip().lower()
+                             == _parent.strip().lower()), None)
+                        if _track is not None:
+                            if not _track["obj"].get("pf_textured_hero"):
+                                raise RuntimeError(
+                                    f"moon system {_parent}: central "
+                                    "body is not a textured hero "
+                                    "planet; refusing flat-fill stack")
+                        elif _central:
+                            _hero = make_hero_planet(
+                                _parent,
+                                radius=float(_central["radius_units"]),
+                                location=tuple(
+                                    float(c) for c in _central["center"]),
+                                textures_dir=tex_dir,
+                                segments=48, rings=28,
+                                surface_style=surface_style,
+                                sun_direction=sun_dir0,
+                                ambient_emission=ambient_emission)
+                            _hero["pf_textured_hero"] = True
+                            static_anchors.append({
+                                "name": _parent,
+                                "radius": float(_central["radius_units"]),
+                                "pos": tuple(
+                                    float(c) for c in _central["center"]),
+                                "start_f": 0, "end_f": n_frames - 1,
+                                "meta": _anchor_meta_for_body(_parent)})
+                        else:
+                            raise RuntimeError(
+                                f"moon system {_parent}: no central "
+                                "body drawn and no central_body "
+                                "record in the bake; re-bake")
+                        _meta = anchor_meta.setdefault(
+                            _parent, _anchor_meta_for_body(_parent))
+                        _meta.update({
+                            "visual_kind": "world", "emissive": False,
+                            "featured": True,
+                            "swarm_color_hex": str(
+                                actor.get("color_hex", "#FFD27D"))})
                     if _visible is not None and _visible.ndim == 2:
                         # Swallowed particles park at the BH centre
                         # in the bake; move invisible points far
@@ -2616,6 +2781,14 @@ def render_scene_package(
 
     if preview:
         render_set = set(select_preview_frames(manifest))
+        if pkg.get("visual_bar") == "v7" and n_frames > 2:
+            # V1-V7 samples u=0/.25/.50/.85 plus each sample's next
+            # frame for the V7 adjacent-occupancy jump. Exact
+            # indices, matching verify_visual_craft.build_v7_report.
+            for _u in (0.0, 0.25, 0.50, 0.85):
+                _idx = min(n_frames - 2,
+                           int(round(_u * (n_frames - 1))))
+                render_set.update({_idx, _idx + 1})
         png_dir = out_dir / "preview_3d"
         loop_start, loop_end = 0, n_frames
     else:
@@ -2762,8 +2935,11 @@ def render_scene_package(
         for _updater in frame_updaters:
             _updater(f_idx, _ctx)
 
+        meta_map = {name: dict(meta)
+                    for name, meta in anchor_meta.items()}
         merge_frame_anchors(pts_map, rad_map, static_anchors,
-                            f_idx, hidden_anchor_names)
+                            f_idx, hidden_anchor_names,
+                            meta_map=meta_map)
 
         # Animated FOV (render polish): the manifest carries the
         # per-frame lens; anchors below project through it too.
@@ -2789,7 +2965,10 @@ def render_scene_package(
         update_motion_blur_for_frame(scene, manifest.get("camera"), frames_meta, f_idx, fps)
         update_scene_frame(scene, f_idx)
 
-        proj = project_world_points(scene, cam, pts_map, radii_world=rad_map)
+        proj = project_world_points(
+            scene, cam, pts_map, radii_world=rad_map,
+            extra_meta={k: v for k, v in meta_map.items()
+                        if k in pts_map})
         anchors_frames.append(
             {
                 "frame": f_idx,

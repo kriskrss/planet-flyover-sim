@@ -2073,7 +2073,8 @@ def bake_composable_film(
                 summary["credits"].append("Ephemerides: NASA JPL.")
 
         elif actor.kind == "moon_systems_stack":
-            from sim_core.moon_systems import moon_system_positions
+            from sim_core.moon_systems import (
+                moon_swarm_tint, moon_system_positions)
             systems = [m.model_dump() for m in actor.systems]
             positions = moon_system_positions(
                 systems, t_sec, float(spec.duration_sec), seed=int(actor.seed))
@@ -2097,7 +2098,19 @@ def bake_composable_film(
                     "particles_file": p_fname,
                     "point_radius": float(actor.point_radius),
                     "emission_strength": float(actor.emission_strength),
-                    "color_hex": str(system.get("color_hex", "#FFD27D")),
+                    # Rig v7: swarm dots draw in the pale derived
+                    # tint, never the planet fill; central_body lets
+                    # the runner build/verify the textured hero.
+                    "color_hex": moon_swarm_tint(
+                        str(system.get("color_hex", "#FFD27D"))),
+                    "system_color_hex": str(
+                        system.get("color_hex", "#FFD27D")),
+                    "central_body": {
+                        "name": name,
+                        "center": [float(c) for c in system["center"]],
+                        "radius_units": float(system["radius_units"]),
+                        "textured_hero": True,
+                    },
                     "parent_body": name, "massive_bodies": [name],
                     "meteor_stream": None, "capture": None,
                     "tidal_disruption": None,
@@ -4024,6 +4037,20 @@ def bake_composable_film(
     _preferred_subjects.extend([str(spec.frame.secondary), str(spec.frame.primary)])
     sun_dir_scene, sun_dir_source = _sun_dir_scene(
         n_frames, anchor_map, phys_pos_map, sun_scene_xyz, _preferred_subjects)
+    if any(getattr(a, "kind", None) == "moon_systems_stack"
+           for a in spec.actors):
+        # Schematic comparison stack: planet centres are staged
+        # along the stack axis, not heliocentric positions, so the
+        # anchor-derived sun direction points along the stack and
+        # every disc renders night-side to the camera (four-moons
+        # V6 contrast 0.02..0.07, Dec 18 2026). Use a declared
+        # schematic key light from +X and above the stack plane
+        # (+Z tilt keeps the u=0.25 crescent readable: Neptune
+        # contrast 0.081 with pure +X) and say so in the summary.
+        _key = np.asarray((1.0, 0.0, 0.75), dtype=np.float64)
+        _key = _key / np.linalg.norm(_key)
+        sun_dir_scene = np.tile(_key, (n_frames, 1))
+        sun_dir_source = "fallback_declared_moon_stack_schematic"
     npz_payload["sun_dir_scene"] = sun_dir_scene
     if ephemeris_fallbacks:
         summary["ephemeris_fallbacks"] = sorted(ephemeris_fallbacks)

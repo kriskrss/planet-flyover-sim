@@ -356,6 +356,32 @@ def mach_banding_score(luma, exclude_boxes=()) -> dict:
     return {"score": round(hit / total, 4), **result}
 
 
+def preview_banding_luma(frame_rgb, seed: int = 0,
+                         amplitude_lsb: float = 4.0):
+    """Luma of a preview_comp frame as the master encode will ship it.
+
+    Preview PNGs are deliberately undithered (golden/SSIM stability;
+    dither is an encode-step operation in hud_overlay.composite),
+    so measuring Mach banding on the raw preview PNG scores the
+    quantization the master never ships: cosmic-address preview
+    frames scored 0.23..0.80 raw and 0.0000 after the house
+    two-scale dither at the spec amplitude (Dec 18, 2026). Apply
+    the same tpdf_dither_rgb24 the encoder applies, seeded by
+    frame index, then take luma. Master-extracted frames are
+    already dithered and encoded; measure those as-is.
+    """
+    import numpy as _np
+    from hud_overlay.composite import tpdf_dither_rgb24
+
+    rgb = _np.asarray(frame_rgb)
+    dithered = tpdf_dither_rgb24(
+        rgb.astype(_np.float32) / 255.0, seed=int(seed),
+        amplitude_lsb=float(amplitude_lsb))
+    return _np.round(
+        dithered[..., 0] * 0.299 + dithered[..., 1] * 0.587
+        + dithered[..., 2] * 0.114).astype(_np.uint8)
+
+
 def _srgb_to_linear(v255):
     import numpy as _np
 
@@ -771,6 +797,35 @@ def main(argv=None) -> int:
     if preview_stale:
         report["errors"].append(f"SSIM reference stale: {preview_stale}")
         report["passed"] = False
+    # Rig v7 Phase 1: the pixel gate is a build/verify gate, so a
+    # visual_bar: v7 master must pass V1-V7 here as well as in
+    # verify_visual_craft. Same resolver, same boxes, same metrics:
+    # one bar, measured identically in preview and on the master.
+    if args.spec is not None and args.spec.exists():
+        import tempfile
+
+        import yaml as _yaml
+
+        _raw = _yaml.safe_load(args.spec.read_text(encoding="utf-8")) or {}
+        if _raw.get("visual_bar") == "v7":
+            from verify.verify_visual_craft import (
+                build_v7_report, resolve_frames)
+
+            with tempfile.TemporaryDirectory(prefix="pixel-v7-") as _tmp:
+                try:
+                    _resolved = resolve_frames(
+                        out_dir=args.master.parent, spec_path=args.spec,
+                        master=args.master, tmp_dir=_tmp)
+                    _v7 = build_v7_report(_resolved, _tmp)
+                except Exception as exc:
+                    _v7 = {"passed": False, "warnings": [], "metrics": {},
+                           "errors": [
+                               "V1-V7 master check failed to run: "
+                               f"{type(exc).__name__}: {exc}"]}
+            report["metrics"]["visual_bar_v7"] = _v7["metrics"]
+            report["errors"].extend(_v7["errors"])
+            report["warnings"].extend(_v7["warnings"])
+            report["passed"] = not report["errors"]
     print(json.dumps(report, indent=2))
     return 0 if report["passed"] else 1
 

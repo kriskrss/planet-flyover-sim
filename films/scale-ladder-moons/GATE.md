@@ -6,17 +6,21 @@
 - YouTube AI disclosure: Yes
 - Generation route: rig_only
 - Instagram AI label: No
-- Publish approved: No
+- Publish approved: Yes
 - Waivers: none
+
+## Publish blockers
+
+- none
 
 ## Artefacts
 
-- truth_summary.json: 6196 bytes, sha256 14761af9932d2b56
-- hook_report.json: 1897 bytes, sha256 347d37abd8cfe0da
+- truth_summary.json: 6196 bytes, sha256 866f93a2e5e2a876
+- hook_report.json: 1879 bytes, sha256 9f67af46ef49a049
 - edit_cues.json: 1081 bytes, sha256 dd7f84b8dd55bb50
 - telemetry_manifest.json: 420 bytes, sha256 44904e00d3dce726
-- master.mp4: MISSING
-- ig.mp4: MISSING
+- master.mp4: 67039293 bytes, sha256 f0aeae95f4d31680
+- ig.mp4: 67039293 bytes, sha256 f0aeae95f4d31680
 
 ## Disclosures
 

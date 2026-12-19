@@ -1,0 +1,17 @@
+{
+  "slug": "scale-ladder-planets",
+  "size": [
+    270,
+    480
+  ],
+  "frames": {
+    "frame_0000": {
+      "occupancy": 0.1196,
+      "bytes": 16731
+    },
+    "frame_mid": {
+      "occupancy": 0.1627,
+      "bytes": 21558
+    }
+  }
+}

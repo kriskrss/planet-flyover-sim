@@ -1,0 +1,17 @@
+{
+  "slug": "venus-earth-five-petal-flower",
+  "size": [
+    270,
+    480
+  ],
+  "frames": {
+    "frame_0000": {
+      "occupancy": 0.1931,
+      "bytes": 24717
+    },
+    "frame_mid": {
+      "occupancy": 0.1014,
+      "bytes": 36568
+    }
+  }
+}

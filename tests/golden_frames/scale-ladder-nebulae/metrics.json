@@ -1,0 +1,17 @@
+{
+  "slug": "scale-ladder-nebulae",
+  "size": [
+    270,
+    480
+  ],
+  "frames": {
+    "frame_0000": {
+      "occupancy": 0.1296,
+      "bytes": 14085
+    },
+    "frame_mid": {
+      "occupancy": 0.084,
+      "bytes": 17716
+    }
+  }
+}

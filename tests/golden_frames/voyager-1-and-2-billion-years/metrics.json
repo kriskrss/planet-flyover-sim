@@ -1,0 +1,17 @@
+{
+  "slug": "voyager-1-and-2-billion-years",
+  "size": [
+    270,
+    480
+  ],
+  "frames": {
+    "frame_0000": {
+      "occupancy": 0.33,
+      "bytes": 32334
+    },
+    "frame_mid": {
+      "occupancy": 0.0544,
+      "bytes": 24478
+    }
+  }
+}

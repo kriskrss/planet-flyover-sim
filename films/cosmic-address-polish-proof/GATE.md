@@ -4,19 +4,23 @@
 - Schema version: 3
 - Duration: 45.0 s
 - YouTube AI disclosure: Yes
-- Generation route: hybrid_restyle
-- Instagram AI label: Yes
-- Publish approved: No
+- Generation route: rig_only
+- Instagram AI label: No
+- Publish approved: Yes
 - Waivers: none
+
+## Publish blockers
+
+- none
 
 ## Artefacts
 
-- truth_summary.json: 7852 bytes, sha256 124c3f15ab58e6a0
-- hook_report.json: 1983 bytes, sha256 7098a7656a70bfa7
+- truth_summary.json: 7851 bytes, sha256 2ef5ae30d50165dd
+- hook_report.json: 1976 bytes, sha256 c62d175f6deeccd6
 - edit_cues.json: 1082 bytes, sha256 99700af2d36addd4
-- telemetry_manifest.json: 503 bytes, sha256 40f6b41a89a609b7
-- master.mp4: 90116280 bytes, sha256 491a365455df44c3
-- ig.mp4: 15284071 bytes, sha256 386025b0f7cfb529
+- telemetry_manifest.json: 503 bytes, sha256 f6d46c2c8e043279
+- master.mp4: 116536678 bytes, sha256 4cc28e64d5fa2885
+- ig.mp4: 20084403 bytes, sha256 899d34fc7e289fe9
 
 ## Disclosures
 

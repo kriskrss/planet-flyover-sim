@@ -355,3 +355,12 @@ bound hybrid_report.json from an actual restyle composite.
 Goldens: star/BH re-approved and planets/moons/nebulae/galaxy/
 voyager/venus created on the Mac from passing masters in the
 rebuild stream. No posting.
+
+Mac rebuild stream Dec 19, 2026 (06:35-09:52 PST, head 3e03f01):
+all five v7 films rebuilt, golden batch updated/created for nine
+films, verify batch rc 0, collect shows all 12 proof films
+publish_approved true, generation_route rig_only, Instagram AI
+label false, zero blockers. Gate banding after fix: TON 0.0036,
+four 0.0, cosmic 0.0013, voyager 0.0022, venus 0.0009 (ceiling
+0.02). Master sizes 79.8-116.5 MB for the five. Full suite on
+Mac: 1423 passed, 3 skipped. No posting.

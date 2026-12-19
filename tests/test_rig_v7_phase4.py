@@ -319,8 +319,11 @@ def test_galaxy_builders_draw_unresolved_glow():
 
 
 def test_v7_films_cut_vignette_for_banding():
-    # TON master banding 0.0776 at vignette 0.15 / dither cap 4.0;
-    # calibrator order is vignette down first.
+    # TON master banding 0.0776 at vignette 0.15; calibrator order
+    # is vignette down first. Dec 19, 2026 batch: frame-0 banding
+    # 0.0616..0.1499 at vignette 0.05 / dither 4.0 / preset
+    # medium; preset slow plus dither 6.0 measured 0.0007..0.0121
+    # preview-first on all five, vignette and crf unchanged.
     for slug in ("ton618-kerr-strands-and-subrings",
                  "four-moon-systems-polish-proof",
                  "cosmic-address-polish-proof",
@@ -329,7 +332,7 @@ def test_v7_films_cut_vignette_for_banding():
         spec = load_spec(REPO / "films" / slug / "spec.yaml")
         assert spec.visual_bar == "v7", slug
         assert spec.look.vignette_strength == pytest.approx(0.05), slug
-        assert spec.look.dither_amplitude_lsb == pytest.approx(4.0), slug
+        assert spec.look.dither_amplitude_lsb == pytest.approx(6.0), slug
 
 
 def test_arc_ladder_hero_unclipped_b0(tmp_path):

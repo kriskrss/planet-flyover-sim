@@ -166,14 +166,19 @@ look:
   grade_shadow_lift: 0.01
   grade_saturation: 1.08
   vignette_strength: 0.05
-  dither_amplitude_lsb: 4.0
+  dither_amplitude_lsb: 6.0
   # Earth disc contrast was 0.076 at u=0.25 (dark side against
   # bright shells); night lights give the disc internal range.
   earth_night_lights: true
 # Rig v7 Phase 2: Fermi lobe occupancy gate on the restyle; guide
 # boost lifts the translucent shells on the wordless base pass.
 hybrid:
-  enabled: true
+  # Rig-only master: no generation restyle was run for this cut,
+  # so the declaration is disabled and the upload pack compiles
+  # generation_route rig_only with the Instagram AI label off.
+  # Re-enable only when a bound hybrid_report.json from an actual
+  # restyle composite exists for the exact spec and master.
+  enabled: false
   transport: flow_pack
   style_preset: volumetric_gas
   protected_anchors: [Earth, Sun]

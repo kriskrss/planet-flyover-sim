@@ -134,7 +134,7 @@ scale_map:
 camera:
   rig: continuous_orbit
   shot:
-    preset: oblique_cutaway_orbit
+    preset: group_stack_pullback_orbit
     hero: origin
     secondary: Saturn
     fill_frac: 0.68
@@ -143,7 +143,7 @@ camera:
     elev_start_deg: 34.0
     elev_end_deg: 24.0
     fov_start_deg: 34.0
-    fov_end_deg: 40.0
+    fov_end_deg: 34.0
     roll_start_deg: 4.0
     roll_end_deg: -4.0
     group_subjects:
@@ -151,12 +151,11 @@ camera:
     - [0.0, -1.5, 2.1]
     - [0.0, 1.5, 2.3]
     - [0.0, 4.5, 2.5]
-    group_framing_waiver_reason: >-
-      Vertical stack span is 62% of frame height at frame 0
-      (41% of frame width); it cannot fit the 42% open window
-      mid-film. Frame 0 clears Card 1 with separate half
-      width/height; mid-film span overflow of the open window
-      is waived, frame bounds still gated.
+    # No framing waiver: group_stack_pullback_orbit pulls back
+    # 1.58x before the first open knot, so the 0.68-height stack
+    # spans 0.43 of frame height mid-film and fits the open
+    # window. Constant 34 deg FOV keeps apparent zoom at 1.58x
+    # so u=0.85 occupancy stays over the V1 floor.
 hud:
   format: five_cards_v1
   max_visible_labels: 4
@@ -211,11 +210,16 @@ look:
   grade_shadow_lift: 0.01
   grade_saturation: 1.08
   vignette_strength: 0.05
-  dither_amplitude_lsb: 4.0
+  dither_amplitude_lsb: 6.0
 # Rig v7 Phase 2 proof: Neptune Guard protects all four globes; a
 # restyle that hides any planet fails or gets the rig globe restored.
 hybrid:
-  enabled: true
+  # Rig-only master: no generation restyle was run for this cut,
+  # so the declaration is disabled and the upload pack compiles
+  # generation_route rig_only with the Instagram AI label off.
+  # Re-enable only when a bound hybrid_report.json from an actual
+  # restyle composite exists for the exact spec and master.
+  enabled: false
   transport: flow_pack
   style_preset: planetary_cinema
   protected_anchors: [Neptune, Uranus, Jupiter, Saturn]

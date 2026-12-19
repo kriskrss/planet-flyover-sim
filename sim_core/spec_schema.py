@@ -2236,6 +2236,7 @@ class ShotSpec(BaseModel):
         "observer_sky_to_space_handoff",
         "oblique_to_polar_mandala",
         "vertical_stack_infographic",
+        "group_stack_pullback_orbit",
     ]
     hero: str = Field(min_length=1)
     secondary: str | None = None
@@ -2683,7 +2684,7 @@ class LookSpec(BaseModel):
     # default +-4 (hud_overlay.composite encode contract). A film
     # whose dark gradient still bands at +-4 declares a stronger
     # amplitude here; the composite reads it, nothing else does.
-    dither_amplitude_lsb: float = Field(default=4.0, ge=0.0, le=4.0)
+    dither_amplitude_lsb: float = Field(default=4.0, ge=0.0, le=6.0)
     # Render polish final grade (Dec 17), applied in float in
     # hud_overlay.composite before dither on every composite path
     # (five-card, legacy, no-HUD). Defaults are identity, so

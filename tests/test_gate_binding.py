@@ -215,3 +215,26 @@ def test_makefile_pipeline_runs_writer():
         body = makefile.split(f"\n{target}", 1)[1].split("\n\n", 1)[0]
         assert "tools.gate_results" in body, target
         assert "tools.gate_record" in body, target
+
+
+def test_v7_proof_specs_rig_only_no_hybrid_claim():
+    # Dec 19, 2026 batch: TON/four/cosmic masters are rig-only cuts
+    # with no generation restyle run, so their specs declare hybrid
+    # disabled instead of claiming a hybrid route with no bound
+    # report. The pack route must read rig_only, AI label off.
+    import yaml
+
+    for slug in ("ton618-kerr-strands-and-subrings",
+                 "four-moon-systems-polish-proof",
+                 "cosmic-address-polish-proof"):
+        raw = yaml.safe_load(
+            (REPO / "films" / slug / "spec.yaml").read_text())
+        assert raw["hybrid"]["enabled"] is False, slug
+    # Four-moon framing waiver is gone: the pullback-hold preset
+    # fits the stack in the open window (Gate B0 checks it).
+    raw = yaml.safe_load(
+        (REPO / "films/four-moon-systems-polish-proof/spec.yaml")
+        .read_text())
+    shot = raw["camera"]["shot"]
+    assert shot["preset"] == "group_stack_pullback_orbit"
+    assert "group_framing_waiver_reason" not in shot

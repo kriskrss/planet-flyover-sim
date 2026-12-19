@@ -54,7 +54,20 @@ from sim_core.spec_schema import load_spec
 # worst score 0.0011 at 6.1-6.7 MB per 3 s. The gate ceiling is
 # unchanged at 0.02. Makefile MASTER_CRF / X264_PARAMS override
 # these via the composite --crf / --x264-params flags.
+#
+# Rig v7 batch fix, Dec 19, 2026: the five visual_bar v7 masters
+# failed V7 banding at frame 0 only (0.0616..0.1499; u=.25/.50/.85
+# all passed). Preview-first batch measurement on the Mac captured
+# the first 150 composited frames of all five films and encoded
+# variants before any rebuild: crf 14, aq-strength 1.30, mbtree=0,
+# vignette 0 and vignette 0.15 (from 0.05) did not fix frame 0;
+# preset slow (trellis=2, subme=8) plus +-6 LSB dither in the five
+# v7 specs scored frame-0 banding 0.0007..0.0121 with no HUD
+# exclude boxes (gate scores run lower), at about 1.2x master
+# size. CRF stays 15 and vignette stays 0.05: the intra frame was
+# discarding grain under preset medium, not starving for bits.
 MASTER_CRF = 15
+MASTER_PRESET = "slow"
 X264_PARAMS = "aq-mode=3:aq-strength=1.00:psy-rd=1.5,0.15"
 # House dither amplitude for films whose spec declares none.
 # Schema default (sim_core LookSpec) is also 4.0; a film whose
@@ -109,9 +122,10 @@ def _grade_from_spec(spec) -> dict | None:
 
 
 def _encode_settings(args) -> dict:
-    """Master crf / x264 params: CLI (Makefile) over house contract."""
+    """Master crf / preset / x264 params: CLI over house contract."""
     return {
         "crf": int(getattr(args, "crf", None) or MASTER_CRF),
+        "preset": getattr(args, "preset", None) or MASTER_PRESET,
         "x264_params": getattr(args, "x264_params", None) or X264_PARAMS,
     }
 
@@ -394,7 +408,7 @@ def encode_master_mp4(
     height: int = 1920,
     crf: int = MASTER_CRF,
     x264_params: str = X264_PARAMS,
-    preset: str = "medium",
+    preset: str = MASTER_PRESET,
     audio_bitrate: str = "192k",
     frame_pattern: str = "frame_%04d.png",
 ) -> Path:
@@ -828,7 +842,7 @@ def _composite_no_hud(args: argparse.Namespace, spec: Any) -> int:
 def encode_master_pipe(frame_images, audio_wav, out_mp4, fps=30, width=1080,
                        height=1920, crf=MASTER_CRF, dither=True,
                        dither_amplitude_lsb=DEFAULT_DITHER_AMPLITUDE_LSB,
-                       x264_params=X264_PARAMS):
+                       x264_params=X264_PARAMS, preset=MASTER_PRESET):
     """Direct-pipe compositor encode (Rig v3 F1.2, v6 Phase 1 depth).
 
     Streams RGB24 frames into ffmpeg stdin. No intermediate PNG
@@ -849,7 +863,7 @@ def encode_master_pipe(frame_images, audio_wav, out_mp4, fps=30, width=1080,
         "-s", f"{int(width)}x{int(height)}", "-r", str(int(fps)),
         "-i", "-", "-i", str(audio_wav),
         "-c:v", "libx264", "-profile:v", "high", "-pix_fmt", "yuv420p",
-        "-crf", str(int(crf)), "-preset", "medium",
+        "-crf", str(int(crf)), "-preset", str(preset),
         "-x264-params", x264_params,
         "-r", str(int(fps)), "-c:a", "aac", "-b:a", "192k",
         "-ar", "48000", "-ac", "2", "-movflags", "+faststart",
@@ -884,7 +898,8 @@ def encode_master_pipe(frame_images, audio_wav, out_mp4, fps=30, width=1080,
 def encode_frames_dir_dithered(frames_dir, audio_wav, out_mp4, fps=30,
                                width=1080, height=1920,
                                dither_amplitude_lsb=DEFAULT_DITHER_AMPLITUDE_LSB,
-                               crf=MASTER_CRF, x264_params=X264_PARAMS):
+                               crf=MASTER_CRF, x264_params=X264_PARAMS,
+                               preset=MASTER_PRESET):
     """Encode a composited PNG sequence through the dither pipe.
 
     The legacy and no-HUD paths used to hand quantized PNGs straight
@@ -906,6 +921,7 @@ def encode_frames_dir_dithered(frames_dir, audio_wav, out_mp4, fps=30,
     return encode_master_pipe(
         frame_iter(), audio_wav, out_mp4, fps=fps, width=width,
         height=height, crf=crf, x264_params=x264_params,
+        preset=preset,
         dither_amplitude_lsb=float(dither_amplitude_lsb))
 
 
@@ -2050,6 +2066,9 @@ def main() -> int:
     parser.add_argument("--x264-params", default=None,
                         help="master x264-params (default X264_PARAMS; "
                              "Makefile X264_PARAMS)")
+    parser.add_argument("--preset", default=None,
+                        help="master x264 preset (default MASTER_PRESET; "
+                             "Makefile MASTER_PRESET)")
     parser.add_argument("--variant-config", type=Path, default=None,
                         help="films/<slug>/variants/<name>.yaml "
                              "(hi/te cards or the wordless awe arm)")

@@ -314,3 +314,44 @@ star/BH ladder endpoints; Segue 2 diameter floor stays 0.002
 so the dwarf is not inflated. VM preview of cosmic OOM-kills
 in software EEVEE; Mac is the preview route for that film.
 No posting.
+
+## Mac stream batch fix, Dec 19, 2026 (head 085e148)
+
+One sequential Mac stream built all 12 proof films: stacked,
+planets, moons, nebulae and galaxy publish approved; star and BH
+ladders failed only golden mid SSIM (0.6473 / 0.5121, floor 0.88);
+the five visual_bar v7 films failed Mach banding (TON 0.0722,
+four 0.1011, cosmic 0.077, voyager 0.1499, venus 0.0616, ceiling
+0.02); TON/four/cosmic claimed hybrid with no bound report; four
+carried a group-framing waiver. Full suite on the Mac: 1421
+passed, 3 skipped.
+
+Banding was frame-0 only: u=0.25/0.50/0.85 passed on all five,
+and preview banding (post-dither PNG) read near zero because the
+master encode discarded the grain on the intra frame. Holistic
+preview-first batch: captured the first 150 composited frames of
+all five films on the Mac and encoded variants before any
+rebuild. CRF 14, aq-strength 1.30, mbtree=0, vignette 0 and
+vignette 0.15 did not fix frame 0. Preset slow plus +-6 LSB
+dither in the five v7 specs scored frame-0 banding 0.0007..0.0121
+with no HUD exclude boxes (gate scores run lower) at about 1.2x
+master size. Shipped: MASTER_PRESET slow (composite, Makefile,
+compilation), dither schema cap 6.0, five v7 specs at 6.0, CRF
+stays 15, vignette stays 0.05.
+
+Four-moon waiver removed by reframing, not by editing the gate:
+new preset group_stack_pullback_orbit (pullback_hold, orbit 75
+deg) pulls back the full 1.58 zoom before the first open knot
+and holds, so the stack spans 0.43 of frame height mid-film and
+fits the open window; constant FOV 34 deg keeps apparent zoom
+1.58 so late occupancy holds. Waiver count 0.
+
+Hybrid route made honest: TON/four/cosmic are rig-only cuts, no
+generation restyle was run, so their specs declare
+hybrid.enabled false and the pack compiles generation_route
+rig_only with the Instagram AI label off. Re-enable only with a
+bound hybrid_report.json from an actual restyle composite.
+
+Goldens: star/BH re-approved and planets/moons/nebulae/galaxy/
+voyager/venus created on the Mac from passing masters in the
+rebuild stream. No posting.

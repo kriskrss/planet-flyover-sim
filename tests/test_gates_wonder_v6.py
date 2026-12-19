@@ -151,9 +151,11 @@ def test_compilation_bridge_opaque_rgb_and_encode_sync(tmp_path) -> None:
 
     from hud_overlay import composite
     from tools.build_compilation import (
-        MASTER_CRF, X264_PARAMS, plan_compilation, write_bridge_cards)
+        MASTER_CRF, MASTER_PRESET, X264_PARAMS, plan_compilation,
+        write_bridge_cards)
 
     assert MASTER_CRF == composite.MASTER_CRF
+    assert MASTER_PRESET == composite.MASTER_PRESET == "slow"
     assert X264_PARAMS == composite.X264_PARAMS
 
     episodes = [

@@ -20,6 +20,14 @@ hybrid:
 Typed in `sim_core/spec_schema.py` (`HybridSpec`, extra keys fail).
 Proof specs: `ton618-kerr-strands-and-subrings`,
 `four-moon-systems-polish-proof`, `cosmic-address-polish-proof`.
+Since Dec 19, 2026 those three declare `hybrid.enabled: false`:
+no generation restyle was run for their cuts, so the honest route
+is rig_only with the Instagram AI label off. Declaring enabled
+with no bound report blocked publish approval in the Mac stream
+and claimed a restyle that never happened. Transport and style
+parameters stay in the spec as the authored plan; re-enable only
+in the same change that lands a bound hybrid_report.json from an
+actual restyle composite of the exact master.
 
 ## Stages
 

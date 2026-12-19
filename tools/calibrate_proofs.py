@@ -39,7 +39,7 @@ Solver model (empirical, from Dec 17 2026 Mac cycles):
 Frame 0 distance is fill-set, so zoom moves mid only. That gives
 two independent knobs for the two gated frames: fill for frame 0,
 zoom for mid. Banding near ceiling: vignette down first (radial
-gradient terraces), dither up to the 4.0 schema cap second.
+gradient terraces), dither up to the 6.0 schema cap second.
 """
 from __future__ import annotations
 
@@ -66,7 +66,7 @@ WHITE_TARGET_V7 = 0.03               # V5 gate ceiling 0.06
 BANDING_TARGET = 0.012               # gate ceiling 0.02
 FILL_MIN, FILL_MAX = 0.20, 0.72
 ZOOM_MIN, ZOOM_MAX = 1.2, 16.0
-DITHER_MAX = 4.0                     # schema cap
+DITHER_MAX = 6.0                     # schema cap
 VIGNETTE_MIN = 0.0
 
 

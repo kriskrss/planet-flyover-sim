@@ -208,14 +208,19 @@ look:
   # Two-scale sky grain at +-5 plus crf 15 / aq-strength 1.00;
   # gate ceiling unchanged.
   vignette_strength: 0.05
-  dither_amplitude_lsb: 4.0
+  dither_amplitude_lsb: 6.0
 score:
   style: pedal_drone_swell
   loop_turnaround: true
 # Rig v7 Phase 2: plasma restyle route. Rig owns Kerr structure and
 # motion; generation restyles the wordless pass; cards composite after.
 hybrid:
-  enabled: true
+  # Rig-only master: no generation restyle was run for this cut,
+  # so the declaration is disabled and the upload pack compiles
+  # generation_route rig_only with the Instagram AI label off.
+  # Re-enable only when a bound hybrid_report.json from an actual
+  # restyle composite exists for the exact spec and master.
+  enabled: false
   transport: flow_pack
   style_preset: relativistic_plasma
   protected_anchors: [TON 618]

@@ -181,6 +181,38 @@ SHOT_PRESETS: dict[str, ShotPreset] = {
             symmetric=True,
             orbit_floor_deg=65.0,
         ),
+        # Group-stack pullback (Rig v7 batch fix, Dec 19, 2026):
+        # a tall group span (four moon systems, span height 0.68 of
+        # frame at the hook) cannot ride push_pull: its closest
+        # approach caps binding-axis fill at 0.90, so the span
+        # overflows the 0.42 open window at every mid-film knot and
+        # the film needs a framing waiver. This preset opens on the
+        # same hook fill, pulls back by zoom_ratio before the first
+        # open knot (u=0.36), then holds that distance while
+        # orbiting, so the span fits the open window with no waiver
+        # and u=0.85 occupancy stays over the V1 floor. The gradual
+        # log cruise cannot do both: reaching the fit distance by
+        # u=0.36 needs zoom 2.7x, which shrinks end occupancy
+        # under the floor.
+        ShotPreset(
+            name="group_stack_pullback_orbit",
+            zoom_curve="log_exp_cruise",
+            zoom_floor=1.40,
+            zoom_default=1.55,
+            fill_default=0.63,
+            fill_band=(0.58, 0.68),
+            elev_start=28.0,
+            elev_mid=32.0,
+            elev_end=30.0,
+            elev_band=(18.0, 45.0),
+            lens_mm=50.0,
+            lens_band=(40.0, 60.0),
+            orbit_deg=75.0,
+            azim_start_deg=40.0,
+            direction="pullback_hold",
+            symmetric=True,
+            orbit_floor_deg=65.0,
+        ),
         ShotPreset(
             name="impact_corotating_lock",
             zoom_curve="log_exp_cruise",
@@ -883,7 +915,12 @@ def compile_shot(
             knot_u[1] = r["periapsis_u"]
         times = [u * duration for u in knot_u]
         zoom = r["zoom_ratio"]
-        if preset.direction == "push_pull":
+        if preset.direction == "pullback_hold":
+            # Pull back by the full zoom before the first open
+            # knot, then hold: ratios[2] is the u=0.36 knot.
+            ratios = [1.0, 1.0, zoom, zoom, zoom, zoom, zoom]
+            dists = [dist_start * x for x in ratios]
+        elif preset.direction == "push_pull":
             end_ratio = r["fill_frac"] / 0.54  # settle at 0.54 width for Card 5
             # Closest approach caps hero fill at 0.90 of frame width.
             # The uncapped 1/zoom ratio at the preset defaults
@@ -1203,7 +1240,7 @@ def check_shot_keyframes(
             f"shot {preset_name} apparent zoom {zoom:.2f}x under floor "
             f"{preset.zoom_floor:.2f}x (dist * tan(fov/2), not distance alone)"
         )
-    if preset.direction == "pullback" and apparent[-1] / apparent[0] < preset.zoom_floor - 1e-9:
+    if preset.direction in ("pullback", "pullback_hold") and apparent[-1] / apparent[0] < preset.zoom_floor - 1e-9:
         errors.append(
             f"shot {preset_name} end/start apparent zoom "
             f"{apparent[-1] / apparent[0]:.2f}x "

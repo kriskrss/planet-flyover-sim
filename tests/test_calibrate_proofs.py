@@ -24,7 +24,7 @@ def test_three_body_inside_targets_no_change():
     r = solve({"frame0_occupancy": 0.1436, "mid_occupancy": 0.071,
                "banding": 0.0191, "thumbnail_contrast": 0.9725},
               {"fill_frac": 0.655, "zoom_ratio": 4.05,
-               "vignette_strength": 0.05})
+               "vignette_strength": 0.05, "dither_amplitude_lsb": 6.0})
     assert r["changes"] == {}
     assert any("banding" in n for n in r["notes"])
 
@@ -43,7 +43,7 @@ def test_banding_cuts_vignette_before_dither():
               {"fill_frac": 0.5, "zoom_ratio": 5.0,
                "vignette_strength": 0.15, "dither_amplitude_lsb": 2.0})
     assert r["changes"]["vignette_strength"] == 0.05
-    assert r["changes"]["dither_amplitude_lsb"] == 4.0
+    assert r["changes"]["dither_amplitude_lsb"] == 6.0
 
 
 def test_missing_knobs_note_not_guess():

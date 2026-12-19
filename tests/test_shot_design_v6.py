@@ -70,6 +70,7 @@ def test_registry_matches_schema_literals() -> None:
         "observer_sky_to_space_handoff",
         "oblique_to_polar_mandala",
         "vertical_stack_infographic",
+        "group_stack_pullback_orbit",
     }
     assert set(ZOOM_CURVES) == {"log_exp_cruise", "periapsis_hyperbolic", "stepped_rung_log"}
     for name in SHOT_NAMES:

@@ -225,7 +225,12 @@ SHOT_PRESETS: dict[str, ShotPreset] = {
             symmetric=True,
             orbit_floor_deg=60.0,
         ),
-        ShotPreset(name="oblique_to_polar_mandala",zoom_curve="log_exp_cruise",zoom_floor=1.5,zoom_default=1.8,fill_default=0.64,fill_band=(0.56,0.70),elev_start=26.0,elev_mid=58.0,elev_end=86.0,elev_band=(20.0,88.0),lens_mm=40.0,lens_band=(32.0,55.0),orbit_deg=72.0,azim_start_deg=-40.0,direction="push_pull",symmetric=True),
+        # Mandala staging (Dec 18, 2026 restage): open tight on the
+        # central body so frame 0 earns the V1/V2 visual bar, then
+        # pull back while tilting to the polar mandala. The old
+        # push_pull profile framed the whole pattern from frame 0,
+        # where one stamped chord measured 2.4% occupancy.
+        ShotPreset(name="oblique_to_polar_mandala",zoom_curve="log_exp_cruise",zoom_floor=2.5,zoom_default=3.0,fill_default=0.66,fill_band=(0.56,0.70),elev_start=26.0,elev_mid=58.0,elev_end=86.0,elev_band=(20.0,88.0),lens_mm=40.0,lens_band=(32.0,55.0),orbit_deg=72.0,azim_start_deg=-40.0,direction="pullback",symmetric=True),
         # Rig v7 Phase 4: persistent nine-row infographic. The whole
         # Sun-to-Neptune stack stays in frame all film; the camera
         # only drifts a few degrees and breathes 6 percent so rows

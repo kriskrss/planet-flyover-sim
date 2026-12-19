@@ -66,25 +66,44 @@ def compile_pack(film_dir: Path) -> dict:
 
     hybrid = HybridSpec.model_validate(spec.get("hybrid") or {}).model_dump()
     hybrid_enabled = bool(hybrid["enabled"])
-    hybrid_report = _load_json(out / "hybrid_report.json") or {}
-    hybrid_verified = bool(
-        (hybrid_report.get("verification") or {}).get("passed"))
     waivers = _waiver_keys(spec)
-    gate_results = (_load_json(out / "gate_results.json") or {}).get(
-        "gates") or {}
-    seven_gates_pass = len(gate_results) >= 7 and all(
-        bool(v) for v in gate_results.values())
     artefacts = {}
     for name in ARTEFACTS:
         p = out / name
         artefacts[name] = ({"bytes": p.stat().st_size, "sha256": _sha256(p)}
                            if p.is_file() else None)
-    # D10: publish approval needs all seven gates, zero waivers, a
-    # verified hybrid restyle when hybrid, and a master on disk.
-    publish_approved = bool(
-        seven_gates_pass and not waivers
-        and artefacts.get("master.mp4")
-        and (hybrid_verified or not hybrid_enabled))
+    # Publish approval is bound, not claimed (Rig v7 fix): the named
+    # gate record written by tools.gate_results and, for hybrid
+    # films, the hybrid report must both carry the sha256 of the
+    # current spec.yaml and out/master.mp4. Arbitrary gate names, a
+    # stale record from an older master/spec, or an unbound hybrid
+    # "passed" flag compile publish_approved false with the reason
+    # recorded in publish_blockers.
+    from tools.gate_results import (
+        validate_gate_results,
+        validate_hybrid_report,
+    )
+
+    slug = spec.get("slug") or film_dir.name
+    spec_sha = _sha256(film_dir / "spec.yaml")
+    master_sha = (artefacts.get("master.mp4") or {}).get("sha256")
+    gates_pass, gate_blockers = validate_gate_results(
+        _load_json(out / "gate_results.json"), slug=slug,
+        spec_sha256=spec_sha, master_sha256=master_sha,
+        spec_raw=spec, spec_path=film_dir / "spec.yaml")
+    hybrid_verified = None
+    publish_blockers = list(gate_blockers)
+    if hybrid_enabled:
+        hybrid_verified, hybrid_blockers = validate_hybrid_report(
+            _load_json(out / "hybrid_report.json"), slug=slug,
+            spec_sha256=spec_sha, master_sha256=master_sha)
+        publish_blockers += hybrid_blockers
+    if waivers:
+        publish_blockers.append(
+            "active waivers: " + ", ".join(waivers))
+    if not artefacts.get("master.mp4"):
+        publish_blockers.append("out/master.mp4 missing")
+    publish_approved = not publish_blockers
     return {
         "slug": spec.get("slug") or film_dir.name,
         "schema_version": spec.get("schema_version"),
@@ -97,10 +116,12 @@ def compile_pack(film_dir: Path) -> dict:
         "hybrid": hybrid if hybrid_enabled else None,
         "hybrid_verified": hybrid_verified if hybrid_enabled else None,
         "waivers": waivers,
-        # Publish approval needs the full gate stream on a master
-        # (seven gates, zero waivers, verified hybrid when enabled);
-        # compiling a pack alone never grants it.
+        # Publish approval needs the bound gate record on this exact
+        # master and spec, zero waivers, and a bound hybrid report
+        # when hybrid; compiling a pack alone never grants it.
+        "gates_pass": gates_pass,
         "publish_approved": publish_approved,
+        "publish_blockers": publish_blockers,
         "review_required": not publish_approved,
         "disclosures": summary.get("disclosures") or [],
         "edit_cues": cues,
@@ -121,6 +142,13 @@ def render_gate_md(pack: dict) -> str:
         f"- Instagram AI label: {'Yes' if pack['instagram_ai_label'] else 'No'}",
         f"- Publish approved: {'Yes' if pack['publish_approved'] else 'No'}",
         f"- Waivers: {', '.join(pack['waivers']) or 'none'}",
+        "",
+        "## Publish blockers",
+        "",
+    ]
+    lines += [f"- {b}" for b in pack.get("publish_blockers") or []] \
+        or ["- none"]
+    lines += [
         "",
         "## Artefacts",
         "",

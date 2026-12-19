@@ -83,22 +83,16 @@ build: verify-spec verify-data bake score
 	$(UV) run python tools/render_sharded.py --template $${TEMPLATE} --spec $(SPEC) --truth $(OUT_DIR)/truth_frames.npz --out $(OUT_DIR) --jobs $(JOBS) --blender $(BLENDER)
 	$(UV) run python -m verify.verify_hud_bounds $(OUT_DIR)/screen_anchors.json --spec $(SPEC) --truth $(OUT_DIR)/truth_frames.npz
 	$(UV) run python -m hud_overlay.composite --spec $(SPEC) --truth $(OUT_DIR)/truth_frames.npz --anchors $(OUT_DIR)/screen_anchors.json --audio $(OUT_DIR)/score.wav --out $(OUT_DIR) --crf $(MASTER_CRF) --x264-params "$(X264_PARAMS)"
-	@FRAMES_FLAG=""; \
-	if [ -d "$(OUT_DIR)/frames_comp" ]; then FRAMES_FLAG="--frames-dir $(OUT_DIR)/frames_comp"; fi; \
-	$(UV) run python -m verify.verify_film $(OUT_DIR)/master.mp4 --spec $(SPEC) $$FRAMES_FLAG --ig-mp4 $(OUT_DIR)/ig.mp4 --extract-dir $(OUT_DIR)/gate_frames
-	$(UV) run python -m verify.verify_pixel_gate $(OUT_DIR)/master.mp4 --spec $(SPEC)
-	$(UV) run python -m verify.verify_visual_craft --out-dir $(OUT_DIR) --spec $(SPEC) --master $(OUT_DIR)/master.mp4
-	@$(MAKE) --no-print-directory verify-hook SLUG=$(SLUG) $(if $(VARIANT),VARIANT=$(VARIANT),)
+	@# Publish gates: the writer runs every named gate on this master
+	@# and binds gate_results.json to spec+master sha256; gate-record
+	@# then compiles publish_approved from that bound record only.
+	$(UV) run python -m tools.gate_results films/$(SLUG) --out-dir $(OUT_DIR) --spec $(SPEC)
+	$(if $(VARIANT),@echo "variant build: gate record stays with the base film",$(UV) run python -m tools.gate_record films/$(SLUG))
 	$(UV) run python -m tools.scratch_gc --slug $(SLUG) --apply
 
 verify:
-	@IG_FLAG=""; FRAMES_FLAG=""; \
-	if [ -f "$(OUT_DIR)/ig.mp4" ]; then IG_FLAG="--ig-mp4 $(OUT_DIR)/ig.mp4"; fi; \
-	if [ -d "$(OUT_DIR)/frames_comp" ]; then FRAMES_FLAG="--frames-dir $(OUT_DIR)/frames_comp"; fi; \
-	$(UV) run python -m verify.verify_film $(OUT_DIR)/master.mp4 --spec $(SPEC) $$IG_FLAG $$FRAMES_FLAG --extract-dir $(OUT_DIR)/gate_frames
-	$(UV) run python -m verify.verify_pixel_gate $(OUT_DIR)/master.mp4 --spec $(SPEC)
-	$(UV) run python -m verify.verify_visual_craft --out-dir $(OUT_DIR) --spec $(SPEC) --master $(OUT_DIR)/master.mp4
-	@$(MAKE) --no-print-directory verify-hook SLUG=$(SLUG) $(if $(VARIANT),VARIANT=$(VARIANT),)
+	$(UV) run python -m tools.gate_results films/$(SLUG) --out-dir $(OUT_DIR) --spec $(SPEC)
+	$(if $(VARIANT),@echo "variant verify: gate record stays with the base film",$(UV) run python -m tools.gate_record films/$(SLUG))
 
 sync:
 	./scripts/sync_to_channel.sh $(SLUG)
@@ -171,6 +165,11 @@ animatic:
 
 gate-record:
 	$(UV) run python -m tools.gate_record films/$(SLUG)
+
+# Run the named publish gates on the current master and write the
+# hash-bound out/gate_results.json (make build/verify do this too).
+gate-results:
+	$(UV) run python -m tools.gate_results films/$(SLUG) --out-dir $(OUT_DIR) --spec $(SPEC)
 
 # Preview-first batch calibration: METRICS=<json> or FRAMES=<dir>.
 # Dry run by default; APPLY=1 writes spec changes in one batch.

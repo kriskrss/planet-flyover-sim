@@ -5,9 +5,11 @@ mode: silent_sim
 duration_sec: 45.0
 fps: 30
 resolution: [1080, 1920]
-# No visual_bar: v7 yet: measured frame-0 occupancy is below
-# the V1 floor, so this proof keeps its occupancy waiver and
-# stays review-required (Phase 1 rule) until staging earns V1.
+visual_bar: v7
+# Restaged Dec 18, 2026 to earn V1/V2: the camera opens tight on
+# the Sun (hero extent 1.85 units) and pulls back 3.6x while
+# tilting to the polar mandala, instead of framing the whole
+# pattern from frame 0 where one chord measured 2.4% occupancy.
 
 # Rig v7 Phase 3 proof film. Earth and Venus run 8.000 Earth
 # orbits on DE440s. A synodic_chord_web stamps a persistent
@@ -90,11 +92,11 @@ actors:
   kernel: de440s
   epoch_jd: 2460497.16
   trails: true
-  trail_px: 7.0
+  trail_px: 3.5
   trail_frame_body: Earth
-  trail_frame_scale: 0.42
+  trail_frame_scale: 0.58
   radii_units:
-    Sun: 1.55
+    Sun: 1.15
     Earth: 0.38
     Venus: 0.36
   colors:
@@ -110,7 +112,7 @@ actors:
   kernel: de440s
   epoch_jd: 2460497.16
   color_hex: "#F7A072"
-  alpha: 0.75
+  alpha: 0.02
   radius_units: 1.0
   label: Earth to Venus chords
 
@@ -121,9 +123,9 @@ camera:
     preset: oblique_to_polar_mandala
     hero: Sun
     secondary: Earth
-    hero_radius_units: 6.2
-    fill_frac: 0.70
-    zoom_ratio: 1.8
+    hero_radius_units: 1.85
+    fill_frac: 0.68
+    zoom_ratio: 3.6
     elev_start_deg: 26.0
     elev_end_deg: 86.0
     azim_start_deg: -40.0
@@ -210,10 +212,3 @@ score:
 
 look:
   surface_style: observatory_physical
-  occupancy_waiver_reason: >-
-    Accumulation line-art film: frame 0 holds one stamped chord by
-    design and measured 0.6% scene occupancy at fill 0.64 with a
-    0.50-unit Sun on Dec 18, 2026. Fill raised to 0.70, Sun to
-    1.55 units and trail_px to 7.0 for the thumbnail; mid-film
-    occupancy measured 16.8% as the web accumulates. The floor is
-    a hero-disc check and the hero is the chord pattern.

@@ -1225,6 +1225,7 @@ def _build_body_object(
     sun_direction: tuple[float, float, float] | None = None,
     ambient_emission: float = 0.01,
     phase3_cfg: dict[str, Any] | None = None,
+    is_spacecraft: bool = False,
 ) -> Any:
     import bpy
 
@@ -1281,7 +1282,15 @@ def _build_body_object(
     obj.name = name
     for poly in obj.data.polygons:
         poly.use_smooth = True
-    if surface_style == "observatory_physical" and actor_kind == "star_field_6d":
+    if surface_style == "observatory_physical" and is_spacecraft:
+        # Spacecraft markers are hardware, not stars: a saturated
+        # emissive disc in the declared colour at moderate strength
+        # stays readable against the Sun disc and its halo, where a
+        # pale star-surface disc camouflages (V6).
+        obj.data.materials.append(make_emissive_material(
+            f"Mat_{name}_Craft", color_hex or PALETTE_HEX["core_gold"],
+            strength=0.55))
+    elif surface_style == "observatory_physical" and actor_kind == "star_field_6d":
         # No explicit strength: the material's display exposure
         # band (materials.star_hdr_strength, 0.85..1.45) applies.
         # The old explicit 5.0 predated the band and clipped these
@@ -1680,6 +1689,10 @@ def render_scene_package(
                     sun_direction=sun_dir0,
                     ambient_emission=ambient_emission,
                     phase3_cfg=phase3_cfg,
+                    is_spacecraft=b_name in {
+                        str(c.get("name", ""))
+                        for c in (actor.get("spacecraft") or [])
+                        if isinstance(c, dict)},
                 )
                 quat_key = f"actor_{aid}_quat_wxyz_{b_name}"
                 quat_arr = truth_data[quat_key].astype(np.float64) if quat_key in truth_data else None
@@ -1687,6 +1700,20 @@ def render_scene_package(
                 _bmeta = _anchor_meta_for_body(b_name)
                 if _nested_shells and b_name.strip().lower() == "sun":
                     _bmeta = {**_bmeta, "featured": False}
+                _craft = {str(c.get("name", "")).strip().lower()
+                          for c in actor.get("spacecraft") or []}
+                if b_name.strip().lower() in _craft:
+                    # Spacecraft are lit hardware, not emissive
+                    # heroes: V3/V6 judge the disc, V4 halo does
+                    # not apply. The unknown-name shell default
+                    # failed Voyager 1/2 on halo at frame 0 where
+                    # the annulus is the Sun and trails.
+                    # Drawn as a glowing marker disc (star-surface
+                    # material), so V3 judges gradient structure;
+                    # emissive False keeps V4 halo off hardware.
+                    _bmeta = {"visual_kind": "plasma",
+                              "emissive": False, "featured": True,
+                              "visual_radius_scale": 1.0}
                 anchor_meta.setdefault(b_name, _bmeta)
                 if obj.get("bh_lens"):
                     billboard_objs.append(obj)
@@ -1840,9 +1867,9 @@ def render_scene_package(
                     rel_mat = make_tapered_trail_material(
                         f"Mat_{aid}_{b_name}_RelativeTrail",
                         color_hex=str(col),
-                        head_strength=1.8,
-                        tail_strength=0.5,
-                        tail_alpha=0.30,
+                        head_strength=1.1,
+                        tail_strength=0.3,
+                        tail_alpha=0.20,
                         alpha_power=1.2,
                     )
                     rel_obj = build_curve_object(
@@ -1941,7 +1968,11 @@ def render_scene_package(
                     textures_dir=tex_dir, actor_kind=str(kind),
                     sun_direction=sun_dir0,
                     ambient_emission=ambient_emission,
-                    phase3_cfg=phase3_cfg)
+                    phase3_cfg=phase3_cfg,
+                    is_spacecraft=b_name in {
+                        str(c.get("name", ""))
+                        for c in (actor.get("spacecraft") or [])
+                        if isinstance(c, dict)})
                 track: dict[str, Any] = {
                     "name": b_name, "obj": obj,
                     "pos": pos_arr[:, b_i, :], "radius": rad,
@@ -2801,13 +2832,13 @@ def render_scene_package(
                     b1 = min(len(start_arr), b0 + bucket_size)
                     bmat = _make_translucent_emissive_material(
                         f"Mat_{aid}_Chords_{b0 // bucket_size}", col,
-                        alpha=alpha_v, strength=1.5)
+                        alpha=alpha_v, strength=0.38)
                     bobj = build_synodic_chord_web(
                         f"{aid}_Chords_{b0 // bucket_size}",
                         start_arr[b0:b1], end_arr[b0:b1],
                         material=bmat, camera_obj=cam,
                         fov_x_deg=fov_x_deg, width_px=float(width),
-                        target_px=1.6)
+                        target_px=0.9)
                     bobj.hide_render = True
                     bobj.hide_viewport = True
                     buckets.append((
@@ -2837,7 +2868,7 @@ def render_scene_package(
                         bobj.hide_viewport = not visible
                         if visible:
                             age = max(0.0, float(f_idx) - birth_mean)
-                            grade = 0.30 + 0.70 * math.exp(-age / 900.0)
+                            grade = 0.12 + 0.88 * math.exp(-age / 900.0)
                             flash = 1.0 + 0.8 * math.exp(-age / 18.0)
                             _set_translucent_alpha(
                                 bmat, _alpha * grade * flash

@@ -240,12 +240,19 @@ def test_upload_pack_ai_label_and_waiver_block(tmp_path):
     assert pack["generation_route"] == "hybrid_restyle"
     assert pack["instagram_ai_label"] is True
     assert pack["publish_approved"] is False  # no verified restyle yet
+    # Forged/unbound records must not approve (Dec 18 binding fix):
+    # arbitrary gate names and a hybrid report with no spec/master
+    # hashes compile publish_approved false. Bound records are
+    # covered in tests/test_gate_binding.py.
     (film / "out" / "hybrid_report.json").write_text(json.dumps(
         {"verification": {"passed": True}}))
     (film / "out" / "master.mp4").write_bytes(b"x")
     (film / "out" / "gate_results.json").write_text(json.dumps(
         {"gates": {f"g{i}": True for i in range(7)}}))
-    assert compile_pack(film)["publish_approved"] is True
+    pack = compile_pack(film)
+    assert pack["publish_approved"] is False
+    assert pack["hybrid_verified"] is False
+    assert pack["publish_blockers"]
     spec = (film / "spec.yaml").read_text()
     (film / "spec.yaml").write_text(
         spec + "look:\n  occupancy_waiver_reason: weak shell\n")

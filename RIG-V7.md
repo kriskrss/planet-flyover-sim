@@ -191,3 +191,66 @@ Europa 184 MB, Titan 7.8 MB sources. Pinning needs the Mac
 run (USGS egress and multi-GB sources); it was not run in this
 integration, so the honest state stays UNPINNED. No posting,
 no Mac full rebuild.
+
+## Publish-gate binding fix, Dec 18, 2026
+
+`out/gate_results.json` previously had no writer in the pipeline,
+and `compile_pack` accepted any seven truthy values under any
+names plus any `hybrid_report.json` claiming
+`verification.passed`. A forged `g0`..`g6` record with a one-byte
+master compiled `publish_approved: true`.
+
+Now `tools/gate_results.py` is the only writer, run by
+`make build` and `make verify` (or `make gate-results`) after the
+master exists. It executes the real verifier modules and records
+seven named gates (`spec_a`, `truth_b1`, `visibility_b0`,
+`claims_a2`, `hud_b2`, `film_cd`, `visual_craft`) with per-check
+commands and return codes, bound to the sha256 of `spec.yaml` and
+`out/master.mp4`. Conditional checks (claims, BH shadow, hook)
+record `not_applicable` only where the spec cross-check agrees.
+`compile_pack` recomputes both hashes and fails closed with
+`publish_blockers` on arbitrary names, stale spec or master, a
+copied record, or a failed check. The hybrid report is bound the
+same way (`hybrid_report/v1`): `build_hybrid` stamps spec and
+master hashes only after the restyle is composited into that
+master, so an uncomposited or stale hybrid claim never approves.
+Caption, AI-label and posting-operations rubric checks still run
+at posting time; `publish_approved` covers the automated gates on
+this exact master and spec with zero waivers. Binding is
+integrity, not a signature: write access to `out/` plus copying
+the exact schema and current hashes can still fabricate a record.
+Tests: `tests/test_gate_binding.py` (forged, stale, copied,
+conditional-skip, hybrid-unbound, writer run and failure-replaces-
+pass, Makefile wiring).
+
+## Voyager and Venus restaged to visual_bar v7, Dec 18, 2026
+
+Both proof films now declare `visual_bar: v7` with no occupancy
+waiver and pass preview visual craft (VM software EEVEE,
+`--samples 1`; no Mac full rebuild, no posting).
+
+Voyager (`voyager-1-and-2-billion-years`) opens tight on the Sun
+(hero 1.45 units, fill 0.66) with both probes crossing the
+foreground, then pulls back 9.5x to the Galactic frame. Occupancy
+by sample u=0/0.25/0.5/0.85: 33.5% / 14.0% / 5.8% / 6.0%
+(frame 0 was about 3.1% before). Probe markers are saturated
+emissive discs in their declared colours instead of pale
+star-surface discs, so Voyager 1 reads against the Sun limb (V6);
+spacecraft anchor metadata is plasma, non-emissive, featured.
+
+Venus (`venus-earth-five-petal-flower`) opens tight on the Sun
+(hero 1.85 units, fill 0.68, Sun radius 1.15) and pulls back 3.6x
+while tilting to the polar mandala; the mandala preset is now a
+pullback (zoom floor 2.5, default 3.0) instead of push-pull.
+Occupancy by sample: 19.8% / 14.7% / 10.1% / 6.2% (frame 0 was
+about 2.4% before). The chord web is dimmer (spec alpha 0.02,
+runner strength 0.38, 0.9 px target, slower age grade), planet
+trails are 3.5 px, the relative-frame trail material is dimmer
+(head 1.1, tail 0.3, alpha 0.20) and its scale is 0.58, which
+moves the rosette loops out of the Sun halo annulus.
+
+Shared: Sun gains a decaying halo shell (`make_halo_shell_material`,
+1.6x radius, alpha `(1 - Facing)^2`, strength 0.095) so V4 halo
+excess lands in band without buying occupancy with bloom. Golden
+stills for both films are still missing; they are created on the
+Mac from an approved master.

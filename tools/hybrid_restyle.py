@@ -560,7 +560,10 @@ def build_hybrid(film_dir: Path, *, skip_composite: bool = False,
         restored = _restore_failed_anchors(film_dir, hybrid, report)
         if restored:
             report = verify()
+    from tools.gate_results import HYBRID_SCHEMA, sha256_file
+
     record = {
+        "schema": HYBRID_SCHEMA,
         "slug": spec.get("slug") or film_dir.name,
         "stage": "build",
         "hybrid": hybrid,
@@ -568,6 +571,13 @@ def build_hybrid(film_dir: Path, *, skip_composite: bool = False,
         "verification": report,
         "instagram_ai_label": True,
         "generation_route": "hybrid_restyle",
+        # Bound to the spec now; master_sha256 is set only after the
+        # composite below writes the master this restyle went into.
+        # A skip_composite build leaves it null, so compile_pack can
+        # never treat an uncomposited restyle (or a stale master
+        # from an earlier build) as verified for publish.
+        "spec_sha256": sha256_file(film_dir / "spec.yaml"),
+        "master_sha256": None,
     }
     (out / "hybrid_report.json").write_text(
         json.dumps(record, indent=2, default=float) + "\n",
@@ -594,6 +604,16 @@ def build_hybrid(film_dir: Path, *, skip_composite: bool = False,
               "--base-frames", str(out / "frames_restyled"),
               "--out", str(out)])
         record["composite"] = "cards_after_restyle"
+        record["master_sha256"] = sha256_file(out / "master.mp4")
+        record["spec_sha256"] = sha256_file(film_dir / "spec.yaml")
+    # Write the bound report before compiling the pack so
+    # compile_pack validates this exact report; the pack is then
+    # embedded and the report rewritten with hashes unchanged.
+    # Publish still needs make verify: the composite changed the
+    # master, so any earlier gate_results record is stale by hash.
+    (out / "hybrid_report.json").write_text(
+        json.dumps(record, indent=2, default=float) + "\n",
+        encoding="utf-8")
     from tools.gate_record import write_gate_record
 
     record["upload_pack"] = write_gate_record(film_dir)

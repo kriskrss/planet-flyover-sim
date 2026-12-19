@@ -51,9 +51,15 @@ Proof specs: `ton618-kerr-strands-and-subrings`,
    --base-frames out/frames_restyled` draws cards after restyle,
    and `upload_pack.json` compiles with
    `generation_route: hybrid_restyle` and
-   `instagram_ai_label: true`. `publish_approved` stays false
-   unless all seven gates pass with zero waivers and the hybrid
-   verification passed.
+   `instagram_ai_label: true`. The report is bound to the sha256
+   of `spec.yaml` and the composited `out/master.mp4`
+   (`hybrid_report/v1`); a skip-composite build leaves the master
+   hash null. `publish_approved` stays false unless the bound
+   named-gate record from `tools.gate_results` (run by
+   `make build`/`make verify`) passes with zero waivers and this
+   bound hybrid verification matches the current spec and master.
+   The composite changes the master, so `make verify` must run
+   after `hybrid-build` before anything is publish-approved.
 
 ## Checks run Dec 18, 2026
 

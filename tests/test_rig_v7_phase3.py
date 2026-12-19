@@ -279,9 +279,9 @@ def test_mandala_requires_declared_reason():
     shot = {
         "preset": "oblique_to_polar_mandala",
         "hero": "Sun",
-        "hero_radius_units": 6.2,
-        "fill_frac": 0.64,
-        "zoom_ratio": 1.8,
+        "hero_radius_units": 2.45,
+        "fill_frac": 0.68,
+        "zoom_ratio": 3.1,
     }
     with pytest.raises(ValueError, match="top_down_reason"):
         compile_shot(shot, duration_sec=45.0)

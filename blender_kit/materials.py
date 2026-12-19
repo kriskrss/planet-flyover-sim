@@ -855,6 +855,27 @@ def make_hero_planet(
         rim_obj.parent = obj
         rim_obj.location = (0.0, 0.0, 0.0)
 
+    if surface_style == "observatory_physical" and canonical == "Sun":
+        # Decaying halo shell child (1.6x R). Without it the
+        # ephemeris Sun was a hard-edged pale disc: V4 halo_excess
+        # measured 0.012 at Venus frame 0 and Voyager u=0.25
+        # (Dec 18, 2026 restage), under the 0.035 floor.
+        b.ops.mesh.primitive_uv_sphere_add(
+            segments=int(segments),
+            ring_count=int(rings),
+            radius=float(radius) * HALO_SHELL_RADIUS_FACTOR,
+            location=(0.0, 0.0, 0.0),
+        )
+        halo_obj = b.context.active_object
+        halo_obj.name = f"{name}_halo"
+        for poly in halo_obj.data.polygons:
+            poly.use_smooth = True
+        halo_obj.data.materials.append(
+            make_halo_shell_material(
+                f"Mat_{canonical}_Halo", teff_k=5778.0))
+        halo_obj.parent = obj
+        halo_obj.location = (0.0, 0.0, 0.0)
+
     if canonical == "Saturn" and add_saturn_ring:
         ring_obj = _build_saturn_ring_object(
             name=f"{name}_Ring",
@@ -2167,6 +2188,48 @@ def make_corona_shell_material(
     layer.inputs["Blend"].default_value = 0.5
     rim = _math_node(nt, "POWER", [layer.outputs["Facing"], float(power)], clamp=True)
     alpha = _math_node(nt, "MULTIPLY", [rim, float(alpha_scale)], clamp=True)
+    tint = blackbody_rgb(float(teff_k) * 0.92)
+    _transparent_emission_mix(
+        nt, out, (tint[0], tint[1], tint[2], 1.0), float(strength), alpha
+    )
+    return mat
+
+
+HALO_SHELL_RADIUS_FACTOR = 1.6
+
+
+def make_halo_shell_material(
+    name: str,
+    teff_k: float = 5778.0,
+    strength: float = 0.095,
+    power: float = 2.0,
+    alpha_scale: float = 0.45,
+) -> Any:
+    """Decaying halo shell for a 1.6x R sphere around a star.
+
+    Alpha is (1 - LayerWeight.Facing) ** power: brightest where
+    the shell faces the camera and falling to zero at the shell
+    limb, so projected brightness decays monotonically outward
+    from the photosphere. The corona shell material does the
+    opposite (luminous limb ring); measured Dec 18, 2026 it gave
+    V4 halo profile [0.119, 0.226, 0.010] on Venus frame 0, a
+    ring, not a halo. Bloom cannot carry this instead: the look
+    contract caps bloom halo strength at the house 0.35.
+    """
+    b = _require_bpy()
+    mat = b.data.materials.new(name)
+    mat.use_nodes = True
+    set_material_render_method(mat, "BLENDED")
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    layer = nt.nodes.new("ShaderNodeLayerWeight")
+    layer.inputs["Blend"].default_value = 0.5
+    facing = _math_node(
+        nt, "SUBTRACT", [1.0, layer.outputs["Facing"]], clamp=True)
+    falloff = _math_node(nt, "POWER", [facing, float(power)], clamp=True)
+    alpha = _math_node(
+        nt, "MULTIPLY", [falloff, float(alpha_scale)], clamp=True)
     tint = blackbody_rgb(float(teff_k) * 0.92)
     _transparent_emission_mix(
         nt, out, (tint[0], tint[1], tint[2], 1.0), float(strength), alpha

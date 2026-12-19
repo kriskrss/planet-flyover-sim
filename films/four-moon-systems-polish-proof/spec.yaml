@@ -2,6 +2,7 @@
 # Exact counts Neptune 16, Uranus 29, Jupiter 115, Saturn 293,
 # total 453. Orbit shapes schematic, stated on Card 5.
 schema_version: 3
+visual_bar: v7
 slug: four-moon-systems-polish-proof
 template: composable
 mode: silent_sim
@@ -136,7 +137,7 @@ camera:
     preset: oblique_cutaway_orbit
     hero: origin
     secondary: Saturn
-    fill_frac: 0.62
+    fill_frac: 0.68
     zoom_ratio: 1.65
     orbit_deg: 75.0
     elev_start_deg: 34.0

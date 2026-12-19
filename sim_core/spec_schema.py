@@ -2666,6 +2666,18 @@ class LookSpec(BaseModel):
     # (phantom-field rule). The field stays so the error can
     # name it; remove the declaration from the spec.
     volumetric_glow_strength: float = Field(default=0.0, ge=0.0, le=2.0)
+    # Rig v7 Phase 1: HDR accretion-disc emission for active black
+    # holes (dormant Gaia holes stay at the runner's 0.06). The
+    # Dec 17 TON 618 master rendered at a hardcoded 0.35 and read
+    # dim grey-amber; 1.1 is the house active-disc strength and the
+    # calibrator may move it inside [0.4, 1.6] against V5.
+    disc_strength: float = Field(default=1.1, ge=0.4, le=1.6)
+    # Multiplier on translucent cosmic-shell core emission for
+    # wordless hybrid-guide passes (Fermi lobes must carry interior
+    # signal a restyle model can build on). 1.0 is the master look;
+    # values above 1 are a guide-pass declaration, not a way to buy
+    # master occupancy, so the cap stays tight.
+    hybrid_guide_boost: float = Field(default=1.0, ge=1.0, le=2.5)
 
     @model_validator(mode="after")
     def sync_legacy_bloom_alias(self) -> LookSpec:
@@ -3577,6 +3589,14 @@ class FilmSpec(BaseModel):
     hook_opening: HookOpeningSpec = Field(default_factory=HookOpeningSpec)
     loop: LoopSpec = Field(default_factory=LoopSpec)
     series_id: str = ''
+    # Rig v7 Phase 1 visual quality bar. ``v7`` opts the film into
+    # hard V1-V7 checks in preview (verify_visual_craft), build and
+    # verify (verify_pixel_gate + verify_visual_craft on the
+    # master). Absent means the pre-v7 gates only, so untouched
+    # historical films stay warn-only on V3-V6 (plan D9 Option A).
+    # A v7 film may not carry an occupancy waiver: the bar is the
+    # point, and waived films compile publish_approved false.
+    visual_bar: Literal["v7"] | None = None
     sky_dome: SkyDomeSpec | None = None
     mission_segments: list[MissionSegmentSpec] = Field(default_factory=list)
     # Directory the spec was loaded from (load_spec sets it). The
@@ -3599,6 +3619,12 @@ class FilmSpec(BaseModel):
             raise ValueError(
                 "look.star_glare is awe films only: declare "
                 "packaging.awe_film: true or turn star_glare off")
+        if self.visual_bar == "v7" and self.look.occupancy_waiver_reason:
+            raise ValueError(
+                "visual_bar: v7 films may not carry "
+                "look.occupancy_waiver_reason; earn V1 occupancy "
+                "with staging and volumetric structure, or drop "
+                "the v7 bar and stay review-required")
         return self
 
     @model_validator(mode="after")

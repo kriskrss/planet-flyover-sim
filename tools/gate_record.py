@@ -34,6 +34,26 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def _waiver_keys(node, prefix="") -> list[str]:
+    """Every nested *_waiver_reason key path in a spec, sorted.
+
+    Waivers hide under look/camera, not only at top level; a
+    publish-approval scan that reads top-level keys misses the
+    cosmic occupancy waiver that defined the Dec 17 defect.
+    """
+    found = []
+    if isinstance(node, dict):
+        for key, value in node.items():
+            path = f"{prefix}.{key}" if prefix else str(key)
+            if str(key).endswith("waiver_reason") and value:
+                found.append(path)
+            found.extend(_waiver_keys(value, path))
+    elif isinstance(node, list):
+        for i, value in enumerate(node):
+            found.extend(_waiver_keys(value, f"{prefix}[{i}]"))
+    return sorted(found)
+
+
 def compile_pack(film_dir: Path) -> dict:
     spec = yaml.safe_load((film_dir / "spec.yaml").read_text(encoding="utf-8")) or {}
     out = film_dir / "out"
@@ -53,6 +73,10 @@ def compile_pack(film_dir: Path) -> dict:
         "youtube_ai_synthetic_scene": True,
         "generation_route": "hybrid_restyle" if (spec.get("hybrid") or {}).get("enabled") else "rig_only",
         "instagram_ai_label": bool((spec.get("hybrid") or {}).get("enabled")),
+        "visual_bar": spec.get("visual_bar"),
+        "waivers": _waiver_keys(spec),
+        # Publish approval needs the full gate stream on a master;
+        # compiling a pack never grants it by itself.
         "publish_approved": False,
         "review_required": True,
         "disclosures": summary.get("disclosures") or [],

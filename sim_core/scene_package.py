@@ -163,6 +163,7 @@ def build_scene_package(
         "fps": int(spec.fps),
         "duration_sec": float(spec.duration_sec),
         "num_frames": int(summary.get("num_frames", int(round(spec.duration_sec * spec.fps)))),
+        "visual_bar": spec.visual_bar,
         "look": spec.look.model_dump(),
         "frame": frame_dict,
         "timeline": timeline_dict,

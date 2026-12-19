@@ -150,3 +150,44 @@ Remaining after integration: DEM pinning (derive-mac on the Mac),
 Phase 5 batch calibration preview numbers, and the Mac
 validation stream. Hybrid transport and visual bar wiring are
 integrated from Phases 1-2.
+
+## Integration result, Dec 18, 2026
+
+Merged sequentially into `rig-v7`: p1 `032a310`, p2 `8df9556`,
+p3 `c58bc01`, p4 `e77a00e`, from base `3d01e01`. Conflicts:
+cosmic spec (Phase 1 waiver removal kept, Phase 2 hybrid block
+added), `tools/gate_record.py` (sorted nested waiver scan plus
+hybrid fields, visual_bar and computed publish approval),
+`RIG-V7.md` (all phase sections kept, stale blocked/scaffold
+headers dropped), `blender_kit/scene_runner.py` ladder anchors
+(Phase 4 arc position/pos_fn plus Phase 1 visual meta).
+Semantic conflicts fixed after merge: Voyager and Venus keep
+their measured occupancy waivers and drop `visual_bar: v7`
+until staging earns the V1 floor (frame-0 occupancy 3.1% and
+2.4%); TON 618 reference beat card now carries its 40 to 66
+billion Sun mass range per the Phase 4 card rule.
+
+Gate A passes on all 12 proof films and on all 129 film specs.
+Targeted tests per phase pass (see integration report); the
+four phase test files together: 83 passed.
+
+Batch calibration preview numbers (dry run, not applied):
+measured from existing Phase 1/3 preview_comp frames with gate
+exclude boxes. Cosmic occ0 50.6%, mid 13.7%, contrast 0.808,
+banding 0.0000, solver fill 0.67 to 0.58 (predicted 38.0% /
+10.3%). Four-moons 16.8% / 22.1%, contrast 0.886, no change.
+TON 618 14.3% / 39.9%, contrast 0.957, no change. Venus
+2.4% / 23.3%, contrast 0.384, fill capped at 0.72, shot
+redesign needed for frame 0. Voyager 3.1% / 2.3%, contrast
+0.836, fill capped and zoom 6.0 to 1.44 predicted, shot
+redesign needed. The seven Phase 4 ladder/stacked proofs have
+no preview frames yet (VM Blender OOM in Phase 4), so the
+batch is incomplete and no calibration change was applied;
+apply once after the Mac preview batch measures all 12.
+
+DEM: all six products remain UNPINNED. `derive-mac --dry-run`
+lists Mars 2 GB, Mercury 506 MB, Venus 65 MB, Moon 5.5 GB,
+Europa 184 MB, Titan 7.8 MB sources. Pinning needs the Mac
+run (USGS egress and multi-GB sources); it was not run in this
+integration, so the honest state stays UNPINNED. No posting,
+no Mac full rebuild.

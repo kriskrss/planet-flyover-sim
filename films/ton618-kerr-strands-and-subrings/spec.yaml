@@ -148,10 +148,10 @@ hud:
     u_end: 0.36
     header: TON 618
     rows:
+    - label: Mass
+      value: 40 to 66 billion Suns
     - label: Spin
       value: a* = 0.6 assumed
-    - label: Speedup
-      value: 260,000x
   - id: c3_beat
     preset: beat_card
     u_start: 0.41

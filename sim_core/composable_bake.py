@@ -1192,25 +1192,42 @@ def bake_composable_film(
                     "frame rate can sample; the phase and the "
                     "audio never slow down.")})
         elif actor.kind == "ephemeris_bodies" and (
-                getattr(actor, "layout_mode", None) == "comparative_lineup"
+                getattr(actor, "layout_mode", None) in (
+                    "comparative_lineup", "vertical_solar_stack")
                 or script_shape_decl.get("layout_mode")
                 == "comparative_lineup"):
-            # P6.2 spin race: bodies stage in the comparative lineup
-            # on one shared clock, not at heliocentric positions.
-            # Truth rows come from script_shapes; the runner builds
-            # the lineup spheres from the actor record.
+            # P6.2 spin race / Rig v7 P4 vertical stack: bodies stage
+            # in the declared layout on one shared clock, not at
+            # heliocentric positions. Truth rows come from
+            # script_shapes; the runner builds the spheres from the
+            # actor record.
             from sim_core.script_shapes import (
-                comparative_lineup, spin_race_truth)
+                comparative_lineup, spin_race_truth,
+                vertical_solar_stack, vertical_stack_truth)
 
+            layout_mode = getattr(actor, "layout_mode", None) \
+                or "comparative_lineup"
             decls = _phase6_decls(spec)
             shape = decls.get("script_shape") or {}
             clock_h = float(shape.get("clock_hours_per_sec") or 6.0)
-            rows = comparative_lineup(
-                list(actor.bodies), clock_hours_per_sec=clock_h,
-                duration_sec=float(spec.duration_sec))
-            summary.update(spin_race_truth(
-                list(actor.bodies), clock_hours_per_sec=clock_h,
-                duration_sec=float(spec.duration_sec)))
+            if layout_mode == "vertical_solar_stack":
+                rows = vertical_solar_stack(
+                    clock_hours_per_sec=clock_h,
+                    duration_sec=float(spec.duration_sec))
+                if [r["body"] for r in rows] != list(actor.bodies):
+                    raise ValueError(
+                        f"vertical_solar_stack {aid}: bodies must be "
+                        "Sun through Neptune in order")
+                summary.update(vertical_stack_truth(
+                    clock_hours_per_sec=clock_h,
+                    duration_sec=float(spec.duration_sec)))
+            else:
+                rows = comparative_lineup(
+                    list(actor.bodies), clock_hours_per_sec=clock_h,
+                    duration_sec=float(spec.duration_sec))
+                summary.update(spin_race_truth(
+                    list(actor.bodies), clock_hours_per_sec=clock_h,
+                    duration_sec=float(spec.duration_sec)))
             b_names = [r["body"] for r in rows]
             scene_xyz = np.zeros((n_frames, len(rows), 3), dtype=np.float64)
             for b_idx, row in enumerate(rows):
@@ -1228,7 +1245,7 @@ def bake_composable_film(
             actors_meta.append({
                 "id": aid,
                 "kind": "ephemeris_bodies",
-                "layout_mode": "comparative_lineup",
+                "layout_mode": layout_mode,
                 "names": b_names,
                 "names_key": f"{prefix}_names",
                 "pos_key": f"{prefix}_scene_xyz",
@@ -1247,10 +1264,12 @@ def bake_composable_film(
                 "script_shape": shape or None,
             })
             summary.setdefault("disclosures", []).append({
-                "actor": aid, "structure": "comparative_lineup",
-                "text": "Lineup radii are log-compressed for "
-                        "readability; spin periods and revolutions "
-                        "are true IAU 2018 values on one shared clock."})
+                "actor": aid, "structure": layout_mode,
+                "text": "Stack and lineup radii are log-compressed "
+                        "for readability; spin periods and revolutions "
+                        "are true IAU 2018 values on one shared clock. "
+                        "Body sizes and distances on screen are not "
+                        "to scale."})
         elif actor.kind == "ephemeris_bodies":
             jpl = _open_ephemeris(resolved_data, actor.kernel)
             try:
@@ -3699,7 +3718,9 @@ def bake_composable_film(
             })
 
         elif actor.kind == "scale_journey":
-            from sim_core.scale_journey import ladder_rungs, rung_size
+            from sim_core.scale_journey import (
+                arc_positions, ladder_rungs, range_truth_value,
+                rung_disputed, rung_range, rung_size)
 
             rungs = ladder_rungs(actor.ladder)
             if actor.rungs:
@@ -3719,10 +3740,19 @@ def bake_composable_film(
             # radius_km. Reading size_ly/size_km directly gave BH and star
             # ladders all-1.0 sizes and a false 1.0 ratio.
             sizes = np.asarray([rung_size(r) for r in rungs], dtype=np.float64)
-            # Rungs sit concentric at origin; the runner log-normalizes
-            # scene radii from these sizes and sequences visibility by
-            # rung window. Exact ratios stay in summary truth.
+            from sim_core.scale_maps import scale_journey_radii as _radii_fn
+
+            drawn_radii = [float(v) for v in _radii_fn(sizes)]
+            staging = getattr(actor, "staging", "concentric")
+            # Concentric staging keeps rungs at the origin. Arc
+            # staging bakes side-by-side horizon-arc offsets per
+            # frame; runner, anchors and Gate B0 read this array.
             pos = np.zeros((n_frames, len(rungs), 3), dtype=np.float64)
+            if staging == "side_by_side_arc":
+                for f_idx in range(n_frames):
+                    u = f_idx / max(n_frames - 1, 1)
+                    pos[f_idx] = np.asarray(
+                        arc_positions(u, drawn_radii), dtype=np.float64)
             npz_payload[f"{prefix}_names"] = np.asarray(names)
             npz_payload[f"{prefix}_scene_xyz"] = pos
             npz_payload[f"{prefix}_sizes"] = sizes
@@ -3735,17 +3765,47 @@ def bake_composable_film(
             summary.setdefault("disclosures", []).append(
                 {"actor": aid, "structure": "scale_journey",
                  "text": SCALE_JOURNEY_DISCLOSURE})
-            summary[f"{actor.ladder}_first_rung_size"] = float(sizes[0])
-            summary[f"{actor.ladder}_last_rung_size"] = float(sizes[-1])
+            # Range truth (Rig v7 P4): a range rung emits
+            # {"min", "max"}, never its pinned midpoint alone, so
+            # Gate A2 range wording and the midpoint ban bind.
+            summary[f"{actor.ladder}_first_rung_size"] = \
+                range_truth_value(rungs[0])
+            summary[f"{actor.ladder}_last_rung_size"] = \
+                range_truth_value(rungs[-1])
             summary[f"{actor.ladder}_first_rung_name"] = names[0]
             summary[f"{actor.ladder}_last_rung_name"] = names[-1]
+            summary[f"{actor.ladder}_rung_ranges"] = [
+                ({"name": r["name"], **rung_range(r)}
+                 if rung_range(r) else None) for r in rungs]
+            summary[f"{actor.ladder}_disputed_rungs"] = [
+                r["name"] for r in rungs if rung_disputed(r)]
+            summary[f"{actor.ladder}_staging"] = staging
+            if rung_disputed(rungs[-1]) or rung_range(rungs[-1]):
+                last_truth = range_truth_value(rungs[-1])
+                if isinstance(last_truth, dict):
+                    first_truth = range_truth_value(rungs[0])
+                    if isinstance(first_truth, dict):
+                        summary[f"{actor.ladder}_size_ratio_range"] = {
+                            "min": last_truth["min"] / first_truth["max"],
+                            "max": last_truth["max"] / first_truth["min"],
+                        }
+                    else:
+                        summary[f"{actor.ladder}_size_ratio_range"] = {
+                            "min": last_truth["min"] / float(sizes[0]),
+                            "max": last_truth["max"] / float(sizes[0]),
+                        }
             if actor.ladder == "black_holes":
                 # Shadow diameter = 2 * 2.598 r_s, r_s = 2GM/c^2.
                 # Constants match verify.verify_bh_shadow.
                 rs_km_per_msun = 2.0 * 6.67430e-11 * 1.98847e30 / 299792458.0**2 / 1000.0
                 shadow_diam = 2.0 * (3.0 * float(np.sqrt(3.0)) / 2.0) * rs_km_per_msun
                 summary["black_holes_first_shadow_diameter_km"] = float(shadow_diam * sizes[0])
-                summary["black_holes_last_shadow_diameter_km"] = float(shadow_diam * sizes[-1])
+                last_mass = range_truth_value(rungs[-1])
+                summary["black_holes_last_shadow_diameter_km"] = (
+                    {"min": float(shadow_diam * last_mass["min"]),
+                     "max": float(shadow_diam * last_mass["max"])}
+                    if isinstance(last_mass, dict)
+                    else float(shadow_diam * sizes[-1]))
                 look = spec.look
                 if look.phase6_spin_a_star is not None:
                     from sim_core.geodesics import SUBRING_DEMAGNIFICATION
@@ -3770,21 +3830,27 @@ def bake_composable_film(
                     summary.setdefault("disclosures", []).append({
                         "actor": aid, "structure": "ton618_kerr",
                         "text": summary["ton618_disclosure"]})
-            from sim_core.scale_maps import scale_journey_radii as _radii_fn
-
             actors_meta.append({
                 "id": aid, "kind": "scale_journey", "ladder": actor.ladder,
                 "names": names, "names_key": f"{prefix}_names",
                 "pos_key": f"{prefix}_scene_xyz",
                 "sizes": [float(v) for v in sizes],
                 # Single source: radii computed here, runner reads data.
-                "radii": [float(v) for v in _radii_fn(sizes)],
+                "radii": drawn_radii,
                 "sizes_key": f"{prefix}_sizes",
                 "morphology": [str(r.get("morphology", "")) for r in rungs],
                 "teff_k": [float(r.get("teff_k", 0.0) or 0.0) for r in rungs],
                 "is_home": [bool(r.get("is_home", False)) for r in rungs],
                 "display_range_text": [str(r.get("display_range_text", "")) for r in rungs],
                 "home_reference": actor.home_reference,
+                "staging": staging,
+                "cross_dissolve_frames": int(
+                    getattr(actor, "cross_dissolve_frames", 18)),
+                "rung_ranges": [
+                    rung_range(r) for r in rungs],
+                "disputed": [rung_disputed(r) for r in rungs],
+                "halo_range_ly": [
+                    r.get("diameter_halo_range_ly") for r in rungs],
                 "phase6_black_hole": {
                     "target_rung": names[-1] if names else None,
                     "disc_strands": spec.look.phase6_disc_strands,

@@ -135,3 +135,18 @@ because two Devanagari and Telugu font files and one soundfont
 are missing locally (52 of 55 pinned files ready). The preview
 steps above ran the Makefile steps directly. No posting. No Mac
 full rebuild.
+
+## Phase 4 (branch `rig-v7-p4`)
+
+Deep implementation, see `PHASE4-REPORT.md`: stacked solar
+infographic with 9 anchor-locked HUD rows, vertical stack
+builder, real planets/moons/nebulae ladder specs, nebula
+builders that draw, range truth, disputed envelope, IC 1101
+stellar sort with halo veil, side-by-side arc staging with
+18-frame cross-dissolves. Seven proof films pass Gate A, bake,
+Gate B0 and claims. No posting.
+
+Remaining after integration: DEM pinning (derive-mac on the Mac),
+Phase 5 batch calibration preview numbers, and the Mac
+validation stream. Hybrid transport and visual bar wiring are
+integrated from Phases 1-2.

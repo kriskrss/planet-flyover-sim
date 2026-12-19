@@ -24,6 +24,24 @@ from typing import Any
 Box = tuple[float, float, float, float]
 
 
+def stacked_row_boxes(spec: Any,
+                      size: tuple[int, int] = (1080, 1920),
+                      anchors: dict | None = None) -> dict[str, Box]:
+    """Nine stacked-infographic row boxes keyed stacked_<body>."""
+    hud = getattr(spec, "hud", None)
+    if getattr(hud, "format", "legacy") != "stacked_infographic_v1":
+        return {}
+    from hud_overlay.stacked_infographic import row_boxes
+
+    rows = [(r.model_dump() if hasattr(r, "model_dump") else dict(r))
+            for r in (getattr(hud, "stacked_rows", None) or [])]
+    return {
+        f"stacked_{row['name'].lower()}": tuple(
+            float(v) for v in row["box"])  # type: ignore[assignment]
+        for row in row_boxes(size[0], size[1], anchors=anchors, rows=rows)
+    }
+
+
 def _spec_card_boxes(spec: Any,
                      size: tuple[int, int] = (1080, 1920)) -> list[Box]:
     """Every five-card box the film can draw, for static layout."""
@@ -195,6 +213,7 @@ def resolve_frame_hud_boxes(spec: Any,
     boxes are identical on every frame.
     """
     boxes: dict[str, Box] = {}
+    boxes.update(stacked_row_boxes(spec, size=size))
     if card_box is not None:
         boxes["card"] = tuple(float(v) for v in card_box)  # type: ignore[assignment]
     card_boxes = _spec_card_boxes(spec, size=size)
@@ -272,6 +291,9 @@ def drawn_hud_boxes_at(spec: Any, t_sec: float,
     """
     static = resolve_frame_hud_boxes(spec, size=size)
     boxes: dict[str, Box] = {}
+    for key, box in static.items():
+        if key.startswith("stacked_"):
+            boxes[key] = box
     if "mission_segment" in static:
         boxes["mission_segment"] = static["mission_segment"]
     if "star_clock" in static:

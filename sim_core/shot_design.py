@@ -226,6 +226,30 @@ SHOT_PRESETS: dict[str, ShotPreset] = {
             orbit_floor_deg=60.0,
         ),
         ShotPreset(name="oblique_to_polar_mandala",zoom_curve="log_exp_cruise",zoom_floor=1.5,zoom_default=1.8,fill_default=0.64,fill_band=(0.56,0.70),elev_start=26.0,elev_mid=58.0,elev_end=86.0,elev_band=(20.0,88.0),lens_mm=40.0,lens_band=(32.0,55.0),orbit_deg=72.0,azim_start_deg=-40.0,direction="push_pull",symmetric=True),
+        # Rig v7 Phase 4: persistent nine-row infographic. The whole
+        # Sun-to-Neptune stack stays in frame all film; the camera
+        # only drifts a few degrees and breathes 6 percent so rows
+        # stay locked to their anchors. Five-card window rules do
+        # not bind this preset (check_shot_keyframes branches); the
+        # dual-platform safe zone does.
+        ShotPreset(
+            name="vertical_stack_infographic",
+            zoom_curve="log_exp_cruise",
+            zoom_floor=1.05,
+            zoom_default=1.06,
+            fill_default=0.66,
+            fill_band=(0.58, 0.72),
+            elev_start=2.0,
+            elev_mid=3.5,
+            elev_end=5.0,
+            elev_band=(0.0, 10.0),
+            lens_mm=50.0,
+            lens_band=(40.0, 65.0),
+            orbit_deg=6.0,
+            azim_start_deg=-93.0,
+            direction="infographic_drift",
+            symmetric=True,
+        ),
         ShotPreset(
             name="observer_sky_to_space_handoff",
             zoom_curve="log_exp_cruise",
@@ -574,8 +598,10 @@ def _resolved(shot: Mapping[str, Any], duration_sec: float) -> dict[str, Any]:
     orbit = shot.get("orbit_deg")
     if orbit is None:
         # Default sweep keeps azimuth drift at or above the floor for the
-        # whole film, including the distance dwell windows.
-        orbit = max(preset.orbit_deg, 1.6 * float(duration_sec))
+        # whole film, including the distance dwell windows. The
+        # infographic preset drifts slowly by design.
+        orbit = preset.orbit_deg if preset.name == "vertical_stack_infographic" \
+            else max(preset.orbit_deg, 1.6 * float(duration_sec))
     return {
         "preset": preset,
         "hero": str(shot["hero"]),
@@ -869,6 +895,14 @@ def compile_shot(
         elif preset.direction == "loop":
             ratios = [1.0, 1.0, 1.0 / 1.45, 1.0 / (zoom * 0.86), 1.0 / zoom, 1.0 / 1.6, 1.0]
             dists = [dist_start * x for x in ratios]
+        elif preset.direction == "infographic_drift":
+            # Gentle push-in and settle back: max/min apparent zoom
+            # is the declared zoom_ratio, ends match frame 0 so the
+            # nine rows end where they started.
+            push = 1.0 / zoom
+            ratios = [1.0, 1.0, math.sqrt(push), push,
+                      math.sqrt(push), 1.0, 1.0]
+            dists = [dist_start * x for x in ratios]
         elif r["zoom_curve"] == "periapsis_hyperbolic":
             dists = [
                 periapsis_hyperbolic_dist(t, dist_start, zoom, duration, r["periapsis_u"])
@@ -914,12 +948,18 @@ def compile_shot(
             # Card 1 is up through u 0.16, so the hook placement
             # (span top clear of Card 1) holds through the dwell,
             # not only at t=0.
-            centre_uv, _feasible = card_aware_group_uv(
-                ext["r_u"], ext["r_v"],
-                "hook" if u < 0.16 else "open",
-                handedness=r["handedness"],
-                symmetric=preset.symmetric,
-            )
+            if preset.name == "vertical_stack_infographic":
+                # No cards: body column at x_u 0.24, HUD rows right
+                # of it inside the safe zone. Card-window placement
+                # would push the tall span out of the safe zone.
+                centre_uv, _feasible = (0.24, 0.46), True
+            else:
+                centre_uv, _feasible = card_aware_group_uv(
+                    ext["r_u"], ext["r_v"],
+                    "hook" if u < 0.16 else "open",
+                    handedness=r["handedness"],
+                    symmetric=preset.symmetric,
+                )
             # Shift the framing point by the group centroid so the
             # span centres on the card-aware point, not the target.
             cx, cy = group["centroid"]
@@ -1273,7 +1313,20 @@ def check_shot_keyframes(
             r_v = fill_here * width / (2.0 * height)
             label = "hero disc"
         u_kf = float(k["t_sec"]) / float(duration_sec)
-        if idx == 0 or (group is not None and u_kf < 0.16):
+        if preset_name == "vertical_stack_infographic":
+            # Safe zone, not card windows: span inside x 64..890
+            # below the icon split and y 180..1540 at 1080x1920.
+            if v_s - r_v < 180.0 / 1920.0 or v_s + r_v > 1540.0 / 1920.0:
+                errors.append(
+                    f"keyframe {idx} {label} v span "
+                    f"{v_s - r_v:.3f}..{v_s + r_v:.3f} outside the "
+                    "safe zone 0.094..0.802")
+            if u_s - r_u < 64.0 / 1080.0 or u_s + r_u > ICON_STACK_LEFT_U:
+                errors.append(
+                    f"keyframe {idx} {label} u span "
+                    f"{u_s - r_u:.3f}..{u_s + r_u:.3f} outside the "
+                    "safe zone 0.059..0.824")
+        elif idx == 0 or (group is not None and u_kf < 0.16):
             # Card 1 is up through u 0.16: frame 0 for every shot,
             # and the dwell keyframe for a group span tall enough
             # to reach it.
@@ -1357,14 +1410,24 @@ def check_shot_keyframes(
             errors.append(
                 f"angular rate {ang:.1f} deg/s in segment {idx} over cap {ANGULAR_CAP_DEG_S} deg/s"
             )
-        if is_dwell and az_rate < DRIFT_FLOOR_DEG_S - 1e-9:
+        # Infographic rows must stay locked to anchors: slow drift
+        # is the design, so the dwell drift floor does not bind.
+        # Side-by-side arc ladders (Rig v7 D8) declare a small orbit
+        # so world X stays screen-horizontal; their motion comes
+        # from rungs sliding along the arc, not camera sweep.
+        _arc_camera = preset_name == "scale_engulf_pullback" and \
+            abs(float(keyframes[-1]["azim_deg"])
+                - float(keyframes[0]["azim_deg"])) <= 40.0
+        if is_dwell and preset_name != "vertical_stack_infographic" \
+                and not _arc_camera \
+                and az_rate < DRIFT_FLOOR_DEG_S - 1e-9:
             errors.append(
                 f"azimuth drift {az_rate:.2f} deg/s during dwell segment {idx} "
                 f"under floor {DRIFT_FLOOR_DEG_S} deg/s"
             )
         delta = math.log(apparent[idx + 1] / apparent[idx])
         sign = 0 if abs(delta) < 1e-9 else (1 if delta > 0 else -1)
-        if sign and prev_sign and sign != prev_sign and (zoom_curve or preset.zoom_curve) != "periapsis_hyperbolic":
+        if sign and prev_sign and sign != prev_sign and preset_name != "vertical_stack_infographic" and (zoom_curve or preset.zoom_curve) != "periapsis_hyperbolic":
             u_start = float(a["t_sec"]) / float(duration_sec)
             if min(abs(u_start - c) for c in CARD_BOUNDARY_U) > 0.03:
                 errors.append(

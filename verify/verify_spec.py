@@ -309,6 +309,30 @@ def verify_spec(
                 [c.model_dump() for c in spec.hud.cards],
                 spec.duration_sec, spec.hud.min_card_gap_sec):
                 errors.append(f"five_cards: {err}")
+        if spec.hud.format == "stacked_infographic_v1":
+            from hud_overlay.stacked_infographic import validate_rows
+            for err in validate_rows(
+                    [r.model_dump() for r in spec.hud.stacked_rows]):
+                errors.append(f"stacked_infographic: {err}")
+        # Rig v7 P4 range/disputed wording on cards: a disputed or
+        # range rung named on screen carries its range and dispute
+        # wording on screen, not only in the caption.
+        card_text = " ".join(
+            " ".join(c.headline) + " " + c.header + " " + " ".join(
+                f"{r.label} {r.value or ''}" for r in c.rows)
+            for c in spec.hud.cards).lower()
+        if "stephenson" in card_text and "disputed" not in card_text:
+            errors.append(
+                "cards name Stephenson 2-18 without disputed wording "
+                "(radius range and cluster membership are disputed)")
+        if "ton 618" in card_text and "40" not in card_text:
+            errors.append(
+                "cards name TON 618 without its 40 to 66 billion Sun "
+                "mass range")
+        if "ic 1101" in card_text and "400,000" not in card_text:
+            errors.append(
+                "cards name IC 1101 without its 400,000 to 550,000 ly "
+                "stellar diameter range (halo is a separate veil)")
         title = spec.packaging.title
         if title and (len(title) > 55 or ":" in title):
             errors.append("packaging.title: over 55 chars or contains colon (D10)")

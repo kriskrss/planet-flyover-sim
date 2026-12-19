@@ -503,6 +503,28 @@ def pixel_depth_metrics(path: Path, duration_sec: float,
                     if r["contrast"] is not None]
         result["contrast"] = min(measured) if measured else None
         result["banding"] = worst_band
+    elif hud_exclude_boxes and not isinstance(hud_exclude_boxes, dict):
+        # Stacked infographic: nine row boxes drawn all film. WCAG
+        # contrast inside each row pill, banding outside all rows.
+        result["contrast_source"] = "stacked_row_boxes_wcag"
+        native = _frame_gray_native(path, dur * 0.5, width, height)
+        if native is not None:
+            for index, box in enumerate(hud_exclude_boxes):
+                x0, y0 = int(max(0, box[0])), int(max(0, box[1]))
+                x1 = int(min(width, box[2]))
+                y1 = int(min(height, box[3]))
+                got = card_contrast_ratio(native[y0:y1, x0:x1])
+                result["card_contrast"].append({
+                    "card": index + 1, "at_sec": round(dur * 0.5, 3),
+                    "box": [round(float(v), 1) for v in box], **got})
+            measured = [r["contrast"] for r in result["card_contrast"]
+                        if r["contrast"] is not None]
+            result["contrast"] = min(measured) if measured else None
+            band = mach_banding_score(
+                native, exclude_boxes=list(hud_exclude_boxes))
+            result["banding"] = band["score"]
+            result["banding_frames"].append(
+                {"card": None, "at_sec": round(dur * 0.5, 3), **band})
     else:
         result["contrast_source"] = "legacy_top_band"
         frame = _frame_gray(path, dur * 0.5)

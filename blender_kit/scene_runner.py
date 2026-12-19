@@ -185,11 +185,17 @@ SCALE_JOURNEY_SHELL_FACTOR = {
     "stars": 1.45,
     "black_holes": 4.5 / (3.0 * math.sqrt(3.0) / 2.0),
     "galaxies": 1.0,
+    "planets": 1.15,
+    "moons": 1.0,
+    "nebulae": 1.0,
 }
 SCALE_JOURNEY_OPAQUE_FACTOR = {
     "stars": 1.0,
     "black_holes": 1.0,
     "galaxies": 0.0,
+    "planets": 1.0,
+    "moons": 1.0,
+    "nebulae": 0.0,
 }
 # Last rung engulf entry, as a fraction of the film. TON 618 and
 # Stephenson 2-18 enter here, ahead of their sequence segment.
@@ -197,7 +203,11 @@ SCALE_JOURNEY_LAST_RUNG_U = 0.58
 
 
 def _normalize_rung_label(name: Any) -> str:
-    return " ".join(str(name).strip().upper().split())
+    text = " ".join(str(name).strip().upper().split())
+    # Beat cards name the home rung "EARTH, HOME"; the rung is Earth.
+    if text.endswith(", HOME"):
+        text = text[: -len(", HOME")]
+    return text
 
 
 def scale_journey_rung_intervals(
@@ -209,6 +219,7 @@ def scale_journey_rung_intervals(
     cam_distances: list[float] | None = None,
     featured_cards: list[tuple[Any, float]] | None = None,
     phase6_target: Any = None,
+    staging: str = "concentric",
 ) -> list[list[tuple[int, int]]]:
     """Visible frame intervals per scale-journey rung.
 
@@ -269,6 +280,23 @@ def scale_journey_rung_intervals(
             intervals.append(
                 [(0, n_frames - 1)] if is_phase6_target else [])
             continue
+        if staging == "side_by_side_arc":
+            # Arc staging (Rig v7 D8): no rung encloses another.
+            # A rung is drawn while the continuous active index
+            # a = u * (n - 1) is within 1.05 of it, so adjacent
+            # rungs coexist side by side through each handoff and
+            # cross-dissolve out as they slide off the arc. The
+            # last rung enters at u 0.58 for the engulf reveal.
+            if idx == n_rungs - 1:
+                start = int(SCALE_JOURNEY_LAST_RUNG_U * n_frames)
+                end = n_frames - 1
+            else:
+                a_lo = max(0.0, idx - 1.05)
+                a_hi = min(float(n_rungs - 1), idx + 1.05)
+                start = int(a_lo / max(n_rungs - 1, 1) * (n_frames - 1))
+                end = int(a_hi / max(n_rungs - 1, 1) * (n_frames - 1))
+            intervals.append([(start, end)] if end >= start else [])
+            continue
         if not ghost:
             if idx == n_rungs - 1:
                 start = int(SCALE_JOURNEY_LAST_RUNG_U * n_frames)
@@ -319,6 +347,96 @@ def scale_journey_rung_intervals(
             visible.append((run_start, n_frames - 1))
         intervals.append(visible)
     return intervals
+
+
+
+def _dissolve_alpha(frame: int, intervals, fade_frames: int,
+                    n_frames: int) -> float:
+    """Smoothstep cross-dissolve alpha (Rig v7 D8, 18 frames).
+
+    Mirror of sim_core.scale_journey.cross_dissolve_alpha, kept
+    local so the runner stays importable inside Blender. A window
+    starting at frame 0 opens at full alpha; a window ending on
+    the last frame closes at full alpha.
+    """
+    def _smooth(t: float) -> float:
+        t = min(max(t, 0.0), 1.0)
+        return t * t * (3.0 - 2.0 * t)
+    fade = max(int(fade_frames), 1)
+    for start, end in intervals:
+        if start <= frame <= end:
+            alpha = 1.0
+            if start > 0:
+                alpha = min(alpha, _smooth((frame - start + 1) / fade))
+            if end < n_frames - 1:
+                alpha = min(alpha, _smooth((end - frame + 1) / fade)
+                            if end - start + 1 > fade else 1.0)
+            return max(0.0, min(1.0, alpha))
+    return 0.0
+
+
+def _key_rung_dissolve(objects, intervals, fade_frames: int,
+                       n_frames: int) -> None:
+    """Keyframe material alpha/strength for one arc rung.
+
+    Materials are duplicated per rung first, so a fade never
+    touches a neighbour sharing a builder material. Principled
+    Alpha, Emission Strength, and transparent Mix factor all
+    scale by the dissolve alpha from their built base values.
+    """
+    copies: dict[str, Any] = {}
+    driven = []  # (socket, base value)
+    for obj in objects:
+        data = getattr(obj, "data", None)
+        materials = getattr(data, "materials", None)
+        if not materials:
+            continue
+        for slot_i in range(len(materials)):
+            mat = materials[slot_i]
+            if mat is None:
+                continue
+            if mat.name not in copies:
+                dup = mat.copy()
+                copies[mat.name] = dup
+                if hasattr(dup, "surface_render_method"):
+                    dup.surface_render_method = "BLENDED"
+                elif hasattr(dup, "blend_method"):
+                    dup.blend_method = "BLEND"
+                if dup.use_nodes and dup.node_tree is not None:
+                    for node in dup.node_tree.nodes:
+                        if node.type == "BSDF_PRINCIPLED":
+                            sock = node.inputs["Alpha"]
+                            driven.append((sock, float(
+                                sock.default_value)))
+                            if "Emission Strength" in node.inputs:
+                                esock = node.inputs["Emission Strength"]
+                                if float(esock.default_value) > 0.0:
+                                    driven.append((esock, float(
+                                        esock.default_value)))
+                        elif node.type == "EMISSION":
+                            sock = node.inputs["Strength"]
+                            driven.append((sock, float(
+                                sock.default_value)))
+                        elif node.type == "MIX_SHADER":
+                            sock = node.inputs["Fac"]
+                            driven.append((sock, float(
+                                sock.default_value)))
+            materials[slot_i] = copies[mat.name]
+    if not driven or not intervals:
+        return
+    fade = max(int(fade_frames), 1)
+    sample_frames = set()
+    for start, end in intervals:
+        sample_frames.update((start, end))
+        for f in range(start, min(end, start + fade) + 1, 3):
+            sample_frames.add(f)
+        for f in range(max(start, end - fade), end + 1, 3):
+            sample_frames.add(f)
+    for frame in sorted(sample_frames):
+        alpha = _dissolve_alpha(frame, intervals, fade, n_frames)
+        for sock, base in driven:
+            sock.default_value = base * alpha
+            sock.keyframe_insert("default_value", frame=frame)
 
 
 def _phase2_look_config(look_cfg: dict[str, Any]) -> dict[str, Any]:
@@ -1293,8 +1411,11 @@ def merge_frame_anchors(pts_map, rad_map, static_anchors,
     for sa in static_anchors:
         if sa["start_f"] <= f_idx <= sa["end_f"] \
                 and sa["name"] not in pts_map:
-            pts_map[sa["name"]] = np.asarray(
-                sa.get("pos") or (0.0, 0.0, 0.0), dtype=np.float64)
+            # Arc-staged rungs move: pos_fn gives the baked scene
+            # position at this frame (Rig v7 D8).
+            _pos = sa["pos_fn"](f_idx) if sa.get("pos_fn") \
+                else sa.get("pos") or (0.0, 0.0, 0.0)
+            pts_map[sa["name"]] = np.asarray(_pos, dtype=np.float64)
             rad_map[sa["name"]] = float(sa["radius"])
             if meta_map is not None and sa.get("meta"):
                 merged = dict(sa["meta"])
@@ -1477,11 +1598,12 @@ def render_scene_package(
         aid = str(actor.get("id", f"actor_{a_idx}"))
 
         if kind in ("ephemeris_bodies", "kepler_bodies", "nbody_group", "star_field_6d", "trajectory_bodies"):
-            if actor.get("layout_mode") == "comparative_lineup" \
+            if actor.get("layout_mode") in (
+                    "comparative_lineup", "vertical_solar_stack") \
                     and actor.get("lineup_rows"):
-                # Spin race (P6.2): lineup spheres on one shared
-                # clock, built by the Phase 6 builder. The
-                # ephemeris positions are not drawn; the lineup
+                # Spin race (P6.2) / vertical stack (Rig v7 P4):
+                # spheres on one shared clock, built by the Phase 6
+                # builders. Ephemeris positions are not drawn; the
                 # rows carry the declared display geometry.
                 from blender_kit import phase6_builders as _p6
 
@@ -1492,13 +1614,27 @@ def render_scene_package(
                     raise RuntimeError(
                         f"actor {aid} spin race declares no "
                         "reference grid in the package (D12)")
-                _p6.build_comparative_lineup(
+                _builder = (_p6.build_vertical_solar_stack
+                            if actor.get("layout_mode")
+                            == "vertical_solar_stack"
+                            else _p6.build_comparative_lineup)
+                _is_stack = actor.get("layout_mode") == \
+                    "vertical_solar_stack"
+                _builder(
                     rows, duration_sec=n_frames / float(fps),
                     fps=fps, name=f"{aid}_lineup",
                     textures_dir=tex_dir,
                     radii_units=actor.get("radii_units") or {},
-                    sun_direction=sun_dir0,
-                    ambient_emission=ambient_emission)
+                    # Infographic faces read lit: the stack
+                    # camera sits at -Y (azim -93 deg), so the
+                    # sun vector points mostly -Y, toward the
+                    # camera, with slight side/above modelling.
+                    # The old (-0.8, 0.3, 0.5) lit from the side
+                    # and left every face half dark in preview.
+                    sun_direction=(-0.35, -0.85, 0.40) if _is_stack
+                    else sun_dir0,
+                    ambient_emission=0.08 if _is_stack
+                    else ambient_emission)
                 for row in rows:
                     static_anchors.append({
                         "name": str(row["body"]),
@@ -1511,7 +1647,7 @@ def render_scene_package(
                         "start_f": 0, "end_f": n_frames - 1})
                     phase4_bodies_seen.add(
                         str(row["body"]).strip().lower())
-                phase6_seen.add("comparative_lineup")
+                phase6_seen.add(str(actor.get("layout_mode")))
                 continue
             if actor.get("ensemble"):
                 phase6_seen.add("ensemble")
@@ -1988,11 +2124,31 @@ def render_scene_package(
                         (c.get("header", ""), float(c.get("u_start") or 0.0))
                         for c in ((pkg.get("hud") or {}).get("cards") or [])
                         if isinstance(c, dict)]
+                    _staging = str(actor.get("staging", "concentric"))
+                    _fade_frames = int(actor.get(
+                        "cross_dissolve_frames", 18))
+                    _rung_ranges = actor.get("rung_ranges") or []
+                    _disputed = actor.get("disputed") or []
+                    _halo_range = actor.get("halo_range_ly")
+                    # Baked per-frame rung positions: origin for
+                    # concentric staging, side-by-side arc offsets
+                    # for arc staging (Rig v7 D8).
+                    _pos_arr = None
+                    _pos_key = actor.get("pos_key")
+                    if _pos_key and _pos_key in truth_data:
+                        _pos_arr = np.asarray(
+                            truth_data[_pos_key], dtype=np.float64)
+                    def _rung_pos(frame, idx, arr=_pos_arr):
+                        if arr is None or idx >= arr.shape[1]:
+                            return (0.0, 0.0, 0.0)
+                        f = min(max(int(frame), 0), arr.shape[0] - 1)
+                        return tuple(float(c) for c in arr[f, idx])
                     _rung_intervals = scale_journey_rung_intervals(
                         list(names), _rung_radii, list(is_home), ladder,
                         n_frames, cam_distances=_cam_distances,
                         featured_cards=_featured_cards,
-                        phase6_target=_single_target)
+                        phase6_target=_single_target,
+                        staging=_staging)
                     for r_i, r_name in enumerate(names):
                         if _single_target is not None and \
                                 _normalize_bh_name(r_name) != \
@@ -2062,16 +2218,76 @@ def render_scene_package(
                                             float(sh["disc_tilt_rad"]),
                                             0.0, ang * ratio)
                                 frame_updaters.append(_spin_strands)
-                        elif ladder in ("planets","moons"):
-                            make_hero_planet(str(r_name), radius=radius, location=(0,0,0))
+                        _pos0 = _rung_pos(0, r_i)
+                        if ladder in ("planets", "moons"):
+                            # Builder name is the texture key; the
+                            # object then takes the rung prefix so
+                            # visibility/arc passes include it.
+                            _hero = make_hero_planet(
+                                str(r_name), radius=radius,
+                                location=_pos0, textures_dir=tex_dir,
+                                sun_direction=sun_dir0,
+                                ambient_emission=ambient_emission)
+                            _hero.name = f"{aid}_{r_name}"
+                            for _child in _hero.children_recursive:
+                                if _child.name.startswith(
+                                        str(r_name)):
+                                    _child.name = (
+                                        f"{aid}_" + _child.name)
                         elif ladder == "nebulae":
-                            _morph.build_nebula(name=f"{aid}_{r_name}", radius=radius)
+                            _kind = str(morphs[r_i]) if r_i < len(morphs) \
+                                and morphs[r_i] else "planetary_nebula_shell"
+                            _morph.build_nebula(
+                                kind=_kind, name=f"{aid}_{r_name}",
+                                radius=radius, seed=1000 + r_i)
                         elif ladder == "stars":
                             teff = float(teffs[r_i]) if r_i < len(teffs) and teffs[r_i] else 5778.0
-                            _morph.build_star(teff, name=f"{aid}_{r_name}", radius=radius)
+                            _range = (_rung_ranges[r_i]
+                                      if r_i < len(_rung_ranges) else None)
+                            _is_disputed = bool(
+                                r_i < len(_disputed) and _disputed[r_i])
+                            # Disputed rung: solid body at the low
+                            # bound, dashed envelope at the high
+                            # bound (Rig v7 D6).
+                            _body_radius = radius
+                            if _is_disputed and _range:
+                                _body_radius = radius * float(
+                                    _range["min"]) / float(_range["max"])
+                            _morph.build_star(teff, name=f"{aid}_{r_name}", radius=_body_radius)
+                            if _is_disputed and _range:
+                                _morph.build_disputed_envelope(
+                                    f"{aid}_{r_name}", radius,
+                                    float(_range["min"]),
+                                    float(_range["max"]))
                         else:
                             morph = str(morphs[r_i]) if r_i < len(morphs) and morphs[r_i] else "barred_spiral"
                             _morph.build_galaxy(morph, name=f"{aid}_{r_name}", radius=radius)
+                            if _halo_range and str(r_name) == "IC 1101":
+                                # cD halo veil, separate from the
+                                # stellar diameter that sorts the
+                                # rung (Rig v7 D7).
+                                _morph.build_halo_veil(
+                                    f"{aid}_{r_name}", radius)
+                        # Shift origin-built rungs to their baked
+                        # frame-0 arc position; hero planets were
+                        # built in place. Root objects only, so
+                        # parented children move once.
+                        if _pos0 != (0.0, 0.0, 0.0) and ladder not in (
+                                "planets", "moons"):
+                            _prefix0 = f"{aid}_{r_name}"
+                            for _obj in _bpy.data.objects:
+                                if _obj.name != _prefix0 and not \
+                                        _obj.name.startswith(
+                                            _prefix0 + "_"):
+                                    continue
+                                if _obj.parent is not None and (
+                                        _obj.parent.name == _prefix0
+                                        or _obj.parent.name.startswith(
+                                            _prefix0 + "_")):
+                                    continue
+                                _obj.location = tuple(
+                                    _obj.location[i] + _pos0[i]
+                                    for i in range(3))
                         # Sequence visibility from the shared
                         # helper (scale_journey_rung_intervals):
                         # middle rungs own their segment plus the
@@ -2114,9 +2330,43 @@ def render_scene_package(
                         for _start_f, _end_f in _intervals:
                             static_anchors.append({
                                 "name": str(r_name), "radius": radius,
-                                "pos": (0.0, 0.0, 0.0),
+                                "pos": _rung_pos(0, r_i),
+                                "pos_fn": (lambda f, idx=r_i:
+                                           _rung_pos(f, idx)),
                                 "start_f": _start_f, "end_f": _end_f,
                                 "meta": dict(_rung_meta)})
+                        if _staging == "side_by_side_arc":
+                            # Arc motion + 18-frame cross-dissolve
+                            # (Rig v7 D8): roots follow the baked
+                            # arc, materials fade at window edges.
+                            _prefix1 = f"{aid}_{r_name}"
+                            _roots = []
+                            _rung_objs = []
+                            for _obj in _bpy.data.objects:
+                                if _obj.name != _prefix1 and not \
+                                        _obj.name.startswith(
+                                            _prefix1 + "_"):
+                                    continue
+                                _rung_objs.append(_obj)
+                                if _obj.parent is None or not (
+                                        _obj.parent.name == _prefix1
+                                        or _obj.parent.name.startswith(
+                                            _prefix1 + "_")):
+                                    _roots.append(
+                                        (_obj, tuple(_obj.location)))
+                            _pos0_arc = _rung_pos(0, r_i)
+                            def _arc_move(f_idx, ctx, roots=_roots,
+                                          idx=r_i, base=_pos0_arc):
+                                _p = _rung_pos(f_idx, idx)
+                                _d = tuple(_p[i] - base[i]
+                                           for i in range(3))
+                                for _o, _loc in roots:
+                                    _o.location = tuple(
+                                        _loc[i] + _d[i] for i in range(3))
+                            frame_updaters.append(_arc_move)
+                            _key_rung_dissolve(
+                                _rung_objs, _intervals, _fade_frames,
+                                n_frames)
                         prefix = f"{aid}_{r_name}"
                         _visible0 = bool(
                             _intervals and _intervals[0][0] == 0)

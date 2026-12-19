@@ -56,6 +56,32 @@ def verify_hud_bounds(
         else spec_or_path
     )
 
+    if spec is not None and getattr(
+            spec.hud, "format", "legacy") == "stacked_infographic_v1":
+        # Rig v7 P4: nine persistent rows locked to anchors. B2
+        # checks every frame: anchors present, rows in the safe
+        # zone (x1 <= 890 in the icon stack), no row overlap.
+        from hud_overlay.stacked_infographic import check_anchor_lock
+
+        rows = [r.model_dump() for r in spec.hud.stacked_rows]
+        frames = (anchors_payload or {}).get("frames", [])
+        lock_errors = check_anchor_lock(
+            frames, rows, size=(width, height), sample_stride=1)
+        return GateB2Result(
+            passed=len(lock_errors) == 0,
+            errors=lock_errors[:25],
+            metrics={
+                "frames_checked": len(frames),
+                "stacked_rows": len(rows),
+                "overlap_count": sum(
+                    1 for e in lock_errors if "overlap" in e),
+                "safe_zone_violations": sum(
+                    1 for e in lock_errors if "safe zone" in e
+                    or "icon stack" in e),
+                "hud_format": "stacked_infographic_v1",
+            },
+        )
+
     has_hud_cards = bool(
         spec is not None
         and (

@@ -1904,6 +1904,130 @@ def _composite_five_cards(args, spec) -> int:
 
 
 
+def _composite_stacked(args, spec) -> int:
+    """Stacked infographic HUD path (Rig v7 Phase 4).
+
+    Nine persistent rows locked to screen anchors, highlight sweep
+    top to bottom. Same preview/encode contract as five cards:
+    float base, grade before HUD, TPDF dither at encode, ig copy.
+    """
+    from hud_overlay.stacked_infographic import (
+        check_anchor_lock, render_stacked_image, validate_rows)
+
+    width, height = spec.resolution
+    rows = [r.model_dump() for r in spec.hud.stacked_rows]
+    errors = validate_rows(rows)
+    if errors:
+        raise ValueError("stacked infographic rows: " + "; ".join(errors))
+    anchors_path = args.anchors if getattr(args, "anchors", None) else None
+    if anchors_path is None or not Path(anchors_path).exists():
+        fallback = args.out / "screen_anchors.json"
+        anchors_path = fallback if fallback.exists() else None
+    anchors_frames = []
+    if anchors_path is not None and Path(anchors_path).exists():
+        anchors_frames = load_screen_anchors(anchors_path).get("frames", [])
+    lock_errors = check_anchor_lock(anchors_frames, rows,
+                                    size=(width, height))
+    if lock_errors:
+        raise ValueError(
+            "stacked infographic anchor lock: " + "; ".join(lock_errors[:10]))
+    grade = _grade_from_spec(spec)
+
+    def overlay_for(frame_idx, t_sec):
+        anchors = {}
+        if frame_idx < len(anchors_frames):
+            anchors = anchors_frames[frame_idx].get("anchors") or {}
+        return [render_stacked_image(
+            rows, anchors, t_sec, float(spec.duration_sec),
+            size=(width, height))]
+
+    if args.preview:
+        assert_preview_fresh(args.out, Path(args.truth))
+        src_dir = args.out / "preview_3d"
+        dst_dir = args.out / "preview_comp"
+        dst_dir.mkdir(parents=True, exist_ok=True)
+        made = []
+        for png in sorted(src_dir.glob("frame_*.png")):
+            m = re.fullmatch(r"frame_(\d+)", png.stem)
+            if not m:
+                continue
+            frame_idx = int(m.group(1))
+            t_sec = frame_idx / float(spec.fps)
+            base_f = _base_float(png, width, height)
+            frame_f = composite_layers_float(
+                base_f, overlay_for(frame_idx, t_sec), grade=grade)
+            out_png = dst_dir / png.name
+            Image.fromarray(_np.clip(_np.round(frame_f * 255.0), 0, 255)
+                            .astype(_np.uint8)).save(out_png)
+            made.append(out_png)
+        if not made:
+            raise FileNotFoundError(f"No preview frames found in {src_dir}")
+        write_preview_stamp(args.out, getattr(args, "spec", None),
+                            getattr(args, "truth", None), "preview")
+        print(f"Wrote {len(made)} stacked-infographic preview frames "
+              f"into {dst_dir}")
+        return 0
+
+    frames_3d_dir = args.out / "frames_3d"
+    pngs = sorted(frames_3d_dir.glob("frame_*.png"))
+    if not pngs:
+        raise FileNotFoundError(f"No 3D frames found in {frames_3d_dir}")
+    expected = int(round(float(spec.duration_sec) * float(spec.fps)))
+    if len(pngs) != expected:
+        raise ValueError(
+            f"frame count mismatch in {frames_3d_dir}: {len(pngs)} PNGs, "
+            f"expected {expected}")
+    from blender_kit.render_stamp import (
+        assert_frames_fresh, compute_render_stamp)
+    _pkg = args.out / "scene_package.json"
+    _manifest = args.out / "frame_manifest.json"
+    assert_frames_fresh(frames_3d_dir, compute_render_stamp(
+        truth_path=Path(args.truth) if getattr(args, "truth", None) else None,
+        package_path=_pkg if _pkg.exists() else None,
+        manifest_path=_manifest if _manifest.exists() else None,
+        spec_path=Path(args.spec) if getattr(args, "spec", None) else None))
+    audio_wav = args.audio if args.audio is not None else (args.out / "score.wav")
+    if not audio_wav.exists():
+        raise FileNotFoundError(f"Score WAV not found: {audio_wav}")
+    preview_dir = args.out / "preview_comp"
+    preview_dir.mkdir(parents=True, exist_ok=True)
+    for stale_png in preview_dir.glob("frame_*.png"):
+        stale_png.unlink()
+    preview_idx = {0, len(pngs) // 2, len(pngs) - 1}
+
+    def frame_iter():
+        for idx, png in enumerate(pngs):
+            t_sec = idx / float(spec.fps)
+            base_f = _base_float(png, width, height)
+            frame_f = composite_layers_float(
+                base_f, overlay_for(idx, t_sec), grade=grade)
+            if idx in preview_idx:
+                Image.fromarray(
+                    _np.clip(_np.round(frame_f * 255.0), 0, 255)
+                    .astype(_np.uint8)).save(
+                        preview_dir / f"frame_{idx:04d}.png")
+            yield frame_f
+
+    master_mp4 = args.out / "master.mp4"
+    encode_master_pipe(
+        frame_iter(), audio_wav, master_mp4,
+        fps=spec.fps, width=width, height=height,
+        dither_amplitude_lsb=_spec_dither_amplitude(spec),
+        **_encode_settings(args))
+    ig_mp4 = args.out / "ig.mp4"
+    if master_mp4.stat().st_size <= 80 * 1024 * 1024:
+        import shutil
+        shutil.copyfile(master_mp4, ig_mp4)
+    else:
+        encode_ig_mp4(master_mp4=master_mp4, out_ig_mp4=ig_mp4,
+                      duration_sec=spec.duration_sec,
+                      x264_params=_encode_settings(args)["x264_params"])
+    write_preview_stamp(args.out, getattr(args, "spec", None),
+                        getattr(args, "truth", None), "build")
+    print(f"Encoded {master_mp4} and {ig_mp4}")
+    return 0
+
+
 def main() -> int:
     from verify.verify_hud_bounds import verify_hud_bounds
 
@@ -1949,6 +2073,8 @@ def main() -> int:
                 stale.unlink()
     if getattr(spec.hud, "format", "legacy") == "five_cards_v1":
         return _composite_five_cards(args, spec)
+    if getattr(spec.hud, "format", "legacy") == "stacked_infographic_v1":
+        return _composite_stacked(args, spec)
     if spec.hud.mode == "none":
         return _composite_no_hud(args, spec)
     if variant["wordless"] or variant["locale"]:

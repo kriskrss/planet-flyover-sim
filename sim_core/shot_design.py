@@ -597,7 +597,13 @@ def _resolved(shot: Mapping[str, Any], duration_sec: float) -> dict[str, Any]:
         "handedness": str(shot.get("handedness") or "left"),
         "dwell_sec": dwell,
         "periapsis_u": float(0.08 if shot.get("periapsis_u") is None else shot["periapsis_u"]),
-        "top_down_reason": shot.get("top_down_reason") or ("planar resonance pattern" if preset.name=="oblique_to_polar_mandala" else None),
+        # No auto-filled reason: the mandala preset names the move,
+        # the film states why the polar view is the payoff. An
+        # auto-filled "planar resonance pattern" let a spec claim
+        # the declaration without making it.
+        "top_down_reason": shot.get("top_down_reason"),
+        "secondary": shot.get("secondary"),
+        "target_handoff_u": shot.get("target_handoff_u"),
         "foreground_element": shot.get("foreground_element"),
         "foreground_none_reason": shot.get("foreground_none_reason"),
         # Render polish (Dec 17): animated FOV, authored roll, and
@@ -614,6 +620,84 @@ def _resolved(shot: Mapping[str, Any], duration_sec: float) -> dict[str, Any]:
         "group_framing_waiver_reason": shot.get(
             "group_framing_waiver_reason"),
     }
+
+
+def _apply_target_handoff(
+    keyframes: list[dict[str, Any]],
+    duration: float,
+    hero: str,
+    secondary: str,
+    handoff_u: tuple[float, float],
+) -> list[dict[str, Any]]:
+    """Insert handoff bounding keyframes and retarget the tail.
+
+    Keyframes at or before u_start keep the hero target, keyframes
+    at or after u_end take the secondary, and the two inserted
+    boundary keyframes make the rig's quintic target blend run
+    exactly across [u_start, u_end]. Distances interpolate in log
+    space, angles and screen_uv linearly, from the compiled knots,
+    so the handoff changes where the camera looks, not how it
+    flies.
+    """
+    h0, h1 = handoff_u
+
+    def _interp(t: float) -> dict[str, Any]:
+        if t <= keyframes[0]["t_sec"]:
+            return dict(keyframes[0])
+        if t >= keyframes[-1]["t_sec"]:
+            return dict(keyframes[-1])
+        for a, b in zip(keyframes, keyframes[1:]):
+            if a["t_sec"] <= t <= b["t_sec"]:
+                span = float(b["t_sec"] - a["t_sec"]) or 1.0
+                w = (t - float(a["t_sec"])) / span
+                out = dict(a)
+                out["t_sec"] = round(float(t), 4)
+                out["dist"] = round(math.exp(
+                    (1.0 - w) * math.log(float(a["dist"]))
+                    + w * math.log(float(b["dist"]))), 6)
+                for key in ("elev_deg", "azim_deg"):
+                    out[key] = round(
+                        float(a[key]) + w * (float(b[key]) - float(a[key])), 4)
+                au, av = a["screen_uv"]
+                bu, bv = b["screen_uv"]
+                out["screen_uv"] = (
+                    round(float(au) + w * (float(bu) - float(au)), 4),
+                    round(float(av) + w * (float(bv) - float(av)), 4))
+                if "fov_x_deg" in a and "fov_x_deg" in b:
+                    out["fov_x_deg"] = round(
+                        float(a["fov_x_deg"])
+                        + w * (float(b["fov_x_deg"]) - float(a["fov_x_deg"])), 4)
+                if "roll_deg" in a and "roll_deg" in b:
+                    out["roll_deg"] = round(
+                        float(a["roll_deg"])
+                        + w * (float(b["roll_deg"]) - float(a["roll_deg"])), 4)
+                return out
+        return dict(keyframes[-1])
+
+    out: list[dict[str, Any]] = []
+    for kf in keyframes:
+        u = float(kf["t_sec"]) / duration
+        if h0 < u < h1:
+            continue  # inside the blend window: bounds carry it
+        kf = dict(kf)
+        kf["target"] = hero if u <= h0 else secondary
+        out.append(kf)
+    start = _interp(h0 * duration)
+    start["target"] = hero
+    end = _interp(h1 * duration)
+    end["target"] = secondary
+    out.extend([start, end])
+    out.sort(key=lambda k: float(k["t_sec"]))
+    # Drop exact-time duplicates the insertion created, keeping the
+    # boundary keyframe (later in sort order at equal t).
+    deduped: list[dict[str, Any]] = []
+    for kf in out:
+        if deduped and abs(float(kf["t_sec"])
+                           - float(deduped[-1]["t_sec"])) < 1e-9:
+            deduped[-1] = kf
+        else:
+            deduped.append(kf)
+    return deduped
 
 
 def compile_shot(
@@ -644,6 +728,34 @@ def compile_shot(
             f"shot {preset.name} requires foreground_element or "
             "foreground_none_reason (foreground edge rule)"
         )
+    if preset.name == "oblique_to_polar_mandala" and not _declared(
+            r["top_down_reason"]):
+        raise ValueError(
+            "oblique_to_polar_mandala needs camera.shot.top_down_reason: "
+            "the film declares why the polar mandala view is the payoff")
+    handoff = r["target_handoff_u"]
+    if handoff is not None:
+        try:
+            h0, h1 = float(handoff[0]), float(handoff[1])
+        except (TypeError, IndexError, ValueError):
+            raise ValueError(
+                f"target_handoff_u must be [u_start, u_end], got {handoff!r}")
+        if not 0.0 < h0 < h1 < 1.0:
+            raise ValueError(
+                f"target_handoff_u must satisfy 0 < u_start < u_end < 1, "
+                f"got [{h0}, {h1}]")
+        if not _declared(r["secondary"]):
+            raise ValueError(
+                "target_handoff_u needs camera.shot.secondary: the "
+                "target the camera hands off to")
+        if str(r["secondary"]).strip().lower() == r["hero"].strip().lower():
+            raise ValueError(
+                "target_handoff_u secondary must differ from hero")
+        if preset.direction == "loop":
+            raise ValueError(
+                "target_handoff_u does not combine with a loop shot: "
+                "the seam would jump targets")
+        r["target_handoff_u"] = (h0, h1)
     if r["zoom_curve"] not in ZOOM_CURVES:
         raise ValueError(f"unknown zoom_curve {r['zoom_curve']!r}, want one of {ZOOM_CURVES}")
     if not DWELL_MIN_SEC <= r["dwell_sec"] <= DWELL_MAX_SEC:
@@ -863,6 +975,11 @@ def compile_shot(
         # The hook/open uv difference alone left a 0.08-unit seam.
         keyframes[-1]["screen_uv"] = keyframes[0]["screen_uv"]
 
+    if r["target_handoff_u"] is not None:
+        keyframes = _apply_target_handoff(
+            keyframes, duration, r["hero"], str(r["secondary"]),
+            r["target_handoff_u"])
+
     errors = check_shot_keyframes(
         preset.name,
         keyframes,
@@ -889,6 +1006,11 @@ def compile_shot(
             "fill_frac_frame0": round(fill_frac_at(hero_radius, dists[0], fov_x), 4),
             "dist_start": round(dists[0], 4),
             "dist_end": round(dists[-1], 4),
+            "target_handoff_u": (
+                list(r["target_handoff_u"])
+                if r["target_handoff_u"] is not None else None),
+            "target_handoff_secondary": (
+                r["secondary"] if r["target_handoff_u"] is not None else None),
             "foreground_element": r["foreground_element"],
             "foreground_none_reason": r["foreground_none_reason"],
             # fov/roll start/end/min/max come from shot_metrics
@@ -1007,7 +1129,9 @@ def check_shot_keyframes(
     need an explicit group_framing_waiver_reason.
     """
     preset = SHOT_PRESETS[preset_name]
-    if preset_name=="oblique_to_polar_mandala" and not top_down_reason: top_down_reason="planar resonance pattern"
+    # Mandala elevation past the top-down line needs the film's own
+    # declared reason; no auto-fill here either (Gate B0 passes the
+    # spec value through).
     errors: list[str] = []
     if preset_name in FOREGROUND_REQUIRED_PRESETS and not (
         _declared(foreground_element) or _declared(foreground_none_reason)

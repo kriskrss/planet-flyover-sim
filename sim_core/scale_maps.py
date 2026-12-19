@@ -226,6 +226,121 @@ def scale_journey_v1(
     return out
 
 
+AU_PER_KPC = 1000.0 * 206264.80624709636
+
+
+def _smoothstep(x: np.ndarray) -> np.ndarray:
+    x = np.clip(np.asarray(x, dtype=np.float64), 0.0, 1.0)
+    return x * x * (3.0 - 2.0 * x)
+
+
+def multiscale_handoff_v1(
+    bodies_gc_kpc: np.ndarray,
+    sun_gc_kpc: np.ndarray | None = None,
+    u: np.ndarray | float | None = None,
+    r_ref: float = 2.0,
+    r_ref_end: float | None = None,
+    log_field_start_au: float = 2.0,
+    log_field_end_au: float | None = None,
+    handoff_u: tuple[float, float] = (0.45, 0.65),
+    **_: Any,
+) -> dict[str, Any]:
+    """AU-to-Galactic log-asinh scale map with origin handoff (Rig v7 P3).
+
+    Scene radius is ``r_ref(u) * asinh(|r - c(u)| / 10**L(u))`` with
+    distances in AU. The origin ``c(u)`` blends smoothly from the
+    Sun (u at or below ``handoff_u[0]``) to the Galactic centre
+    (u at or above ``handoff_u[1]``), and the log field scale
+    ``L(u)`` tracks the zoom envelope from ``10**log_field_start_au``
+    AU (default 100 AU, probe scale) to ``10**log_field_end_au`` AU
+    (default 30 kpc, Galactic scale). ``r_ref`` may grow to
+    ``r_ref_end`` across the same blend so the late Galactic frame
+    fills the shot instead of collapsing to the asinh core; both
+    ends are declared display parameters, disclosed in SCRIPT.md.
+    Direction from the moving origin is preserved exactly. Every
+    on-screen number still reads from physical truth, never from
+    scene units.
+
+    ``bodies_gc_kpc`` is (frames, bodies, 3) or (bodies, 3);
+    ``sun_gc_kpc`` is (frames, 3) or (3,); ``u`` is per-frame film
+    fraction. Returns bodies_scene_xyz, sun_scene_xyz (the Sun
+    through the same map), gc_scene_xyz (the Galactic centre
+    through the same map, the camera handoff target), the origin
+    blend weight and field scale per frame, and metadata.
+    """
+    bodies = np.asarray(bodies_gc_kpc, dtype=np.float64)
+    single = bodies.ndim == 2
+    if single:
+        bodies = bodies[None, :, :]
+    if bodies.ndim != 3 or bodies.shape[-1] != 3:
+        raise ValueError("bodies_gc_kpc must be (frames, bodies, 3)")
+    n_frames = bodies.shape[0]
+    if sun_gc_kpc is None:
+        sun = np.zeros((n_frames, 3), dtype=np.float64)
+    else:
+        sun = np.asarray(sun_gc_kpc, dtype=np.float64)
+        if sun.ndim == 1:
+            sun = np.repeat(sun[None, :], n_frames, axis=0)
+    if u is None:
+        u_arr = np.linspace(0.0, 1.0, n_frames)
+    else:
+        u_arr = np.asarray(u, dtype=np.float64).reshape(-1)
+        if len(u_arr) == 1:
+            u_arr = np.repeat(u_arr, n_frames)
+        if len(u_arr) != n_frames:
+            raise ValueError("u must be scalar or one value per frame")
+    u0, u1 = float(handoff_u[0]), float(handoff_u[1])
+    if not 0.0 <= u0 < u1 <= 1.0:
+        raise ValueError(f"handoff_u must satisfy 0 <= u0 < u1 <= 1, got {handoff_u}")
+    log_end = (float(np.log10(30.0 * AU_PER_KPC))
+               if log_field_end_au is None else float(log_field_end_au))
+    blend = _smoothstep((u_arr - u0) / (u1 - u0))
+    # Field scale follows the whole film zoom, not only the origin
+    # blend: probes leave the 100 AU field long before u 0.45.
+    log_field = float(log_field_start_au) + (
+        log_end - float(log_field_start_au)) * _smoothstep(u_arr)
+    field_au = np.power(10.0, log_field)
+    r_ref_arr = float(r_ref) + (
+        (float(r_ref_end) if r_ref_end is not None else float(r_ref))
+        - float(r_ref)) * blend
+    origin_kpc = sun * (1.0 - blend)[:, None]  # GC is kpc origin
+
+    def _map(points_kpc: np.ndarray) -> np.ndarray:
+        rel_au = (points_kpc - origin_kpc[:, None, :]) * AU_PER_KPC
+        r_au = np.linalg.norm(rel_au, axis=-1, keepdims=True)
+        safe = np.where(r_au > 0.0, r_au, 1.0)
+        unit = np.where(r_au > 0.0, rel_au / safe, 0.0)
+        r_scene = r_ref_arr[:, None, None] * np.arcsinh(
+            r_au / field_au[:, None, None])
+        return unit * r_scene
+
+    bodies_scene = _map(bodies)
+    sun_scene = _map(sun[:, None, :])[:, 0, :]
+    gc_scene = _map(np.zeros((n_frames, 1, 3)))[:, 0, :]
+    meta = {
+        "scheme": "multiscale_handoff_v1",
+        "r_ref": float(r_ref),
+        "r_ref_end": float(r_ref_end) if r_ref_end is not None else float(r_ref),
+        "log_field_start_au": float(log_field_start_au),
+        "log_field_end_au": log_end,
+        "handoff_u": [u0, u1],
+        "disclosure": (
+            "Log-asinh display compression with a Sun-to-Galactic-centre "
+            "origin handoff. Readouts show true physical values."),
+    }
+    out = {
+        "bodies_scene_xyz": bodies_scene[0] if single else bodies_scene,
+        "scene_xyz": bodies_scene[0] if single else bodies_scene,
+        "sun_scene_xyz": sun_scene,
+        "gc_scene_xyz": gc_scene,
+        "origin_blend": blend,
+        "field_au": field_au,
+        "r_ref_frame": r_ref_arr,
+        "metadata": meta,
+    }
+    return out
+
+
 AVAILABLE_SCALE_MAPS: dict[str, Callable[..., dict[str, Any]]] = {
     "galactic_neighborhood_v1": galactic_neighborhood_v1,
     "solar_system_log_v1": solar_system_log_v1,
@@ -233,6 +348,7 @@ AVAILABLE_SCALE_MAPS: dict[str, Callable[..., dict[str, Any]]] = {
     "gravity_sheet_v1": gravity_sheet_v1,
     "cosmic_zoom_v1": cosmic_zoom_v1,
     "scale_journey_v1": scale_journey_v1,
+    "multiscale_handoff_v1": multiscale_handoff_v1,
 }
 
 

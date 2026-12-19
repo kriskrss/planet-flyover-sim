@@ -34,6 +34,7 @@ from blender_kit.curves_gn import (
     build_dashed_circle,
     build_slope_tangent,
     build_swept_area_fan,
+    build_synodic_chord_web,
     update_arrowhead,
     update_connector_strut,
     update_curve_points,
@@ -1683,6 +1684,47 @@ def render_scene_package(
                                 preroll = pre_arr[:, b_i, :]
                         trail_tracks.append({"obj": t_obj, "pos": body_traj, "preroll": preroll})
 
+            # Rig v7 Phase 3 relative-frame trail: each body other
+            # than the frame body also trails r_body - r_frame from
+            # the baked relative array (Venus from Earth: the
+            # five-loop rosette inside the heliocentric flower).
+            rel_key = actor.get("relative_trail_key")
+            if rel_key and rel_key in truth_data and n_frames >= 2:
+                rel_arr = truth_data[rel_key].astype(np.float64)
+                frame_body = str(actor.get("trail_frame_body") or "")
+                for b_i, b_name in enumerate(b_names):
+                    if b_name.strip().lower() == frame_body.strip().lower():
+                        continue
+                    rel_traj = rel_arr[:, b_i, :]
+                    if float(np.max(np.linalg.norm(
+                            np.diff(rel_traj, axis=0), axis=1))) <= 1e-9:
+                        continue
+                    col = colors_map.get(
+                        b_name, _TRAIL_PALETTE[(a_idx + b_i) % len(_TRAIL_PALETTE)])
+                    rel_mat = make_tapered_trail_material(
+                        f"Mat_{aid}_{b_name}_RelativeTrail",
+                        color_hex=str(col),
+                        head_strength=1.8,
+                        tail_strength=0.5,
+                        tail_alpha=0.30,
+                        alpha_power=1.2,
+                    )
+                    rel_obj = build_curve_object(
+                        name=f"{aid}_{b_name}_RelativeTrail",
+                        points=np.vstack([rel_traj[0], rel_traj[1]]),
+                        camera_obj=cam,
+                        fov_x_deg=fov_x_deg,
+                        width_px=float(width),
+                        target_px=max(1.6, float(actor.get("trail_px", 3.2)) * 0.7),
+                        r_min=0.003,
+                        r_max=0.06,
+                        profile_segments=8,
+                        material=rel_mat,
+                        taper_tail_ratio=0.4,
+                    )
+                    trail_tracks.append(
+                        {"obj": rel_obj, "pos": rel_traj, "preroll": None})
+
         elif kind == "orbit_event_trigger":
             # Sonification unit: primary plus orbiting bodies from
             # the bake, orbit rings, and the beat-marker line: one
@@ -2487,7 +2529,82 @@ def render_scene_package(
             col = str(actor.get("color_hex", "#4CC9F0"))
             rad = float(actor.get("radius_units", 1.0))
             alpha_v = float(actor.get("alpha", 0.35))
-            if gtype == "hill_sphere":
+            if gtype == "synodic_chord_web":
+                # Rig v7 Phase 3: chords accumulate in birth
+                # buckets. Each bucket hides until its last chord
+                # is born, then age-grades: fresh chords bright,
+                # old chords settle to a caustic web, conjunction
+                # weight keeps cusp chords stronger. Cusp pulses
+                # mark each inferior conjunction at its baked
+                # midpoint for a short window.
+                start_arr = truth_data[actor["chord_start_key"]].astype(np.float64)
+                end_arr = truth_data[actor["chord_end_key"]].astype(np.float64)
+                birth_arr = truth_data[actor["chord_birth_key"]].astype(np.int64)
+                weight_arr = truth_data[actor["chord_weight_key"]].astype(np.float64)
+                if len(start_arr) != len(end_arr) or len(start_arr) < 1:
+                    raise RuntimeError(
+                        f"synodic_chord_web actor {aid} chord arrays "
+                        "are empty or mismatched; re-bake")
+                buckets = []
+                bucket_size = 8
+                for b0 in range(0, len(start_arr), bucket_size):
+                    b1 = min(len(start_arr), b0 + bucket_size)
+                    bmat = _make_translucent_emissive_material(
+                        f"Mat_{aid}_Chords_{b0 // bucket_size}", col,
+                        alpha=alpha_v, strength=1.5)
+                    bobj = build_synodic_chord_web(
+                        f"{aid}_Chords_{b0 // bucket_size}",
+                        start_arr[b0:b1], end_arr[b0:b1],
+                        material=bmat, camera_obj=cam,
+                        fov_x_deg=fov_x_deg, width_px=float(width),
+                        target_px=1.6)
+                    bobj.hide_render = True
+                    bobj.hide_viewport = True
+                    buckets.append((
+                        bobj, bmat, int(birth_arr[b1 - 1]),
+                        float(np.mean(birth_arr[b0:b1])),
+                        float(np.mean(weight_arr[b0:b1]))))
+                pulses = []
+                for ci, conj in enumerate(actor.get("conjunctions") or []):
+                    pmat = _make_translucent_emissive_material(
+                        f"Mat_{aid}_Cusp_{ci}", "#FFF6E5",
+                        alpha=0.0, strength=2.2)
+                    bpy.ops.mesh.primitive_uv_sphere_add(
+                        segments=24, ring_count=12, radius=0.16,
+                        location=tuple(float(v) for v in conj["cusp_xyz"]))
+                    pobj = bpy.context.active_object
+                    pobj.name = f"{aid}_Cusp_{ci}"
+                    pobj.data.materials.append(pmat)
+                    pobj.hide_render = True
+                    pobj.hide_viewport = True
+                    pulses.append((pobj, pmat, int(conj["frame"])))
+
+                def _drive_chord_web(f_idx, ctx, _buckets=buckets,
+                                     _pulses=pulses, _alpha=alpha_v):
+                    for bobj, bmat, birth_last, birth_mean, weight in _buckets:
+                        visible = f_idx >= birth_last
+                        bobj.hide_render = not visible
+                        bobj.hide_viewport = not visible
+                        if visible:
+                            age = max(0.0, float(f_idx) - birth_mean)
+                            grade = 0.30 + 0.70 * math.exp(-age / 900.0)
+                            flash = 1.0 + 0.8 * math.exp(-age / 18.0)
+                            _set_translucent_alpha(
+                                bmat, _alpha * grade * flash
+                                * (0.55 + 0.45 * weight))
+                    for pobj, pmat, conj_frame in _pulses:
+                        dt_f = abs(float(f_idx) - float(conj_frame))
+                        visible = dt_f <= 45.0
+                        pobj.hide_render = not visible
+                        pobj.hide_viewport = not visible
+                        if visible:
+                            pulse = math.exp(-0.5 * (dt_f / 16.0) ** 2)
+                            _set_translucent_alpha(pmat, 0.75 * pulse)
+                            scale = 0.7 + 0.9 * pulse
+                            pobj.scale = (scale, scale, scale)
+
+                frame_updaters.append(_drive_chord_web)
+            elif gtype == "hill_sphere":
                 robj = _build_wire_sphere(f"{aid}_HillSphere", rad, col)
                 ref_tracks.append({"kind": gtype, "obj": robj, "pos": c_pos, "target": t_pos, "radius": rad})
             elif gtype == "dashed_circle":

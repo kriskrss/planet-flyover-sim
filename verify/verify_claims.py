@@ -31,6 +31,17 @@ ignores them today and formalizes them in a later schema pass):
       time_compression:
         factor: 1577880          # sim seconds per real second, or 1
         disclosure: "Time runs 1,577,880 times faster than real time."
+
+Log-time films (Rig v7 Phase 3) have no single factor: the rate
+ramps over orders of magnitude. They declare the ramp instead,
+and SCRIPT.md discloses both ends:
+
+      time_compression:
+        kind: log_ramp
+        start_factor: 31557600            # first rate, sim s per real s
+        end_factor: 1577880000000000      # peak rate
+        disclosure: "Time compression ramps on a log scale from
+          31,557,600 to 1,577,880,000,000,000 times faster..."
 """
 
 from __future__ import annotations
@@ -155,7 +166,6 @@ def check_packaging(packaging: dict, truth_summary: dict) -> tuple[list[str], li
     return errors, warnings
 
 
-
 # --- Rig v6 script contract -------------------------------------------------
 #
 # Form checks only. Whether Card 1 truly states the end result (and
@@ -247,6 +257,109 @@ def _factor_in_script(factor: float, script_text: str) -> bool:
         if factor and abs(got - factor) / factor < 0.05:
             return True
     return False
+
+
+def _clock_schedule_rates(spec: dict) -> list[float]:
+    rates = []
+    for block_name in ("timeline", "epoch"):
+        block = spec.get(block_name) or {}
+        for knot in block.get("clock_schedule") or []:
+            if isinstance(knot, dict) and _is_number(
+                    knot.get("rate_yr_per_sec")):
+                rates.append(abs(float(knot["rate_yr_per_sec"])))
+    return rates
+
+
+def check_time_compression(spec: dict,
+                           script_text: str | None = None) -> list[str]:
+    """Time-compression declaration findings for one spec.
+
+    Constant-factor films declare ``factor``. Log-ramp films
+    (``kind: log_ramp``) declare ``start_factor`` and
+    ``end_factor``; both must appear in SCRIPT.md, the disclosure
+    must say the rate ramps, and the declared ends must match the
+    clock schedule's first and peak rates within 5 percent, so a
+    ramp cannot hide behind one flattering number. Returns
+    finding strings; the script contract decides hard vs warn.
+    """
+    packaging = (spec or {}).get("packaging") or {}
+    compression = packaging.get("time_compression") or {}
+    if not isinstance(compression, dict):
+        return ["packaging.time_compression must be a mapping"]
+    kind = str(compression.get("kind") or "constant").strip().lower()
+    if kind == "log_ramp":
+        findings: list[str] = []
+        start = compression.get("start_factor")
+        end = compression.get("end_factor")
+        for name, value in (("start_factor", start), ("end_factor", end)):
+            if not _is_number(value) or float(value) <= 0:
+                findings.append(
+                    f"packaging.time_compression.{name} is not declared; "
+                    "a log_ramp film declares both ends of the ramp")
+        if findings:
+            return findings
+        start_f, end_f = float(start), float(end)
+        if end_f <= start_f:
+            findings.append(
+                f"log_ramp end_factor {end_f:g} does not exceed "
+                f"start_factor {start_f:g}; that is not a ramp")
+        disclosure = str(compression.get("disclosure") or "")
+        if not re.search(r"\b(ramp|log)\b", disclosure, re.IGNORECASE):
+            findings.append(
+                "log_ramp disclosure must say the compression ramps "
+                "(log scale), not state one factor")
+        rates = _clock_schedule_rates(spec)
+        if rates:
+            sec_per_yr = 365.25 * 24 * 3600
+            implied_start = rates[0] * sec_per_yr
+            implied_peak = max(rates) * sec_per_yr
+            if abs(start_f - implied_start) / implied_start > 0.05:
+                findings.append(
+                    f"log_ramp start_factor {start_f:g} disagrees with "
+                    f"the clock schedule first rate (implies "
+                    f"{implied_start:,.0f}x)")
+            if abs(end_f - implied_peak) / implied_peak > 0.05:
+                findings.append(
+                    f"log_ramp end_factor {end_f:g} disagrees with "
+                    f"the clock schedule peak rate (implies "
+                    f"{implied_peak:,.0f}x)")
+        if script_text is None:
+            findings.append(
+                "SCRIPT.md not available to check the log_ramp "
+                "time-compression disclosure")
+        else:
+            for name, value in (("start", start_f), ("end", end_f)):
+                if not _factor_in_script(value, script_text):
+                    findings.append(
+                        f"SCRIPT.md does not disclose the log_ramp "
+                        f"{name} factor {value:g} (state both ends "
+                        "as numbers)")
+            if not re.search(r"\b(ramp|log)\b", script_text,
+                             re.IGNORECASE):
+                findings.append(
+                    "SCRIPT.md log_ramp disclosure must say the "
+                    "compression ramps on a log scale")
+        return findings
+    if kind != "constant":
+        return [f"packaging.time_compression.kind {kind!r} is not "
+                "constant or log_ramp"]
+    factor = compression.get("factor")
+    if not _is_number(factor) or float(factor) <= 0:
+        suggested = _suggested_time_factor(spec)
+        hint = (f" (clock schedule implies about {suggested:,.0f}x)"
+                if suggested else "")
+        return ["packaging.time_compression.factor is not declared; "
+                f"contract requires the factor in spec and SCRIPT.md{hint}"]
+    if float(factor) == 1.0:
+        return []
+    if script_text is None:
+        return ["SCRIPT.md not available to check the "
+                f"time-compression disclosure (factor {float(factor):g})"]
+    if not _factor_in_script(float(factor), script_text):
+        return [f"SCRIPT.md does not disclose the declared "
+                f"time-compression factor {float(factor):g} "
+                "(state it as a number, e.g. 'N times faster')"]
+    return []
 
 
 def check_script_contract(spec: dict,
@@ -367,26 +480,9 @@ def check_script_contract(spec: dict,
                     f"hero number {value:g} appears on neither "
                     "Card 1 nor Card 5")
 
-    # Time-compression disclosure: factor in spec, disclosed in SCRIPT.
-    compression = packaging.get("time_compression") or {}
-    factor = compression.get("factor") if isinstance(compression, dict) else None
-    if not _is_number(factor) or float(factor) <= 0:
-        suggested = _suggested_time_factor(spec)
-        hint = (f" (clock schedule implies about {suggested:,.0f}x)"
-                if suggested else "")
-        findings.append(
-            "packaging.time_compression.factor is not declared; "
-            f"contract requires the factor in spec and SCRIPT.md{hint}")
-    elif float(factor) != 1.0:
-        if script_text is None:
-            findings.append(
-                "SCRIPT.md not available to check the "
-                f"time-compression disclosure (factor {float(factor):g})")
-        elif not _factor_in_script(float(factor), script_text):
-            findings.append(
-                f"SCRIPT.md does not disclose the declared "
-                f"time-compression factor {float(factor):g} "
-                "(state it as a number, e.g. 'N times faster')")
+    # Time-compression disclosure: constant factor, or both ends
+    # of a log ramp, declared in spec and disclosed in SCRIPT.
+    findings.extend(check_time_compression(spec, script_text=script_text))
 
     if hard:
         return findings, []

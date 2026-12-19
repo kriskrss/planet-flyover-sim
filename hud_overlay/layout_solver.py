@@ -486,6 +486,7 @@ class HudLayoutSolver:
         prev_centers: Mapping[str, tuple[float, float]] | None = None,
         clock_text_override: str | None = None,
         cards: Sequence[ResolvedCard] | None = None,
+        clock_format: str = "standard",
     ) -> FrameLayout:
         """Solve non-overlapping HUD layout for one frame given optional previous centers and cards."""
         prev = prev_centers or {}
@@ -499,7 +500,8 @@ class HudLayoutSolver:
             width=self.width,
             height=self.height,
         )
-        clock_text = clock_text_override if clock_text_override is not None else format_star_clock(t_yr)
+        clock_text = (clock_text_override if clock_text_override is not None
+                      else format_star_clock(t_yr, auto_scale=clock_format == "auto_scale"))
         clock_box = clamp_box_to_safe_zone(
             measure_clock_box(
                 clock_text,

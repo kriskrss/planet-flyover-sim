@@ -4,10 +4,55 @@ template: composable
 mode: silent_sim
 duration_sec: 45.0
 fps: 30
-resolution: [1080,1920]
+resolution: [1080, 1920]
 visual_bar: v7
+
+# Rig v7 Phase 3 proof film. Earth and Venus run 8.000 Earth
+# orbits on DE440s. A synodic_chord_web stamps a persistent
+# Earth-to-Venus chord every 6 simulated days (488 chords), the
+# Venus relative trail plots Venus in the Earth frame, and the
+# mandala shot settles over the orbital plane so the five petals
+# read. Numbers below are bake targets; Gate A2 checks them.
 packaging:
   title: Venus Draws Five Petals Around Earth
+  topic_class: superlative_scale
+  is_news_peg: false
+  script_contract: v6
+  hero_object: Venus
+  hero_number: 5
+  comparison: false
+  time_compression:
+    factor: 5614497
+    disclosure: "Time runs 5,614,497 times faster than real time."
+  claims:
+  - label: Earth orbits completed
+    truth_key: earth_orbits_completed
+    expected: 8.0
+    tol: 0.01
+  - label: Venus orbits completed
+    truth_key: venus_orbits_completed
+    expected: 13.004
+    tol: 0.01
+  - label: Inferior conjunctions
+    truth_key: inferior_conjunction_count
+    expected: 5
+    tol: 0
+  - label: Synodic period days
+    truth_key: synodic_period_days
+    expected: 583.92
+    tol: 0.5
+  - label: Resonance drift days
+    truth_key: resonance_drift_days
+    expected: 0.94
+    tol: 0.1
+  - label: Chords stamped
+    truth_key: chord_count
+    expected: 488
+    tol: 0
+  - label: Span days
+    truth_key: span_days
+    expected: 2922.05
+    tol: 1.0
 selection:
   awe: scale reveal
   demand: competitor outlier
@@ -15,3 +60,158 @@ selection:
   rig_fit: rig_only
   novelty: new hook
   search: reference value
+
+hook:
+  lines:
+    - "Venus draws 5 petals"
+    - "around Earth"
+  color: "#A8E6CF"
+
+hook_opening:
+  mode: payoff_frame_zero
+
+epoch:
+  start_yr: 0.0
+  clock_schedule:
+    - { t_sec: 0.0,  rate_yr_per_sec: 0.17791266, label: "VENUS FLOWER PACE" }
+    - { t_sec: 45.0, rate_yr_per_sec: 0.17791266, label: "VENUS FLOWER PACE" }
+
+scale_map:
+  scheme: linear_v1
+  units_per_phys: 6.0
+  trail_thickness_units: 0.12
+
+actors:
+- id: planets
+  kind: ephemeris_bodies
+  bodies: [Sun, Earth, Venus]
+  kernel: de440s
+  epoch_jd: 2460497.16
+  trails: true
+  trail_px: 7.0
+  trail_frame_body: Earth
+  trail_frame_scale: 0.42
+  radii_units:
+    Sun: 1.55
+    Earth: 0.38
+    Venus: 0.36
+  colors:
+    Sun: "#FFD27D"
+    Earth: "#4CC9F0"
+    Venus: "#F7A072"
+- id: chord_web
+  kind: reference_geometry
+  geom_type: synodic_chord_web
+  center_body: Earth
+  target_body: Venus
+  chord_interval_days: 6.0
+  kernel: de440s
+  epoch_jd: 2460497.16
+  color_hex: "#F7A072"
+  alpha: 0.75
+  radius_units: 1.0
+  label: Earth to Venus chords
+
+camera:
+  rig: continuous_orbit_pullback
+  dist_interp: log
+  shot:
+    preset: oblique_to_polar_mandala
+    hero: Sun
+    secondary: Earth
+    hero_radius_units: 6.2
+    fill_frac: 0.70
+    zoom_ratio: 1.8
+    elev_start_deg: 26.0
+    elev_end_deg: 86.0
+    azim_start_deg: -40.0
+    orbit_deg: 72.0
+    top_down_reason: >-
+      The five-petal chord pattern only reads from over the orbital
+      plane. The polar settle is the payoff, so the camera ends at
+      86 degrees elevation.
+
+hud:
+  format: five_cards_v1
+  star_label_mode: right_column_docked
+  max_visible_labels: 5
+  distance_unit: au
+  distance_decimals: 2
+  cards:
+  - id: c1_hook
+    preset: hook_payoff_card
+    u_start: 0.0
+    u_end: 0.16
+    headline:
+    - Venus draws 5 petals
+    counter_key: chord_count_frame
+    counter_label: CHORDS STAMPED
+    counter_fmt: "{:,.0f}"
+  - id: c2_beat
+    preset: beat_card
+    u_start: 0.21
+    u_end: 0.36
+    header: FIRST CUSP
+    rows:
+    - label: Conjunctions
+      truth_key: inferior_conjunction_count
+      fmt: "{:.0f}"
+    - label: Synodic period
+      truth_key: synodic_period_days
+      fmt: "{:.1f}"
+      unit: days
+  - id: c3_beat
+    preset: beat_card
+    u_start: 0.41
+    u_end: 0.56
+    header: EIGHT EARTH YEARS
+    rows:
+    - label: Earth orbits
+      truth_key: earth_orbits_completed
+      fmt: "{:.3f}"
+    - label: Venus orbits
+      truth_key: venus_orbits_completed
+      fmt: "{:.3f}"
+    counter_key: chord_count_frame
+    counter_label: CHORDS STAMPED
+    counter_fmt: "{:,.0f}"
+  - id: c4_beat
+    preset: beat_card
+    u_start: 0.61
+    u_end: 0.76
+    header: THE DRIFT
+    rows:
+    - label: Pattern drift
+      truth_key: resonance_drift_days
+      fmt: "{:.2f}"
+      unit: days
+    - label: Chords
+      truth_key: chord_count
+      fmt: "{:.0f}"
+  - id: c5_ref
+    preset: reference_end_card
+    u_start: 0.82
+    u_end: 0.98
+    header: FIVE PETALS
+    rows:
+    - label: Petals
+      value: "5"
+    - label: Span
+      value: 8 Earth years
+    takeaway: THE PATTERN ALMOST CLOSES
+
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 72
+  pulse_tick: true
+
+look:
+  surface_style: observatory_physical
+  occupancy_waiver_reason: >-
+    Accumulation line-art film: frame 0 holds one stamped chord by
+    design and measured 0.6% scene occupancy at fill 0.64 with a
+    0.50-unit Sun on Dec 18, 2026. Fill raised to 0.70, Sun to
+    1.55 units and trail_px to 7.0 for the thumbnail; mid-film
+    occupancy measured 16.8% as the web accumulates. The floor is
+    a hero-disc check and the hero is the chord pattern.

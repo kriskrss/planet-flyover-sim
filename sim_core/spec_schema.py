@@ -2168,6 +2168,14 @@ class ScaleMapSpec(BaseModel):
     r_min_clear: float | None = Field(default=None, gt=0.0)
     moon_offset_exaggeration: float | None = Field(default=None, ge=1.0)
     band_radius_units: float | None = Field(default=None, gt=0.0)
+    # Rig v7 Phase 3 multiscale_handoff_v1 declarations: r_ref may
+    # grow to r_ref_end across the origin handoff, the log field
+    # scale runs log_field_start_au to log_field_end_au (log10 AU),
+    # and handoff_u is the Sun-to-Galactic-centre blend window.
+    r_ref_end: float | None = Field(default=None, gt=0.0)
+    log_field_start_au: float | None = None
+    log_field_end_au: float | None = None
+    handoff_u: tuple[float, float] | None = None
     # Rig v6 Phase 6 P6.1/P6.2 declarations. Typed and validated;
     # the bake reads them for truth keys and actor records, the
     # runner reads them from the package scale_map block.
@@ -2245,6 +2253,12 @@ class ShotSpec(BaseModel):
     periapsis_u: float = Field(default=0.08, gt=0.0, lt=0.5)
     dwell_sec: float = Field(default=2.0, ge=1.5, le=2.5)
     top_down_reason: str | None = None
+    # Rig v7 Phase 3: hero-to-secondary camera target handoff over
+    # film fraction [u_start, u_end]. The shot compiler inserts
+    # bounding keyframes so the rig blend runs exactly in that
+    # window; secondary is required with it (checked in
+    # shot_design.compile_shot and here).
+    target_handoff_u: tuple[float, float] | None = None
     # Foreground edge rule (Rig v6): hero/awe presets
     # (periapsis_skim_to_system_reveal, home_anchor_horizon_widening,
     # observer_sky_to_space_handoff) must declare the foreground element
@@ -2475,6 +2489,10 @@ class HudSpec(BaseModel):
     home_pin: dict[str, Any] = Field(default_factory=dict)
     show_labels: bool = True
     sparkline: SparklineSpec | None = None
+    # Rig v7 Phase 3: auto_scale Star Clock (YR/KYR/MYR/BILLION YR
+    # with a live rate label) for log-time films. standard keeps
+    # the house clock byte-identical.
+    clock_format: Literal["standard", "auto_scale"] = "standard"
 
 
 class SwellSpec(BaseModel):
@@ -2916,6 +2934,11 @@ class EphemerisBodiesActorSpec(BaseModel):
     trail_px: float = Field(default=3.2, gt=0.0, le=20.0)
     radii_units: dict[str, float] = Field(default_factory=dict)
     colors: dict[str, str] = Field(default_factory=dict)
+    # Rig v7 Phase 3 relative-frame trail: every other body also
+    # trails r_body(t) - r_frame(t) at trail_frame_scale display
+    # scale (Venus from Earth draws the five-loop rosette).
+    trail_frame_body: str | None = None
+    trail_frame_scale: float = Field(default=1.0, gt=0.0)
 
 
 class KeplerBodiesActorSpec(BaseModel):
@@ -2927,6 +2950,8 @@ class KeplerBodiesActorSpec(BaseModel):
     epoch_jd: float = 2451545.0
     trails: bool = True
     trail_px: float = Field(default=3.0, gt=0.0, le=20.0)
+    trail_frame_body: str | None = None
+    trail_frame_scale: float = Field(default=1.0, gt=0.0)
 
 
 class PulsarPerturberSpec(BaseModel):
@@ -3106,6 +3131,20 @@ class ParticleSwarmActorSpec(BaseModel):
         return self
 
 
+class SpacecraftSpec(BaseModel):
+    """One pinned escape-state spacecraft in a star_field_6d actor.
+
+    pinned_path is relative to the data directory, e.g.
+    horizons_pinned/voyager1_escape.json. The record must carry a
+    citation; sim_core.galactic_probes validates it at bake time.
+    """
+
+    name: str = Field(min_length=1)
+    pinned_path: str = Field(min_length=1)
+    radius_units: float = Field(default=0.16, gt=0.0)
+    color_hex: str = "#FFD166"
+
+
 class StarField6DActorSpec(BaseModel):
     """HYG v4.4 / Gaia DR3 6D stellar neighborhood and binary star actor."""
 
@@ -3117,6 +3156,16 @@ class StarField6DActorSpec(BaseModel):
     max_bg_stars: int = Field(default=900, ge=0, le=50000)
     source: Literal["hyg", "gaia_dr3"] = "hyg"
     binaries: list[str] = Field(default_factory=list)
+    # Rig v7 Phase 3: pinned spacecraft integrated with the stars
+    # in the Galactic potential (adaptive substepping), plus the
+    # display declarations the runner needs for the combined body
+    # list. Empty spacecraft keeps the legacy star-only bake.
+    spacecraft: list[SpacecraftSpec] = Field(default_factory=list)
+    radii_units: dict[str, float] = Field(default_factory=dict)
+    colors: dict[str, str] = Field(default_factory=dict)
+    trails: bool = True
+    trail_px: float = Field(default=2.6, gt=0.0, le=20.0)
+    encounter_span_yr: float = Field(default=120000.0, gt=0.0)
 
 
 class PotentialSheetActorSpec(BaseModel):
@@ -3145,6 +3194,7 @@ class ReferenceGeometryActorSpec(BaseModel):
         "swept_sector",
         "connector_strut",
         "slope_tangent",
+        "synodic_chord_web",
     ]
     center_body: str | None = None
     target_body: str | None = None
@@ -3156,6 +3206,14 @@ class ReferenceGeometryActorSpec(BaseModel):
     angle_start_deg: float = 0.0
     angle_end_deg: float = 90.0
     label: str = ""
+    # Rig v7 Phase 3 synodic_chord_web: stamp a persistent
+    # center_body-to-target_body chord every chord_interval_days.
+    # kernel/epoch_jd let the bake scan the ephemeris daily for
+    # exact inferior-conjunction minima; without them conjunctions
+    # resolve on the frame grid.
+    chord_interval_days: float = Field(default=6.0, gt=0.0)
+    kernel: Literal["de421", "de440s"] | None = None
+    epoch_jd: float | None = None
 
 
 class BodyVectorsActorSpec(BaseModel):

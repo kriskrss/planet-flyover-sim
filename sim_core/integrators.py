@@ -353,6 +353,26 @@ def _step_galactic(
     return pos, vel
 
 
+def galactic_substep_myr(
+    dt_frame_myr: float,
+    max_dt_myr: float = 0.02,
+    min_dt_myr: float = 1e-6,
+    frame_fraction: float = 0.05,
+) -> float:
+    """Adaptive Galactic substep for one output-frame interval.
+
+    Rig v7 Phase 3: ``min(max_dt, max(min_dt, 0.05 * dt_frame))``.
+    A log-time film starts with frame intervals of years, so early
+    stellar encounters resolve at year-scale steps; late frames span
+    megayears and the 0.02 Myr cap keeps the four-orbit Galactic
+    shear accurate without a billion fixed steps. The floor stops a
+    near-zero first interval from demanding an unbounded step count.
+    """
+    return float(min(float(max_dt_myr),
+                     max(float(min_dt_myr),
+                         float(frame_fraction) * abs(float(dt_frame_myr)))))
+
+
 def integrate_galactic_orbits(
     pos0_kpc: np.ndarray,
     vel0_kpc_myr: np.ndarray,
@@ -360,8 +380,17 @@ def integrate_galactic_orbits(
     potential: MilkyWayPotential | None = None,
     max_dt_myr: float = 0.02,
     method: str = "verlet",
+    adaptive: bool = False,
+    min_dt_myr: float = 1e-6,
 ) -> dict[str, np.ndarray | float]:
-    """Symplectically integrate galactocentric orbits over an array of output times (Myr)."""
+    """Symplectically integrate galactocentric orbits over output times (Myr).
+
+    With ``adaptive=True`` each frame interval substeps at
+    :func:`galactic_substep_myr` instead of the fixed cap, so a
+    log-time schedule resolves 40 kyr stellar flybys and still
+    crosses 1 Gyr in seconds. The result reports the substep count
+    and step range either way, so a bake can state what it ran.
+    """
     pot = potential if potential is not None else MilkyWayPotential()
     t_arr = np.asarray(t_myr, dtype=np.float64)
     pos = np.asarray(pos0_kpc, dtype=np.float64).copy()
@@ -383,11 +412,19 @@ def integrate_galactic_orbits(
     e_out[0] = pot.specific_energy(pos, vel)
     lz_out[0] = pot.z_angular_momentum(pos, vel)
 
+    total_substeps = 0
+    min_step = math.inf
+    max_step = 0.0
     for idx in range(n_times - 1):
         dt_span = float(t_arr[idx + 1] - t_arr[idx])
         if dt_span != 0.0:
-            n_sub = max(1, int(math.ceil(abs(dt_span) / max_dt_myr)))
+            cap = (galactic_substep_myr(dt_span, max_dt_myr, min_dt_myr)
+                   if adaptive else float(max_dt_myr))
+            n_sub = max(1, int(math.ceil(abs(dt_span) / cap)))
             dt = dt_span / n_sub
+            total_substeps += n_sub
+            min_step = min(min_step, abs(dt))
+            max_step = max(max_step, abs(dt))
             pos, vel = _step_galactic(pos, vel, dt, n_sub, pot, method)
 
         pos_out[idx + 1] = pos
@@ -406,6 +443,10 @@ def integrate_galactic_orbits(
         "lz": lz_out,
         "max_energy_drift": float(np.max(e_rel)),
         "max_lz_drift": float(np.max(lz_rel)),
+        "substeps": int(total_substeps),
+        "min_step_myr": float(min_step if math.isfinite(min_step) else 0.0),
+        "max_step_myr": float(max_step),
+        "adaptive": bool(adaptive),
     }
 
 

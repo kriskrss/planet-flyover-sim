@@ -4,10 +4,56 @@ template: composable
 mode: silent_sim
 duration_sec: 45.0
 fps: 30
-resolution: [1080,1920]
+resolution: [1080, 1920]
 visual_bar: v7
+
+# Rig v7 Phase 3 proof film. Pinned Horizons escape states for
+# Voyager 1 and 2 integrate with four tracked stars in the
+# MilkyWayPotential for 1 billion years. The multiscale_handoff_v1
+# scale map blends the display origin from the Sun to the Galactic
+# centre across u 0.45 to 0.65, and the camera target hands off in
+# the same window. Numbers below are bake targets; Gate A2 checks
+# them against truth_summary after the bake.
 packaging:
-  title: Voyager Probes End 52000 Light Years Apart
+  title: Voyager Probes End 51,300 Light Years Apart
+  topic_class: superlative_scale
+  is_news_peg: false
+  script_contract: v6
+  hero_object: Voyager
+  hero_number: 51300
+  comparison: false
+  time_compression:
+    kind: log_ramp
+    start_factor: 157788000
+    end_factor: 2508376664016000
+    disclosure: >-
+      Time compression ramps on a log scale from 157,788,000 to
+      2,508,376,664,016,000 times faster than real time.
+  claims:
+  - label: Years spanned
+    truth_key: end_yr
+    expected: 1000000000
+    tol: 2000000
+  - label: Voyager pair end separation ly
+    truth_key: voyager_pair_end_separation_ly
+    expected: 51300
+    tol: 800
+  - label: Voyager 1 Gliese 445 closest ly
+    truth_key: voyager_1_gliese_445_min_ly
+    expected: 1.93
+    tol: 0.15
+  - label: Voyager 1 Gliese 445 closest year
+    truth_key: voyager_1_gliese_445_min_year
+    expected: 44600
+    tol: 3000
+  - label: Voyager 2 Ross 248 closest ly
+    truth_key: voyager_2_ross_248_min_ly
+    expected: 1.75
+    tol: 0.15
+  - label: Voyager 2 Ross 248 closest year
+    truth_key: voyager_2_ross_248_min_year
+    expected: 42200
+    tol: 3000
 selection:
   awe: scale reveal
   demand: competitor outlier
@@ -15,3 +61,177 @@ selection:
   rig_fit: rig_only
   novelty: new hook
   search: reference value
+
+hook:
+  lines:
+    - "Voyager probes end"
+    - "51,300 light-years apart"
+  color: "#A8E6CF"
+
+hook_opening:
+  mode: payoff_frame_zero
+
+epoch:
+  start_yr: 0.0
+  clock_schedule:
+    - { t_sec: 0.0,  rate_yr_per_sec: 5.0,        label: "HUMAN LIFETIME PACE" }
+    - { t_sec: 4.5,  rate_yr_per_sec: 424.0,      label: "STAR CLOCK" }
+    - { t_sec: 11.0, rate_yr_per_sec: 21196.0,    label: "STAR CLOCK" }
+    - { t_sec: 16.0, rate_yr_per_sec: 317943.0,   label: "STAR CLOCK" }
+    - { t_sec: 22.0, rate_yr_per_sec: 4239235.0,  label: "STAR CLOCK" }
+    - { t_sec: 29.0, rate_yr_per_sec: 26495220.0, label: "STAR CLOCK" }
+    - { t_sec: 36.0, rate_yr_per_sec: 58289484.0, label: "STAR CLOCK" }
+    - { t_sec: 45.0, rate_yr_per_sec: 79485660.0, label: "STAR CLOCK" }
+
+scale_map:
+  scheme: multiscale_handoff_v1
+  r_ref: 2.0
+  r_ref_end: 42.0
+  log_field_start_au: 2.0
+  log_field_end_au: 9.7915
+  handoff_u: [0.45, 0.65]
+  trail_thickness_units: 0.14
+
+actors:
+- id: galactic_probes
+  kind: star_field_6d
+  tracked_stars:
+    - Ross 248
+    - Gliese 445
+    - Proxima Centauri
+    - Barnard's Star
+  source: gaia_dr3
+  r0_kpc: 8.178
+  max_bg_stars: 0
+  encounter_span_yr: 120000.0
+  trails: true
+  trail_px: 5.0
+  spacecraft:
+  - name: Voyager 1
+    pinned_path: horizons_pinned/voyager1_escape.json
+    radius_units: 0.32
+    color_hex: "#FFD166"
+  - name: Voyager 2
+    pinned_path: horizons_pinned/voyager2_escape.json
+    radius_units: 0.32
+    color_hex: "#4CC9F0"
+  radii_units:
+    Sun: 1.20
+    Galactic Centre: 0.50
+    Ross 248: 0.34
+    Gliese 445: 0.34
+    Proxima Centauri: 0.34
+    Barnard's Star: 0.34
+  colors:
+    Sun: "#FFD27D"
+    Galactic Centre: "#FFF6E5"
+    Ross 248: "#F4F7FA"
+    Gliese 445: "#F4F7FA"
+    Proxima Centauri: "#F4F7FA"
+    Barnard's Star: "#F4F7FA"
+
+camera:
+  rig: continuous_orbit_pullback
+  dist_interp: log
+  shot:
+    preset: home_anchor_horizon_widening
+    hero: Sun
+    secondary: Galactic Centre
+    hero_radius_units: 3.4
+    fill_frac: 0.64
+    zoom_ratio: 6.0
+    elev_start_deg: 20.0
+    elev_end_deg: 34.0
+    azim_start_deg: -120.0
+    orbit_deg: 100.0
+    foreground_element: Voyager trails crossing the frame edge
+    target_handoff_u: [0.45, 0.65]
+
+hud:
+  format: five_cards_v1
+  clock_format: auto_scale
+  star_label_mode: right_column_docked
+  max_visible_labels: 8
+  distance_unit: ly
+  distance_decimals: 1
+  cards:
+  - id: c1_hook
+    preset: hook_payoff_card
+    u_start: 0.0
+    u_end: 0.16
+    headline:
+    - Voyager probes end
+    - 51,300 light-years apart
+    counter_key: probe_separation_ly_frame
+    counter_label: VOYAGER SEPARATION
+    counter_fmt: "{:,.0f}"
+    counter_unit: ly
+  - id: c2_beat
+    preset: beat_card
+    u_start: 0.21
+    u_end: 0.36
+    header: FIRST STAR PASSES
+    rows:
+    - label: V1 to Gliese 445
+      truth_key: voyager_1_gliese_445_min_ly
+      fmt: "{:.1f}"
+      unit: ly
+    - label: V2 to Ross 248
+      truth_key: voyager_2_ross_248_min_ly
+      fmt: "{:.1f}"
+      unit: ly
+  - id: c3_beat
+    preset: beat_card
+    u_start: 0.41
+    u_end: 0.56
+    header: CLOCK RAMPS
+    rows:
+    - label: Span
+      value: 1 billion years
+    - label: Peak rate
+      value: 79M yr per sec
+    counter_key: probe_separation_ly_frame
+    counter_label: VOYAGER SEPARATION
+    counter_fmt: "{:,.0f}"
+    counter_unit: ly
+  - id: c4_beat
+    preset: beat_card
+    u_start: 0.61
+    u_end: 0.76
+    header: GALACTIC SHEAR
+    rows:
+    - label: Voyager 1 from Sun
+      truth_key: voyager_1_dist_sun_ly_end
+      fmt: "{:,.0f}"
+      unit: ly
+    - label: Voyager 2 from Sun
+      truth_key: voyager_2_dist_sun_ly_end
+      fmt: "{:,.0f}"
+      unit: ly
+  - id: c5_ref
+    preset: reference_end_card
+    u_start: 0.82
+    u_end: 0.98
+    header: ONE BILLION YEARS
+    rows:
+    - label: Separation
+      value: 51,300 ly
+    - label: Span
+      value: 1 billion years
+    takeaway: GALACTIC SHEAR PULLS THEM APART
+
+score:
+  style: minimalist_piano_organ
+  key: D_minor
+  bpm: 72
+  pulse_tick: true
+
+look:
+  surface_style: observatory_physical
+  occupancy_waiver_reason: >-
+    Point-field Galactic scene: the occupancy floor is a hero-disc
+    check and the subjects are probe and star points with trails,
+    labels and a separation counter. Frame 0 measured 0.7% occupancy and zero thumbnail contrast at
+    a 0.55-unit Sun on Dec 18, 2026; Sun raised to 1.20 units and
+    trail_px to 5.0 for the thumbnail. The pullback ends on the Galactic frame, where every body is a
+    point by geometry.

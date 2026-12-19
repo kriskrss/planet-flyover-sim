@@ -138,6 +138,50 @@ def phrase_caption_box(size: tuple[int, int] = (1080, 1920),
     return tuple(float(v) for v in placed) if placed else None
 
 
+STAR_CLOCK_WIDEST = "+1.00 BILLION YR"
+STAR_CLOCK_RATE_WIDEST = "STAR CLOCK  1 SEC = 25,000,000 YR"
+
+
+def star_clock_box(spec: Any, size: tuple[int, int] = (1080, 1920),
+                   avoid_boxes=None) -> Box | None:
+    """Fixed auto-scale Star Clock pill slot (Rig v7 Phase 3).
+
+    Only hud.clock_format: auto_scale films draw the persistent
+    clock. The box is sized for the widest clock and rate lines
+    the format can produce, so the pill never resizes or jitters
+    as units change. Preferred slot is lower left, clear of every
+    card box.
+    """
+    hud = getattr(spec, "hud", None)
+    if getattr(hud, "clock_format", "standard") != "auto_scale":
+        return None
+    width, height = int(size[0]), int(size[1])
+    scale = width / 1080.0
+    from PIL import Image, ImageDraw
+
+    from hud_overlay.five_cards import _load_font
+
+    draw = ImageDraw.Draw(Image.new("RGBA", (8, 8)))
+    clock_w = draw.textlength(STAR_CLOCK_WIDEST,
+                              font=_load_font(int(34 * scale), bold=True))
+    rate_w = draw.textlength(STAR_CLOCK_RATE_WIDEST,
+                             font=_load_font(int(21 * scale), bold=False))
+    box_w = max(clock_w, rate_w) + 40.0 * scale
+    box_h = 104.0 * scale
+    avoid = (_spec_card_boxes(spec, size=size)
+             if avoid_boxes is None else list(avoid_boxes))
+    from hud_overlay.safe_zones import place_box_avoiding
+
+    placed = place_box_avoiding(
+        box_w, box_h,
+        (64.0 * scale, height - 300.0 * scale),
+        avoid, width=width, height=height)
+    if placed is not None:
+        return placed
+    x0, y0 = 64.0 * scale, height - 300.0 * scale
+    return (x0, y0, x0 + box_w, y0 + box_h)
+
+
 def resolve_frame_hud_boxes(spec: Any,
                             size: tuple[int, int] = (1080, 1920),
                             card_box: Box | None = None,
@@ -162,10 +206,17 @@ def resolve_frame_hud_boxes(spec: Any,
                                             avoid_boxes=card_boxes)
         if mission is not None:
             boxes["mission_segment"] = mission
-    lis = lissajous_box(
+    clock = star_clock_box(
         spec, size=size,
         avoid_boxes=card_boxes + ([boxes["mission_segment"]]
                                   if "mission_segment" in boxes else []))
+    if clock is not None:
+        boxes["star_clock"] = clock
+    lis = lissajous_box(
+        spec, size=size,
+        avoid_boxes=card_boxes + [boxes[k] for k in
+                                  ("mission_segment", "star_clock")
+                                  if k in boxes])
     if lis is not None:
         boxes["lissajous"] = lis
     # Static layout only: the phrase slot here avoids static HUD,
@@ -223,6 +274,8 @@ def drawn_hud_boxes_at(spec: Any, t_sec: float,
     boxes: dict[str, Box] = {}
     if "mission_segment" in static:
         boxes["mission_segment"] = static["mission_segment"]
+    if "star_clock" in static:
+        boxes["star_clock"] = static["star_clock"]
     if ("lissajous" in static
             and lissajous_alpha_at(spec, t_sec) > 0.01):
         boxes["lissajous"] = static["lissajous"]

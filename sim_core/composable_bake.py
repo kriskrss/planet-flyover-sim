@@ -888,6 +888,68 @@ def _kepler_propagate_state(
     return f_lag[:, None] * r0[None, :] + g_lag[:, None] * v0[None, :]
 
 
+def _relative_trail_scene_xyz(
+    names: list[str],
+    pos_au: np.ndarray,
+    scheme: str,
+    scale_params: dict[str, Any],
+    frame_body: str,
+    scale: float,
+) -> np.ndarray:
+    """Per-body trail positions in another body's frame (Rig v7 P3).
+
+    Linear maps plot r_body - r_frame at units_per_phys times the
+    declared display scale. Log maps send the scaled relative AU
+    through the same scale map as the bodies, so the rosette
+    compresses with the scene instead of using a second law.
+    """
+    from sim_core.synodic_chords import relative_trail_xyz
+
+    lowered = [str(n).strip().lower() for n in names]
+    key = str(frame_body).strip().lower()
+    if key not in lowered:
+        raise ValueError(
+            f"trail_frame_body {frame_body!r} is not one of the "
+            f"actor bodies {names}")
+    frame_idx = lowered.index(key)
+    frame_pos = pos_au[:, frame_idx, :]
+    out = np.zeros_like(pos_au, dtype=np.float64)
+    for idx in range(len(names)):
+        if scheme == "linear_v1":
+            out[:, idx, :] = relative_trail_xyz(
+                pos_au[:, idx, :], frame_pos,
+                float(scale_params.get("units_per_phys", 1.0)),
+                scale=float(scale))
+        else:
+            rel_au = (pos_au[:, idx, :] - frame_pos) * float(scale)
+            out[:, idx, :] = _map_positions(scheme, rel_au, scale_params)
+    return out
+
+
+def _slug_key(name: str) -> str:
+    return "".join(c if c.isalnum() else "_" for c in str(name).lower()).strip("_")
+
+
+def _quadratic_preroll(arr: np.ndarray, n_pre: int) -> np.ndarray:
+    """Past scene positions from the first three frames, oldest first.
+
+    ``arr`` is (frames, bodies, 3); the result is (n_pre, bodies, 3),
+    the shape the runner and hook report read. The inline form this
+    replaces broadcast frame 0 to (1, n_pre, bodies, 3), so both
+    readers silently dropped the pre-roll and Gate B3 measured no
+    frame-0 trail span on the Galactic probe film.
+    """
+    pos = np.asarray(arr, dtype=np.float64)
+    if pos.ndim != 3 or pos.shape[0] < 3:
+        raise ValueError("quadratic preroll needs (frames>=3, bodies, 3)")
+    v0 = pos[1] - pos[0]
+    acc = pos[2] - 2.0 * pos[1] + pos[0]
+    steps = np.arange(int(n_pre), 0, -1, dtype=np.float64)
+    return (pos[0][None, :, :]
+            - steps[:, None, None] * v0[None, :, :]
+            + 0.5 * (steps ** 2)[:, None, None] * acc[None, :, :])
+
+
 def bake_composable_film(
     spec: FilmSpec,
     out_path: Path,
@@ -1326,6 +1388,21 @@ def bake_composable_film(
                 b: float(actor.radii_units.get(b, _DEFAULT_BODY_RADII.get(b.lower(), 0.22)))
                 for b in b_names
             }
+            rel_trail_key = None
+            if getattr(actor, "trail_frame_body", None):
+                rel_xyz = _relative_trail_scene_xyz(
+                    b_names, raw_pos_au, scheme, scale_params,
+                    str(actor.trail_frame_body),
+                    float(actor.trail_frame_scale))
+                rel_trail_key = f"{prefix}_relative_trail_xyz"
+                npz_payload[rel_trail_key] = rel_xyz
+                summary.setdefault("disclosures", []).append({
+                    "actor": aid, "structure": "relative_frame_trail",
+                    "text": (
+                        f"Relative trail plots each body in the "
+                        f"{actor.trail_frame_body} frame at "
+                        f"{float(actor.trail_frame_scale):g}x display "
+                        "scale; readouts show true values.")})
             actors_meta.append(
                 {
                     "id": aid,
@@ -1341,6 +1418,10 @@ def bake_composable_film(
                     "orientation": actor.orientation,
                     "spin_mode": eff_spin_mode,
                     "kernel": actor.kernel,
+                    "relative_trail_key": rel_trail_key,
+                    "trail_frame_body": getattr(actor, "trail_frame_body", None),
+                    "trail_frame_scale": float(
+                        getattr(actor, "trail_frame_scale", 1.0)),
                 }
             )
             if "Ephemerides: NASA JPL." not in summary["credits"]:
@@ -1415,6 +1496,21 @@ def bake_composable_film(
             npz_payload[f"{prefix}_pos_au"] = k_pos_au
             npz_payload[f"{prefix}_scene_xyz"] = scene_xyz
             npz_payload[f"{prefix}_dist_au"] = np.linalg.norm(k_pos_au, axis=-1)
+            k_rel_trail_key = None
+            if getattr(actor, "trail_frame_body", None):
+                k_rel_xyz = _relative_trail_scene_xyz(
+                    k_names, k_pos_au, scheme, scale_params,
+                    str(actor.trail_frame_body),
+                    float(actor.trail_frame_scale))
+                k_rel_trail_key = f"{prefix}_relative_trail_xyz"
+                npz_payload[k_rel_trail_key] = k_rel_xyz
+                summary.setdefault("disclosures", []).append({
+                    "actor": aid, "structure": "relative_frame_trail",
+                    "text": (
+                        f"Relative trail plots each body in the "
+                        f"{actor.trail_frame_body} frame at "
+                        f"{float(actor.trail_frame_scale):g}x display "
+                        "scale; readouts show true values.")})
             for idx, b_name in enumerate(k_names):
                 _register_body_anchor(anchor_map, vel_map, b_name, scene_xyz[:, idx, :])
                 phys_pos_map[b_name.lower()] = k_pos_au[:, idx, :]
@@ -1463,6 +1559,10 @@ def bake_composable_film(
                     "colors": k_colors,
                     "trails": bool(actor.trails),
                     "trail_px": float(actor.trail_px),
+                    "relative_trail_key": k_rel_trail_key,
+                    "trail_frame_body": getattr(actor, "trail_frame_body", None),
+                    "trail_frame_scale": float(
+                        getattr(actor, "trail_frame_scale", 1.0)),
                 }
             )
 
@@ -2821,7 +2921,198 @@ def bake_composable_film(
         elif actor.kind == "star_field_6d":
             hyg = HYGCatalogue(resolved_data / "hyg_v44.csv.gz")
             r0_kpc = float(actor.r0_kpc)
-            if actor.tracked_stars:
+            spacecraft_meta: list[dict[str, Any]] = []
+            if getattr(actor, "spacecraft", None):
+                # Rig v7 Phase 3: pinned escape-state probes
+                # integrated with the tracked stars in the Galactic
+                # potential, adaptive substepping so early flybys
+                # resolve and the billion-year shear stays cheap.
+                from sim_core.galactic_probes import (
+                    encounter_minimum, galactocentric_state,
+                    load_escape_record, record_summary)
+                from sim_core.scale_maps import AU_PER_KPC
+
+                sun_p0, sun_v0, _ = sun_galactocentric_state(r0_kpc=r0_kpc)
+                recs = [hyg.get_star(name, r0_kpc=r0_kpc, source=actor.source)
+                        for name in actor.tracked_stars]
+                probe_recs = []
+                probe_states = []
+                for craft in actor.spacecraft:
+                    pinned = Path(craft.pinned_path)
+                    if not pinned.is_absolute():
+                        pinned = resolved_data / pinned
+                    record = load_escape_record(pinned)
+                    if record.name.strip().lower() != craft.name.strip().lower():
+                        raise ValueError(
+                            f"spacecraft {craft.name!r} pinned record "
+                            f"names {record.name!r}")
+                    probe_recs.append(record)
+                    probe_states.append(
+                        galactocentric_state(record, r0_kpc=r0_kpc))
+                    spacecraft_meta.append(record_summary(record))
+                probe_names = [c.name for c in actor.spacecraft]
+                body_names = (["Sun"] + list(actor.tracked_stars)
+                              + probe_names + ["Galactic Centre"])
+                pos0 = np.stack(
+                    [sun_p0] + [r.gc_pos_kpc for r in recs]
+                    + [st[0] for st in probe_states], axis=0)
+                vel0 = np.stack(
+                    [sun_v0] + [r.gc_vel_kpc_myr for r in recs]
+                    + [st[1] for st in probe_states], axis=0)
+                pot = MilkyWayPotential()
+                gal_sim = integrate_galactic_orbits(
+                    pos0, vel0, (t_yr - t_yr[0]) / 1e6, potential=pot,
+                    max_dt_myr=0.02, method="verlet", adaptive=True)
+                u_frames = (t_sec / float(spec.duration_sec)
+                            if float(spec.duration_sec) > 0
+                            else np.linspace(0.0, 1.0, n_frames))
+                mapped = apply_scale_map(
+                    scheme, sun_gc_kpc=gal_sim["pos_kpc"][:, 0, :],
+                    bodies_gc_kpc=gal_sim["pos_kpc"], u=u_frames,
+                    **scale_params)
+                bodies_scene = np.asarray(mapped["bodies_scene_xyz"],
+                                          dtype=np.float64)
+                gc_scene = np.asarray(
+                    mapped.get("gc_scene_xyz",
+                               np.zeros((n_frames, 3))), dtype=np.float64)
+                scene_all = np.concatenate(
+                    [bodies_scene, gc_scene[:, None, :]], axis=1)
+                npz_payload[f"{prefix}_names"] = np.asarray(body_names)
+                npz_payload[f"{prefix}_scene_xyz"] = scene_all
+                npz_payload[f"{prefix}_sun_scene_xyz"] = mapped["sun_scene_xyz"]
+                npz_payload[f"{prefix}_gc_scene_xyz"] = gc_scene
+                npz_payload[f"{prefix}_pos_kpc"] = gal_sim["pos_kpc"]
+                tracked_idx = list(range(1, 1 + len(actor.tracked_stars)
+                                         + len(probe_names)))
+                npz_payload["tracked_names"] = np.asarray(
+                    list(actor.tracked_stars) + probe_names)
+                npz_payload["tracked_scene_xyz"] = scene_all[:, tracked_idx, :]
+                npz_payload["energy_drift_max"] = np.asarray(
+                    gal_sim["max_energy_drift"], dtype=np.float64)
+                npz_payload["angmom_drift_max"] = np.asarray(
+                    gal_sim["max_lz_drift"], dtype=np.float64)
+                sun_scene_xyz = mapped["sun_scene_xyz"]
+                for idx, bname in enumerate(body_names):
+                    _register_body_anchor(
+                        anchor_map, vel_map, bname, scene_all[:, idx, :])
+                anchor_map["galactic center"] = gc_scene
+                tracked_stars_all.extend(actor.tracked_stars)
+                local_frame = LocalGalacticFrame(r0_pc=r0_kpc * 1000.0)
+                omega_gal = local_frame.angular_rate_rad_per_myr()
+
+                pos_kpc = np.asarray(gal_sim["pos_kpc"], dtype=np.float64)
+                probe0 = 1 + len(actor.tracked_stars)
+                summary["spacecraft"] = spacecraft_meta
+                summary["galactic_integration"] = {
+                    "potential": "MilkyWayPotential (bulge+disk+halo)",
+                    "method": "verlet",
+                    "adaptive": True,
+                    "substeps": int(gal_sim["substeps"]),
+                    "min_step_myr": float(gal_sim["min_step_myr"]),
+                    "max_step_myr": float(gal_sim["max_step_myr"]),
+                    "max_energy_drift": float(gal_sim["max_energy_drift"]),
+                    "max_lz_drift": float(gal_sim["max_lz_drift"]),
+                    "r0_kpc": r0_kpc,
+                }
+                summary["scale_map_metadata"] = mapped.get("metadata", {})
+                if len(probe_names) >= 2:
+                    sep_kpc = np.linalg.norm(
+                        pos_kpc[:, probe0, :] - pos_kpc[:, probe0 + 1, :],
+                        axis=-1)
+                    sep_ly = sep_kpc * 1000.0 * PC_TO_LY
+                    sep_au = sep_kpc * AU_PER_KPC
+                    npz_payload["probe_separation_ly_frame"] = sep_ly
+                    npz_payload["probe_separation_au_frame"] = sep_au
+                    npz_payload[f"{prefix}_probe_separation_ly"] = sep_ly
+                    summary["probe_separation_ly_start"] = float(sep_ly[0])
+                    summary["probe_separation_ly_end"] = float(sep_ly[-1])
+                    summary["probe_separation_au_start"] = float(sep_au[0])
+                    summary["probe_separation_au_end"] = float(sep_au[-1])
+                    if {n.strip().lower() for n in probe_names[:2]} == {
+                            "voyager 1", "voyager 2"}:
+                        summary["voyager_pair_end_separation_ly"] = float(
+                            sep_ly[-1])
+                for pi, pname in enumerate(probe_names):
+                    dist_sun_ly = (np.linalg.norm(
+                        pos_kpc[:, probe0 + pi, :] - pos_kpc[:, 0, :],
+                        axis=-1) * 1000.0 * PC_TO_LY)
+                    pkey = _slug_key(pname)
+                    npz_payload[f"{pkey}_dist_sun_ly_frame"] = dist_sun_ly
+                    summary[f"{pkey}_dist_sun_ly_start"] = float(dist_sun_ly[0])
+                    summary[f"{pkey}_dist_sun_ly_end"] = float(dist_sun_ly[-1])
+                # Dense early integration for encounter truth: film
+                # frames near 40 kyr are years apart on a log clock,
+                # but the minimum year must refine to under 5 years,
+                # so encounters resolve on their own 50-year grid
+                # with adaptive substeps and parabolic refinement.
+                span_yr = float(actor.encounter_span_yr)
+                dense_t_yr = np.arange(0.0, span_yr + 1.0, 50.0)
+                dense = integrate_galactic_orbits(
+                    pos0, vel0, dense_t_yr / 1e6, potential=pot,
+                    max_dt_myr=0.02, method="verlet", adaptive=True)
+                dense_pos = np.asarray(dense["pos_kpc"], dtype=np.float64)
+                encounters: list[dict[str, Any]] = []
+                for pi, pname in enumerate(probe_names):
+                    for si, sname in enumerate(actor.tracked_stars):
+                        enc = encounter_minimum(
+                            dense_t_yr, dense_pos[:, probe0 + pi, :],
+                            dense_pos[:, 1 + si, :])
+                        ekey = f"{_slug_key(pname)}_{_slug_key(sname)}"
+                        summary[f"{ekey}_min_ly"] = float(enc["min_ly"])
+                        summary[f"{ekey}_min_year"] = float(enc["year"])
+                        encounters.append({
+                            "probe": pname, "star": sname,
+                            "min_ly": float(enc["min_ly"]),
+                            "year": float(enc["year"])})
+                summary["probe_encounters"] = encounters
+                summary["encounter_integration"] = {
+                    "span_yr": span_yr, "output_step_yr": 50.0,
+                    "substeps": int(dense["substeps"]),
+                    "max_energy_drift": float(dense["max_energy_drift"]),
+                }
+                summary.setdefault("disclosures", []).append({
+                    "actor": aid, "structure": "galactic_probes",
+                    "text": (
+                        "Spacecraft start from pinned NASA JPL Horizons "
+                        "escape states and integrate with the tracked "
+                        "stars in a three-component Milky Way potential. "
+                        "Display positions use log-asinh compression "
+                        "with a Sun-to-Galactic-centre origin handoff; "
+                        "readouts show true physical values.")})
+                if "Spacecraft states: NASA JPL Horizons." not in summary["credits"]:
+                    summary["credits"].append(
+                        "Spacecraft states: NASA JPL Horizons.")
+                if actor.source == "gaia_dr3" and (
+                        "Star data: ESA Gaia DR3." not in summary["credits"]):
+                    summary["credits"].append("Star data: ESA Gaia DR3.")
+                radii = {"Sun": 0.55, "Galactic Centre": 0.35}
+                colors = {"Sun": "#FFD27D", "Galactic Centre": "#FFF6E5"}
+                for sname in actor.tracked_stars:
+                    radii[sname] = 0.22
+                    colors[sname] = "#F4F7FA"
+                for craft in actor.spacecraft:
+                    radii[craft.name] = float(craft.radius_units)
+                    colors[craft.name] = str(craft.color_hex)
+                for bname, radius in (actor.radii_units or {}).items():
+                    radii[bname] = float(radius)
+                for bname, color in (actor.colors or {}).items():
+                    colors[bname] = str(color)
+                actors_meta.append({
+                    "id": aid,
+                    "kind": "star_field_6d",
+                    "tracked_stars": list(actor.tracked_stars),
+                    "names": body_names,
+                    "names_key": f"{prefix}_names",
+                    "pos_key": f"{prefix}_scene_xyz",
+                    "radii_units": radii,
+                    "colors": colors,
+                    "trails": bool(actor.trails),
+                    "trail_px": float(actor.trail_px),
+                    "source": actor.source,
+                    "spacecraft": [c.model_dump()
+                                   for c in actor.spacecraft],
+                })
+            elif actor.tracked_stars:
                 sun_p0, sun_v0, _ = sun_galactocentric_state(r0_kpc=r0_kpc)
                 recs = [hyg.get_star(name, r0_kpc=r0_kpc, source=actor.source) for name in actor.tracked_stars]
                 pos0 = np.stack([sun_p0] + [r.gc_pos_kpc for r in recs], axis=0)
@@ -2862,16 +3153,17 @@ def bake_composable_film(
                     absmag=hyg_slice["absmag"].astype(np.float32),
                     ci=hyg_slice["ci"].astype(np.float32),
                 )
-            actors_meta.append(
-                {
-                    "id": aid,
-                    "kind": "star_field_6d",
-                    "tracked_stars": list(actor.tracked_stars),
-                    "names_key": f"{prefix}_names" if actor.tracked_stars else None,
-                    "pos_key": f"{prefix}_scene_xyz" if actor.tracked_stars else None,
-                    "source": actor.source,
-                }
-            )
+            if not getattr(actor, "spacecraft", None):
+                actors_meta.append(
+                    {
+                        "id": aid,
+                        "kind": "star_field_6d",
+                        "tracked_stars": list(actor.tracked_stars),
+                        "names_key": f"{prefix}_names" if actor.tracked_stars else None,
+                        "pos_key": f"{prefix}_scene_xyz" if actor.tracked_stars else None,
+                        "source": actor.source,
+                    }
+                )
             if actor.binaries:
                 from sim_core.catalogues import BinaryStarCatalogue
 
@@ -2964,6 +3256,129 @@ def bake_composable_film(
                     "wells": wells_meta,
                 }
             )
+
+        elif actor.kind == "reference_geometry" and actor.geom_type == "synodic_chord_web":
+            # Rig v7 Phase 3: accumulating Earth-to-Venus chords.
+            # Conjunctions resolve on a daily ephemeris scan when
+            # kernel/epoch are declared, else on the frame grid.
+            from sim_core.synodic_chords import (
+                PERIOD_CITATION, find_conjunctions, resonance_truth,
+                stamp_chords)
+
+            center_name = str(actor.center_body or "")
+            target_name = str(actor.target_body or "")
+            for role, bname in (("center_body", center_name),
+                                ("target_body", target_name)):
+                if bname.lower() not in anchor_map:
+                    raise ValueError(
+                        f"synodic_chord_web {role} {bname!r} has no "
+                        "baked anchor; order the bodies actor first")
+                if bname.lower() not in phys_pos_map:
+                    raise ValueError(
+                        f"synodic_chord_web {role} {bname!r} has no "
+                        "physical AU positions")
+            c_scene = anchor_map[center_name.lower()]
+            t_scene = anchor_map[target_name.lower()]
+            c_au = phys_pos_map[center_name.lower()]
+            t_au = phys_pos_map[target_name.lower()]
+            t_days = (t_yr - t_yr[0]) * DAYS_PER_JULIAN_YR
+            span_days = float(t_days[-1] - t_days[0])
+            if actor.kernel and actor.epoch_jd is not None:
+                jpl = _open_ephemeris(resolved_data, actor.kernel)
+                try:
+                    jd_daily = np.arange(
+                        float(actor.epoch_jd),
+                        float(actor.epoch_jd) + span_days + 1.0, 1.0)
+                    c_daily = np.array([
+                        jpl.state_heliocentric(center_name, float(jd))[0]
+                        for jd in jd_daily])
+                    t_daily = np.array([
+                        jpl.state_heliocentric(target_name, float(jd))[0]
+                        for jd in jd_daily])
+                finally:
+                    jpl.close()
+                conjunctions = find_conjunctions(
+                    jd_daily - jd_daily[0], c_daily, t_daily)
+                conj_source = f"daily {actor.kernel} scan, parabolic refine"
+            else:
+                conjunctions = find_conjunctions(t_days, c_au, t_au)
+                conj_source = "frame grid, parabolic refine"
+            conj_days = np.array([c["day"] for c in conjunctions],
+                                 dtype=np.float64)
+            chords = stamp_chords(
+                t_days, c_scene, t_scene, c_au, t_au,
+                interval_days=float(actor.chord_interval_days),
+                conjunction_days=conj_days)
+            npz_payload[f"{prefix}_chord_start_xyz"] = chords["start_scene_xyz"]
+            npz_payload[f"{prefix}_chord_end_xyz"] = chords["end_scene_xyz"]
+            npz_payload[f"{prefix}_chord_birth_frame"] = chords["birth_frame"]
+            npz_payload[f"{prefix}_chord_weight"] = chords["weight"]
+            npz_payload[f"{prefix}_chord_stamp_days"] = chords["stamp_days"]
+            npz_payload[f"{prefix}_chord_length_au"] = chords["length_au"]
+            npz_payload["chord_count_frame"] = np.searchsorted(
+                chords["birth_frame"], np.arange(n_frames), side="right")
+            truth = resonance_truth(span_days)
+            summary.update({
+                "earth_orbits_completed": float(truth["earth_orbits_completed"]),
+                "venus_orbits_completed": float(truth["venus_orbits_completed"]),
+                "synodic_period_days": float(truth["synodic_period_days"]),
+                "resonance_drift_days": float(truth["resonance_drift_days"]),
+                "inferior_conjunction_count": int(len(conjunctions)),
+                "chord_count": int(len(chords["stamp_days"])),
+                "chord_interval_days": float(actor.chord_interval_days),
+                "span_days": span_days,
+                "period_citation": PERIOD_CITATION,
+                "conjunction_source": conj_source,
+            })
+            conj_meta = []
+            for conj in conjunctions:
+                day = float(conj["day"])
+                frame = int(np.clip(np.searchsorted(t_days, day),
+                                    0, n_frames - 1))
+                def _at(arr: np.ndarray, _day: float = day) -> np.ndarray:
+                    return np.array([
+                        np.interp(_day, t_days, arr[:, axis])
+                        for axis in range(3)])
+                cusp = 0.5 * (_at(c_scene) + _at(t_scene))
+                conj_meta.append({
+                    "day": day,
+                    "frame": frame,
+                    "u": float(day / span_days) if span_days else 0.0,
+                    "min_dist_au": float(conj["min_dist_au"]),
+                    "cusp_xyz": [float(v) for v in cusp],
+                })
+            summary["inferior_conjunctions"] = conj_meta
+            if len(conj_days) >= 2:
+                summary["conjunction_interval_days_mean"] = float(
+                    np.mean(np.diff(conj_days)))
+            summary.setdefault("disclosures", []).append({
+                "actor": aid, "structure": "synodic_chord_web",
+                "text": (
+                    f"Chords stamp every "
+                    f"{float(actor.chord_interval_days):g} simulated "
+                    "days between the ephemeris positions and persist; "
+                    "brightness grades by chord age and conjunction "
+                    "proximity. Readouts show true values.")})
+            actors_meta.append({
+                "id": aid,
+                "kind": "reference_geometry",
+                "geom_type": actor.geom_type,
+                "center_body": center_name,
+                "target_body": target_name,
+                "center_key": f"{prefix}_chord_start_xyz",
+                "target_key": f"{prefix}_chord_end_xyz",
+                "chord_start_key": f"{prefix}_chord_start_xyz",
+                "chord_end_key": f"{prefix}_chord_end_xyz",
+                "chord_birth_key": f"{prefix}_chord_birth_frame",
+                "chord_weight_key": f"{prefix}_chord_weight",
+                "chord_interval_days": float(actor.chord_interval_days),
+                "chord_count": int(len(chords["stamp_days"])),
+                "conjunctions": conj_meta,
+                "radius_units": float(actor.radius_units),
+                "color_hex": actor.color_hex,
+                "alpha": float(actor.alpha),
+                "label": actor.label,
+            })
 
         elif actor.kind == "reference_geometry":
             c_xyz = anchor_map.get((actor.center_body or "origin").lower(), np.zeros((n_frames, 3), dtype=np.float64))
@@ -4001,12 +4416,7 @@ def bake_composable_film(
             if pre_scene is None:
                 if arr.shape[0] < 3:
                     continue
-                v0 = arr[1] - arr[0]
-                acc = arr[2] - 2.0 * arr[1] + arr[0]
-                steps = np.arange(n_pre, 0, -1, dtype=np.float64)
-                pre_scene = (arr[0][None, None, :]
-                             - steps[:, None, None] * v0[None, :, :]
-                             + 0.5 * (steps ** 2)[:, None, None] * acc[None, :, :])
+                pre_scene = _quadratic_preroll(arr, n_pre)
                 method = "quadratic_scene_fallback"
             # Co-rotating films: bring past points into the frame-0
             # co-rotating frame so trails join frame 0 without a jump.

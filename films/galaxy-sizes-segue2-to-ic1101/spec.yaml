@@ -79,8 +79,8 @@ camera:
     secondary: Willman 1
     hero_radius_units: 1.5
     fill_frac: 0.645
-    zoom_ratio: 6.3
-    zoom_curve: log_exp_cruise
+    zoom_ratio: 7.33
+    zoom_curve: stepped_rung_log
     elev_start_deg: 20.0
     elev_end_deg: 24.0
     azim_start_deg: -18.0

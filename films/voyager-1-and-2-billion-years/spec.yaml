@@ -233,3 +233,5 @@ score:
 
 look:
   surface_style: observatory_physical
+  vignette_strength: 0.05
+  dither_amplitude_lsb: 4.0

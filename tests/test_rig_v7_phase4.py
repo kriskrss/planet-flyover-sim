@@ -93,7 +93,9 @@ def test_arc_positions_active_centred_neighbours_split():
     assert pos[5][0] < 0 < pos[6][0]
     assert pos[4][0] < pos[5][0]
     assert pos[7][0] > pos[6][0]
-    assert all(p[1] <= 0 and p[2] <= 0 for p in pos)
+    # Incoming neighbours recede in -y; all drop in z.
+    assert all(p[2] <= 0 for p in pos)
+    assert pos[6][1] < 0
     assert arc_positions(0.0, radii)[0] == (0.0, 0.0, 0.0)
     assert arc_positions(1.0, radii)[-1] == (0.0, 0.0, 0.0)
     assert arc_positions(0.4, radii)[-1][0] > 2.0
@@ -270,3 +272,75 @@ def test_black_hole_ladder_dispatch_never_builds_galaxy():
     # build_galaxy("relativistic_shadow") and crashed the ladder.
     src = (REPO / "blender_kit/scene_runner.py").read_text()
     assert 'if ladder == "black_holes":\n                            pass' in src
+
+
+def test_arc_ladder_camera_by_morphology():
+    # Mac Phase 5: log_exp_cruise let the active rung grow 4x
+    # while the camera pulled back 2.7x by mid-film (planets
+    # 69.2%, nebulae 69.9% occupancy). Stepped rung distances keep
+    # each rung at fill_frac; zoom 7.33 is the 1.5..11 radius band.
+    opaque = {"scale-ladder-planets", "scale-ladder-moons",
+              "scale-ladder-nebulae", "star-types-ladder"}
+    for slug in PROOFS[1:]:
+        spec = load_spec(REPO / "films" / slug / "spec.yaml")
+        shot = spec.camera.shot
+        if slug in opaque:
+            assert shot.zoom_curve == "log_exp_cruise", slug
+            assert shot.zoom_ratio == pytest.approx(11.0), slug
+        else:
+            assert shot.zoom_curve == "stepped_rung_log", slug
+            assert shot.zoom_ratio == pytest.approx(7.33), slug
+
+
+def test_stacked_hook_alpha_and_orbit_motion(tmp_path):
+    # Stacked rows are persistent frame-0 HUD (no cards by schema),
+    # so B3 card1_alpha is 1.0; orbit 24 deg gives first-second
+    # camera motion over the 12 px/s floor.
+    from tools.hook_report import build_hook_report
+    from verify.verify_hook_and_loop import verify_report
+
+    out = tmp_path / "stack"
+    bake_film(REPO / "films/solar-system-stacked-infographic/spec.yaml",
+              out)
+    report = build_hook_report(
+        REPO / "films/solar-system-stacked-infographic/spec.yaml", out)
+    assert report["frame0"]["card1_alpha"] == 1.0
+    assert report["frame0"]["first_second_motion_px_per_sec"] > 12.0
+    assert verify_report(report) == []
+
+
+def test_galaxy_builders_draw_unresolved_glow():
+    # Galaxy ladder occupancy was 2.1%/1.6% from points alone;
+    # every morphology now carries a diffuse glow shell and
+    # phone-size point radii.
+    src = (REPO / "blender_kit/morphology.py").read_text()
+    assert src.count("_galaxy_glow_shell(name, radius") == 4
+    assert src.count("0.010 * radius") == 4
+
+
+def test_v7_films_cut_vignette_for_banding():
+    # TON master banding 0.0776 at vignette 0.15 / dither cap 4.0;
+    # calibrator order is vignette down first.
+    for slug in ("ton618-kerr-strands-and-subrings",
+                 "four-moon-systems-polish-proof",
+                 "cosmic-address-polish-proof",
+                 "venus-earth-five-petal-flower",
+                 "voyager-1-and-2-billion-years"):
+        spec = load_spec(REPO / "films" / slug / "spec.yaml")
+        assert spec.visual_bar == "v7", slug
+        assert spec.look.vignette_strength == pytest.approx(0.05), slug
+        assert spec.look.dither_amplitude_lsb == pytest.approx(4.0), slug
+
+
+def test_arc_ladder_hero_unclipped_b0(tmp_path):
+    # Mac Phase 5 preview batch: arc spacing 0.80/0.55 with depth
+    # -1.35 clipped the outgoing hero by 1-6 px in Gate B0 on all
+    # six ladders. Outgoing 0.42, incoming-only depth -1.35 must keep it inside.
+    from verify.verify_visibility import verify_visibility
+
+    for slug in ("scale-ladder-planets", "galaxy-sizes-segue2-to-ic1101"):
+        out = tmp_path / slug
+        bake_film(REPO / "films" / slug / "spec.yaml", out)
+        result = verify_visibility(
+            out, REPO / "films" / slug / "spec.yaml")
+        assert result.passed, (slug, result.errors[:3])

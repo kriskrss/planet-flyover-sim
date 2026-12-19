@@ -128,12 +128,12 @@ camera:
       - -4.0
       - 0.37
     fill_frac: 0.62
-    zoom_ratio: 1.06
+    zoom_ratio: 1.10
     zoom_curve: log_exp_cruise
     elev_start_deg: 2.0
     elev_end_deg: 5.0
-    azim_start_deg: -93.0
-    orbit_deg: 6.0
+    azim_start_deg: -105.0
+    orbit_deg: 24.0
     foreground_element: Sun limb cap
 hud:
   format: stacked_infographic_v1

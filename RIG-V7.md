@@ -291,3 +291,26 @@ cosmic-address; checks pass for those three, fail or missing
 for the other nine. Full suite: 1400 passed, 6 failed,
 3 skipped; all 6 failures reproduce on clean HEAD 3a92085.
 No posting.
+
+## Phase 5 fixes: batch shot redesign, Dec 19, 2026
+
+All 12 proof films pass `make preview` on the Mac (default
+samples) in one batch, and Gate A passes on the 12. Fixes for
+the Dec 18 Mac failures: arc ladders get incoming spacing 0.80
+with incoming-only -y depth recede (outgoing depth clipped
+Gate B0's hero 92 frames; +y depth pushed the incoming star
+rung to 91.7% occupancy), opaque ladders zoom 11.0 log cruise,
+BH/galaxy stepped rung log, galaxy morphology glow shells with
+phone-size points (2.1% to passing occupancy), BH disc tilt
+34-20 deg in arc staging (mid occupancy 2.7% to 5.8% golden),
+stacked B3 persistent-row alpha 1.0 plus 24 deg orbit (motion
+13.96 px/s), vignette 0.05 on v7 films for TON banding, cosmic
+local-group radius 14.0 (V1 u=0.85 3.3% to 4.8%), dense home
+spiral honours caller count 12k with dimmer strengths (V4 halo
+0.264 to 0.184), Fermi/eROSITA shells dimmed, Earth night
+lights plus radius 0.42 (V6 contrast 0.076 to passing), cosmic
+golden re-approved on the Mac. Range truth emits ranges for
+star/BH ladder endpoints; Segue 2 diameter floor stays 0.002
+so the dwarf is not inflated. VM preview of cosmic OOM-kills
+in software EEVEE; Mac is the preview route for that film.
+No posting.

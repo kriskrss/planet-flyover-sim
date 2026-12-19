@@ -138,7 +138,12 @@ def test_gate_c2_and_gc_in_makefile():
     mk = (REPO / "Makefile").read_text(encoding="utf-8")
     build = mk.split("\nbuild:", 1)[1].split("\nverify:", 1)[0]
     verify = mk.split("\nverify:", 1)[1].split("\nsync:", 1)[0]
-    assert "verify_pixel_gate" in build and "verify_pixel_gate" in verify
+    # Pixel gate runs inside tools.gate_results (publish-gate
+    # binding), which build and verify both invoke.
+    assert "tools.gate_results" in build and "tools.gate_results" in verify
+    gate_results = (REPO / "tools/gate_results.py").read_text(
+        encoding="utf-8")
+    assert "verify.verify_pixel_gate" in gate_results
     assert "scratch_gc --slug $(SLUG) --apply" in build
 
 

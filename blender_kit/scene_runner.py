@@ -2218,10 +2218,19 @@ def render_scene_package(
                             _disc_strength = 0.06 if dormant else min(
                                 1.6, max(0.4, float(look_cfg.get(
                                     "disc_strength", 1.1))))
+                            # Arc ladder discs tilt 34..20 deg so the
+                            # annulus reads as an ellipse with area;
+                            # at 72 deg it was a near edge-on line and
+                            # BH mid occupancy measured 2.7% on the
+                            # Mac. The Phase 6 single-target skim
+                            # keeps its authored 72-2i tilt.
+                            _bh_tilt = (72.0 - 2.0 * r_i
+                                        if _single_target is not None
+                                        else 34.0 - 1.5 * r_i)
                             _bh_built = _morph.build_black_hole(
                                 name=f"{aid}_{r_name}", rs_units=radius / 2.598,
                                 disc_strength=_disc_strength,
-                                tilt_deg=72.0 - 2.0 * r_i,
+                                tilt_deg=_bh_tilt,
                                 **bh_kwargs)
                             if _bh_built.get("disc_strands"):
                                 # One ISCO revolution across the
@@ -3192,6 +3201,19 @@ def render_scene_package(
                 render_set.update({_idx, _idx + 1})
         png_dir = out_dir / "preview_3d"
         loop_start, loop_end = 0, n_frames
+        # Purge stale preview frames outside the current render
+        # set: a camera-curve change alters the selector, and
+        # leftover frames from the previous shot were composited
+        # and gated as if current (moons mid occupancy read the
+        # superseded stepped-camera frame verbatim).
+        if png_dir.is_dir():
+            for _stale in png_dir.glob("frame_*.png"):
+                try:
+                    _idx = int(_stale.stem.split("_")[1])
+                except (IndexError, ValueError):
+                    continue
+                if _idx not in render_set:
+                    _stale.unlink()
     else:
         loop_start, loop_end = resolve_frame_range(n_frames, frame_start, frame_end)
         render_set = set(range(loop_start, loop_end))

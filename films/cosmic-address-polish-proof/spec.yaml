@@ -57,7 +57,7 @@ actors:
     period_yr: 1.0
     m0_deg: 90.0
     inclination_deg: 0.0
-    radius_units: 0.3
+    radius_units: 0.42
     color_hex: '#4CC9F0'
   - name: Sun
     semi_major_au: 0.05
@@ -75,11 +75,11 @@ actors:
 - id: galactic
   kind: cosmic_structure
   structure: galactic_structure
-  scene_radius: 1.22
+  scene_radius: 1.38
 - id: local-group
   kind: cosmic_structure
   structure: local_group_field
-  scene_radius: 11.0
+  scene_radius: 14.0
 scale_map:
   scheme: cosmic_zoom_v1
   r_ref: 3.0
@@ -165,7 +165,11 @@ look:
   bg_hex: '#05070B'
   grade_shadow_lift: 0.01
   grade_saturation: 1.08
+  vignette_strength: 0.05
   dither_amplitude_lsb: 4.0
+  # Earth disc contrast was 0.076 at u=0.25 (dark side against
+  # bright shells); night lights give the disc internal range.
+  earth_night_lights: true
 # Rig v7 Phase 2: Fermi lobe occupancy gate on the restyle; guide
 # boost lifts the translucent shells on the wordless base pass.
 hybrid:

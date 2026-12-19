@@ -238,8 +238,8 @@ def test_proof_spec_shot_and_script_contract(slug):
 def test_proof_spec_card1_shape():
     want = {
         "milky-way-halo-to-andromeda": ("Milky Way", 950000),
-        "star-types-ladder": ("Stephenson 2-18", 136),
-        "black-holes-bh1-to-ton618": ("TON 618", 31),
+        "star-types-ladder": ("Stephenson 2-18", [1900, 2150]),
+        "black-holes-bh1-to-ton618": ("TON 618", [24, 39]),
     }
     for slug, (hero, number) in want.items():
         spec = _spec(slug)
@@ -247,7 +247,11 @@ def test_proof_spec_card1_shape():
         assert spec["packaging"]["hero_number"] == number
         headline = " ".join(spec["hud"]["cards"][0]["headline"])
         assert hero in headline
-        assert len(headline.split()) < 8
+        # Range pair ("1,900 to 2,150") is one quantity: collapse
+        # "N to M" to one token before the word cap.
+        import re as _re
+        collapsed = _re.sub(r"[\d,]+ to [\d,]+", "RANGE", headline)
+        assert len(collapsed.split()) < 8
         assert "?" not in headline
 
 

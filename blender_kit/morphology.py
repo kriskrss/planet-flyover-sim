@@ -417,19 +417,62 @@ def _point_cloud_object(name: str, points: np.ndarray, material=None,
     return obj
 
 
+
+def _galaxy_glow_shell(name: str, radius: float, rgb: tuple,
+                       strength: float = 0.14, fac: float = 0.22,
+                       flatten: float = 0.72):
+    """Diffuse unresolved-starlight shell for a ladder galaxy.
+
+    Point clouds alone measured 2.1%/1.6% occupancy on the Mac
+    galaxy ladder: a real galaxy disc is mostly unresolved
+    starlight between the bright points. The shell is a
+    transparent-mixed emission ellipsoid at the drawn radius, so
+    the disc footprint reads at phone size while points stay
+    visible through it. Same construction as the IC 1101 halo.
+    """
+    bpy = _bpy()
+    bpy.ops.mesh.primitive_uv_sphere_add(
+        radius=radius, segments=48, ring_count=24)
+    halo = bpy.context.active_object
+    halo.name = name + "_halo"
+    halo.scale = (1.0, 1.0, flatten)
+    halo_mat = bpy.data.materials.new(name + "_halo_mat")
+    halo_mat.use_nodes = True
+    if hasattr(halo_mat, "surface_render_method"):
+        halo_mat.surface_render_method = "BLENDED"
+    elif hasattr(halo_mat, "blend_method"):
+        halo_mat.blend_method = "BLEND"
+    nodes = halo_mat.node_tree.nodes
+    nodes.clear()
+    out = nodes.new("ShaderNodeOutputMaterial")
+    emit = nodes.new("ShaderNodeEmission")
+    emit.inputs["Color"].default_value = (*rgb, 1.0)
+    emit.inputs["Strength"].default_value = float(strength)
+    transparent = nodes.new("ShaderNodeBsdfTransparent")
+    mix = nodes.new("ShaderNodeMixShader")
+    mix.inputs["Fac"].default_value = float(fac)
+    halo_mat.node_tree.links.new(transparent.outputs["BSDF"], mix.inputs[1])
+    halo_mat.node_tree.links.new(emit.outputs["Emission"], mix.inputs[2])
+    halo_mat.node_tree.links.new(mix.outputs["Shader"], out.inputs["Surface"])
+    halo.data.materials.append(halo_mat)
+    return halo
+
+
 def build_dwarf_spheroidal(name: str = "dwarf_spheroidal", radius: float = 1.0,
-                           n_points: int = 900, seed: int = 5):
+                           n_points: int = 2600, seed: int = 5):
     """Sparse ancient golden star swarm, Segue 2 class."""
     rng = np.random.default_rng(seed)
     dirs = rng.normal(size=(n_points, 3))
     dirs /= np.linalg.norm(dirs, axis=1, keepdims=True)
     r = radius * rng.random(n_points) ** 0.45
-    mat = _emissive_material(name + "_mat", (1.0, 0.82, 0.55), 0.7)
-    return _point_cloud_object(name, dirs * r[:, None], mat, 0.005 * radius)
+    mat = _emissive_material(name + "_mat", (1.0, 0.82, 0.55), 0.85)
+    obj = _point_cloud_object(name, dirs * r[:, None], mat, 0.010 * radius)
+    _galaxy_glow_shell(name, radius, (0.62, 0.48, 0.28))
+    return obj
 
 
 def build_irregular_magellanic(name: str = "irregular_magellanic",
-                               radius: float = 1.0, n_points: int = 2600,
+                               radius: float = 1.0, n_points: int = 4600,
                                seed: int = 9):
     """Asymmetric bar plus star-forming knots, LMC and SMC class."""
     rng = np.random.default_rng(seed)
@@ -447,55 +490,37 @@ def build_irregular_magellanic(name: str = "irregular_magellanic",
             rng.normal(0.0, 0.04 * radius, k),
         ]))
     pts = np.vstack([bar] + knots)
-    mat = _emissive_material(name + "_mat", (0.75, 0.85, 1.0), 0.6)
-    return _point_cloud_object(name, pts, mat, 0.006 * radius)
+    mat = _emissive_material(name + "_mat", (0.75, 0.85, 1.0), 0.8)
+    obj = _point_cloud_object(name, pts, mat, 0.010 * radius)
+    _galaxy_glow_shell(name, radius, (0.42, 0.52, 0.72), flatten=0.45)
+    return obj
 
 
 def build_barred_spiral(name: str = "barred_spiral", radius: float = 1.0,
-                        n_points: int = 6000, seed: int = 7):
+                        n_points: int = 9000, seed: int = 7):
     """Barred spiral disc, Milky Way and M31 class."""
     pts = spiral_points(n_points, radius, arms=2, seed=seed)
-    colors, strengths = galaxy_point_attributes(pts, radius)
-    return _point_cloud_object(name, pts, None, 0.005 * radius,
-                               colors=colors, strengths=strengths)
+    colors, strengths = galaxy_point_attributes(
+        pts, radius, core_strength=1.8, arm_strength=0.55)
+    obj = _point_cloud_object(name, pts, None, 0.010 * radius,
+                              colors=colors, strengths=strengths)
+    _galaxy_glow_shell(name, radius, (0.45, 0.52, 0.72),
+                       strength=0.12, fac=0.20, flatten=0.28)
+    return obj
 
 
 def build_giant_elliptical_cd(name: str = "giant_elliptical_cd",
-                              radius: float = 1.0, n_points: int = 7000,
+                              radius: float = 1.0, n_points: int = 10000,
                               seed: int = 11):
     """Sersic n=4 golden ellipsoid plus diffuse halo shell, IC 1101 class."""
     pts = sersic_points(n_points, radius, n=4.0, seed=seed)
     colors, strengths = galaxy_point_attributes(
         pts, radius, arm_rgb=(1.0, 0.78, 0.45),
         core_strength=2.2, arm_strength=0.55)
-    obj = _point_cloud_object(name, pts, None, 0.005 * radius,
+    obj = _point_cloud_object(name, pts, None, 0.010 * radius,
                               colors=colors, strengths=strengths)
-    bpy = _bpy()
-    bpy.ops.mesh.primitive_uv_sphere_add(radius=radius, segments=48, ring_count=24)
-    halo = bpy.context.active_object
-    halo.name = name + "_halo"
-    halo.scale = (1.0, 1.0, 0.72)
-    # Emission ignores colour alpha: mix over Transparent BSDF so
-    # the halo is a 12% veil and the Sersic cloud stays visible.
-    halo_mat = bpy.data.materials.new(name + "_halo_mat")
-    halo_mat.use_nodes = True
-    if hasattr(halo_mat, "surface_render_method"):
-        halo_mat.surface_render_method = "BLENDED"
-    elif hasattr(halo_mat, "blend_method"):
-        halo_mat.blend_method = "BLEND"
-    nodes = halo_mat.node_tree.nodes
-    nodes.clear()
-    out = nodes.new("ShaderNodeOutputMaterial")
-    emit = nodes.new("ShaderNodeEmission")
-    emit.inputs["Color"].default_value = (0.55, 0.38, 0.18, 1.0)
-    emit.inputs["Strength"].default_value = 0.05
-    transparent = nodes.new("ShaderNodeBsdfTransparent")
-    mix = nodes.new("ShaderNodeMixShader")
-    mix.inputs["Fac"].default_value = 0.12
-    halo_mat.node_tree.links.new(transparent.outputs["BSDF"], mix.inputs[1])
-    halo_mat.node_tree.links.new(emit.outputs["Emission"], mix.inputs[2])
-    halo_mat.node_tree.links.new(mix.outputs["Shader"], out.inputs["Surface"])
-    halo.data.materials.append(halo_mat)
+    _galaxy_glow_shell(name, radius, (0.55, 0.38, 0.18),
+                       strength=0.10, fac=0.18, flatten=0.72)
     return obj
 
 

@@ -28,7 +28,10 @@ def test_makefile_build_and_verify_run_verify_hook():
     makefile = (REPO / "Makefile").read_text(encoding="utf-8")
     for target in ("build", "verify"):
         block = makefile.split(f"\n{target}:", 1)[1].split("\n\n", 1)[0]
-        assert "verify-hook" in block, f"make {target} must gate on B3"
+        # Publish-gate binding: build/verify run tools.gate_results,
+        # which executes verify_hook_and_loop as a named check.
+        assert "tools.gate_results" in block, \
+            f"make {target} must gate on B3 via gate_results"
     # Legacy films still skip clean inside verify-hook itself.
     hook_block = makefile.split("\nverify-hook:", 1)[1].split("\n\n", 1)[0]
     assert "Gate B3 skip" in hook_block

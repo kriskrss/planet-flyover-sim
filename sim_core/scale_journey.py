@@ -158,10 +158,23 @@ def arc_positions(u: float, radii: list[float]) -> list[tuple[float, float, floa
         # disc in preview. Outgoing rungs compress to 0.42 so
         # the first rung, Gate B0's secondary, stays unclipped
         # through its arc window instead of sliding off frame.
-        spacing = (0.55 if s > 0 else 0.42) * \
+        spacing = (0.80 if s > 0 else 0.42) * \
             (float(radius) + r_active)
         x = s * spacing
-        out.append((x, -0.16 * x * x, -0.045 * x * x))
+        # Neighbours also recede in depth by their own drawn
+        # radius: at the hook frame the incoming rung can be
+        # twice the active radius (Pluto beside Ceres) and the
+        # held last rung is 7x, so side offset alone left their
+        # discs covering 69.5% of frame 0 (planets, Mac 69.2%).
+        # Incoming neighbours also recede in -y, shrinking their
+        # discs while the active rung (s = 0) stays at the origin
+        # at full fill. Outgoing rungs keep the original arc:
+        # depth on the outgoing side clipped Gate B0's hero
+        # (92 frames, planets) and +y depth pushed the incoming
+        # star rung over the whole frame (91.7% occupancy).
+        y = -0.16 * x * x - (1.35 * float(radius) * min(s, 2.6)
+                             if s > 0 else 0.0)
+        out.append((x, y, -0.045 * x * x))
     return out
 
 

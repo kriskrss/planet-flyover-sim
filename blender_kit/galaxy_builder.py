@@ -683,7 +683,7 @@ def dense_spiral_galaxy_attributes(
     colors = np.column_stack([
         (1.0 - mix) * gold + mix * blue,
         np.ones(len(norm_r))]).astype(np.float32)
-    strengths = ((0.35 + 2.1 * (1.0 - norm_r) ** 1.7)
+    strengths = ((0.22 + 1.3 * (1.0 - norm_r) ** 1.7)
                  * rng.uniform(0.6, 1.25, len(norm_r))).astype(np.float32)
     radii = np.clip(
         rng.uniform(0.0028, 0.0075, len(norm_r)) * r
@@ -806,8 +806,12 @@ def build_luminous_spiral_galaxy(
         # 24k volume: subdiv 0 instances keep the realized mesh
         # near 0.5M tris; subdiv 1 would quadruple it for dots
         # that read as points either way.
+        # Caller count stands: forcing 24k here made the cosmic
+        # home spiral a saturated white ring (V4 halo 0.264,
+        # Earth V6 contrast 0.076 on Mac preview) and OOM-killed
+        # the VM preview at the local-group frame.
         attrs = dense_spiral_galaxy_attributes(
-            n_stars=max(int(n_stars), 24000), radius_units=r,
+            n_stars=int(n_stars), radius_units=r,
             seed=seed, arms=arms, camera_pos=camera_pos)
         subdivisions = 0
     else:

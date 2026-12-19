@@ -254,9 +254,9 @@ def dwarf_galaxy_attributes(
     colors = np.column_stack([(1.0 - mix) * core + mix * rim, np.ones(n)])
     strengths = (0.35 + 1.15 * (1.0 - norm_r) ** 1.6).astype(np.float32)
     radii = np.clip(
-        rng.uniform(0.004, 0.010, n) * radius_scene,
-        radius_scene * 0.003,
-        radius_scene * 0.012,
+        rng.uniform(0.010, 0.024, n) * radius_scene,
+        radius_scene * 0.008,
+        radius_scene * 0.028,
     ).astype(np.float32)
     return {
         "positions": positions,
@@ -285,11 +285,11 @@ def fermi_bubble_assembly(lobe_height_scene: float,
         "lobe_height_scene": h,
         "guide_boost": boost,
         "layers": [
-            {"scale": 1.00, "strength": 1.5 * boost,
+            {"scale": 1.00, "strength": 0.82 * boost,
              "interior_alpha": 0.16},
-            {"scale": 0.82, "strength": 1.9 * boost,
+            {"scale": 0.82, "strength": 1.04 * boost,
              "interior_alpha": 0.22},
-            {"scale": 0.58, "strength": 2.6 * boost,
+            {"scale": 0.58, "strength": 1.43 * boost,
              "interior_alpha": 0.30},
         ],
         "filaments_per_lobe": 6,
@@ -534,7 +534,7 @@ def build_fermi_bubbles(
     loc = np.asarray(location, dtype=float)
     objects: dict[str, Any] = {}
     filament_mat = _emissive_material(
-        f"{name}FilamentMat", "#D8B4FE", strength=2.0 * plan["guide_boost"])
+        f"{name}FilamentMat", "#D8B4FE", strength=1.3 * plan["guide_boost"])
     for suffix, sign in (("North", 1.0), ("South", -1.0)):
         centre = tuple(loc + np.array([0.0, 0.0, sign * h * 0.5]))
         for layer in plan["layers"]:
@@ -562,7 +562,7 @@ def build_fermi_bubbles(
     # Galactic-centre bipolar X-ray collar: torus plus core glow.
     collar_mat = _volumetric_plasma_material(
         f"{name}CollarMat", EROSITA_BLUE,
-        strength=2.4 * plan["guide_boost"], interior_alpha=0.35,
+        strength=1.5 * plan["guide_boost"], interior_alpha=0.35,
         noise_scale=4.0)
     b.ops.mesh.primitive_torus_add(
         major_radius=plan["collar_major_radius"],
@@ -580,7 +580,7 @@ def build_fermi_bubbles(
         if erosita_height_scene is None:
             raise ValueError("erosita_height_scene is required with include_erosita")
         e_mat = _volumetric_plasma_material(
-            f"{name}ErositaMat", EROSITA_BLUE, strength=0.55,
+            f"{name}ErositaMat", EROSITA_BLUE, strength=0.34,
             interior_alpha=0.07, noise_scale=2.0)
         eh = float(erosita_height_scene)
         for suffix, sign in (("North", 1.0), ("South", -1.0)):
@@ -656,8 +656,8 @@ def build_local_group_field(
                 dense_home_spiral
                 and placement["diameter_ly"] >= 100_000.0
                 and float(placement["distance_ly"]) == 0.0)
-            n_stars = 24000 if is_home else (
-                3200 if placement["diameter_ly"] >= 100_000.0 else 2000)
+            n_stars = 12000 if is_home else (
+                2400 if placement["diameter_ly"] >= 100_000.0 else 1600)
             obj = build_luminous_spiral_galaxy(
                 name=obj_name,
                 radius_units=r,
@@ -670,7 +670,7 @@ def build_local_group_field(
             )
         else:
             attrs = dwarf_galaxy_attributes(
-                n_stars=900 if kind == "irregular" else 650,
+                n_stars=700 if kind == "irregular" else 500,
                 radius_scene=r,
                 seed=200 + i,
                 kind=kind,

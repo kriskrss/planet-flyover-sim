@@ -79,7 +79,7 @@ camera:
     secondary: Crab Pulsar
     hero_radius_units: 1.5
     fill_frac: 0.521
-    zoom_ratio: 8.4
+    zoom_ratio: 11.0
     zoom_curve: log_exp_cruise
     elev_start_deg: 20.0
     elev_end_deg: 24.0
@@ -90,6 +90,10 @@ hud:
   format: five_cards_v1
   max_visible_labels: 4
   min_card_gap_sec: 1.8
+  sparkline:
+    truth_key: actor_ladder_sizes
+    card_index: 3
+    height_px: 96
   home_pin:
     enabled: true
     target: sun

@@ -80,7 +80,7 @@ camera:
     hero_radius_units: 1.5
     fill_frac: 0.65
     zoom_ratio: 7.33
-    zoom_curve: log_exp_cruise
+    zoom_curve: stepped_rung_log
     elev_start_deg: 20.0
     elev_end_deg: 24.0
     azim_start_deg: -18.0
@@ -154,4 +154,8 @@ score:
     peak_u: 0.82
 look:
   surface_style: observatory_physical
+  black_hole_jets: [M87*, TON 618]
+  black_hole_dust_torus: [M87*, TON 618]
+  black_hole_jets_citation: "Event Horizon Telescope Collaboration 2019, ApJ 875, L6 (M87*); Shemmer et al. 2004, ApJ 614, L81 (TON 618)."
+  disc_strength: 1.3
   bg_hex: '#05070B'

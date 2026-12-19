@@ -6,12 +6,12 @@
   ],
   "frames": {
     "frame_0000": {
-      "occupancy": 0.1229,
-      "bytes": 25153
+      "occupancy": 0.0874,
+      "bytes": 20810
     },
     "frame_mid": {
-      "occupancy": 0.1278,
-      "bytes": 27680
+      "occupancy": 0.0978,
+      "bytes": 21852
     }
   }
 }

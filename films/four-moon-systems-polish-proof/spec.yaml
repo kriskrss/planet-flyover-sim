@@ -211,3 +211,13 @@ look:
   grade_shadow_lift: 0.01
   grade_saturation: 1.08
   dither_amplitude_lsb: 4.0
+# Rig v7 Phase 2 proof: Neptune Guard protects all four globes; a
+# restyle that hides any planet fails or gets the rig globe restored.
+hybrid:
+  enabled: true
+  transport: flow_pack
+  style_preset: planetary_cinema
+  protected_anchors: [Neptune, Uranus, Jupiter, Saturn]
+  anchor_restore_alpha: 0.85
+  guide_boost: true
+  lobe_occupancy_min: 0.10

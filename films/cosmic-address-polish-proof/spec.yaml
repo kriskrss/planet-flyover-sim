@@ -166,3 +166,13 @@ look:
   grade_shadow_lift: 0.01
   grade_saturation: 1.08
   dither_amplitude_lsb: 4.0
+# Rig v7 Phase 2: Fermi lobe occupancy gate on the restyle; guide
+# boost lifts the translucent shells on the wordless base pass.
+hybrid:
+  enabled: true
+  transport: flow_pack
+  style_preset: volumetric_gas
+  protected_anchors: [Earth, Sun]
+  anchor_restore_alpha: 0.85
+  guide_boost: true
+  lobe_occupancy_min: 0.10

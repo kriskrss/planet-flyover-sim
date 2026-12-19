@@ -170,7 +170,7 @@ animatic:
 	$(UV) run python -m tools.animatic films/$(SLUG)/spec.yaml --out films/$(SLUG)/out
 
 gate-record:
-	$(UV) run python -m tools.gate_record films/$(SLUG)/spec.yaml --out films/$(SLUG)/out
+	$(UV) run python -m tools.gate_record films/$(SLUG)
 
 # Preview-first batch calibration: METRICS=<json> or FRAMES=<dir>.
 # Dry run by default; APPLY=1 writes spec changes in one batch.
@@ -180,9 +180,17 @@ calibrate:
 verify-pixels:
 	$(UV) run python -m verify.verify_pixel_gate films/$(SLUG)/out/master.mp4 --spec films/$(SLUG)/spec.yaml
 
+# Rig v7 Phase 2 hybrid pipeline. base needs frames_3d from a render;
+# restyle writes the Flow Shot-Pack (or Veo request + budget check, no
+# spend); ingest normalizes Flow exports; build verifies Neptune Guard
+# and lobe occupancy, restores anchors if needed, composites cards
+# after restyle, and compiles upload_pack.json with the AI label on.
+.PHONY: hybrid-base hybrid-restyle hybrid-ingest hybrid-build
 hybrid-base:
-	uv run python -m tools.hybrid_restyle base films/$(SLUG)
+	$(UV) run python -m tools.hybrid_restyle base films/$(SLUG)
 hybrid-restyle:
-	uv run python -m tools.hybrid_restyle restyle films/$(SLUG)
+	$(UV) run python -m tools.hybrid_restyle restyle films/$(SLUG)
+hybrid-ingest:
+	$(UV) run python -m tools.hybrid_restyle ingest films/$(SLUG)
 hybrid-build:
-	uv run python -m tools.hybrid_restyle build films/$(SLUG)
+	$(UV) run python -m tools.hybrid_restyle build films/$(SLUG)

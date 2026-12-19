@@ -3560,6 +3560,61 @@ ActorSpec = Annotated[
 ]
 
 
+class HybridSpec(BaseModel):
+    """Rig v7 Phase 2 generation-restyle declaration.
+
+    The rig owns structure and motion. Generation restyles only the
+    wordless 3D pass, then hud_overlay composites cards afterward.
+    Extra keys fail loud so a declaration nothing consumes cannot
+    silently ship. ``enabled: false`` is the explicit rig-only state.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = False
+    transport: Literal["flow_pack", "veo_api"] = "flow_pack"
+    style_preset: Literal[
+        "relativistic_plasma", "volumetric_gas", "planetary_cinema"
+    ] = "planetary_cinema"
+    protected_anchors: list[str] = Field(default_factory=list)
+    # Feathered 3D restore inside 1.15 * r_px (plan D3). 0 disables
+    # restore, which then makes a Neptune Guard miss a hard failure.
+    anchor_restore_alpha: float = Field(default=0.85, ge=0.0, le=1.0)
+    guide_boost: bool = True
+    # Fermi / diffuse-lobe occupancy floor on restyled frames.
+    # 0 disables the lobe gate for films with no diffuse subject.
+    lobe_occupancy_min: float = Field(default=0.10, ge=0.0, le=0.58)
+    envelope_correlation_min: float = Field(default=0.65, ge=0.0, le=1.0)
+    anchor_contrast_min: float = Field(default=0.12, ge=0.0, le=1.0)
+    # Veo only: hard per-run credit ceiling checked against the
+    # budget ledger before any call. Flow pack spends no API credits.
+    veo_credit_budget: float = Field(default=0.0, ge=0.0)
+    veo_credits_per_clip: float = Field(default=0.0, ge=0.0)
+
+    @field_validator("protected_anchors")
+    @classmethod
+    def _clean_anchors(cls, v: list[str]) -> list[str]:
+        cleaned = [str(a).strip() for a in v]
+        if any(not a for a in cleaned):
+            raise ValueError("hybrid.protected_anchors names must be non-empty")
+        if len(set(cleaned)) != len(cleaned):
+            raise ValueError("hybrid.protected_anchors must not repeat a name")
+        return cleaned
+
+    @model_validator(mode="after")
+    def _enabled_contract(self) -> HybridSpec:
+        if self.enabled and self.transport == "veo_api":
+            if self.veo_credit_budget <= 0 or self.veo_credits_per_clip <= 0:
+                raise ValueError(
+                    "hybrid veo_api needs veo_credit_budget and "
+                    "veo_credits_per_clip above zero; the ledger check "
+                    "is the spend guard")
+            if self.veo_credits_per_clip > self.veo_credit_budget:
+                raise ValueError(
+                    "hybrid.veo_credits_per_clip exceeds veo_credit_budget")
+        return self
+
+
 class FilmSpec(BaseModel):
     """Top-level declarative specification for a simulation short (v1, v2, v3)."""
 
@@ -3581,6 +3636,7 @@ class FilmSpec(BaseModel):
     score: ScoreSpec = Field(default_factory=ScoreSpec)
     sheet: SheetSpec = Field(default_factory=SheetSpec)
     look: LookSpec = Field(default_factory=LookSpec)
+    hybrid: HybridSpec = Field(default_factory=HybridSpec)
     frame: FrameSpec = Field(default_factory=FrameSpec)
     # Rig v3 fields. All optional so v1 and v2 specs load unchanged.
     extends: str | None = None

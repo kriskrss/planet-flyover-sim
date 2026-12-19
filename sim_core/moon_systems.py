@@ -24,6 +24,7 @@ from typing import Any
 
 import numpy as np
 
+MOON_CLEARANCE_FACTOR = 1.65
 MOON_COUNTS = {"Neptune": 16, "Uranus": 29, "Jupiter": 115, "Saturn": 293}
 
 #: Inner moon-clearance buffer, in planet radii. Regular moons

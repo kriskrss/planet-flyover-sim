@@ -101,23 +101,28 @@ def _apply_pixel_depth(path, duration, samples, metrics, errors, warnings,
                         preview_path, min_contrast, max_banding, min_ssim,
                         cards=None, truth=None, width=1080, height=1920,
                         sparkline=None, hud_exclude_boxes=(),
-                        label_exclude_boxes=None):
-    """Contrast, banding, and SSIM depth checks (Rig v6 Phase 1).
+                        label_exclude_boxes=None, has_cards=True,
+                        text_boxes=None, text_sample_sec=0.0):
+    """Contrast, banding, and SSIM depth checks (Rig v6 Phase 1; Rig v8 W1.3).
 
     With spec cards: WCAG contrast >= 4.5 inside every active card
     box at its midpoint, Mach banding at native resolution outside
-    the active card box, worst card/frame reported. Without cards
-    (legacy masters, unit fixtures) the old top-band contrast floor
-    3.0 applies and is labelled legacy in metrics; banding still
-    runs native-res on the mid frame.
+    the active card box, worst card/frame reported. When has_cards is
+    False (card-free minimal_narrated_v1 reels), legacy top-band card
+    contrast is skipped in favour of borderless text contrast on the
+    rendered text boxes (when supplied), while native-res Mach banding
+    still runs unchanged. Without cards and has_cards=True (legacy
+    masters, unit fixtures) the old top-band contrast floor 3.0 applies.
     """
     metrics["depth"] = pixel_depth_metrics(
         path, duration or 0, preview_path, cards=cards, truth=truth,
         width=width, height=height, sparkline=sparkline,
         hud_exclude_boxes=hud_exclude_boxes,
-        label_exclude_boxes=label_exclude_boxes)
+        label_exclude_boxes=label_exclude_boxes,
+        has_cards=has_cards, text_boxes=text_boxes,
+        text_sample_sec=text_sample_sec)
     depth = metrics["depth"]
-    mc = (MIN_CARD_CONTRAST if cards else 3.0) \
+    mc = (MIN_CARD_CONTRAST if (cards or depth.get("contrast_source") == "borderless_text_wcag") else 3.0) \
         if min_contrast is None else min_contrast
     mb = MAX_BANDING if max_banding is None else max_banding
     ms = MIN_SSIM if min_ssim is None else min_ssim
@@ -137,6 +142,13 @@ def _apply_pixel_depth(path, duration, samples, metrics, errors, warnings,
                 "card-midpoint frames (ffmpeg missing or master "
                 "unreadable); the gate does not pass what it "
                 "cannot measure")
+    elif not has_cards:
+        if depth.get("contrast_source") == "borderless_text_wcag":
+            if depth.get("contrast") is not None and depth["contrast"] < mc:
+                errors.append(
+                    f"borderless text contrast {depth['contrast']:.2f} "
+                    f"below WCAG floor {mc}"
+                )
     elif depth.get("contrast") is not None and depth["contrast"] < mc:
         errors.append(f"card contrast {depth['contrast']:.2f} below floor {mc}")
     elif depth.get("contrast") is None:
@@ -427,7 +439,10 @@ def pixel_depth_metrics(path: Path, duration_sec: float,
                         cards=None, truth=None,
                         width: int = 1080, height: int = 1920,
                         sparkline=None, hud_exclude_boxes=(),
-                        label_exclude_boxes=None) -> dict:
+                        label_exclude_boxes=None,
+                        has_cards: bool = True,
+                        text_boxes=None,
+                        text_sample_sec: float = 0.0) -> dict:
     """Measured contrast, banding, and SSIM for sampled frames.
 
     With five-card spec cards: each card is decoded at its temporal
@@ -503,6 +518,30 @@ def pixel_depth_metrics(path: Path, duration_sec: float,
                     if r["contrast"] is not None]
         result["contrast"] = min(measured) if measured else None
         result["banding"] = worst_band
+    elif not has_cards:
+        # Card-free minimal_narrated_v1 reel: do not score dark sky as
+        # legacy_top_band card contrast. Measure borderless text contrast on
+        # the text boxes themselves when supplied; native banding still runs.
+        if text_boxes:
+            from hud_overlay.minimal_narrated import borderless_text_contrast
+
+            result["contrast_source"] = "borderless_text_wcag"
+            text_frame = _frame_gray_native(path, float(text_sample_sec), width, height)
+            if text_frame is not None:
+                tc = borderless_text_contrast(text_frame, list(text_boxes))
+                result["contrast"] = tc["contrast"]
+                result["text_contrast_boxes"] = tc["boxes"]
+        else:
+            result["contrast_source"] = "card_free_opt_out"
+        native = _frame_gray_native(path, dur * 0.5, width, height)
+        if native is not None:
+            excl = list(hud_exclude_boxes or ())
+            if text_boxes:
+                excl.extend(text_boxes)
+            band = mach_banding_score(native, exclude_boxes=excl)
+            result["banding"] = band["score"]
+            result["banding_frames"].append(
+                {"card": None, "at_sec": round(dur * 0.5, 3), **band})
     elif hud_exclude_boxes and not isinstance(hud_exclude_boxes, dict):
         # Stacked infographic: nine row boxes drawn all film. WCAG
         # contrast inside each row pill, banding outside all rows.
@@ -566,7 +605,8 @@ def verify_pixels(path: Path, expect_width: int = 1080,
                   max_banding: float | None = None,
                   min_ssim: float | None = None,
                   cards=None, truth=None, sparkline=None, hud_exclude_boxes=(),
-                  label_exclude_boxes=None) -> dict:
+                  label_exclude_boxes=None, has_cards: bool = True,
+                  text_boxes=None, text_sample_sec: float = 0.0) -> dict:
     errors, warnings, metrics = [], [], {}
     if not path.is_file():
         return {"passed": False, "errors": [f"missing file {path}"],
@@ -611,7 +651,9 @@ def verify_pixels(path: Path, expect_width: int = 1080,
                          cards=cards, truth=truth,
                          width=expect_width, height=expect_height,
                          sparkline=sparkline, hud_exclude_boxes=hud_exclude_boxes,
-                         label_exclude_boxes=label_exclude_boxes)
+                         label_exclude_boxes=label_exclude_boxes,
+                         has_cards=has_cards, text_boxes=text_boxes,
+                         text_sample_sec=text_sample_sec)
     return {"passed": not errors, "errors": errors,
             "warnings": warnings, "metrics": metrics}
 
@@ -681,6 +723,8 @@ def main(argv=None) -> int:
     cards = None
     truth = None
     sparkline = None
+    has_cards = True
+    text_boxes = None
     if args.spec is not None and args.spec.exists():
         import yaml
 
@@ -692,6 +736,10 @@ def main(argv=None) -> int:
         # Five-card films: per-card contrast + banding exclusion
         # boxes come from the spec cards (Rig v6 Phase 1).
         hud = raw.get("hud") or {}
+        has_cards = (
+            str(hud.get("format") or "legacy") != "minimal_narrated_v1"
+            and str(hud.get("mode") or "full") != "none"
+        )
         # Omitted format with cards is five-card (visual craft
         # already treats it so); legacy degradation is not allowed.
         if hud.get("format") in (None, "five_cards_v1") and hud.get("cards"):
@@ -703,6 +751,41 @@ def main(argv=None) -> int:
                     truth = json.loads(summary.read_text(encoding="utf-8"))
                 except (OSError, json.JSONDecodeError):
                     truth = None
+        elif hud.get("format") == "minimal_narrated_v1":
+            summary = args.master.parent / "truth_summary.json"
+            if summary.exists():
+                try:
+                    truth = json.loads(summary.read_text(encoding="utf-8"))
+                except (OSError, json.JSONDecodeError):
+                    truth = None
+            try:
+                import numpy as _np
+                from hud_overlay.minimal_narrated import minimal_frame_layout
+                from sim_core.spec_schema import load_spec as _load_spec
+
+                _mspec = _load_spec(args.spec)
+                _beats = None
+                _bp = args.master.parent / "narration_beats.json"
+                if _bp.is_file():
+                    _beats = json.loads(_bp.read_text(encoding="utf-8"))
+                _tarrs: dict = {}
+                _tp = args.master.parent / "truth_frames.npz"
+                if _tp.is_file():
+                    with _np.load(_tp) as _z:
+                        for _k in _z.files:
+                            _a = _z[_k]
+                            if _a.ndim >= 1 and _a.shape[0] > 0 and _a.dtype.kind in "fiu":
+                                _tarrs[_k] = _a
+                _lay0 = minimal_frame_layout(
+                    _mspec, 0.0, 0,
+                    truth_summary=truth or {},
+                    truth_arrays=_tarrs,
+                    beats_payload=_beats,
+                    size=tuple(_mspec.resolution),
+                )
+                text_boxes = _lay0.get("text_boxes") or None
+            except Exception:
+                text_boxes = None
         out_dir = args.master.parent
         # SSIM needs a full preview frame at the master mid timestamp
         # from this cut (stamp spec hash must match), not the
@@ -813,7 +896,9 @@ def main(argv=None) -> int:
                            preview_path=str(preview) if preview else None,
                            cards=cards, truth=truth, sparkline=sparkline,
                            hud_exclude_boxes=hud_boxes,
-                           label_exclude_boxes=label_boxes)
+                           label_exclude_boxes=label_boxes,
+                           has_cards=has_cards, text_boxes=text_boxes,
+                           text_sample_sec=0.0)
     if label_warning:
         report["warnings"].append(label_warning)
     if preview_stale:

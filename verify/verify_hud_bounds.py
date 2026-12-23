@@ -82,6 +82,122 @@ def verify_hud_bounds(
             },
         )
 
+    if spec is not None and getattr(
+            spec.hud, "format", "legacy") == "minimal_narrated_v1":
+        from hud_overlay.minimal_narrated import (
+            MAX_MINIMAL_CALLOUTS,
+            minimal_frame_layout,
+            resolve_minimal_schedule,
+        )
+        from hud_overlay.safe_zones import BBox as _BBox
+
+        frames = (anchors_payload or {}).get("frames", [])
+        fps = float(getattr(spec, "fps", 30) or 30)
+        truth_summary = {}
+        truth_arrays: dict[str, Any] = {}
+        beats_payload = None
+        search_roots = []
+        if truth_npz_path is not None:
+            search_roots.append(Path(truth_npz_path).parent)
+        if isinstance(anchors_or_path, (Path, str)):
+            search_roots.append(Path(anchors_or_path).parent)
+        for root in search_roots:
+            sp = root / "truth_summary.json"
+            if sp.is_file() and not truth_summary:
+                truth_summary = json.loads(sp.read_text(encoding="utf-8"))
+            bp = root / "narration_beats.json"
+            if bp.is_file() and beats_payload is None:
+                beats_payload = json.loads(bp.read_text(encoding="utf-8"))
+        if truth_npz_path is not None and Path(truth_npz_path).is_file():
+            with np.load(Path(truth_npz_path), allow_pickle=False) as z:
+                for k in z.files:
+                    a = z[k]
+                    if a.ndim >= 1 and a.shape[0] > 0 and a.dtype.kind in "fiu":
+                        truth_arrays[k] = a
+
+        try:
+            sched = resolve_minimal_schedule(
+                spec, beats_payload=beats_payload,
+                duration_sec=float(spec.duration_sec),
+            )
+        except Exception as exc:
+            return GateB2Result(
+                passed=False,
+                errors=[f"minimal_narrated_v1 schedule failed: {exc}"],
+                metrics={"hud_format": "minimal_narrated_v1"},
+            )
+
+        b2_errors: list[str] = []
+        ov_cnt = 0
+        sz_cnt = 0
+        behind_cnt = 0
+        max_callouts_seen = 0
+        n_check = len(frames) if frames else int(round(float(spec.duration_sec) * fps))
+        for f_idx in range(n_check):
+            a_frame = frames[f_idx] if f_idx < len(frames) else None
+            t_sec = f_idx / fps
+            lay = minimal_frame_layout(
+                spec,
+                t_sec,
+                f_idx,
+                truth_summary=truth_summary,
+                truth_arrays=truth_arrays,
+                anchors_frame=a_frame,
+                beats_payload=beats_payload,
+                schedule=sched,
+                size=(width, height),
+            )
+            callouts = lay.get("callouts") or []
+            max_callouts_seen = max(max_callouts_seen, len(callouts))
+            if len(callouts) > MAX_MINIMAL_CALLOUTS:
+                b2_errors.append(
+                    f"Frame {f_idx}: {len(callouts)} callouts exceeds max {MAX_MINIMAL_CALLOUTS}"
+                )
+            anchor_map = (a_frame or {}).get("anchors") or {}
+            for c in callouts:
+                rec = anchor_map.get(c["name"])
+                if rec and float(rec.get("z_cam", 1.0)) <= 0.0:
+                    behind_cnt += 1
+                    b2_errors.append(f"Frame {f_idx}: callout {c['name']!r} behind camera")
+
+            counter = lay.get("counter")
+            if counter is not None and not str(counter.get("label") or "").strip():
+                b2_errors.append(f"Frame {f_idx}: live counter missing counter_label")
+
+            boxes = [
+                _BBox(b[0], b[1], b[2], b[3], kind=name, label_id=name)
+                for name, b in (lay.get("boxes") or [])
+            ]
+            for bx in boxes:
+                if not is_box_in_safe_zone(bx, width=width, height=height):
+                    sz_cnt += 1
+                    if len(b2_errors) < 25:
+                        b2_errors.append(
+                            f"Frame {f_idx}: {bx.label_id} box ({bx.x0:.1f},{bx.y0:.1f},"
+                            f"{bx.x1:.1f},{bx.y1:.1f}) outside safe zone"
+                        )
+            for i_b in range(len(boxes)):
+                for j_b in range(i_b + 1, len(boxes)):
+                    ba, bb = boxes[i_b], boxes[j_b]
+                    if not (ba.x1 <= bb.x0 or bb.x1 <= ba.x0 or ba.y1 <= bb.y0 or bb.y1 <= ba.y0):
+                        ov_cnt += 1
+                        if len(b2_errors) < 25:
+                            b2_errors.append(
+                                f"Frame {f_idx}: overlap between {ba.label_id} and {bb.label_id}"
+                            )
+        return GateB2Result(
+            passed=len(b2_errors) == 0,
+            errors=b2_errors[:25],
+            metrics={
+                "frames_checked": n_check,
+                "overlap_count": ov_cnt,
+                "safe_zone_violations": sz_cnt,
+                "behind_cam_labels": behind_cnt,
+                "max_callouts_seen": max_callouts_seen,
+                "hud_format": "minimal_narrated_v1",
+            },
+        )
+
     has_hud_cards = bool(
         spec is not None
         and (

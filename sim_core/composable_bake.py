@@ -3719,8 +3719,8 @@ def bake_composable_film(
 
         elif actor.kind == "scale_journey":
             from sim_core.scale_journey import (
-                arc_positions, ladder_rungs, range_truth_value,
-                rung_disputed, rung_range, rung_size)
+                arc_positions, compute_active_rung_schedule, ladder_rungs,
+                range_truth_value, rung_disputed, rung_range, rung_size)
 
             rungs = ladder_rungs(actor.ladder)
             if actor.rungs:
@@ -3756,7 +3756,19 @@ def bake_composable_film(
             npz_payload[f"{prefix}_names"] = np.asarray(names)
             npz_payload[f"{prefix}_scene_xyz"] = pos
             npz_payload[f"{prefix}_sizes"] = sizes
+            rung_sched = compute_active_rung_schedule(
+                names, n_frames, float(spec.duration_sec),
+                staging=staging, radii=drawn_radii)
+            active_idx_arr = np.asarray(
+                rung_sched["active_rung_index"], dtype=np.int32)
+            npz_payload[f"{prefix}_active_rung_index"] = active_idx_arr
+            npz_payload["active_rung_index"] = active_idx_arr
             summary[f"{actor.ladder}_rung_count"] = len(rungs)
+            summary[f"{actor.ladder}_rung_names"] = names
+            summary[f"{actor.ladder}_active_rung_windows"] = (
+                rung_sched["rung_windows"])
+            summary["ladder_rung_names"] = names
+            summary["ladder_active_rung_windows"] = rung_sched["rung_windows"]
             summary[f"{actor.ladder}_size_ratio"] = float(sizes.max() / sizes.min())
             # Drawn radii are log-compressed (scale_maps band 1.5-11);
             # the true ratio above is readout truth, not drawn size.
@@ -4343,7 +4355,7 @@ def bake_composable_film(
     # the frame-0 state otherwise. Frame count comes from the declared
     # trail_preroll_yr/sec at the frame-0 clock rate, capped and
     # declared in the summary. Past clock rate is held at frame-0 rate.
-    if (spec.hook_opening.mode == "payoff_frame_zero"
+    if (spec.hook_opening.mode in ("payoff_frame_zero", "unresolved_question")
             or spec.hook_opening.trail_preroll_yr > 0
             or spec.hook_opening.trail_preroll_sec > 0):
         rate0 = float(tc["rate_yr_per_sec"][0]) if len(tc["rate_yr_per_sec"]) else 0.0

@@ -1395,6 +1395,14 @@ def _localized_card_layer(card: dict, truth: dict, locale: str,
                                       26 * scale, max_text_w, muted):
                 raw.append(([(wrapped, muted, False, "left")],
                             26 * scale, 36 * scale))
+        if card.get("counter_key"):
+            counter = counter_text(card, truth)
+            if counter:
+                if card.get("counter_label"):
+                    raw.append(([(str(card["counter_label"]), mint, True, "left")],
+                                24 * scale, 34 * scale))
+                raw.append(([(counter, gold, True, "left")],
+                            38 * scale, 48 * scale))
         if card.get("takeaway"):
             raw.append(([(str(card["takeaway"]), cyan, True, "left")],
                         24 * scale, 52 * scale))
@@ -1419,8 +1427,14 @@ def _localized_card_layer(card: dict, truth: dict, locale: str,
                                 34 * scale, 48 * scale))
         counter = counter_text(card, truth)
         if counter:
-            raw.append(([(counter, white, True, "left")],
-                        36 * scale, 48 * scale))
+            if card.get("counter_label"):
+                raw.append(([(str(card["counter_label"]), mint, True, "left")],
+                            24 * scale, 34 * scale))
+                raw.append(([(counter, gold, True, "left")],
+                            38 * scale, 48 * scale))
+            else:
+                raw.append(([(counter, white, True, "left")],
+                            36 * scale, 48 * scale))
 
     def render_lines(factor: float):
         rendered = []
@@ -1486,9 +1500,10 @@ def _localized_card_layer(card: dict, truth: dict, locale: str,
 def _composite_five_cards(args, spec) -> int:
     """Five-card sparse HUD path (Rig v3 Phase 1). Direct pipe, no PNGs."""
     from hud_overlay.five_cards import (
-        active_card, card_alpha, frame_truth, render_card_image,
-        render_labels_image, resolved_card_box, sparkline_height_for_card,
-        sparkline_layer, validate_card_truth,
+        active_card, active_rung_at, bind_active_rung_to_card, card_alpha,
+        frame_truth, render_card_image, render_labels_image,
+        resolved_card_box, sparkline_height_for_card, sparkline_layer,
+        sync_ladder_card_windows, validate_card_truth,
     )
 
     width, height = spec.resolution
@@ -1528,6 +1543,16 @@ def _composite_five_cards(args, spec) -> int:
     summary_path = args.out / "truth_summary.json"
     if summary_path.exists():
         truth_summary = json.loads(summary_path.read_text(encoding="utf-8"))
+    # Dynamic ladder-card sync (Rig v8 W1.3): bind ladder beat card windows
+    # to active-rung timestamps from truth_summary.json when present.
+    cards = sync_ladder_card_windows(cards, truth_summary)
+    ladder_home_ref = next(
+        (str(getattr(a, "home_reference", "") or "")
+         for a in (getattr(spec, "actors", None) or [])
+         if getattr(a, "kind", "") == "scale_journey"
+         and getattr(a, "home_reference", "")),
+        "",
+    )
     # Live counters: per-frame truth arrays overlay the summary.
     truth_arrays = {}
     truth_path = getattr(args, "truth", None) or (args.out / "truth_frames.npz")
@@ -1620,6 +1645,15 @@ def _composite_five_cards(args, spec) -> int:
         truth = frame_truth(truth_summary, truth_arrays, frame_idx, cards)
         card = active_card(cards, t_sec, spec.duration_sec)
         card_idx = next((i for i, c in enumerate(cards) if c is card), None)
+        if card is not None and (card.get("sync_active_rung") or card.get("header") == "{ACTIVE_RUNG}"):
+            rung_now = active_rung_at(
+                truth_summary, truth_arrays,
+                frame_idx=frame_idx, t_sec=t_sec,
+                duration_sec=float(spec.duration_sec),
+            )
+            card = bind_active_rung_to_card(
+                card, rung_now, home_reference=ladder_home_ref
+            )
         spark_h = sparkline_height_for_card(
             spark_cfg, card_idx, (width, height))
         card_box = (resolved_card_box(
@@ -1980,6 +2014,197 @@ def _composite_stacked(args, spec) -> int:
     return 0
 
 
+def _composite_minimal_narrated(args, spec) -> int:
+    """Borderless narrated HUD path (hud.format: minimal_narrated_v1, Rig v8 W1.3).
+
+    Renders borderless feathered typography (zero rounded-rect panels),
+    optional bottom-left tabular live counter with label, and at most 3
+    thin-tick object callouts. Consumes out/narration_beats.json when
+    present or declared on spec.hud.narration_beats_path / spec.narration.beats_path.
+    """
+    from hud_overlay.minimal_narrated import (
+        detect_rounded_rect_panels,
+        render_minimal_frame,
+        resolve_minimal_schedule,
+    )
+
+    width, height = spec.resolution
+    truth_summary: dict = {}
+    summary_path = args.out / "truth_summary.json"
+    if summary_path.exists():
+        truth_summary = json.loads(summary_path.read_text(encoding="utf-8"))
+
+    truth_arrays: dict = {}
+    truth_path = getattr(args, "truth", None) or (args.out / "truth_frames.npz")
+    if truth_path is not None and Path(truth_path).exists():
+        with _np.load(truth_path) as _z:
+            for _k in _z.files:
+                _a = _z[_k]
+                if _a.ndim >= 1 and _a.shape[0] > 1 and _a.dtype.kind in "fiu":
+                    truth_arrays[_k] = _a
+
+    anchors_frames = []
+    anchors_path = args.anchors if getattr(args, "anchors", None) else None
+    if anchors_path is None or not Path(anchors_path).exists():
+        fallback = args.out / "screen_anchors.json"
+        anchors_path = fallback if fallback.exists() else None
+    if anchors_path is not None and Path(anchors_path).exists():
+        anchors_frames = load_screen_anchors(anchors_path).get("frames", [])
+
+    beats_payload = None
+    beats_candidates = []
+    if getattr(args, "narration_beats", None):
+        beats_candidates.append(Path(args.narration_beats))
+    if getattr(spec.hud, "narration_beats_path", None):
+        p = Path(spec.hud.narration_beats_path)
+        beats_candidates.append(p if p.is_absolute() else args.spec.parent / p)
+    if getattr(spec, "narration", None) and getattr(spec.narration, "beats_path", None):
+        p = Path(spec.narration.beats_path)
+        beats_candidates.append(p if p.is_absolute() else args.spec.parent / p)
+    beats_candidates.append(args.out / "narration_beats.json")
+    for cand in beats_candidates:
+        if cand.is_file():
+            from audio_kit.narration_align import load_narration_beats
+            beats_payload = load_narration_beats(cand)
+            break
+
+    schedule = resolve_minimal_schedule(
+        spec, beats_payload=beats_payload, duration_sec=float(spec.duration_sec)
+    )
+    grade = _grade_from_spec(spec)
+    vignette_strength = float(getattr(
+        getattr(spec, "look", None), "vignette_composite_strength", 0.0
+    ) or 0.0)
+
+    def overlay_for(frame_idx: int, t_sec: float):
+        a_frame = anchors_frames[frame_idx] if frame_idx < len(anchors_frames) else None
+        layer = render_minimal_frame(
+            spec,
+            t_sec,
+            frame_idx,
+            truth_summary=truth_summary,
+            truth_arrays=truth_arrays,
+            anchors_frame=a_frame,
+            beats_payload=beats_payload,
+            schedule=schedule,
+            size=(width, height),
+        )
+        return [layer]
+
+    if args.preview:
+        if not getattr(args, "base_frames", None):
+            assert_preview_fresh(args.out, Path(args.truth))
+        src_dir = _base_frames_dir(args, "preview_3d")
+        dst_dir = args.out / "preview_comp"
+        dst_dir.mkdir(parents=True, exist_ok=True)
+        made = []
+        for png in sorted(src_dir.glob("frame_*.png")):
+            m = re.fullmatch(r"frame_(\d+)", png.stem)
+            if not m:
+                continue
+            frame_idx = int(m.group(1))
+            t_sec = frame_idx / float(spec.fps)
+            base_f = _base_float(png, width, height)
+            layers = overlay_for(frame_idx, t_sec)
+            frame_f = composite_layers_float(
+                base_f, layers, vignette_strength=vignette_strength, grade=grade
+            )
+            out_png = dst_dir / png.name
+            Image.fromarray(
+                _np.clip(_np.round(frame_f * 255.0), 0, 255).astype(_np.uint8)
+            ).save(out_png)
+            made.append(out_png)
+        if not made:
+            raise FileNotFoundError(f"No preview frames found in {src_dir}")
+        write_preview_stamp(args.out, getattr(args, "spec", None),
+                            getattr(args, "truth", None), "preview")
+        print(f"Wrote {len(made)} minimal-narrated preview frames into {dst_dir}")
+        return 0
+
+    frames_3d_dir = _base_frames_dir(args, "frames_3d")
+    pngs = sorted(frames_3d_dir.glob("frame_*.png"))
+    if not pngs:
+        raise FileNotFoundError(f"No 3D frames found in {frames_3d_dir}")
+    expected = int(round(float(spec.duration_sec) * float(spec.fps)))
+    if len(pngs) != expected:
+        raise ValueError(
+            f"frame count mismatch in {frames_3d_dir}: {len(pngs)} PNGs, "
+            f"expected {expected}"
+        )
+    from blender_kit.render_stamp import (
+        assert_frames_fresh, compute_render_stamp)
+    _pkg = args.out / "scene_package.json"
+    _manifest = args.out / "frame_manifest.json"
+    if not getattr(args, "base_frames", None):
+        assert_frames_fresh(frames_3d_dir, compute_render_stamp(
+            truth_path=Path(args.truth) if getattr(args, "truth", None) else None,
+            package_path=_pkg if _pkg.exists() else None,
+            manifest_path=_manifest if _manifest.exists() else None,
+            spec_path=Path(args.spec) if getattr(args, "spec", None) else None))
+    audio_wav = args.audio if args.audio is not None else (args.out / "score.wav")
+    if not audio_wav.exists():
+        raise FileNotFoundError(f"Audio WAV not found: {audio_wav}")
+
+    preview_dir = args.out / "preview_comp"
+    preview_dir.mkdir(parents=True, exist_ok=True)
+    for stale_png in preview_dir.glob("frame_*.png"):
+        stale_png.unlink()
+    hud_alpha_dir = args.out / "hud_alpha"
+    hud_alpha_dir.mkdir(parents=True, exist_ok=True)
+    reveal_idx = min(
+        len(pngs) - 1,
+        int(round(float(schedule["reveal_u"]) * (len(pngs) - 1))),
+    )
+    preview_idx = {0, len(pngs) // 2, reveal_idx, len(pngs) - 1}
+    panel_checks: list[dict] = []
+
+    def frame_iter():
+        for idx, png in enumerate(pngs):
+            t_sec = idx / float(spec.fps)
+            base_f = _base_float(png, width, height)
+            layers = overlay_for(idx, t_sec)
+            if idx in preview_idx and layers:
+                layers[0].save(hud_alpha_dir / f"hud_alpha_{idx:04d}.png")
+                chk = detect_rounded_rect_panels(layers[0])
+                panel_checks.append({"frame": idx, "t_sec": round(t_sec, 3), **chk})
+                if chk["panel_pixels"] > 0:
+                    raise RuntimeError(
+                        f"minimal_narrated_v1 frame {idx} emitted "
+                        f"{chk['panel_pixels']} rounded-rect panel pixels"
+                    )
+            frame_f = composite_layers_float(
+                base_f, layers, vignette_strength=vignette_strength, grade=grade
+            )
+            if idx in preview_idx:
+                Image.fromarray(
+                    _np.clip(_np.round(frame_f * 255.0), 0, 255).astype(_np.uint8)
+                ).save(preview_dir / f"frame_{idx:04d}.png")
+            yield frame_f
+
+    master_mp4 = args.out / "master.mp4"
+    encode_master_pipe(
+        frame_iter(), audio_wav, master_mp4,
+        fps=spec.fps, width=width, height=height,
+        dither_amplitude_lsb=_spec_dither_amplitude(spec),
+        **_encode_settings(args))
+    ig_mp4 = args.out / "ig.mp4"
+    if master_mp4.stat().st_size <= 80 * 1024 * 1024:
+        import shutil
+        shutil.copyfile(master_mp4, ig_mp4)
+    else:
+        encode_ig_mp4(master_mp4=master_mp4, out_ig_mp4=ig_mp4,
+                      duration_sec=spec.duration_sec,
+                      x264_params=_encode_settings(args)["x264_params"])
+    (hud_alpha_dir / "panel_audit.json").write_text(
+        json.dumps({"zero_panels_verified": True, "samples": panel_checks}, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    write_preview_stamp(args.out, getattr(args, "spec", None),
+                        getattr(args, "truth", None), "build")
+    print(f"Encoded {master_mp4} and {ig_mp4} (minimal_narrated_v1, 0 panel px)")
+    return 0
+
+
 def main() -> int:
     from verify.verify_hud_bounds import verify_hud_bounds
 
@@ -1989,6 +2214,8 @@ def main() -> int:
     parser.add_argument("--anchors", type=Path, required=True, help="Path to screen_anchors.json")
     parser.add_argument("--out", type=Path, required=True, help="Film output directory")
     parser.add_argument("--audio", type=Path, default=None, help="Normalized score WAV path")
+    parser.add_argument("--narration-beats", type=Path, default=None,
+                        help="Optional narration_beats.json for minimal_narrated_v1")
     parser.add_argument("--preview", action="store_true", help="Composite preview_3d frames + 4-up sheet")
     parser.add_argument("--base-frames", type=Path, default=None,
                         help="base frame dir instead of frames_3d "
@@ -2030,6 +2257,8 @@ def main() -> int:
         return _composite_five_cards(args, spec)
     if getattr(spec.hud, "format", "legacy") == "stacked_infographic_v1":
         return _composite_stacked(args, spec)
+    if getattr(spec.hud, "format", "legacy") == "minimal_narrated_v1":
+        return _composite_minimal_narrated(args, spec)
     if spec.hud.mode == "none":
         return _composite_no_hud(args, spec)
     if variant["wordless"] or variant["locale"]:

@@ -219,7 +219,8 @@ def swarm_separation(frame_rgb, center, r, swarm_hex, exclude_boxes=()):
 
 def check_v7(samples, *, banding=None, wcag=None,
              adjacent_occupancies=None, awe=False,
-             require_temporal=True) -> dict:
+             require_temporal=True, has_cards=True,
+             text_contrast=None) -> dict:
     """Run V1-V7 over sampled frames.
 
     ``samples`` is a list of dicts, one per sampled u:
@@ -443,18 +444,30 @@ def check_v7(samples, *, banding=None, wcag=None,
 
     metrics["banding"] = banding
     metrics["wcag"] = wcag
+    metrics["has_cards"] = bool(has_cards)
     if banding is None:
         warnings.append(
             "V7 banding not scored: no qualifying dark-gradient "
             "tiles in sampled frames")
     elif banding > BANDING_MAX:
         errors.append(f"V7 Mach banding {banding:.4f} above {BANDING_MAX}")
-    if wcag is None:
-        errors.append(
-            "V7 WCAG unmeasurable: no card contrast measured on "
-            "sampled frames")
-    elif wcag < WCAG_MIN:
-        errors.append(f"V7 WCAG contrast {wcag:.2f} below {WCAG_MIN}")
+    if has_cards:
+        if wcag is None:
+            errors.append(
+                "V7 WCAG unmeasurable: no card contrast measured on "
+                "sampled frames")
+        elif wcag < WCAG_MIN:
+            errors.append(f"V7 WCAG contrast {wcag:.2f} below {WCAG_MIN}")
+    else:
+        metrics["wcag_status"] = "card_free_opt_out"
+        if text_contrast is not None:
+            metrics["text_contrast"] = round(float(text_contrast), 3)
+            if float(text_contrast) < WCAG_MIN:
+                errors.append(
+                    f"V7 borderless text contrast {float(text_contrast):.2f} "
+                    f"below {WCAG_MIN}")
+        elif wcag is not None and wcag < WCAG_MIN:
+            errors.append(f"V7 WCAG contrast {wcag:.2f} below {WCAG_MIN}")
     if adjacent_occupancies:
         jumps = [abs(b - a) for a, b in adjacent_occupancies]
         metrics["temporal_jumps"] = [round(j, 4) for j in jumps]

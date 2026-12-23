@@ -673,6 +673,11 @@ def resolve_frames(frame_0=None, frame_mid=None, out_dir=None,
             "applies)")
     return {
         "visual_bar": raw.get("visual_bar"),
+        "hud_format": str((raw.get("hud") or {}).get("format") or "legacy"),
+        "has_cards": (
+            str((raw.get("hud") or {}).get("format") or "legacy") != "minimal_narrated_v1"
+            and str((raw.get("hud") or {}).get("mode") or "full") != "none"
+        ),
         "awe_film": bool((raw.get("packaging") or {}).get("awe_film")),
         "fps": fps,
         "spec_path": Path(spec_path) if spec_path else None,
@@ -823,6 +828,44 @@ def build_v7_report(resolved: dict, tmp_dir) -> dict:
     banding_scores = []
     banding_dark_unscored = False
     wcag_values = []
+    text_contrast_values = []
+    has_cards = bool(resolved.get("has_cards", True))
+    hud_format = str(resolved.get("hud_format") or "legacy")
+    minimal_spec = None
+    minimal_beats = None
+    minimal_sched = None
+    minimal_arrays: dict = {}
+    if hud_format == "minimal_narrated_v1" and resolved.get("spec_path"):
+        from sim_core.spec_schema import load_spec as _load_spec
+        from hud_overlay.minimal_narrated import (
+            borderless_text_contrast,
+            minimal_frame_layout,
+            resolve_minimal_schedule,
+        )
+
+        minimal_spec = _load_spec(resolved["spec_path"])
+        for d in resolved.get("search_dirs") or ():
+            if d is None:
+                continue
+            bp = Path(d) / "narration_beats.json"
+            if bp.is_file():
+                minimal_beats = json.loads(bp.read_text(encoding="utf-8"))
+                break
+        for d in resolved.get("search_dirs") or ():
+            if d is None:
+                continue
+            tp = Path(d) / "truth_frames.npz"
+            if tp.is_file():
+                with np.load(tp) as _z:
+                    for _k in _z.files:
+                        _a = _z[_k]
+                        if _a.ndim >= 1 and _a.shape[0] > 1 and _a.dtype.kind in "fiu":
+                            minimal_arrays[_k] = _a
+                break
+        minimal_sched = resolve_minimal_schedule(
+            minimal_spec, beats_payload=minimal_beats, duration_sec=duration
+        )
+
     for i, (u, idx) in enumerate(zip(SAMPLE_US, targets)):
         frame = _load_rgb(sample_paths[idx])
         nxt = _load_rgb(sample_paths[idx + 1])
@@ -835,10 +878,6 @@ def build_v7_report(resolved: dict, tmp_dir) -> dict:
         adjacent.append((scene_occupancy(frame, boxes),
                          scene_occupancy(nxt, boxes_next)))
         if mode == "preview_comp":
-            # Preview PNGs are undithered by design; the master
-            # encode TPDF-dithers, so banding must measure the
-            # post-dither pixels or every smooth shell fails V7
-            # in preview and passes on the master.
             amp = 4.0
             if resolved.get("spec_path"):
                 amp = float((_load_spec_raw(resolved["spec_path"])
@@ -848,7 +887,25 @@ def build_v7_report(resolved: dict, tmp_dir) -> dict:
                                              amplitude_lsb=amp)
         else:
             band_luma = _as_luma(frame)
-        band = mach_banding_score(band_luma, exclude_boxes=boxes)
+        band_exclude = list(boxes)
+        if minimal_spec is not None and minimal_sched is not None:
+            lay = minimal_frame_layout(
+                minimal_spec,
+                idx / fps,
+                idx,
+                truth_summary=truth,
+                truth_arrays=minimal_arrays,
+                beats_payload=minimal_beats,
+                schedule=minimal_sched,
+                size=size,
+            )
+            tboxes = lay.get("text_boxes") or []
+            if tboxes:
+                band_exclude.extend(tboxes)
+                tc = borderless_text_contrast(_as_luma(frame), tboxes)
+                if tc["contrast"] is not None:
+                    text_contrast_values.append(tc["contrast"])
+        band = mach_banding_score(band_luma, exclude_boxes=band_exclude)
         if band.get("score") is not None:
             banding_scores.append(band["score"])
         elif band.get("dark_total_px", 0) > 0.40 * size[0] * size[1]:
@@ -871,11 +928,6 @@ def build_v7_report(resolved: dict, tmp_dir) -> dict:
         errors.append(
             "V7 Mach banding unscored on a dark-sky film: no "
             "qualifying tiles but over 40% dark pixels")
-    # A declared payoff_frame_zero hook renders frame 0 as the
-    # payoff thumbnail state, so the frame0->frame1 occupancy step
-    # is the designed hook cut, not a pop-in; temporal continuity
-    # is proven on the u=.25/.50/.85 adjacent pairs. Without the
-    # declaration every pair counts.
     temporal_note = None
     if resolved.get("spec_path"):
         hook = (_load_spec_raw(resolved["spec_path"])
@@ -891,6 +943,8 @@ def build_v7_report(resolved: dict, tmp_dir) -> dict:
         wcag=min(wcag_values) if wcag_values else None,
         adjacent_occupancies=adjacent,
         awe=bool(resolved.get("awe_film")),
+        has_cards=has_cards,
+        text_contrast=min(text_contrast_values) if text_contrast_values else None,
     )
     if temporal_note:
         report["metrics"]["temporal_note"] = temporal_note

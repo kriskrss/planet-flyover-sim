@@ -299,14 +299,17 @@ def build_hook_report(spec_path: Path, out_dir: Path,
     # there; measuring card1_alpha as null failed B3 on a film
     # whose hook text never fades in).
     cards = [c.model_dump() for c in (spec.hud.cards or [])]
+    hud_format = str(getattr(spec.hud, "format", "legacy") or "legacy")
+    hud_mode = str(getattr(spec.hud, "mode", "full") or "full")
+    has_cards = hud_format != "minimal_narrated_v1" and hud_mode != "none"
     card1_alpha: float | None = None
-    if getattr(spec.hud, "format", "legacy") == "stacked_infographic_v1" \
+    if hud_format == "stacked_infographic_v1" \
             and getattr(spec.hud, "stacked_rows", None):
         card1_alpha = 1.0
     counter_declared = False
     counter_text: str | None = None
     if cards:
-        if getattr(spec.hud, "format", "legacy") == "five_cards_v1":
+        if hud_format == "five_cards_v1":
             from hud_overlay.five_cards import card_alpha, counter_text as _counter
 
             card1_alpha = float(card_alpha(cards[0], 0.0, duration))
@@ -325,6 +328,125 @@ def build_hook_report(spec_path: Path, out_dir: Path,
                 counter_text = _counter(cards[0], truth0) or None
         else:
             card1_alpha = 1.0 if float(cards[0].get("t_start_sec", 0.0)) == 0.0 else 0.0
+
+    # Unresolved-question hook & card-free minimal_narrated_v1 reporting.
+    hook_opening_spec = getattr(spec, "hook_opening", None)
+    hook_mode = str(getattr(hook_opening_spec, "mode", "none") or "none")
+    hook_opening_report: dict[str, Any] = {"mode": hook_mode}
+    frame0_hook_alpha: float | None = card1_alpha
+    if hud_format == "minimal_narrated_v1":
+        from hud_overlay.minimal_narrated import (
+            _resolve_counter_value,
+            minimal_frame_layout,
+            resolve_minimal_schedule,
+        )
+
+        beats_payload = None
+        for cand in (
+            out_dir / "narration_beats.json",
+            (spec_path.parent / spec.hud.narration_beats_path
+             if getattr(spec.hud, "narration_beats_path", None) else None),
+            (spec_path.parent / spec.narration.beats_path
+             if getattr(spec, "narration", None) and getattr(spec.narration, "beats_path", None) else None),
+        ):
+            if cand is not None and Path(cand).is_file():
+                beats_payload = _load_json(Path(cand))
+                break
+
+        truth_arrays0: dict[str, Any] = {}
+        npz_path = out_dir / "truth_frames.npz"
+        if npz_path.exists():
+            with np.load(npz_path) as z:
+                for k in z.files:
+                    a = z[k]
+                    if a.ndim >= 1 and a.shape[0] > 0 and a.dtype.kind in "fiu":
+                        truth_arrays0[k] = a
+
+        schedule_error: str | None = None
+        sched: dict[str, Any] | None = None
+        try:
+            sched = resolve_minimal_schedule(
+                spec, beats_payload=beats_payload, duration_sec=duration
+            )
+        except Exception as exc:
+            schedule_error = str(exc)
+
+        if sched is not None:
+            lay0 = minimal_frame_layout(
+                spec,
+                0.0,
+                0,
+                truth_summary=summary,
+                truth_arrays=truth_arrays0,
+                beats_payload=beats_payload,
+                schedule=sched,
+                size=(width, height),
+            )
+            hook0 = lay0.get("hook")
+            frame0_hook_alpha = float(hook0["alpha"]) if hook0 else 0.0
+            if getattr(spec.hud, "live_counter", None) is not None:
+                counter_declared = True
+                lbl, val = _resolve_counter_value(
+                    spec.hud.live_counter, summary, truth_arrays0, 0
+                )
+                counter_text = f"{lbl}: {val}" if (lbl and val) else None
+        else:
+            frame0_hook_alpha = 0.0
+
+        if hook_mode == "unresolved_question":
+            q_text = str(getattr(hook_opening_spec, "question", "") or "").strip()
+            a_text = str(getattr(hook_opening_spec, "answer", "") or "").strip()
+            rev_u = float(getattr(hook_opening_spec, "reveal_u", 0.55) or 0.55)
+            earliest = sched["earliest_answer_u"] if sched is not None else None
+            # Also inspect narration_beats REVEAL directly even if schedule failed.
+            if earliest is None and isinstance(beats_payload, dict):
+                for b in beats_payload.get("beats") or []:
+                    if isinstance(b, dict) and str(b.get("marker", "")).upper() == "REVEAL":
+                        earliest = float(b.get("u", float(b.get("t_sec", 0.0)) / max(duration, 1e-9)))
+                        break
+            ans_before = bool(
+                schedule_error
+                or (earliest is not None and float(earliest) < rev_u - 1e-6)
+                or (a_text and q_text and a_text.lower() in q_text.lower())
+            )
+            hook_opening_report = {
+                "mode": "unresolved_question",
+                "question": q_text,
+                "answer": a_text,
+                "reveal_u": rev_u,
+                "frame0_question_present": bool(q_text and (frame0_hook_alpha or 0.0) >= 0.99),
+                "frame0_hook_alpha": frame0_hook_alpha,
+                "earliest_answer_u": earliest,
+                "answer_before_reveal": ans_before,
+                "schedule_error": schedule_error,
+            }
+    elif hook_mode == "unresolved_question":
+        q_text = str(getattr(hook_opening_spec, "question", "") or "").strip()
+        a_text = str(getattr(hook_opening_spec, "answer", "") or "").strip()
+        rev_u = float(getattr(hook_opening_spec, "reveal_u", 0.55) or 0.55)
+        earliest = None
+        for c in cards:
+            text_blob = " ".join(
+                str(x) for x in (c.get("headline") or [])
+            ) + " " + str(c.get("header") or "") + " " + str(c.get("takeaway") or "")
+            if a_text and a_text.lower() in text_blob.lower():
+                cu = float(c.get("u_start") or 0.0)
+                if earliest is None or cu < earliest:
+                    earliest = cu
+        hook_opening_report = {
+            "mode": "unresolved_question",
+            "question": q_text,
+            "answer": a_text,
+            "reveal_u": rev_u,
+            "frame0_question_present": bool(q_text and (card1_alpha or 0.0) >= 0.99),
+            "frame0_hook_alpha": card1_alpha,
+            "earliest_answer_u": earliest,
+            "answer_before_reveal": bool(
+                (earliest is not None and earliest < rev_u - 1e-6)
+                or (a_text and q_text and a_text.lower() in q_text.lower())
+            ),
+            "schedule_error": None,
+        }
 
     # Loop closure fields: always present, null when unmeasurable.
     seamless = bool(getattr(spec.loop, "seamless", False))
@@ -386,12 +508,17 @@ def build_hook_report(spec_path: Path, out_dir: Path,
         "slug": spec.slug,
         "schema_version": int(spec.schema_version),
         "duration_sec": duration,
+        "hud_format": hud_format,
+        "has_cards": has_cards,
+        "hook_opening": hook_opening_report,
         "frame0": {
             "hero_px": hero_px,
             "group_span_frac": group_span,
             "trails": bool(trails_on),
             "trail_span_frac": trail_span,
+            "has_cards": has_cards,
             "card1_alpha": card1_alpha,
+            "frame0_hook_alpha": frame0_hook_alpha,
             "counter_declared": counter_declared,
             "counter_text": counter_text,
             "first_second_motion_px_per_sec": motion,

@@ -12,7 +12,7 @@ from PIL import Image, ImageDraw
 
 from blender_kit.compat_53 import camera_angular_velocity_deg_s
 from tests.blender_env import require_blender_ok
-from hud_overlay.composite import encode_ig_mp4, encode_master_mp4
+from hud_overlay.composite import encode_frames_dir_dithered, encode_ig_mp4
 from hud_overlay.draw_hud import composite_hud_over_3d, read_png_float
 from verify.verify_film import check_moov_before_mdat, probe_media
 
@@ -150,10 +150,13 @@ def test_dark_aq_encode_master_and_ig(tmp_path: Path) -> None:
         wf.setframerate(48000)
         wf.writeframes(b"\x00\x00" * 48000)
 
-    master = encode_master_mp4(frames_dir, wav_path, tmp_path / "master.mp4", fps=30, width=180, height=320)
+    master = encode_frames_dir_dithered(frames_dir, wav_path, tmp_path / "master.mp4", fps=30, width=180, height=320)
     ig = encode_ig_mp4(master, tmp_path / "ig.mp4", duration_sec=0.2)
     assert check_moov_before_mdat(master)
     assert check_moov_before_mdat(ig)
     info = probe_media(master)
     assert info["codec"] == "h264"
-    assert info["pix_fmt"] == "yuv420p"
+    assert info["pix_fmt"] == "yuv420p10le"
+    ig_info = probe_media(ig)
+    assert ig_info["codec"] == "h264"
+    assert ig_info["pix_fmt"] == "yuv420p"

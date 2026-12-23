@@ -45,12 +45,13 @@ def run_sharded_render(
         lens_mm = float(_cam_block["lens_mm"])
 
     repo_kit = Path(__file__).resolve().parent.parent / "blender_kit"
-    if template == "composable" or (out_dir / "scene_package.json").exists() and template == "scene_runner":
+    if template in ("composable", "scene_runner") or (out_dir / "scene_package.json").exists() or (truth_path.parent / "scene_package.json").exists():
         tpl_path = repo_kit / "scene_runner.py"
     else:
-        tpl_path = repo_kit / "templates" / f"{template}.py"
-        if not tpl_path.exists() and (truth_path.parent / "scene_package.json").exists():
-            tpl_path = repo_kit / "scene_runner.py"
+        raise FileNotFoundError(
+            f"Legacy v1 template {template!r} was archived in git tag "
+            "v1-archive-2026-12-22; use schema_version >= 2 composable actors."
+        )
     eff_jobs = max(1, int(jobs))
     if not _supports_sharding(tpl_path) or n_frames < eff_jobs * 2:
         eff_jobs = 1
@@ -71,6 +72,18 @@ def run_sharded_render(
                                manifest_path=m_path,
                                spec_path=spec_path)):
         print("frames_3d cache invalidated: render stamp changed")
+
+    # Rig v8 Phase 5 (M1.1): dispatch opt-in Kerr MLX specs directly to GPU raytracer.
+    from sim_core.spec_schema import load_spec as _load_spec
+    if _load_spec(spec_path).look.kerr_raytracer == "mlx":
+        from sim_core.kerr_raytracer_mlx import render_spec_frames
+        return render_spec_frames(
+            spec_path=spec_path,
+            truth_path=truth_path,
+            out_dir=out_dir,
+            manifest_path=manifest_path,
+            force=force,
+        )
 
     env = dict(os.environ)
     repo_root = str(Path(__file__).resolve().parent.parent)

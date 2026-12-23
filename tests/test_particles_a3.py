@@ -270,9 +270,11 @@ def test_blender_particle_points_build(tmp_path: Path):
         "set_particle_frame(obj, arr, 2)\n"
         "import bpy\n"
         "dg = bpy.context.evaluated_depsgraph_get()\n"
-        "ev = obj.evaluated_get(dg)\n"
-        "assert len(ev.data.vertices) > 3000, len(ev.data.vertices)\n"
-        "print('PARTICLE_BUILD_OK', len(ev.data.vertices))\n",
+        "pc_counts = [len(i.object.data.points) for i in dg.object_instances if i.object.type == 'POINTCLOUD']\n"
+        "assert any(c == 3000 for c in pc_counts), pc_counts\n"
+        "gn_types = [n.bl_idname for n in obj.modifiers['ParticleInstances'].node_group.nodes]\n"
+        "assert 'GeometryNodeRealizeInstances' not in gn_types, gn_types\n"
+        "print('PARTICLE_BUILD_OK', max(pc_counts))\n",
         encoding="utf-8",
     )
     proc = subprocess.run(

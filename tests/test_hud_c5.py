@@ -161,13 +161,13 @@ def test_card_aware_solver_hero_disc_repulsion_2opt_and_fades() -> None:
     assert np.hypot(cx - 540.0, cy - 960.0) >= 110.0
 
 
-def test_brief45_four_specs_card_regression_and_speed(tmp_path: Path) -> None:
-    """Regression-test card resolution on 4 real Brief 45 specs + 2x parallel composite speed."""
+def test_composable_specs_card_regression_and_speed(tmp_path: Path) -> None:
+    """Regression-test declarative card resolution on live v3 specs + 2x parallel composite speed."""
     slugs = [
-        "the-closest-planet",
-        "outside-the-sun",
-        "a-well-with-no-sun",
-        "the-well-ladder",
+        "voyager-light-day-v3",
+        "star-types-ladder",
+        "probes-saturn-cassini",
+        "inside-europa-ocean",
     ]
     for slug in slugs:
         film_dir = REPO_ROOT / "films" / slug
@@ -194,19 +194,20 @@ def test_brief45_four_specs_card_regression_and_speed(tmp_path: Path) -> None:
     for i in range(20):
         blank.save(src_dir / f"frame_{i:04d}.png")
 
-    spec = load_spec(REPO_ROOT / "films" / "the-closest-planet" / "spec.yaml")
-    truth_path = REPO_ROOT / "films" / "the-closest-planet" / "out" / "truth_frames.npz"
+    spec = load_spec(REPO_ROOT / "films" / "voyager-light-day-v3" / "spec.yaml")
+    truth_path = REPO_ROOT / "films" / "voyager-light-day-v3" / "out" / "truth_frames.npz"
     cards = resolve_cards_for_sequence(spec, truth_path, 20)
+    hook_lines = list(spec.hook.lines) if spec.hook is not None else ["Voyager 1 at 1 light-day"]
     frames = [{"frame": i, "t_sec": i / 30.0, "t_yr": float(i), "rate_label": "1 SEC = 1 YR", "anchors": {}} for i in range(20)]
     solver = HudLayoutSolver()
-    layouts = solver.solve_sequence(frames, hook_lines=spec.hook.lines, cards_per_frame=cards)
+    layouts = solver.solve_sequence(frames, hook_lines=hook_lines, cards_per_frame=cards)
 
     t0 = time.perf_counter()
     out = composite_sequence(
         frames_3d_dir=src_dir,
         frames_comp_dir=dst_dir,
         layouts=layouts,
-        hook_lines=spec.hook.lines,
+        hook_lines=hook_lines,
         rate_labels=["1 SEC = 1 YR"] * 20,
         clock_texts=["NOW (+0 YR)"] * 20,
         workers=4,

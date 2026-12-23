@@ -35,6 +35,7 @@ import math
 import numpy as np
 
 from verify.verify_visual_craft import (
+    OCCUPANCY_LUMA,
     _as_luma,
     _keep_mask,
     halo_excess,
@@ -150,19 +151,18 @@ def anchor_contrast(frame, center, r, exclude_boxes=()) -> float:
 
 
 def gradient_std(frame, center, r, exclude_boxes=()) -> float:
-    """Std of luma gradient magnitude inside 1.8r (plasma/shell V3).
+    """Std of luma gradient magnitude inside 0.85r interior (plasma/shell V3).
 
-    A uniform ring mesh or empty shell outline has near-zero
-    gradient spread away from its rim; filamented plasma and
-    nested volumetric shells spread gradients across the disc.
-    Scaled so structured plasma reads in the same band as world
-    surface_std.
+    Restricted to the disc interior (dist <= 0.85r, matching surface_std) so
+    the sharp outer rim jump against black space does not pass a flat untextured
+    cutout circle. Filamented plasma and nested volumetric shells spread
+    gradients across the interior; a flat white/colored circle scores ~0.
     """
     luma = _as_luma(frame).astype(float) / 255.0
     gy, gx = np.gradient(luma)
     grad = np.hypot(gx, gy)
     dist = _dist(luma.shape, center)
-    region = (dist <= 1.8 * r) & _keep_mask(luma.shape, exclude_boxes)
+    region = (dist <= 0.85 * r) & _keep_mask(luma.shape, exclude_boxes)
     if region.sum() < 16:
         return 0.0
     return float(grad[region].std() * 8.0)
@@ -206,9 +206,12 @@ def swarm_separation(frame_rgb, center, r, swarm_hex, exclude_boxes=()):
     tint = _hex_rgb(swarm_hex)
     if tint is None:
         return None
-    rgb = arr[..., :3].astype(float)
-    if rgb.max() > 1.0:
-        rgb = rgb / 255.0
+    if np.issubdtype(arr.dtype, np.floating):
+        rgb = arr[..., :3].astype(float)
+        if rgb.size and float(rgb.max()) > 1.0:
+            rgb = rgb / 255.0
+    else:
+        rgb = arr[..., :3].astype(float) / 255.0
     dist = _dist(rgb.shape[:2], center)
     disc = (dist <= 0.85 * r) & _keep_mask(rgb.shape[:2], exclude_boxes)
     if disc.sum() < 16:
@@ -219,7 +222,8 @@ def swarm_separation(frame_rgb, center, r, swarm_hex, exclude_boxes=()):
 
 def check_v7(samples, *, banding=None, wcag=None,
              adjacent_occupancies=None, awe=False,
-             require_temporal=True) -> dict:
+             require_temporal=True, has_cards=True,
+             text_contrast=None) -> dict:
     """Run V1-V7 over sampled frames.
 
     ``samples`` is a list of dicts, one per sampled u:
@@ -405,7 +409,7 @@ def check_v7(samples, *, banding=None, wcag=None,
             region = frame0[y_lo:y_hi, x_lo:x_hi]
             keep_region = keep0[y_lo:y_hi, x_lo:x_hi]
             footprint = float(
-                ((region > 10) & keep_region).sum() / frame_px)
+                ((region > OCCUPANCY_LUMA) & keep_region).sum() / frame_px)
     metrics["hero_footprint_frac"] = round(footprint, 4)
     hero_area = max(hero_area, footprint)
     metrics["hero_area_frac"] = round(hero_area, 4)
@@ -415,15 +419,27 @@ def check_v7(samples, *, banding=None, wcag=None,
             "at frame 0 (no featured anchor reads at feed size)")
 
     if awe or emissive_seen:
-        mid = metrics["samples"][len(metrics["samples"]) // 2]
-        if mid["p995"] < P995_MIN:
-            errors.append(
-                f"V5 p99.5 {mid['p995']:.3f} below {P995_MIN} "
-                "(under-exposed emissive hero)")
-        if mid["white_frac"] > WHITE_FRAC_MAX:
-            errors.append(
-                f"V5 white_frac {mid['white_frac']:.1%} above "
-                f"{WHITE_FRAC_MAX:.0%} (clipped whiteout)")
+        v5_per_u = []
+        for row in metrics["samples"]:
+            u_val = float(row["u"])
+            p995_ok = row["p995"] >= P995_MIN
+            white_ok = row["white_frac"] <= WHITE_FRAC_MAX
+            v5_per_u.append({
+                "u": u_val,
+                "p995": row["p995"],
+                "white_frac": row["white_frac"],
+                "passed": bool(p995_ok and white_ok),
+            })
+            if not p995_ok:
+                errors.append(
+                    f"V5 p99.5 {row['p995']:.3f} below {P995_MIN} "
+                    f"at u={u_val:.2f} (under-exposed emissive hero)")
+            if not white_ok:
+                errors.append(
+                    f"V5 white_frac {row['white_frac']:.1%} above "
+                    f"{WHITE_FRAC_MAX:.0%} at u={u_val:.2f} "
+                    "(clipped whiteout)")
+        metrics["v5_per_u"] = v5_per_u
     else:
         metrics["v5_status"] = "not_gated_no_awe_or_emissive_anchor"
 
@@ -443,18 +459,30 @@ def check_v7(samples, *, banding=None, wcag=None,
 
     metrics["banding"] = banding
     metrics["wcag"] = wcag
+    metrics["has_cards"] = bool(has_cards)
     if banding is None:
         warnings.append(
             "V7 banding not scored: no qualifying dark-gradient "
             "tiles in sampled frames")
     elif banding > BANDING_MAX:
         errors.append(f"V7 Mach banding {banding:.4f} above {BANDING_MAX}")
-    if wcag is None:
-        errors.append(
-            "V7 WCAG unmeasurable: no card contrast measured on "
-            "sampled frames")
-    elif wcag < WCAG_MIN:
-        errors.append(f"V7 WCAG contrast {wcag:.2f} below {WCAG_MIN}")
+    if has_cards:
+        if wcag is None:
+            errors.append(
+                "V7 WCAG unmeasurable: no card contrast measured on "
+                "sampled frames")
+        elif wcag < WCAG_MIN:
+            errors.append(f"V7 WCAG contrast {wcag:.2f} below {WCAG_MIN}")
+    else:
+        metrics["wcag_status"] = "card_free_opt_out"
+        if text_contrast is not None:
+            metrics["text_contrast"] = round(float(text_contrast), 3)
+            if float(text_contrast) < WCAG_MIN:
+                errors.append(
+                    f"V7 borderless text contrast {float(text_contrast):.2f} "
+                    f"below {WCAG_MIN}")
+        elif wcag is not None and wcag < WCAG_MIN:
+            errors.append(f"V7 WCAG contrast {wcag:.2f} below {WCAG_MIN}")
     if adjacent_occupancies:
         jumps = [abs(b - a) for a, b in adjacent_occupancies]
         metrics["temporal_jumps"] = [round(j, 4) for j in jumps]

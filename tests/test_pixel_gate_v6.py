@@ -204,12 +204,13 @@ def test_pixel_depth_with_cards_on_synthetic_master(tmp_path: Path):
                 frame.paste(layer, (0, 0), layer)
         frame.save(frames_dir / f"frame_{idx:04d}.png")
     vid = tmp_path / "master.mp4"
-    from hud_overlay.composite import MASTER_CRF, MASTER_PRESET, X264_PARAMS
+    from hud_overlay.composite import (
+        MASTER_CRF, MASTER_PIX_FMT, MASTER_PRESET, X264_PARAMS)
 
     subprocess.run(
         ["ffmpeg", "-y", "-v", "error", "-framerate", str(fps),
          "-i", str(frames_dir / "frame_%04d.png"),
-         "-c:v", "libx264", "-pix_fmt", "yuv420p",
+         "-c:v", "libx264", "-pix_fmt", MASTER_PIX_FMT,
          "-crf", str(MASTER_CRF),
          "-preset", MASTER_PRESET,
          "-x264-params", X264_PARAMS, str(vid)],

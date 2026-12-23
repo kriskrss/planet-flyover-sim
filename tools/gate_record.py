@@ -81,6 +81,7 @@ def compile_pack(film_dir: Path) -> dict:
     # recorded in publish_blockers.
     from tools.gate_results import (
         validate_gate_results,
+        validate_hybrid_overlay_report,
         validate_hybrid_report,
     )
 
@@ -93,10 +94,18 @@ def compile_pack(film_dir: Path) -> dict:
         spec_raw=spec, spec_path=film_dir / "spec.yaml")
     hybrid_verified = None
     publish_blockers = list(gate_blockers)
+    generation_route = "rig_only"
     if hybrid_enabled:
-        hybrid_verified, hybrid_blockers = validate_hybrid_report(
-            _load_json(out / "hybrid_report.json"), slug=slug,
-            spec_sha256=spec_sha, master_sha256=master_sha)
+        if hybrid.get("transport") == "hybrid_overlay":
+            generation_route = "hybrid_overlay"
+            hybrid_verified, hybrid_blockers = validate_hybrid_overlay_report(
+                _load_json(out / "hybrid_overlay_report.json"), slug=slug,
+                spec_sha256=spec_sha, master_sha256=master_sha)
+        else:
+            generation_route = "hybrid_restyle"
+            hybrid_verified, hybrid_blockers = validate_hybrid_report(
+                _load_json(out / "hybrid_report.json"), slug=slug,
+                spec_sha256=spec_sha, master_sha256=master_sha)
         publish_blockers += hybrid_blockers
     if waivers:
         publish_blockers.append(
@@ -110,7 +119,7 @@ def compile_pack(film_dir: Path) -> dict:
         "title": packaging.get("title") or spec.get("title"),
         "duration_sec": spec.get("duration_sec"),
         "youtube_ai_synthetic_scene": True,
-        "generation_route": "hybrid_restyle" if hybrid_enabled else "rig_only",
+        "generation_route": generation_route,
         "instagram_ai_label": hybrid_enabled,
         "visual_bar": spec.get("visual_bar"),
         "hybrid": hybrid if hybrid_enabled else None,

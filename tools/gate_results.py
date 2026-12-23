@@ -44,6 +44,7 @@ import yaml
 
 SCHEMA = "gate_results/v1"
 HYBRID_SCHEMA = "hybrid_report/v1"
+HYBRID_OVERLAY_SCHEMA = "hybrid_overlay_report/v1"
 WRITER = "tools.gate_results"
 
 # gate name -> {check name: verifier module}. Conditional checks may
@@ -60,6 +61,7 @@ GATES: dict[str, dict[str, str]] = {
     "hud_b2": {"verify_hud_bounds": "verify.verify_hud_bounds"},
     "film_cd": {
         "verify_film": "verify.verify_film",
+        "verify_motion": "verify.verify_motion",
         "verify_pixel_gate": "verify.verify_pixel_gate",
     },
     "visual_craft": {
@@ -243,6 +245,48 @@ def validate_hybrid_report(payload, *, slug, spec_sha256, master_sha256):
     return not blockers, blockers
 
 
+def validate_hybrid_overlay_report(payload, *, slug, spec_sha256, master_sha256):
+    """(passed, blockers): hybrid_overlay report bound to spec + master (Rig v8 M1.4)."""
+    blockers: list[str] = []
+    if not isinstance(payload, dict) or not payload:
+        return False, ["hybrid_overlay_report.json missing or unreadable"]
+    if payload.get("schema") != HYBRID_OVERLAY_SCHEMA:
+        blockers.append(
+            f"hybrid_overlay_report schema is not {HYBRID_OVERLAY_SCHEMA}"
+        )
+    if payload.get("slug") != slug:
+        blockers.append("hybrid_overlay_report slug does not match spec slug")
+    if payload.get("generation_route") != "hybrid_overlay":
+        blockers.append(
+            "hybrid_overlay_report generation_route is not hybrid_overlay"
+        )
+    if payload.get("instagram_ai_label") is not True:
+        blockers.append("hybrid_overlay_report instagram_ai_label is not true")
+    if payload.get("tpad_used") is not False:
+        blockers.append("hybrid_overlay_report tpad_used must be false")
+    if int(payload.get("cloned_frames") or 0) != 0:
+        blockers.append("hybrid_overlay_report detected cloned frames")
+    if float(payload.get("aspect_drift_pct", 999.0)) > 0.5:
+        blockers.append("hybrid_overlay_report aspect_drift_pct exceeds 0.5%")
+    if not _is_sha(payload.get("spec_sha256")) \
+            or payload.get("spec_sha256") != spec_sha256:
+        blockers.append("hybrid_overlay_report spec_sha256 does not match "
+                        "current spec.yaml (stale or forged)")
+    if not _is_sha(payload.get("master_sha256")) \
+            or payload.get("master_sha256") != master_sha256:
+        blockers.append("hybrid_overlay_report master_sha256 does not match "
+                        "current out/master.mp4 (stale or forged)")
+    if payload.get("passed") is not True:
+        blockers.append("hybrid_overlay_report passed is not true")
+    mg_base = payload.get("motion_gate_base")
+    if not isinstance(mg_base, dict) or mg_base.get("passed") is not True:
+        blockers.append("hybrid_overlay_report motion_gate_base did not pass")
+    mg = payload.get("motion_gate_master")
+    if not isinstance(mg, dict) or mg.get("passed") is not True:
+        blockers.append("hybrid_overlay_report motion_gate_master did not pass")
+    return not blockers, blockers
+
+
 def _run(command: list[str], cwd: Path, repo_root: Path) -> dict:
     env = dict(os.environ)
     env["PYTHONPATH"] = os.pathsep.join(
@@ -306,6 +350,17 @@ def write_gate_results(film_dir: Path, *, out_dir: Path | None = None,
     if (out_dir / "frames_comp").is_dir():
         film_cmd += ["--frames-dir", f"{out_rel}/frames_comp"]
 
+    motion_cmds = [["python", "-m", "verify.verify_motion", master_rel]]
+    pixel_cmds = [[
+        "python", "-m", "verify.verify_pixel_gate", master_rel,
+        "--spec", spec_rel]]
+    if (out_dir / "ig.mp4").is_file():
+        motion_cmds.append(["python", "-m", "verify.verify_motion",
+                            f"{out_rel}/ig.mp4"])
+        pixel_cmds.append([
+            "python", "-m", "verify.verify_pixel_gate",
+            f"{out_rel}/ig.mp4", "--spec", spec_rel])
+
     plan: dict[str, dict[str, dict | list]] = {
         "spec_a": {"verify_spec": [[
             "python", "-m", "verify.verify_spec", spec_rel,
@@ -324,7 +379,7 @@ def write_gate_results(film_dir: Path, *, out_dir: Path | None = None,
             _na("schema_version < 3: no A2 claims contract"),
             "verify_bh_shadow": [[
                 "python", "-m", "verify.verify_bh_shadow",
-                "--spec", spec_rel]]
+                "--spec", spec_rel, "--out-dir", out_rel]]
             if applicable["verify_bh_shadow"] else
             _na("no black-hole actor, body, parent or ladder in spec"),
         },
@@ -334,9 +389,8 @@ def write_gate_results(film_dir: Path, *, out_dir: Path | None = None,
             "--truth", f"{out_rel}/truth_frames.npz"]]},
         "film_cd": {
             "verify_film": [film_cmd],
-            "verify_pixel_gate": [[
-                "python", "-m", "verify.verify_pixel_gate", master_rel,
-                "--spec", spec_rel]],
+            "verify_motion": motion_cmds,
+            "verify_pixel_gate": pixel_cmds,
         },
         "visual_craft": {
             "verify_visual_craft": [[

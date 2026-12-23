@@ -115,7 +115,7 @@ def test_ffmpeg_command_construction(tmp_path):
     assert "[0:a]" not in graph and "[2:a]" not in graph
     assert cmd[cmd.index("-map"):cmd.index("-map") + 4] == [
         "-map", "[vout]", "-map", "[aout]"]
-    assert cmd[cmd.index("-crf") + 1] == "15"
+    assert cmd[cmd.index("-crf") + 1] == "19"
     assert cmd[cmd.index("-c:a") + 1] == "aac"
     assert cmd[cmd.index("-ar") + 1] == "48000"
     assert cmd[cmd.index("-t", cmd.index("-movflags")) + 1] == "122.400"

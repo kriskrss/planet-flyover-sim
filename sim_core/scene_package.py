@@ -35,9 +35,30 @@ _KNOWN_TEXTURE_FILES: dict[str, str] = {
 
 
 def _resolve_texture_map(tex_dir: Path, body_names: list[str]) -> dict[str, str]:
+    pinned_mosaics: dict[str, Path] = {}
+    manifest_path = tex_dir.parent / "dem_manifest.json"
+    if manifest_path.is_file():
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (ValueError, OSError):
+            manifest = {}
+        repo_root = tex_dir.parent.parent
+        for prod in manifest.get("products", []):
+            if prod.get("kind") != "mosaic":
+                continue
+            sha = (prod.get("pin") or {}).get("sha256")
+            local_rel = prod.get("local_path")
+            if isinstance(sha, str) and len(sha) == 64 and isinstance(local_rel, str):
+                target = (repo_root / local_rel).resolve()
+                if target.is_file():
+                    pinned_mosaics[str(prod.get("body", "")).strip().lower()] = target
+
     resolved: dict[str, str] = {}
     for name in body_names:
         key = name.strip().lower()
+        if key in pinned_mosaics:
+            resolved[name] = str(pinned_mosaics[key])
+            continue
         fname = _KNOWN_TEXTURE_FILES.get(key)
         if fname and (tex_dir / fname).exists():
             resolved[name] = str((tex_dir / fname).resolve())

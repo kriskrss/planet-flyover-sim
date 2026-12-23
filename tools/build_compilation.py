@@ -41,12 +41,14 @@ TRUE_PEAK_CEILING_DBTP = -1.2
 DEFAULT_FPS = 30
 # Dark-space master encode, mirroring hud_overlay.composite
 # MASTER_CRF / MASTER_PRESET / X264_PARAMS without importing the
-# compositor. Keep in sync: crf 15 + preset slow + aq-strength
-# 1.00 (Dec 19, 2026 frame-0 Mach banding contract); a test pins
+# compositor. Keep in sync (Rig v8 W1.4 / Carbon P0-7); a test pins
 # equality with composite.
-MASTER_CRF = 15
-MASTER_PRESET = "slow"
-X264_PARAMS = "aq-mode=3:aq-strength=1.00:psy-rd=1.5,0.15"
+MASTER_CRF = 19
+MASTER_PRESET = "medium"
+X264_PARAMS = (
+    "aq-mode=3:aq-strength=1.25:psy-rd=1.5,1.00:"
+    "deblock=-1,-1:no-dct-decimate=1:trellis=2:subme=8:qcomp=0.70"
+)
 _ASPECT_SIZE = {"9:16": (1080, 1920), "16:9": (1920, 1080)}
 
 

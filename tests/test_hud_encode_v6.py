@@ -314,44 +314,43 @@ def test_dark_space_encode_contract():
 
     from hud_overlay import composite
 
-    # crf 15 / aq-strength 1.00 + two-scale sky grain: white +-4
-    # at crf 16 / aq 0.90 banded on near-flat panning sky in the
-    # Dec 16, 2026 Mac rebuild (0.0493 / 0.0326 / 0.0354 vs the
-    # unchanged 0.02 ceiling); synthetic equivalent now 0.0011.
-    assert composite.MASTER_CRF == 15
-    # Preset slow, not medium: medium discarded +-4 grain on the
-    # intra frame and all five v7 masters banded at frame 0 only
-    # (Dec 19, 2026 preview-first batch; slow + +-6 in v7 specs
-    # measured 0.0007..0.0121, crf and vignette unchanged).
-    assert composite.MASTER_PRESET == "slow"
-    assert composite.X264_PARAMS == \
-        "aq-mode=3:aq-strength=1.00:psy-rd=1.5,0.15"
+    # Rig v8 W1.4 / Carbon P0-7 encode contract: 10-bit yuv420p10le
+    # CRF 19 medium + intra-preserving x264 params + adaptive gradient-only
+    # +-1.5 LSB dither (0 grain on flat sky), replacing legacy +-4..6 LSB +
+    # CRF 15 slow bloat.
+    assert composite.MASTER_CRF == 19
+    assert composite.IG_CRF == 20
+    assert composite.MASTER_PRESET == "medium"
+    assert composite.MASTER_PIX_FMT == "yuv420p10le"
+    assert composite.X264_PARAMS == (
+        "aq-mode=3:aq-strength=1.25:psy-rd=1.5,1.00:"
+        "deblock=-1,-1:no-dct-decimate=1:trellis=2:subme=8:qcomp=0.70"
+    )
+    assert composite.MAX_DITHER_AMPLITUDE_LSB == 1.5
     assert inspect.signature(
         composite.tpdf_dither_rgb24).parameters[
-            "amplitude_lsb"].default == 4.0
+            "amplitude_lsb"].default == 1.5
     assert inspect.signature(
-        composite.encode_master_mp4).parameters["crf"].default == 15
+        composite.encode_master_pipe).parameters["crf"].default == 19
     assert inspect.signature(
-        composite.encode_master_pipe).parameters["crf"].default == 15
+        composite.encode_master_pipe).parameters["preset"].default == "medium"
     assert inspect.signature(
-        composite.encode_master_pipe).parameters["preset"].default == "slow"
-    assert inspect.signature(
-        composite.encode_master_mp4).parameters["preset"].default == "slow"
+        composite.encode_master_pipe).parameters["pix_fmt"].default == "yuv420p10le"
     src = inspect.getsource(composite)
     assert "aq-strength=0.85" not in src
     # Makefile encode settings stay in sync with the contract.
     makefile = (Path(__file__).resolve().parents[1]
                 / "Makefile").read_text()
-    assert "MASTER_CRF ?= 15" in makefile
-    assert "MASTER_PRESET ?= slow" in makefile
+    assert "MASTER_CRF ?= 19" in makefile
+    assert "MASTER_PRESET ?= medium" in makefile
     assert "X264_PARAMS ?= " + composite.X264_PARAMS in makefile
-    # The Dec 16 banding-fail specs declare +-4 grain; TON 618 is
-    # also a v7 film and now declares +-6 (Dec 19 batch above).
+    # Legacy specs declaring >1.5 LSB still load cleanly and are clamped
+    # to <= 1.5 LSB at composite time (no silent 6 LSB path left).
     from sim_core.spec_schema import load_spec
 
-    for slug, amp in (("planets-at-moon-distance-horizon", 4.0),
-                      ("ton618-kerr-strands-and-subrings", 6.0),
-                      ("same-stars-every-night-recut-v6", 4.0)):
+    for slug in ("planets-at-moon-distance-horizon",
+                 "ton618-kerr-strands-and-subrings",
+                 "same-stars-every-night-recut-v6"):
         spec = load_spec(Path(__file__).resolve().parents[1]
                          / "films" / slug / "spec.yaml")
-        assert spec.look.dither_amplitude_lsb == amp, slug
+        assert composite._spec_dither_amplitude(spec) == 1.5, slug

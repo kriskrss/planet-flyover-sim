@@ -485,14 +485,8 @@ def _resolve_declarative_cards(
     return per_frame
 
 
-# Legacy v1 card builders live in hud_overlay/legacy_v1_cards.py
-# (Rig v3 Phase 7 split, Dec 15, 2026). Re-exported here so
-# existing imports keep working bit-identically.
-from hud_overlay.legacy_v1_cards import (  # noqa: E402,F401
-    _build_legacy_card_fn,
-    _fmt_mass_compact,
-    _fmt_year_era,
-)
+# Legacy v1 card builders (hud_overlay/legacy_v1_cards.py) were archived
+# in git tag v1-archive-2026-12-22 (Phase 0 deletion, Dec 22, 2026).
 
 def _inject_corotating_badge_cards(
     per_frame: list[list[ResolvedCard]],
@@ -590,51 +584,10 @@ def resolve_cards_for_sequence(
     height: int = 1920,
     fonts_dir: Path | str | None = None,
 ) -> list[list[ResolvedCard]]:
-    """Resolve declarative hud.cards, name_cards, legacy Brief 45 panels, and Option 2B badges."""
+    """Resolve declarative hud.cards, name_cards, and Option 2B badges."""
     truth = np.load(Path(truth_npz_path), allow_pickle=False) if truth_npz_path is not None and Path(truth_npz_path).exists() else None
     try:
         per_frame = _resolve_declarative_cards(spec, truth, n_frames, width, height, fonts_dir)
-        # If no declarative table cards were declared on hud.cards, translate legacy Brief 45 template panels.
-        has_declarative_table = any(
-            getattr(c, "preset", "table") != "name_card"
-            for c in (getattr(spec.hud, "cards", []) or [])
-        )
-        template = str(getattr(spec, "template", ""))
-        if not has_declarative_table and truth is not None and getattr(spec.hud, "mode", "full") != "none":
-            legacy_fn = _build_legacy_card_fn(template, spec, truth)
-            if legacy_fn is not None:
-                fps = float(getattr(spec, "fps", 30))
-                cached: dict[tuple[str, tuple[Any, ...]], BBox] = {}
-                for f_idx in range(n_frames):
-                    header, rows, notes, width_px = legacy_fn(f_idx, f_idx / fps)
-                    key = (header, tuple((r[0], len(r[1])) for r in rows), len(notes), width_px)
-                    box = cached.get(key)
-                    if box is None:
-                        box = measure_card_box(
-                            card_id=f"{template}_card",
-                            preset="table",
-                            header=header,
-                            rows=rows,
-                            notes=notes,
-                            anchor="top_left",
-                            width_px=width_px,
-                            width=width,
-                            height=height,
-                            fonts_dir=fonts_dir,
-                        )
-                        cached[key] = box
-                    per_frame[f_idx].append(
-                        ResolvedCard(
-                            card_id=f"{template}_card",
-                            preset="table",
-                            header=header,
-                            rows=rows,
-                            notes=notes,
-                            box=box,
-                            alpha=1.0,
-                            width_px=width_px,
-                        )
-                    )
         _inject_corotating_badge_cards(per_frame, spec, truth, n_frames, width, height, fonts_dir)
         return per_frame
     finally:

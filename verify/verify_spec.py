@@ -208,6 +208,12 @@ def verify_spec(
     if spec.hook is not None:
         for idx, line in enumerate(spec.hook.lines):
             errors.extend(lint_text(line, field_name=f"hook.lines[{idx}]"))
+    if getattr(spec.hook_opening, "mode", "none") == "unresolved_question":
+        errors.extend(lint_text(spec.hook_opening.question, field_name="hook_opening.question"))
+        errors.extend(lint_text(spec.hook_opening.answer, field_name="hook_opening.answer"))
+    for idx, beat in enumerate(getattr(spec.hud, "minimal_beats", None) or []):
+        if beat.text:
+            errors.extend(lint_text(beat.text, field_name=f"hud.minimal_beats[{idx}].text"))
     if spec.epoch is not None:
         for idx, knot in enumerate(spec.epoch.clock_schedule):
             errors.extend(lint_text(knot.label, field_name=f"epoch.clock_schedule[{idx}].label"))
@@ -314,6 +320,26 @@ def verify_spec(
             for err in validate_rows(
                     [r.model_dump() for r in spec.hud.stacked_rows]):
                 errors.append(f"stacked_infographic: {err}")
+        if spec.hud.format == "minimal_narrated_v1":
+            from hud_overlay.minimal_narrated import resolve_minimal_schedule
+            beats_payload = None
+            for cand in (
+                spec_file.parent / "out" / "narration_beats.json",
+                (spec_file.parent / spec.hud.narration_beats_path
+                 if spec.hud.narration_beats_path else None),
+                (spec_file.parent / spec.narration.beats_path
+                 if spec.narration and spec.narration.beats_path else None),
+            ):
+                if cand is not None and cand.is_file():
+                    beats_payload = json.loads(cand.read_text(encoding="utf-8"))
+                    break
+            try:
+                resolve_minimal_schedule(
+                    spec, beats_payload=beats_payload,
+                    duration_sec=float(spec.duration_sec),
+                )
+            except Exception as exc:
+                errors.append(f"minimal_narrated_v1: {exc}")
         # Rig v7 P4 range/disputed wording on cards: a disputed or
         # range rung named on screen carries its range and dispute
         # wording on screen, not only in the caption.

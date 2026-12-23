@@ -312,8 +312,8 @@ def verify_film(
         )
     if probe["codec"] != "h264":
         errors.append(f"Video codec '{probe['codec']}' != 'h264'")
-    if probe["pix_fmt"] != "yuv420p":
-        errors.append(f"Pixel format '{probe['pix_fmt']}' != 'yuv420p'")
+    if probe["pix_fmt"] not in ("yuv420p", "yuv420p10le"):
+        errors.append(f"Pixel format '{probe['pix_fmt']}' not in ('yuv420p', 'yuv420p10le')")
     if "high" not in probe["profile"].lower():
         errors.append(f"H.264 profile '{probe['profile']}' is not High")
     if abs(probe["fps"] - float(expected_fps)) > 0.05:
@@ -351,16 +351,21 @@ def verify_film(
                 f"True peak {loud.true_peak_dbtp:.2f} dBTP is within 0.1 dB of -1.0 dBTP ceiling"
             )
 
+    # Black-frame scan stays via scan_motion_continuity; real motion/freeze +
+    # Ken-Burns verdict is owned by verify_motion (OpenCV optical flow + RANSAC).
     motion = scan_motion_continuity(mp4)
     metrics["motion_scan"] = motion
-    if motion["frozen_pairs"] > 0:
-        errors.append(
-            f"Detected {motion['frozen_pairs']} frozen consecutive frame pairs (first indices: {motion['frozen_indices']})"
-        )
     if motion["black_frames"] > 0:
         errors.append(
             f"Detected {motion['black_frames']} black frames (first indices: {motion['black_indices']})"
         )
+
+    from verify.verify_motion import verify_motion as _verify_motion
+
+    motion_gate = _verify_motion(mp4)
+    metrics["motion_gate"] = motion_gate["metrics"]
+    if not motion_gate["passed"]:
+        errors.extend(motion_gate["errors"])
 
     if ig_mp4_path is not None:
         ig_path = Path(ig_mp4_path)
@@ -369,12 +374,20 @@ def verify_film(
         else:
             ig_probe = probe_media(ig_path)
             metrics["ig_probe"] = ig_probe
+            if ig_probe["pix_fmt"] != "yuv420p":
+                errors.append(
+                    f"Instagram MP4 pixel format '{ig_probe['pix_fmt']}' != 'yuv420p'"
+                )
             if ig_probe["mb"] > 95.0:
                 errors.append(f"Instagram MP4 size {ig_probe['mb']:.2f} MB exceeds 95 MB cap")
             if ig_probe["duration_delta_sec"] > 0.04:
                 errors.append(
                     f"Instagram MP4 audio/video delta {ig_probe['duration_delta_sec']:.4f} s > 0.04 s"
                 )
+            ig_motion = _verify_motion(ig_path)
+            metrics["ig_motion_gate"] = ig_motion["metrics"]
+            if not ig_motion["passed"]:
+                errors.extend(f"ig.mp4: {e}" for e in ig_motion["errors"])
 
     if gate_frames_dir is not None:
         extracted = extract_gate_frames(mp4, gate_frames_dir, num_frames=num_extract)

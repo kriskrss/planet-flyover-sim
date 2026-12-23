@@ -282,12 +282,6 @@ def test_dem_derive_mac_plan_and_synthetic_derive(tmp_path):
                for e in fd.validate_manifest(broken))
 
 
-def test_score_missing():
-    from tools.score_idea import score
-
-    assert score({"selection": {"awe": "x"}})["missing"]
-
-
 def test_gate_fields(tmp_path):
     from tools.gate_record import compile_pack
 

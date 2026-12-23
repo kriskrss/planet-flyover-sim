@@ -24,22 +24,36 @@ Pure NumPy. No Blender.
 """
 from __future__ import annotations
 
+import hashlib
 import math
+import re
+from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 import numpy as np
 
 MOON_RADIUS_KM = 1_737.4
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+_SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
 
-# Declared DEM product for the limb patch. sha256 stays None until
-# tools/fetch_dem.py fetch --pin records a verified digest; the
-# manifest schema work to admit a dem_height kind is wiring for the
-# spec_schema owner (see the Phase 6 report).
+# Declared DEM height product for the lunar limb patch.
+# Honest UNPINNED state: no derived LOLA height raster exists on disk or
+# in data/dem_manifest.json (so local_path is None, never a nonexistent
+# path). The pinned Moon product in data/dem_manifest.json is
+# data/moons/moon_wac_2k.jpg (kind="mosaic"), which is an LRO LROC WAC
+# albedo mosaic and MUST NOT be relabeled as elevation topography.
 LOLA_LDEM_PRODUCT: dict[str, Any] = {
     "id": "lunar_lola_ldem_2k",
     "body": "Moon",
     "kind": "dem_height",
-    "local_path": "data/dem/lunar_lola_ldem_2k.png",
+    "local_path": None,
+    "manifest_status": "UNPINNED",
+    "unpinned_reason": (
+        "No derived LRO LOLA dem_height raster is pinned in "
+        "data/dem_manifest.json or present on disk; "
+        "data/moons/moon_wac_2k.jpg is an LRO LROC WAC albedo mosaic "
+        "(kind='mosaic'), not elevation topography."
+    ),
     "width": 2048,
     "height": 1024,
     "source": {
@@ -51,24 +65,80 @@ LOLA_LDEM_PRODUCT: dict[str, Any] = {
     "pin": {"sha256": None, "size_bytes": None, "retrieved_on": None,
             "download_url": None},
     "albedo_pair": "moon_wac_2k",
+    "albedo_pair_kind": "mosaic",
 }
 
 
-def dem_claim_allowed(product: Mapping[str, Any] = LOLA_LDEM_PRODUCT) -> bool:
-    """True only when the DEM binary is pinned by SHA-256."""
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _dem_claim_failure_reason(
+    product: Mapping[str, Any] = LOLA_LDEM_PRODUCT,
+    *,
+    repo_root: str | Path | None = None,
+) -> str | None:
+    """Return an error reason if real topography cannot be claimed, else None."""
+    pid = product.get("id") or "<unknown>"
+    kind = product.get("kind")
+    if kind != "dem_height":
+        return (
+            f"{pid} has kind={kind!r}, not 'dem_height'; an albedo mosaic "
+            "or normal map cannot be claimed as real elevation topography"
+        )
     pin = product.get("pin") or {}
     sha = pin.get("sha256")
-    return isinstance(sha, str) and len(sha) == 64
+    if not isinstance(sha, str) or not _SHA256_HEX_RE.match(sha):
+        return (
+            f"{pid} is UNPINNED (no SHA-256 recorded); "
+            "no spec may claim real LOLA topography until a derived "
+            "dem_height binary is pinned"
+        )
+    local_rel = product.get("local_path")
+    if not isinstance(local_rel, str) or not local_rel.strip():
+        return (
+            f"{pid} has no local_path on disk; cannot claim real topography"
+        )
+    root = Path(repo_root) if repo_root is not None else _REPO_ROOT
+    target = (root / local_rel).resolve()
+    if not target.is_file():
+        return (
+            f"{pid} local_path {local_rel!r} does not exist at {target}; "
+            "cannot claim real topography"
+        )
+    actual = _sha256_file(target)
+    if actual != sha:
+        return (
+            f"{pid} SHA-256 mismatch at {target}: expected {sha}, got {actual}"
+        )
+    return None
 
 
-def check_dem_claim(product: Mapping[str, Any] = LOLA_LDEM_PRODUCT,
-                    claim_real_topography: bool = True) -> None:
-    """Fail loud on a real-topography claim from an unpinned DEM."""
-    if claim_real_topography and not dem_claim_allowed(product):
-        raise ValueError(
-            f"{product.get('id')} is UNPINNED (no SHA-256 recorded); "
-            "no spec may claim real LOLA topography until the fetch "
-            "pins the binary")
+def dem_claim_allowed(
+    product: Mapping[str, Any] = LOLA_LDEM_PRODUCT,
+    *,
+    repo_root: str | Path | None = None,
+) -> bool:
+    """True only when a verified dem_height binary is pinned and present on disk."""
+    return _dem_claim_failure_reason(product, repo_root=repo_root) is None
+
+
+def check_dem_claim(
+    product: Mapping[str, Any] = LOLA_LDEM_PRODUCT,
+    claim_real_topography: bool = True,
+    *,
+    repo_root: str | Path | None = None,
+) -> None:
+    """Fail loud on a real-topography claim without a pinned dem_height file."""
+    if not claim_real_topography:
+        return
+    reason = _dem_claim_failure_reason(product, repo_root=repo_root)
+    if reason is not None:
+        raise ValueError(reason)
 
 
 def vertical_exaggeration_disclosure(vertical_exaggeration: float) -> str:

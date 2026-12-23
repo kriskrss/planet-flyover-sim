@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import math
+import re
 from pathlib import Path
 from typing import Any
 
@@ -112,9 +115,238 @@ PLANET_AXIAL_TILT_DEG: dict[str, float] = {
 }
 
 
+PINNED_DEM_NORMAL_STRENGTH: float = 0.5
+_SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+def default_repo_root() -> Path:
+    """Return the repository root directory."""
+    return Path(__file__).resolve().parent.parent
+
+
 def default_textures_dir() -> Path:
     """Return the repository read-only textures directory."""
-    return Path(__file__).resolve().parent.parent / "data" / "textures"
+    return default_repo_root() / "data" / "textures"
+
+
+def default_dem_manifest_path() -> Path:
+    """Return the repository DEM / USGS moon mosaic manifest path."""
+    return default_repo_root() / "data" / "dem_manifest.json"
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def load_dem_manifest(manifest_path: Path | str | None = None) -> dict[str, Any]:
+    """Load and lightly validate data/dem_manifest.json."""
+    path = Path(manifest_path) if manifest_path is not None else default_dem_manifest_path()
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or not isinstance(data.get("products"), list):
+        raise ValueError(f"Malformed DEM manifest at {path}: missing 'products' list")
+    return data
+
+
+def _resolve_manifest_and_root(
+    textures_dir: Path | str | None = None,
+    manifest_path: Path | str | None = None,
+    repo_root: Path | str | None = None,
+) -> tuple[Path, Path | None, Path]:
+    """Return (tex_root, manifest_path_or_None, repo_root)."""
+    tex_root = Path(textures_dir) if textures_dir is not None else default_textures_dir()
+    if manifest_path is not None:
+        mpath = Path(manifest_path)
+        root = Path(repo_root) if repo_root is not None else mpath.resolve().parent.parent
+        return tex_root, mpath, root
+    if repo_root is not None:
+        root = Path(repo_root)
+        mpath = root / "data" / "dem_manifest.json"
+        return tex_root, (mpath if mpath.is_file() else None), root
+    if textures_dir is None or tex_root.resolve() == default_textures_dir().resolve():
+        root = default_repo_root()
+        mpath = default_dem_manifest_path()
+        return tex_root, (mpath if mpath.is_file() else None), root
+    candidate = tex_root.parent / "dem_manifest.json"
+    if candidate.is_file():
+        return tex_root, candidate, tex_root.parent.parent
+    return tex_root, None, default_repo_root()
+
+
+def resolve_pinned_surface_maps(
+    body_name: str,
+    *,
+    textures_dir: Path | str | None = None,
+    manifest_path: Path | str | None = None,
+    repo_root: Path | str | None = None,
+    verify_sha256: bool = True,
+    venus_radar_surface: bool = False,
+) -> dict[str, Any]:
+    """Resolve albedo and normal maps for a body from data/dem_manifest.json.
+
+    Pin discipline (fail loud):
+    - Pinned USGS ``dem_normal`` products (Mars, Mercury, Venus) take
+      precedence over legacy ``data/textures/2k_*_normal.png`` maps. Their
+      ``slope_gain`` is already baked into the tangent-space PNG gradients
+      by ``tools/fetch_dem.py``, so shaders bind them at
+      ``PINNED_DEM_NORMAL_STRENGTH = 0.5`` without re-multiplying by
+      ``dem_slope_gain``.
+    - Pinned USGS ``mosaic`` products (Moon, Europa, Titan) take precedence
+      over legacy ``data/textures/2k_*.jpg`` albedos.
+    - A pinned product (non-null ``pin.sha256``) whose file is missing from
+      disk raises ``FileNotFoundError``; a SHA-256 mismatch raises
+      ``ValueError``. Missing or corrupt pinned binaries never silently
+      claim USGS relief or fall back.
+    - An UNPINNED product (``pin.sha256 is None``) is skipped so legacy
+      textures are used without claiming USGS relief.
+    """
+    canonical = next(
+        (k for k in PLANET_TEXTURES if k.lower() == body_name.strip().lower()),
+        None,
+    )
+    if canonical is None:
+        raise KeyError(
+            f"Unknown planet '{body_name}'. Available: {sorted(PLANET_TEXTURES)}"
+        )
+
+    tex_root, mpath, root = _resolve_manifest_and_root(
+        textures_dir=textures_dir,
+        manifest_path=manifest_path,
+        repo_root=repo_root,
+    )
+    aux = PLANET_AUX_TEXTURES.get(canonical, {})
+
+    pinned_mosaic: Path | None = None
+    pinned_mosaic_id: str | None = None
+    pinned_dem_normal: Path | None = None
+    pinned_dem_normal_id: str | None = None
+    baked_slope_gain: float | None = None
+
+    if mpath is not None:
+        manifest = load_dem_manifest(mpath)
+        for prod in manifest["products"]:
+            if str(prod.get("body", "")).strip().lower() != canonical.lower():
+                continue
+            pin = prod.get("pin") or {}
+            expected_sha = pin.get("sha256")
+            if expected_sha is None:
+                continue
+            if not isinstance(expected_sha, str) or not _SHA256_HEX_RE.match(expected_sha):
+                raise ValueError(
+                    f"Malformed pin.sha256 for {prod.get('id')!r}: {expected_sha!r}"
+                )
+            local_rel = prod.get("local_path")
+            if not local_rel or not isinstance(local_rel, str):
+                raise ValueError(
+                    f"Pinned product {prod.get('id')!r} has no local_path"
+                )
+            target = (root / local_rel).resolve()
+            if not target.is_file():
+                raise FileNotFoundError(
+                    f"Pinned USGS {prod.get('kind')} product {prod.get('id')!r} "
+                    f"for {canonical} is missing on disk at {target}"
+                )
+            if verify_sha256:
+                actual_sha = _sha256_file(target)
+                if actual_sha != expected_sha:
+                    raise ValueError(
+                        f"Pinned USGS {prod.get('kind')} product {prod.get('id')!r} "
+                        f"for {canonical} failed SHA-256 verification at {target}: "
+                        f"expected {expected_sha}, got {actual_sha}"
+                    )
+            kind = prod.get("kind")
+            if kind == "mosaic":
+                pinned_mosaic = target
+                pinned_mosaic_id = str(prod["id"])
+            elif kind == "dem_normal":
+                pinned_dem_normal = target
+                pinned_dem_normal_id = str(prod["id"])
+                gain = prod.get("slope_gain")
+                baked_slope_gain = float(gain) if gain is not None else None
+
+    if pinned_mosaic is not None:
+        albedo_path: Path | None = pinned_mosaic
+        albedo_source: str | None = "usgs_mosaic"
+        albedo_product_id: str | None = pinned_mosaic_id
+    else:
+        tex_name = (
+            aux.get("surface", PLANET_TEXTURES[canonical])
+            if (canonical == "Venus" and venus_radar_surface)
+            else PLANET_TEXTURES[canonical]
+        )
+        candidate = tex_root / tex_name
+        if not candidate.exists() and canonical == "Venus" and "surface" in aux:
+            fallback = tex_root / aux["surface"]
+            if fallback.exists():
+                candidate = fallback
+        albedo_path = candidate if candidate.exists() else None
+        albedo_source = "legacy_texture" if albedo_path is not None else None
+        albedo_product_id = None
+
+    if pinned_dem_normal is not None:
+        normal_path: Path | None = pinned_dem_normal
+        normal_source: str | None = "usgs_dem_normal"
+        normal_product_id: str | None = pinned_dem_normal_id
+    elif "normal" in aux and (tex_root / aux["normal"]).exists():
+        normal_path = tex_root / aux["normal"]
+        normal_source = "legacy_normal"
+        normal_product_id = None
+    else:
+        normal_path = None
+        normal_source = None
+        normal_product_id = None
+
+    surface_path = (
+        (tex_root / aux["surface"])
+        if ("surface" in aux and (tex_root / aux["surface"]).exists())
+        else None
+    )
+    clouds_path = (
+        (tex_root / aux["clouds"])
+        if ("clouds" in aux and (tex_root / aux["clouds"]).exists())
+        else None
+    )
+
+    return {
+        "body": canonical,
+        "albedo_path": albedo_path,
+        "albedo_source": albedo_source,
+        "albedo_product_id": albedo_product_id,
+        "normal_path": normal_path,
+        "normal_source": normal_source,
+        "normal_product_id": normal_product_id,
+        "baked_slope_gain": baked_slope_gain,
+        "surface_path": surface_path,
+        "clouds_path": clouds_path,
+    }
+
+
+def resolve_body_albedo_path(
+    body_name: str,
+    *,
+    textures_dir: Path | str | None = None,
+    manifest_path: Path | str | None = None,
+    repo_root: Path | str | None = None,
+    verify_sha256: bool = True,
+) -> Path | None:
+    """Resolve the albedo texture path for a known body (or None if unknown)."""
+    canonical = next(
+        (k for k in PLANET_TEXTURES if k.lower() == body_name.strip().lower()),
+        None,
+    )
+    if canonical is None:
+        return None
+    resolved = resolve_pinned_surface_maps(
+        canonical,
+        textures_dir=textures_dir,
+        manifest_path=manifest_path,
+        repo_root=repo_root,
+        verify_sha256=verify_sha256,
+    )
+    return resolved["albedo_path"]
 
 
 def _require_bpy() -> Any:
@@ -270,7 +502,7 @@ def make_planet_pbr_material(
     ambient_emission: float = 0.01,
     sun_emission_strength: float = 6.5,
     use_normal_map: bool = True,
-    normal_strength: float = 0.35,
+    normal_strength: float | None = None,
     use_cloud_layer: bool = True,
     venus_radar_surface: bool = False,
     use_night_lights: bool = True,
@@ -278,22 +510,38 @@ def make_planet_pbr_material(
     sun_direction: tuple[float, float, float] | None = None,
     insolation_factor: float = 1.0,
 ) -> Any:
-    """Create a 2K NASA/Solar System Scope textured material for a planet, moon, dwarf planet, or Sun."""
+    """Create a 2K NASA/USGS textured material for a planet, moon, dwarf planet, or Sun.
+
+    Routes Mars, Mercury, Venus, Moon, Europa, and Titan through
+    ``resolve_pinned_surface_maps`` (reading ``data/dem_manifest.json``):
+    pinned USGS DEM normal maps bind at ``PINNED_DEM_NORMAL_STRENGTH`` (0.5)
+    by default because their slope gain is already baked into the PNG
+    gradients, and pinned USGS moon mosaics bind as albedo.
+    For Venus in default cloud mode (``venus_radar_surface=False`` and
+    ``use_cloud_layer=True``), the creamy sulfuric-acid cloud deck stays
+    smooth on top while the Magellan DEM normal sits on the underlying
+    surface BSDF beneath.
+    """
     b = _require_bpy()
     tex_root = Path(textures_dir) if textures_dir is not None else default_textures_dir()
-    canonical = next((k for k in PLANET_TEXTURES if k.lower() == planet_name.strip().lower()), None)
-    if canonical is None:
-        raise KeyError(f"Unknown planet '{planet_name}'. Available: {sorted(PLANET_TEXTURES)}")
-
+    resolved = resolve_pinned_surface_maps(
+        planet_name,
+        textures_dir=textures_dir,
+        venus_radar_surface=venus_radar_surface,
+    )
+    canonical = resolved["body"]
     aux = PLANET_AUX_TEXTURES.get(canonical, {})
-    tex_name = aux.get("surface", PLANET_TEXTURES[canonical]) if (canonical == "Venus" and venus_radar_surface) else PLANET_TEXTURES[canonical]
-    tex_path = tex_root / tex_name
-    if not tex_path.exists():
-        # Backward-compatible fallback for Venus radar map if cloud deck absent in custom tex_dir
-        if canonical == "Venus" and "surface" in aux and (tex_root / aux["surface"]).exists():
-            tex_path = tex_root / aux["surface"]
-        else:
-            raise FileNotFoundError(f"Missing texture {tex_path}")
+    tex_path = resolved["albedo_path"]
+    if tex_path is None:
+        raise FileNotFoundError(
+            f"Missing texture for {canonical} under {tex_root}"
+        )
+
+    eff_normal_strength = (
+        PINNED_DEM_NORMAL_STRENGTH
+        if (normal_strength is None and resolved["normal_source"] == "usgs_dem_normal")
+        else (0.35 if normal_strength is None else float(normal_strength))
+    )
 
     mat = b.data.materials.new(f"Mat_{canonical}")
     nt = ensure_node_tree(mat)
@@ -310,8 +558,76 @@ def make_planet_pbr_material(
         nt.links.new(emit.outputs["Emission"], out.inputs["Surface"])
         return mat
 
-    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
     eff_roughness = max(float(roughness), 0.92) if canonical in AIRLESS_REGOLITH_BODIES else float(roughness)
+
+    # Venus layered shader: preserve the smooth sulfuric-acid cloud deck on
+    # top while binding the pinned Magellan DEM normal map onto the radar
+    # surface BSDF beneath (never as bumps on the cloud tops).
+    if (
+        canonical == "Venus"
+        and not venus_radar_surface
+        and use_cloud_layer
+        and resolved["clouds_path"] is not None
+    ):
+        insol_val = nt.nodes.new("ShaderNodeValue")
+        insol_val.name = "InsolationFactor"
+        insol_val.outputs[0].default_value = float(insolation_factor)
+
+        # Top cloud deck BSDF (smooth atmospheric clouds, no DEM normal).
+        cloud_scale = nt.nodes.new("ShaderNodeVectorMath")
+        cloud_scale.operation = "SCALE"
+        nt.links.new(tex_node.outputs["Color"], cloud_scale.inputs[0])
+        nt.links.new(insol_val.outputs["Value"], cloud_scale.inputs["Scale"])
+
+        cloud_bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+        cloud_bsdf.name = "VenusCloudBSDF"
+        cloud_bsdf.inputs["Roughness"].default_value = max(eff_roughness, 0.90)
+        if "Specular IOR Level" in cloud_bsdf.inputs:
+            cloud_bsdf.inputs["Specular IOR Level"].default_value = 0.10
+        nt.links.new(cloud_scale.outputs["Vector"], cloud_bsdf.inputs["Base Color"])
+        if ambient_emission > 0.0:
+            nt.links.new(cloud_scale.outputs["Vector"], cloud_bsdf.inputs["Emission Color"])
+            cloud_bsdf.inputs["Emission Strength"].default_value = float(ambient_emission)
+
+        # Underlying surface BSDF carrying the Magellan DEM normal map.
+        surf_path = resolved["surface_path"] or tex_path
+        surf_tex = nt.nodes.new("ShaderNodeTexImage")
+        surf_tex.name = "VenusSurfaceTexture"
+        surf_tex.image = b.data.images.load(str(surf_path), check_existing=True)
+        surf_scale = nt.nodes.new("ShaderNodeVectorMath")
+        surf_scale.operation = "SCALE"
+        nt.links.new(surf_tex.outputs["Color"], surf_scale.inputs[0])
+        nt.links.new(insol_val.outputs["Value"], surf_scale.inputs["Scale"])
+
+        surf_bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+        surf_bsdf.name = "VenusSurfaceBSDF"
+        surf_bsdf.inputs["Roughness"].default_value = eff_roughness
+        if "Specular IOR Level" in surf_bsdf.inputs:
+            surf_bsdf.inputs["Specular IOR Level"].default_value = 0.15
+        nt.links.new(surf_scale.outputs["Vector"], surf_bsdf.inputs["Base Color"])
+        if ambient_emission > 0.0:
+            nt.links.new(surf_scale.outputs["Vector"], surf_bsdf.inputs["Emission Color"])
+            surf_bsdf.inputs["Emission Strength"].default_value = float(ambient_emission)
+
+        norm_path = resolved["normal_path"]
+        if use_normal_map and norm_path is not None:
+            norm_img = nt.nodes.new("ShaderNodeTexImage")
+            norm_img.name = "VenusSurfaceNormal"
+            norm_img.image = _load_image_non_color(b, norm_path)
+            norm_map = nt.nodes.new("ShaderNodeNormalMap")
+            norm_map.inputs["Strength"].default_value = eff_normal_strength
+            nt.links.new(norm_img.outputs["Color"], norm_map.inputs["Color"])
+            nt.links.new(norm_map.outputs["Normal"], surf_bsdf.inputs["Normal"])
+
+        cloud_mix = nt.nodes.new("ShaderNodeMixShader")
+        cloud_mix.name = "VenusCloudMix"
+        cloud_mix.inputs["Fac"].default_value = 0.92
+        nt.links.new(surf_bsdf.outputs["BSDF"], cloud_mix.inputs[1])
+        nt.links.new(cloud_bsdf.outputs["BSDF"], cloud_mix.inputs[2])
+        nt.links.new(cloud_mix.outputs["Shader"], out.inputs["Surface"])
+        return mat
+
+    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
     bsdf.inputs["Roughness"].default_value = eff_roughness
     if "Specular IOR Level" in bsdf.inputs:
         bsdf.inputs["Specular IOR Level"].default_value = (
@@ -321,18 +637,23 @@ def make_planet_pbr_material(
     color_socket = tex_node.outputs["Color"]
 
     # Earth cloud-deck blend + ocean/land specular roughness modulation.
+    cloud_fac = None
     if canonical == "Earth" and use_cloud_layer and "clouds" in aux:
         cloud_path = tex_root / aux["clouds"]
         if cloud_path.exists():
             cloud_node = nt.nodes.new("ShaderNodeTexImage")
+            cloud_node.name = "EarthCloudTexture"
             cloud_node.image = b.data.images.load(str(cloud_path), check_existing=True)
             cloud_rgb = nt.nodes.new("ShaderNodeRGBToBW")
+            cloud_rgb.name = "EarthCloudLuminance"
             nt.links.new(cloud_node.outputs["Color"], cloud_rgb.inputs["Color"])
             cloud_fac = nt.nodes.new("ShaderNodeMath")
+            cloud_fac.name = "EarthCloudAlpha"
             cloud_fac.operation = "MULTIPLY"
             cloud_fac.inputs[1].default_value = 0.72
             nt.links.new(cloud_rgb.outputs["Val"], cloud_fac.inputs[0])
             mix_clouds = nt.nodes.new("ShaderNodeMixRGB")
+            mix_clouds.name = "EarthCloudColorMix"
             mix_clouds.blend_type = "MIX"
             mix_clouds.inputs["Color2"].default_value = (1.0, 1.0, 1.0, 1.0)
             nt.links.new(cloud_fac.outputs["Value"], mix_clouds.inputs["Fac"])
@@ -343,26 +664,40 @@ def make_planet_pbr_material(
         spec_path = tex_root / aux["specular"]
         if spec_path.exists():
             spec_node = nt.nodes.new("ShaderNodeTexImage")
+            spec_node.name = "EarthSpecularTexture"
             spec_node.image = _load_image_non_color(b, spec_path)
             rough_map = nt.nodes.new("ShaderNodeMapRange")
+            rough_map.name = "EarthSurfaceRoughness"
             rough_map.inputs["From Min"].default_value = 0.0
             rough_map.inputs["From Max"].default_value = 1.0
             rough_map.inputs["To Min"].default_value = 0.90
             rough_map.inputs["To Max"].default_value = 0.42
             rough_map.clamp = True
             nt.links.new(spec_node.outputs["Color"], rough_map.inputs["Value"])
-            nt.links.new(rough_map.outputs["Result"], bsdf.inputs["Roughness"])
+            if cloud_fac is not None:
+                # Mask ocean specular glint beneath cloud tops:
+                # roughness = lerp(surface_roughness, 0.95, cloud_alpha).
+                rough_mix = nt.nodes.new("ShaderNodeMix")
+                rough_mix.name = "EarthCloudRoughnessMask"
+                rough_mix.data_type = "FLOAT"
+                rough_mix.clamp_factor = True
+                rough_mix.inputs[3].default_value = 0.95  # B_Float (matte clouds)
+                nt.links.new(cloud_fac.outputs["Value"], rough_mix.inputs[0])  # Factor_Float
+                nt.links.new(rough_map.outputs["Result"], rough_mix.inputs[2])  # A_Float
+                nt.links.new(rough_mix.outputs[0], bsdf.inputs["Roughness"])  # Result_Float
+            else:
+                nt.links.new(rough_map.outputs["Result"], bsdf.inputs["Roughness"])
 
-    # Tangent-space normal relief (Moon, Earth, Mars, Mercury).
-    if use_normal_map and "normal" in aux:
-        norm_path = tex_root / aux["normal"]
-        if norm_path.exists():
-            norm_img = nt.nodes.new("ShaderNodeTexImage")
-            norm_img.image = _load_image_non_color(b, norm_path)
-            norm_map = nt.nodes.new("ShaderNodeNormalMap")
-            norm_map.inputs["Strength"].default_value = float(normal_strength)
-            nt.links.new(norm_img.outputs["Color"], norm_map.inputs["Color"])
-            nt.links.new(norm_map.outputs["Normal"], bsdf.inputs["Normal"])
+    # Tangent-space normal relief (pinned USGS DEM normals for Mars/Mercury/Venus;
+    # pinned legacy normals for Earth and Moon when present).
+    norm_path = resolved["normal_path"]
+    if use_normal_map and norm_path is not None:
+        norm_img = nt.nodes.new("ShaderNodeTexImage")
+        norm_img.image = _load_image_non_color(b, norm_path)
+        norm_map = nt.nodes.new("ShaderNodeNormalMap")
+        norm_map.inputs["Strength"].default_value = eff_normal_strength
+        nt.links.new(norm_img.outputs["Color"], norm_map.inputs["Color"])
+        nt.links.new(norm_map.outputs["Normal"], bsdf.inputs["Normal"])
 
     insol_val = nt.nodes.new("ShaderNodeValue")
     insol_val.name = "InsolationFactor"
@@ -737,8 +1072,13 @@ def make_hero_planet(
     feature. The Sun keeps its star surface material either way:
     in the eclipse film the declaration is for the Earth hero, and
     the Sun body built first must not fail on the kwarg.
-    ``dem_slope_gain`` scales the relief normal strength
-    (0.35 at gain 1.0) where a normal map exists.
+    ``dem_slope_gain`` is the Phase 3 declared slope gain. For bodies with
+    a pinned USGS ``dem_normal`` in ``data/dem_manifest.json`` (Mars 1.5x,
+    Mercury 1.5x, Venus 2.0x), that gain is already baked into the PNG
+    gradients by ``tools/fetch_dem.py``, so the shader binds
+    ``PINNED_DEM_NORMAL_STRENGTH = 0.5`` directly without re-multiplying
+    by ``dem_slope_gain``. For legacy non-manifest normals (Earth, Moon
+    LOLA), ``normal_strength = 0.35 * dem_slope_gain``.
     """
     if hero_world_texture is not None and not isinstance(
             hero_world_texture, bool):
@@ -752,7 +1092,6 @@ def make_hero_planet(
         raise ValueError(
             f"dem_slope_gain must be a positive number, "
             f"got {dem_slope_gain!r}")
-    normal_strength = 0.35 * float(dem_slope_gain)
     b = _require_bpy()
     b.ops.mesh.primitive_uv_sphere_add(
         segments=int(segments),
@@ -770,9 +1109,18 @@ def make_hero_planet(
     obj.rotation_euler = (math.radians(float(tilt)), 0.0, 0.0)
 
     tex_root = Path(textures_dir) if textures_dir is not None else default_textures_dir()
-    aux = PLANET_AUX_TEXTURES.get(canonical, {})
     eff_sun_dir = sun_direction if sun_direction is not None else (
         (1.0, 0.0, 0.0) if surface_style == "observatory_physical" else None)
+
+    resolved = (
+        resolve_pinned_surface_maps(canonical, textures_dir=textures_dir)
+        if canonical in PLANET_TEXTURES
+        else None
+    )
+    if resolved is not None and resolved["normal_source"] == "usgs_dem_normal":
+        normal_strength = PINNED_DEM_NORMAL_STRENGTH
+    else:
+        normal_strength = 0.35 * float(dem_slope_gain)
 
     if canonical not in PLANET_TEXTURES and canonical != "Sun":
         # Ladder rung with no pinned texture (exoplanet, small
@@ -785,11 +1133,12 @@ def make_hero_planet(
                 f"Mat_{canonical}_Star", teff_k=5778.0,
                 radius_units=float(radius))
         elif canonical in AIRLESS_REGOLITH_BODIES:
-            tex_file = tex_root / PLANET_TEXTURES[canonical]
-            norm_file = (tex_root / aux["normal"]) if "normal" in aux else None
-            if not tex_file.exists():
+            assert resolved is not None
+            tex_file = resolved["albedo_path"]
+            norm_file = resolved["normal_path"]
+            if tex_file is None or not tex_file.exists():
                 raise FileNotFoundError(
-                    f"Missing regolith albedo {tex_file}")
+                    f"Missing regolith albedo for {canonical} under {tex_root}")
             mat = make_regolith_material(
                 f"Mat_{canonical}_Regolith",
                 albedo_path=tex_file,
@@ -1484,13 +1833,15 @@ def make_moon_material(
     b = _require_bpy()
     tex_root = Path(textures_dir) if textures_dir is not None else default_textures_dir()
     canonical = next((k for k in PLANET_TEXTURES if k.lower() == moon_name.strip().lower()), None)
-    if canonical is not None and (tex_root / PLANET_TEXTURES[canonical]).exists():
-        return make_planet_pbr_material(
-            canonical,
-            textures_dir=tex_root,
-            roughness=0.95,
-            ambient_emission=ambient_emission,
-        )
+    if canonical is not None:
+        resolved = resolve_pinned_surface_maps(canonical, textures_dir=tex_root)
+        if resolved["albedo_path"] is not None:
+            return make_planet_pbr_material(
+                canonical,
+                textures_dir=tex_root,
+                roughness=0.95,
+                ambient_emission=ambient_emission,
+            )
 
     hex_col = MOON_ALBEDO_HEX.get(moon_name, "#9E9C97")
     mat = b.data.materials.new(f"Mat_Moon_{moon_name}")
@@ -1502,20 +1853,6 @@ def make_moon_material(
     bsdf.inputs["Roughness"].default_value = 0.95
     if "Specular IOR Level" in bsdf.inputs:
         bsdf.inputs["Specular IOR Level"].default_value = 0.08
-    nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
-    return mat
-
-
-def make_test_sphere_material() -> Any:
-    """Neutral light-grey material for black hole test spheres."""
-    b = _require_bpy()
-    mat = b.data.materials.new("Mat_TestSphere")
-    nt = ensure_node_tree(mat)
-    nt.nodes.clear()
-    out = nt.nodes.new("ShaderNodeOutputMaterial")
-    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
-    bsdf.inputs["Base Color"].default_value = hex_to_linear_rgba("#B9BDC4", alpha=1.0)
-    bsdf.inputs["Roughness"].default_value = 0.6
     nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
     return mat
 
@@ -2658,14 +2995,14 @@ def make_europa_cutaway_material(
 ) -> Any:
     """Cracked-ice Europa surface for the cutaway's outer shell.
 
-    Uses the pinned 2k Europa mosaic through the planet PBR stack
+    Uses the pinned 2k USGS Europa mosaic through the planet PBR stack
     when present; the cutaway mesh UVs keep the texture seam inside
     the removed wedge. Falls back to pale emissive ice only when the
-    texture file is absent, so a missing asset never renders black.
+    texture file is absent in a custom directory, so a missing asset
+    never renders black.
     """
-    tex_root = Path(textures_dir) if textures_dir is not None \
-        else default_textures_dir()
-    if (tex_root / PLANET_TEXTURES["Europa"]).exists():
+    resolved = resolve_pinned_surface_maps("Europa", textures_dir=textures_dir)
+    if resolved["albedo_path"] is not None:
         mat = make_planet_pbr_material(
             "Europa", textures_dir=textures_dir, roughness=0.55,
             ambient_emission=ambient_emission, use_cloud_layer=False,

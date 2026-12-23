@@ -342,3 +342,92 @@ def rung_visibility(u: float, rung_index: int, n_rungs: int) -> float:
     if d >= plateau + fade:
         return 0.0
     return 1.0 - _smoothstep((d - plateau) / fade)
+
+
+def active_rung_index_at_frame(
+    frame_idx: int,
+    n_frames: int,
+    n_rungs: int,
+    *,
+    staging: str = "concentric",
+    radii: list[float] | None = None,
+) -> int:
+    """Return the 0-based active rung index at a given frame.
+
+    For side_by_side_arc staging, the active rung is the rung closest to
+    center stage (minimum |x| along the horizon arc; matches arc_positions).
+    For concentric staging, time divides evenly across rungs.
+    """
+    n_rungs = max(1, int(n_rungs))
+    n_frames = max(1, int(n_frames))
+    f = min(max(0, int(frame_idx)), n_frames - 1)
+    if n_rungs == 1:
+        return 0
+    if staging == "side_by_side_arc":
+        u = f / max(n_frames - 1, 1)
+        if radii is not None and len(radii) == n_rungs:
+            positions = arc_positions(u, radii)
+            return int(min(range(n_rungs), key=lambda i: abs(positions[i][0])))
+        return int(min(n_rungs - 1, max(0, round(u * (n_rungs - 1)))))
+    return int(min(n_rungs - 1, f * n_rungs // n_frames))
+
+
+def compute_active_rung_schedule(
+    names: list[str],
+    n_frames: int,
+    duration_sec: float,
+    *,
+    staging: str = "concentric",
+    radii: list[float] | None = None,
+) -> dict:
+    """Per-frame active rung indices and contiguous timestamp windows.
+
+    Written additively into truth_frames.npz and truth_summary.json during
+    bake so ladder HUD cards bind dynamically to the real active rung rather
+    than static hand-coded [u_start, u_end] windows.
+    """
+    n_frames = max(1, int(n_frames))
+    duration = max(1e-9, float(duration_sec))
+    n_rungs = len(names)
+    if n_rungs == 0:
+        return {"active_rung_index": [], "rung_windows": []}
+
+    active_indices = [
+        active_rung_index_at_frame(
+            f, n_frames, n_rungs, staging=staging, radii=radii
+        )
+        for f in range(n_frames)
+    ]
+
+    windows: list[dict] = []
+    run_idx = active_indices[0]
+    run_start = 0
+    for f in range(1, n_frames):
+        if active_indices[f] != run_idx:
+            windows.append({
+                "index": int(run_idx),
+                "name": str(names[run_idx]),
+                "frame_start": int(run_start),
+                "frame_end": int(f - 1),
+                "u_start": round(run_start / n_frames, 6),
+                "u_end": round(f / n_frames, 6),
+                "t_start_sec": round(run_start / n_frames * duration, 4),
+                "t_end_sec": round(f / n_frames * duration, 4),
+            })
+            run_idx = active_indices[f]
+            run_start = f
+    windows.append({
+        "index": int(run_idx),
+        "name": str(names[run_idx]),
+        "frame_start": int(run_start),
+        "frame_end": int(n_frames - 1),
+        "u_start": round(run_start / n_frames, 6),
+        "u_end": 1.0,
+        "t_start_sec": round(run_start / n_frames * duration, 4),
+        "t_end_sec": round(duration, 4),
+    })
+
+    return {
+        "active_rung_index": active_indices,
+        "rung_windows": windows,
+    }

@@ -41,9 +41,9 @@ def test_banding_cuts_vignette_before_dither():
     r = solve({"frame0_occupancy": 0.2, "mid_occupancy": 0.2,
                "banding": 0.03},
               {"fill_frac": 0.5, "zoom_ratio": 5.0,
-               "vignette_strength": 0.15, "dither_amplitude_lsb": 2.0})
+               "vignette_strength": 0.15, "dither_amplitude_lsb": 0.5})
     assert r["changes"]["vignette_strength"] == 0.05
-    assert r["changes"]["dither_amplitude_lsb"] == 6.0
+    assert r["changes"]["dither_amplitude_lsb"] == 1.5
 
 
 def test_missing_knobs_note_not_guess():

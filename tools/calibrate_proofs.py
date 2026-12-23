@@ -66,7 +66,7 @@ WHITE_TARGET_V7 = 0.03               # V5 gate ceiling 0.06
 BANDING_TARGET = 0.012               # gate ceiling 0.02
 FILL_MIN, FILL_MAX = 0.20, 0.72
 ZOOM_MIN, ZOOM_MAX = 1.2, 16.0
-DITHER_MAX = 6.0                     # schema cap
+DITHER_MAX = 1.5                     # Rig v8 W1.4 adaptive gradient-only cap (Carbon P0-7)
 VIGNETTE_MIN = 0.0
 
 

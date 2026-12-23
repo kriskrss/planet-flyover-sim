@@ -95,29 +95,39 @@ MAX_BANDING = 0.02        # iso-terrace ceiling share, native res
 # stricter value enforced as an error.
 HARD_BANDING = MAX_BANDING
 MIN_SSIM = 0.85
+BANDING_SAMPLE_US = (0.0, 0.25, 0.50, 0.85)
 
 
 def _apply_pixel_depth(path, duration, samples, metrics, errors, warnings,
                         preview_path, min_contrast, max_banding, min_ssim,
                         cards=None, truth=None, width=1080, height=1920,
                         sparkline=None, hud_exclude_boxes=(),
-                        label_exclude_boxes=None):
-    """Contrast, banding, and SSIM depth checks (Rig v6 Phase 1).
+                        label_exclude_boxes=None, has_cards=True,
+                        text_boxes=None, text_sample_sec=0.0,
+                        text_boxes_by_u=None):
+    """Contrast, banding, and SSIM depth checks (Rig v6 Phase 1; Rig v8 W1.3/W1.4).
 
     With spec cards: WCAG contrast >= 4.5 inside every active card
     box at its midpoint, Mach banding at native resolution outside
-    the active card box, worst card/frame reported. Without cards
-    (legacy masters, unit fixtures) the old top-band contrast floor
-    3.0 applies and is labelled legacy in metrics; banding still
-    runs native-res on the mid frame.
+    the active card box, worst card/frame reported. When has_cards is
+    False (card-free minimal_narrated_v1 reels), legacy top-band card
+    contrast is skipped in favour of borderless text contrast on the
+    rendered text boxes (when supplied), while native-res Mach banding
+    samples Frame 0 plus multiple u positions (BANDING_SAMPLE_US).
+    Without cards and has_cards=True (legacy masters, unit fixtures) the
+    old top-band contrast floor 3.0 applies and banding samples
+    BANDING_SAMPLE_US including Frame 0.
     """
     metrics["depth"] = pixel_depth_metrics(
         path, duration or 0, preview_path, cards=cards, truth=truth,
         width=width, height=height, sparkline=sparkline,
         hud_exclude_boxes=hud_exclude_boxes,
-        label_exclude_boxes=label_exclude_boxes)
+        label_exclude_boxes=label_exclude_boxes,
+        has_cards=has_cards, text_boxes=text_boxes,
+        text_sample_sec=text_sample_sec,
+        text_boxes_by_u=text_boxes_by_u)
     depth = metrics["depth"]
-    mc = (MIN_CARD_CONTRAST if cards else 3.0) \
+    mc = (MIN_CARD_CONTRAST if (cards or depth.get("contrast_source") == "borderless_text_wcag") else 3.0) \
         if min_contrast is None else min_contrast
     mb = MAX_BANDING if max_banding is None else max_banding
     ms = MIN_SSIM if min_ssim is None else min_ssim
@@ -137,6 +147,13 @@ def _apply_pixel_depth(path, duration, samples, metrics, errors, warnings,
                 "card-midpoint frames (ffmpeg missing or master "
                 "unreadable); the gate does not pass what it "
                 "cannot measure")
+    elif not has_cards:
+        if depth.get("contrast_source") == "borderless_text_wcag":
+            if depth.get("contrast") is not None and depth["contrast"] < mc:
+                errors.append(
+                    f"borderless text contrast {depth['contrast']:.2f} "
+                    f"below WCAG floor {mc}"
+                )
     elif depth.get("contrast") is not None and depth["contrast"] < mc:
         errors.append(f"card contrast {depth['contrast']:.2f} below floor {mc}")
     elif depth.get("contrast") is None:
@@ -144,35 +161,49 @@ def _apply_pixel_depth(path, duration, samples, metrics, errors, warnings,
             "legacy contrast unmeasurable: no card ink in the "
             "top band of the decoded mid frame")
     # Banding: hard ceiling, caller-stricter value enforced,
-    # unmeasurable states named instead of passed silently.
+    # unmeasurable states named instead of passed silently. Clean flat dark
+    # skies (tiles==0 with flat_tiles>0) PASS as clean sky (Carbon P1-6);
+    # threshold scales with actual frame area h*w instead of hardcoded 1080*1920.
     ceiling = min(mb, HARD_BANDING)
     band_frames = depth.get("banding_frames") or []
+    default_frame_px = float(int(width) * int(height))
     if depth.get("banding") is not None:
         if depth["banding"] > ceiling:
             errors.append(
                 f"Mach banding {depth['banding']:.4f} above hard "
                 f"ceiling {ceiling} (native-res iso-terrace share; "
-                "check float32 two-scale sky grain before rgb24, "
-                "look.dither_amplitude_lsb, and the crf 15 / "
-                "aq-strength 1.00 encode contract)")
+                "check adaptive float32 gradient dither before rgb24, "
+                "look.dither_amplitude_lsb, and the encode contract)")
+        else:
+            depth["banding_status"] = "pass"
     elif not band_frames:
+        depth["banding_status"] = "unmeasurable"
         errors.append(
             "Mach banding unmeasurable: no decoded frames to "
             "measure (ffmpeg missing or master unreadable)")
-    elif any(float(f.get("dark_total_px") or 0) > 0.40 * 1080 * 1920
-             for f in band_frames):
-        errors.append(
-            "Mach banding unscored on a dark-sky film: no "
-            "qualifying tiles but over 40% dark pixels; the gate "
-            "does not pass what it cannot measure")
     else:
         flat_n = sum(int(f.get("flat_tiles") or 0) for f in band_frames)
         steep_n = sum(int(f.get("steep_tiles") or 0) for f in band_frames)
-        warnings.append(
-            "Mach banding not scored: decoded frames carry no "
-            f"qualifying dark-gradient tiles ({flat_n} flat tiles, "
-            f"{steep_n} steep-gradient tiles); nothing smooth "
-            "to terrace")
+        dark_unexplained = any(
+            float(f.get("dark_total_px") or 0)
+            > 0.40 * float(f.get("frame_px") or default_frame_px)
+            and int(f.get("flat_tiles") or 0) == 0
+            and int(f.get("steep_tiles") or 0) == 0
+            for f in band_frames
+        )
+        if dark_unexplained:
+            depth["banding_status"] = "unscored_error"
+            errors.append(
+                "Mach banding unscored on a dark-sky film: no "
+                "qualifying, flat, or steep tiles despite >40% dark "
+                "pixels; the gate does not pass what it cannot measure")
+        else:
+            depth["banding_status"] = "pass_clean_sky"
+            warnings.append(
+                "Mach banding not scored (PASS clean sky): decoded frames "
+                f"carry no qualifying dark-gradient tiles ({flat_n} flat "
+                f"tiles, {steep_n} steep-gradient tiles); nothing smooth "
+                "to terrace")
     if preview_path and depth.get("ssim") is not None and depth["ssim"] < ms:
         errors.append(f"SSIM {depth['ssim']:.3f} below floor {ms}")
     if not preview_path:
@@ -221,23 +252,30 @@ def _ssim(a, b) -> float:
 
 
 def _frame_gray_native(path: Path, at_sec: float, w: int, h: int):
-    """Decoded gray frame at native resolution, uint8 HxW, or None.
+    """Decoded BT.709 gray frame at native resolution, uint8 HxW, or None.
 
     No downscale: the v5 270x480 sampling averaged dither away and
     manufactured banding steps that were not in the master.
+    Decodes via native rgb24 -> BT.709 luma (matching visual_bar_v7 PNG ->
+    _as_luma) instead of ffmpeg -pix_fmt gray, because swscale applies
+    automatic error-diffusion dithering during 10-bit yuv420p10le -> gray
+    decode that would otherwise mask real I-frame quantization terraces.
     """
     import numpy as _np
+    from verify.verify_visual_craft import _as_luma
 
     if not shutil.which("ffmpeg"):
         return None
+    w_i, h_i = int(w), int(h)
     out = subprocess.run(
         ["ffmpeg", "-v", "error", "-ss", str(at_sec), "-i", str(path),
-         "-frames:v", "1", "-vf", f"scale={int(w)}:{int(h)}",
-         "-f", "rawvideo", "-pix_fmt", "gray", "-"],
+         "-frames:v", "1", "-vf", f"scale={w_i}:{h_i}:sws_dither=none",
+         "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
         capture_output=True, timeout=120)
-    if len(out.stdout) != int(w) * int(h):
+    if len(out.stdout) != w_i * h_i * 3:
         return None
-    return _np.frombuffer(out.stdout, dtype=_np.uint8).reshape(int(h), int(w))
+    rgb = _np.frombuffer(out.stdout, dtype=_np.uint8).reshape(h_i, w_i, 3)
+    return _as_luma(rgb)
 
 
 def mach_banding_score(luma, exclude_boxes=()) -> dict:
@@ -287,7 +325,7 @@ def mach_banding_score(luma, exclude_boxes=()) -> dict:
     a = _np.asarray(luma, dtype=_np.uint8)
     empty = {"score": None, "tiles": 0, "dark_px": 0,
              "dark_total_px": 0, "flat_tiles": 0, "steep_tiles": 0,
-             "worst_tile": None}
+             "frame_px": 0, "worst_tile": None}
     if a.ndim != 2 or a.size == 0:
         return empty
     h, w = a.shape
@@ -350,6 +388,7 @@ def mach_banding_score(luma, exclude_boxes=()) -> dict:
     result = {"tiles": tiles, "dark_px": total,
               "dark_total_px": int(dark.sum()),
               "flat_tiles": flat_tiles, "steep_tiles": steep_tiles,
+              "frame_px": int(h * w),
               "worst_tile": worst_tile}
     if total == 0:
         return {"score": None, **result}
@@ -357,18 +396,16 @@ def mach_banding_score(luma, exclude_boxes=()) -> dict:
 
 
 def preview_banding_luma(frame_rgb, seed: int = 0,
-                         amplitude_lsb: float = 4.0):
+                         amplitude_lsb: float = 1.5):
     """Luma of a preview_comp frame as the master encode will ship it.
 
     Preview PNGs are deliberately undithered (golden/SSIM stability;
     dither is an encode-step operation in hud_overlay.composite),
     so measuring Mach banding on the raw preview PNG scores the
-    quantization the master never ships: cosmic-address preview
-    frames scored 0.23..0.80 raw and 0.0000 after the house
-    two-scale dither at the spec amplitude (Dec 18, 2026). Apply
-    the same tpdf_dither_rgb24 the encoder applies, seeded by
-    frame index, then take luma. Master-extracted frames are
-    already dithered and encoded; measure those as-is.
+    quantization the master never ships. Apply the same
+    tpdf_dither_rgb24 the encoder applies, seeded by frame index,
+    then take BT.709 luma. Master-extracted frames are already
+    dithered and encoded; measure those as-is.
     """
     import numpy as _np
     from hud_overlay.composite import tpdf_dither_rgb24
@@ -378,8 +415,8 @@ def preview_banding_luma(frame_rgb, seed: int = 0,
         rgb.astype(_np.float32) / 255.0, seed=int(seed),
         amplitude_lsb=float(amplitude_lsb))
     return _np.round(
-        dithered[..., 0] * 0.299 + dithered[..., 1] * 0.587
-        + dithered[..., 2] * 0.114).astype(_np.uint8)
+        dithered[..., 0] * 0.2126 + dithered[..., 1] * 0.7152
+        + dithered[..., 2] * 0.0722).astype(_np.uint8)
 
 
 def _srgb_to_linear(v255):
@@ -427,7 +464,11 @@ def pixel_depth_metrics(path: Path, duration_sec: float,
                         cards=None, truth=None,
                         width: int = 1080, height: int = 1920,
                         sparkline=None, hud_exclude_boxes=(),
-                        label_exclude_boxes=None) -> dict:
+                        label_exclude_boxes=None,
+                        has_cards: bool = True,
+                        text_boxes=None,
+                        text_sample_sec: float = 0.0,
+                        text_boxes_by_u=None) -> dict:
     """Measured contrast, banding, and SSIM for sampled frames.
 
     With five-card spec cards: each card is decoded at its temporal
@@ -503,28 +544,73 @@ def pixel_depth_metrics(path: Path, duration_sec: float,
                     if r["contrast"] is not None]
         result["contrast"] = min(measured) if measured else None
         result["banding"] = worst_band
+    elif not has_cards:
+        # Card-free minimal_narrated_v1 reel: do not score dark sky as
+        # legacy_top_band card contrast. Measure borderless text contrast on
+        # the text boxes themselves when supplied; native banding samples
+        # Frame 0 plus multiple u positions honestly.
+        if text_boxes:
+            from hud_overlay.minimal_narrated import borderless_text_contrast
+
+            result["contrast_source"] = "borderless_text_wcag"
+            text_frame = _frame_gray_native(path, float(text_sample_sec), width, height)
+            if text_frame is not None:
+                tc = borderless_text_contrast(text_frame, list(text_boxes))
+                result["contrast"] = tc["contrast"]
+                result["text_contrast_boxes"] = tc["boxes"]
+        else:
+            result["contrast_source"] = "card_free_opt_out"
+        worst_band = None
+        for u_val in BANDING_SAMPLE_US:
+            at_sec = 0.0 if u_val <= 0.0 else min(dur * u_val, max(0.0, dur - 0.05))
+            native = _frame_gray_native(path, at_sec, width, height)
+            if native is None:
+                continue
+            excl = list(hud_exclude_boxes or ())
+            if text_boxes_by_u and u_val in text_boxes_by_u:
+                excl.extend(text_boxes_by_u[u_val] or ())
+            elif text_boxes:
+                excl.extend(text_boxes)
+            band = mach_banding_score(native, exclude_boxes=excl)
+            result["banding_frames"].append(
+                {"card": None, "u": u_val, "at_sec": round(at_sec, 3), **band})
+            if band["score"] is not None:
+                worst_band = band["score"] if worst_band is None \
+                    else max(worst_band, band["score"])
+        result["banding"] = worst_band
     elif hud_exclude_boxes and not isinstance(hud_exclude_boxes, dict):
         # Stacked infographic: nine row boxes drawn all film. WCAG
-        # contrast inside each row pill, banding outside all rows.
+        # contrast inside each row pill, banding outside all rows across
+        # Frame 0 + multiple u.
         result["contrast_source"] = "stacked_row_boxes_wcag"
-        native = _frame_gray_native(path, dur * 0.5, width, height)
-        if native is not None:
+        mid_native = _frame_gray_native(path, dur * 0.5, width, height)
+        if mid_native is not None:
             for index, box in enumerate(hud_exclude_boxes):
                 x0, y0 = int(max(0, box[0])), int(max(0, box[1]))
                 x1 = int(min(width, box[2]))
                 y1 = int(min(height, box[3]))
-                got = card_contrast_ratio(native[y0:y1, x0:x1])
+                got = card_contrast_ratio(mid_native[y0:y1, x0:x1])
                 result["card_contrast"].append({
                     "card": index + 1, "at_sec": round(dur * 0.5, 3),
                     "box": [round(float(v), 1) for v in box], **got})
             measured = [r["contrast"] for r in result["card_contrast"]
                         if r["contrast"] is not None]
             result["contrast"] = min(measured) if measured else None
+        worst_band = None
+        for u_val in BANDING_SAMPLE_US:
+            at_sec = 0.0 if u_val <= 0.0 else min(dur * u_val, max(0.0, dur - 0.05))
+            native = (mid_native if abs(u_val - 0.50) < 1e-6 and mid_native is not None
+                      else _frame_gray_native(path, at_sec, width, height))
+            if native is None:
+                continue
             band = mach_banding_score(
                 native, exclude_boxes=list(hud_exclude_boxes))
-            result["banding"] = band["score"]
             result["banding_frames"].append(
-                {"card": None, "at_sec": round(dur * 0.5, 3), **band})
+                {"card": None, "u": u_val, "at_sec": round(at_sec, 3), **band})
+            if band["score"] is not None:
+                worst_band = band["score"] if worst_band is None \
+                    else max(worst_band, band["score"])
+        result["banding"] = worst_band
     else:
         result["contrast_source"] = "legacy_top_band"
         frame = _frame_gray(path, dur * 0.5)
@@ -534,12 +620,19 @@ def pixel_depth_metrics(path: Path, duration_sec: float,
             # A flat band carries no card to measure.
             if hi - lo > 0.02:
                 result["contrast"] = round((hi + 0.05) / (lo + 0.05), 3)
-        native = _frame_gray_native(path, dur * 0.5, width, height)
-        if native is not None:
+        worst_band = None
+        for u_val in BANDING_SAMPLE_US:
+            at_sec = 0.0 if u_val <= 0.0 else min(dur * u_val, max(0.0, dur - 0.05))
+            native = _frame_gray_native(path, at_sec, width, height)
+            if native is None:
+                continue
             band = mach_banding_score(native)
-            result["banding"] = band["score"]
             result["banding_frames"].append(
-                {"card": None, "at_sec": round(dur * 0.5, 3), **band})
+                {"card": None, "u": u_val, "at_sec": round(at_sec, 3), **band})
+            if band["score"] is not None:
+                worst_band = band["score"] if worst_band is None \
+                    else max(worst_band, band["score"])
+        result["banding"] = worst_band
     if preview_path and Path(preview_path).is_file():
         frame = _frame_gray(path, dur * 0.5)
         if frame is not None:
@@ -566,7 +659,9 @@ def verify_pixels(path: Path, expect_width: int = 1080,
                   max_banding: float | None = None,
                   min_ssim: float | None = None,
                   cards=None, truth=None, sparkline=None, hud_exclude_boxes=(),
-                  label_exclude_boxes=None) -> dict:
+                  label_exclude_boxes=None, has_cards: bool = True,
+                  text_boxes=None, text_sample_sec: float = 0.0,
+                  text_boxes_by_u=None) -> dict:
     errors, warnings, metrics = [], [], {}
     if not path.is_file():
         return {"passed": False, "errors": [f"missing file {path}"],
@@ -611,7 +706,10 @@ def verify_pixels(path: Path, expect_width: int = 1080,
                          cards=cards, truth=truth,
                          width=expect_width, height=expect_height,
                          sparkline=sparkline, hud_exclude_boxes=hud_exclude_boxes,
-                         label_exclude_boxes=label_exclude_boxes)
+                         label_exclude_boxes=label_exclude_boxes,
+                         has_cards=has_cards, text_boxes=text_boxes,
+                         text_sample_sec=text_sample_sec,
+                         text_boxes_by_u=text_boxes_by_u)
     return {"passed": not errors, "errors": errors,
             "warnings": warnings, "metrics": metrics}
 
@@ -681,6 +779,9 @@ def main(argv=None) -> int:
     cards = None
     truth = None
     sparkline = None
+    has_cards = True
+    text_boxes = None
+    text_boxes_by_u = None
     if args.spec is not None and args.spec.exists():
         import yaml
 
@@ -692,6 +793,10 @@ def main(argv=None) -> int:
         # Five-card films: per-card contrast + banding exclusion
         # boxes come from the spec cards (Rig v6 Phase 1).
         hud = raw.get("hud") or {}
+        has_cards = (
+            str(hud.get("format") or "legacy") != "minimal_narrated_v1"
+            and str(hud.get("mode") or "full") != "none"
+        )
         # Omitted format with cards is five-card (visual craft
         # already treats it so); legacy degradation is not allowed.
         if hud.get("format") in (None, "five_cards_v1") and hud.get("cards"):
@@ -703,6 +808,56 @@ def main(argv=None) -> int:
                     truth = json.loads(summary.read_text(encoding="utf-8"))
                 except (OSError, json.JSONDecodeError):
                     truth = None
+        elif hud.get("format") == "minimal_narrated_v1":
+            summary = args.master.parent / "truth_summary.json"
+            if summary.exists():
+                try:
+                    truth = json.loads(summary.read_text(encoding="utf-8"))
+                except (OSError, json.JSONDecodeError):
+                    truth = None
+            try:
+                import numpy as _np
+                from hud_overlay.minimal_narrated import (
+                    minimal_frame_layout,
+                    resolve_minimal_schedule,
+                )
+                from sim_core.spec_schema import load_spec as _load_spec
+
+                _mspec = _load_spec(args.spec)
+                _beats = None
+                _bp = args.master.parent / "narration_beats.json"
+                if _bp.is_file():
+                    _beats = json.loads(_bp.read_text(encoding="utf-8"))
+                _tarrs: dict = {}
+                _tp = args.master.parent / "truth_frames.npz"
+                if _tp.is_file():
+                    with _np.load(_tp) as _z:
+                        for _k in _z.files:
+                            _a = _z[_k]
+                            if _a.ndim >= 1 and _a.shape[0] > 0 and _a.dtype.kind in "fiu":
+                                _tarrs[_k] = _a
+                _dur_m = float(duration or _mspec.duration_sec)
+                _fps_m = float(fps or _mspec.fps or 30.0)
+                _n_frames_m = max(1, int(round(_dur_m * _fps_m)))
+                _sched = resolve_minimal_schedule(
+                    _mspec, beats_payload=_beats, duration_sec=_dur_m
+                )
+                text_boxes_by_u = {}
+                for _u in BANDING_SAMPLE_US:
+                    _fidx = min(_n_frames_m - 1, int(round(_u * (_n_frames_m - 1))))
+                    _lay = minimal_frame_layout(
+                        _mspec, _fidx / _fps_m, _fidx,
+                        truth_summary=truth or {},
+                        truth_arrays=_tarrs,
+                        beats_payload=_beats,
+                        schedule=_sched,
+                        size=tuple(_mspec.resolution),
+                    )
+                    text_boxes_by_u[_u] = _lay.get("text_boxes") or []
+                text_boxes = text_boxes_by_u.get(0.0) or None
+            except Exception:
+                text_boxes = None
+                text_boxes_by_u = None
         out_dir = args.master.parent
         # SSIM needs a full preview frame at the master mid timestamp
         # from this cut (stamp spec hash must match), not the
@@ -813,7 +968,10 @@ def main(argv=None) -> int:
                            preview_path=str(preview) if preview else None,
                            cards=cards, truth=truth, sparkline=sparkline,
                            hud_exclude_boxes=hud_boxes,
-                           label_exclude_boxes=label_boxes)
+                           label_exclude_boxes=label_boxes,
+                           has_cards=has_cards, text_boxes=text_boxes,
+                           text_sample_sec=0.0,
+                           text_boxes_by_u=text_boxes_by_u)
     if label_warning:
         report["warnings"].append(label_warning)
     if preview_stale:

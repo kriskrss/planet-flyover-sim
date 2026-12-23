@@ -1,20 +1,8 @@
-"""Rig v3 F6.1: BH shadow gate and camera framing solver."""
-
-import math
+"""Rig v3 F6.1: BH shadow gate."""
 
 import pytest
 
 from sim_core.scale_journey import ladder_rungs
-from tools.solve_camera import (
-    camera_keyframes_yaml,
-    fov_y_deg,
-    main as solve_main,
-    place_subject,
-    screen_uv,
-    solve_camera_distance,
-    solve_framing,
-    subject_radius_px,
-)
 from verify.verify_bh_shadow import (
     AU_KM,
     bh_report,
@@ -78,47 +66,3 @@ def test_verify_cli_passes(capsys):
     out = capsys.readouterr().out
     assert "PASS: 12 black hole records" in out
     assert "TON 618" in out
-
-
-def test_solve_camera_distance_fill():
-    dist = solve_camera_distance(1.0, fill_frac=0.6)
-    # Diameter fills 60 percent of 1080 px width.
-    assert subject_radius_px(1.0, dist) == pytest.approx(0.6 * 540.0, rel=0.01)
-    # Larger fill means closer camera; larger subject means farther.
-    assert solve_camera_distance(1.0, fill_frac=0.8) < dist
-    assert solve_camera_distance(2.0, fill_frac=0.6) == pytest.approx(2.0 * dist)
-    with pytest.raises(ValueError):
-        solve_camera_distance(0.0)
-    with pytest.raises(ValueError):
-        solve_camera_distance(1.0, fill_frac=1.5)
-
-
-def test_fov_y_portrait():
-    # Narrow horizontal fov on a tall frame gives a wide vertical fov.
-    assert fov_y_deg(37.3, 1080 / 1920) > 37.3
-    assert fov_y_deg(37.3, 1.0) == pytest.approx(37.3)
-
-
-def test_place_subject_safe_window():
-    placed = place_subject(300.0, center_x=900.0, center_y=200.0)
-    assert placed["center_x_px"] + 300.0 <= 890.0
-    assert placed["center_y_px"] - 300.0 >= 420.0
-    assert placed["fits_safe_window"] is True
-    big = place_subject(600.0)
-    assert big["fits_safe_window"] is False
-    u, v = screen_uv(540.0, 960.0)
-    assert (u, v) == (0.5, 0.5)
-
-
-def test_solve_framing_and_yaml(capsys):
-    f = solve_framing(1.0)
-    assert f["fits_safe_window"] is True
-    assert f["center_x_px"] + f["radius_px"] <= 890.0
-    assert 420.0 <= f["center_y_px"] - f["radius_px"]
-    assert f["center_y_px"] + f["radius_px"] <= 1480.0
-    text = camera_keyframes_yaml("ic1101", 1.0, t_sec=48.0)
-    assert "camera:" in text and "subject: ic1101" in text
-    assert "distance_units:" in text
-    assert solve_main(["--radius", "1.0", "--name", "ton618"]) == 0
-    assert "ton618" in capsys.readouterr().out
-    assert math.isfinite(f["camera_distance_units"])

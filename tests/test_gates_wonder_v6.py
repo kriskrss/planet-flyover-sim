@@ -155,7 +155,7 @@ def test_compilation_bridge_opaque_rgb_and_encode_sync(tmp_path) -> None:
         write_bridge_cards)
 
     assert MASTER_CRF == composite.MASTER_CRF
-    assert MASTER_PRESET == composite.MASTER_PRESET == "slow"
+    assert MASTER_PRESET == composite.MASTER_PRESET == "medium"
     assert X264_PARAMS == composite.X264_PARAMS
 
     episodes = [

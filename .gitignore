@@ -33,3 +33,8 @@ data/dem/*.png
 data/moons/*.jpg
 data/dem/*.part
 data/moons/*.part
+
+# Rig v8 Phase 2 generated HYG 8K starfield EXR sky cache
+data/starfield_hyg_*.exr
+data/starfield_hyg_*.json
+data/starfield_hyg_*.tmp.exr

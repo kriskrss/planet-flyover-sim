@@ -86,7 +86,7 @@ def test_sharded_render_jobs2_and_sync_dry_run(tmp_path: Path) -> None:
     from tests.blender_env import skip_without_metal_render
 
     skip_without_metal_render()
-    film_dir = REPO_ROOT / "films" / "the-gravity-sheet"
+    film_dir = REPO_ROOT / "films" / "voyager-light-day-v3"
     src_manifest = json.loads((film_dir / "out" / "frame_manifest.json").read_text(encoding="utf-8"))
     sub_manifest = dict(src_manifest)
     sub_frames = [dict(src_manifest["frames"][i], frame=i) for i in range(6)]
@@ -97,7 +97,7 @@ def test_sharded_render_jobs2_and_sync_dry_run(tmp_path: Path) -> None:
 
     out_dir = tmp_path / "shard_out"
     stats = run_sharded_render(
-        template="gravity_grid",
+        template="composable",
         spec_path=film_dir / "spec.yaml",
         truth_path=film_dir / "out" / "truth_frames.npz",
         out_dir=out_dir,
@@ -113,9 +113,9 @@ def test_sharded_render_jobs2_and_sync_dry_run(tmp_path: Path) -> None:
     assert anchors["num_frames"] == 6
     assert [f["frame"] for f in anchors["frames"]] == [0, 1, 2, 3, 4, 5]
 
-    # Verify sync_to_channel.sh --dry-run passes on a real passing film and rejects missing slug
+    # Verify sync_to_channel.sh --dry-run passes on a publish-approved v7 film and rejects missing slug
     ok_proc = subprocess.run(
-        [str(REPO_ROOT / "scripts" / "sync_to_channel.sh"), "same-stars-every-night", "--dry-run"],
+        [str(REPO_ROOT / "scripts" / "sync_to_channel.sh"), "black-holes-bh1-to-ton618", "--dry-run"],
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,

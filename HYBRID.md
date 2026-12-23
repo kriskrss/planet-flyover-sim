@@ -1,4 +1,6 @@
-# Generation hybrid pipeline (Rig v7 Phase 2)
+# Generation hybrid pipeline (Rig v7 Phase 2 — Deprecated Scaffold)
+
+> **Phase 0 status (Dec 22, 2026):** This `flow_pack` / `veo_api` manual-zip scaffold is scheduled for replacement in Phase 1 by a lean generated-video base + rig borderless counter/scale overlay route (`tools/gen_overlay.py` + `verify/verify_motion.py`). See [HYBRID-REPLACEMENT-PLAN.md](HYBRID-REPLACEMENT-PLAN.md) for the exact architecture and migration checklist. Kept in Phase 0 only because `Makefile:189-196` and gate-contract validators still reference it.
 
 The rig owns 3D structure and motion. Generation restyles only the
 wordless 3D pass. Cards and counters composite afterward. The AI

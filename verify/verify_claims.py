@@ -936,27 +936,13 @@ def check_phase6_guards(spec: dict,
     # T6.1 horizon engulfment and T6.8 limb honesty.
     horizon = blocks["horizon_landmark"]
     if horizon is not None:
-        if mods is not None:
-            errors.extend(mods[0].validate_horizon_declaration(horizon))
-            errors.extend(mods[2].validate_source_note(
-                horizon.get("source_note"),
-                horizon.get("source_note_card_index", 4)))
-        else:
-            bodies = [str(b) for b in (horizon.get("bodies") or [])]
-            if "Sun" in bodies and not horizon.get(
-                    "sun_engulfment_reveal"):
-                errors.append(
-                    "horizon_landmark draws the Sun at lunar distance "
-                    "without sun_engulfment_reveal; the disc engulfs "
-                    "the observer (T6.1)")
+        errors.extend(mods[0].validate_horizon_declaration(horizon))
+        errors.extend(mods[2].validate_source_note(
+            horizon.get("source_note"),
+            horizon.get("source_note_card_index", 4)))
     limb = blocks["limb_foreground"]
     if limb is not None:
-        if mods is not None:
-            errors.extend(mods[1].validate_limb_declaration(limb))
-        elif limb.get("claim_real_topography"):
-            errors.append(
-                "limb_foreground claims real topography from an "
-                "unpinned DEM (T6.8)")
+        errors.extend(mods[1].validate_limb_declaration(limb))
         exaggeration = limb.get("vertical_exaggeration")
         if _is_number(exaggeration) and float(exaggeration) != 1.0 \
                 and "exaggerat" not in joined:
@@ -965,29 +951,16 @@ def check_phase6_guards(spec: dict,
                 "and no card or script line discloses it (T6.8)")
     parallax = blocks["foreground_parallax"]
     if parallax is not None:
-        if mods is not None:
-            errors.extend(mods[1].validate_foreground_parallax(parallax))
-        elif str(parallax.get("context") or "") not in \
-                PHASE6_FOREGROUND_CONTEXTS:
-            errors.append(
-                "foreground_parallax context must be a ring, belt or "
-                f"stream, got {parallax.get('context')!r} (T6.8)")
+        errors.extend(mods[1].validate_foreground_parallax(parallax))
 
     # T6.7 script shape, caption essay, source note, calendar peg.
     shape = blocks["script_shape"]
     if shape is not None:
-        if mods is not None:
-            errors.extend(mods[2].validate_script_shape(
-                shape, card_texts=card_texts))
-            errors.extend(mods[2].validate_source_note(
-                shape.get("source_note"),
-                shape.get("source_note_card_index", 4)))
-        elif str(shape.get("script_shape") or shape.get("shape") or "") \
-                == "simultaneous_spin_race" and \
-                shape.get("layout_mode") != "comparative_lineup":
-            errors.append(
-                "simultaneous_spin_race layout_mode must be "
-                "comparative_lineup (T6.7)")
+        errors.extend(mods[2].validate_script_shape(
+            shape, card_texts=card_texts))
+        errors.extend(mods[2].validate_source_note(
+            shape.get("source_note"),
+            shape.get("source_note_card_index", 4)))
     essay = blocks["caption_essay"]
     if essay is not None:
         if mods is not None:

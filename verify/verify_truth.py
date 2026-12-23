@@ -444,7 +444,167 @@ def verify_truth(
             metrics["max_frame0_hyg_err_ly"] = max_hyg_err
             metrics["max_frame0_ref_err_ly"] = max_bench_err
 
+        # Gate B1 pairwise_ratio_check + true-scale comparison ring verification (Rig v8 M1.1).
+        pw_errors, pw_metrics = verify_pairwise_ratios(data, rel_tol=1e-3)
+        errors.extend(pw_errors)
+        metrics.update(pw_metrics)
+
     return GateB1Result(passed=len(errors) == 0, errors=errors, metrics=metrics)
+
+
+def verify_pairwise_ratios(
+    npz_data,
+    *,
+    rel_tol: float = 1e-3,
+    ladders_path: Path | str | None = None,
+) -> tuple[list[str], dict[str, float]]:
+    """Gate B1 pairwise_ratio_check & true-scale comparison ring verifier (Rig v8 M1.1).
+
+    Checks two invariants at relative tolerance ``rel_tol`` (default ``1e-3 = 0.1%``):
+    1. Every scale-journey ladder ``{prefix}_names`` + ``{prefix}_sizes`` (and
+       optional ``{prefix}_pairwise_ratios``) in ``truth_frames.npz`` matches
+       ``sim_core.scale_journey.pairwise_ratio_check`` against pinned catalogue
+       records and remains strictly ascending when the pinned subset is ascending.
+    2. True-scale comparison ring arrays (``comparison_ring_radii_au``,
+       ``comparison_ring_radii_rg``, ``comparison_ring_drawn_radii``,
+       ``comparison_ring_true_ratio``) preserve their exact physical ratio
+       (e.g. ``34.796:1`` TON 618 ``r_s`` vs Neptune orbit) to ``< rel_tol``.
+    """
+    from sim_core.scale_journey import load_ladders, pairwise_ratio_check
+    from verify.verify_bh_shadow import (
+        AU_KM,
+        COMPARISON_RINGS_AU,
+        schwarzschild_radius_km,
+    )
+
+    errors: list[str] = []
+    metrics: dict[str, float] = {}
+    files = set(npz_data.files)
+    tol = float(rel_tol)
+
+    # Index all pinned scale-ladder records by lower-case name.
+    ladders = load_ladders(ladders_path)
+    pinned_by_name: dict[str, dict] = {}
+    for ladder_recs in ladders.values():
+        if isinstance(ladder_recs, list):
+            for rec in ladder_recs:
+                if isinstance(rec, dict) and rec.get("name"):
+                    pinned_by_name[str(rec["name"]).strip().lower()] = rec
+
+    max_pw_err = 0.0
+    pw_checked = 0
+    for key in sorted(files):
+        if not key.endswith("_names"):
+            continue
+        prefix = key[:-6]
+        sizes_key = f"{prefix}_sizes"
+        if sizes_key not in files:
+            continue
+        names = [str(v) for v in npz_data[key].tolist()]
+        sizes = np.asarray(npz_data[sizes_key], dtype=np.float64).ravel()
+        if len(names) < 2 or len(names) != len(sizes):
+            continue
+        matched = [pinned_by_name.get(n.strip().lower()) for n in names]
+        if not all(rec is not None for rec in matched):
+            continue
+        expected_checks = pairwise_ratio_check([rec for rec in matched if rec is not None])
+        if np.any(sizes <= 0.0) or not np.all(np.isfinite(sizes)):
+            errors.append(f"pairwise_ratio_check ({prefix}): non-positive or non-finite sizes")
+            continue
+        baked_ratios = sizes[1:] / sizes[:-1]
+        for idx, chk in enumerate(expected_checks):
+            exp_r = float(chk["ratio"])
+            got_r = float(baked_ratios[idx])
+            rel_err = abs(got_r - exp_r) / max(abs(exp_r), 1e-12)
+            max_pw_err = max(max_pw_err, rel_err)
+            pw_checked += 1
+            if rel_err > tol:
+                errors.append(
+                    f"pairwise_ratio_check ({prefix} {chk['from']} -> {chk['to']}): "
+                    f"baked ratio {got_r:.6g} differs from pinned {exp_r:.6g} "
+                    f"(rel_err={rel_err:.4%} > {tol:.2%})"
+                )
+        ratios_key = f"{prefix}_pairwise_ratios"
+        if ratios_key in files:
+            stored = np.asarray(npz_data[ratios_key], dtype=np.float64).ravel()
+            if len(stored) != len(expected_checks):
+                errors.append(
+                    f"pairwise_ratio_check ({ratios_key}): length {len(stored)} != {len(expected_checks)}"
+                )
+            else:
+                for idx, chk in enumerate(expected_checks):
+                    exp_r = float(chk["ratio"])
+                    got_s = float(stored[idx])
+                    rel_err = abs(got_s - exp_r) / max(abs(exp_r), 1e-12)
+                    max_pw_err = max(max_pw_err, rel_err)
+                    if rel_err > tol:
+                        errors.append(
+                            f"pairwise_ratio_check ({ratios_key}[{idx}]): "
+                            f"stored ratio {got_s:.6g} != pinned {exp_r:.6g} "
+                            f"(rel_err={rel_err:.4%} > {tol:.2%})"
+                        )
+    if pw_checked > 0:
+        metrics["pairwise_ratio_pairs_checked"] = float(pw_checked)
+        metrics["pairwise_ratio_max_rel_err"] = float(max_pw_err)
+
+    # True-Scale Comparison Ring ratio check (e.g., 34.8:1 TON 618 r_s vs Neptune orbit).
+    if "comparison_ring_radii_au" in files:
+        r_au = np.asarray(npz_data["comparison_ring_radii_au"], dtype=np.float64).ravel()
+        if r_au.size != 2 or np.any(r_au <= 0.0) or not np.all(np.isfinite(r_au)):
+            errors.append(
+                f"comparison_ring_radii_au must have 2 positive finite radii, got {r_au.tolist()}"
+            )
+        else:
+            true_ratio = float(r_au[0] / r_au[1])
+            max_comp_err = 0.0
+
+            # If TON 618 vs Neptune orbit, pin against canonical physical ratio (34.796:1).
+            if "comparison_ring_names" in files:
+                cnames = [str(v).lower() for v in npz_data["comparison_ring_names"].tolist()]
+                if len(cnames) == 2 and "ton 618" in cnames[0] and "neptune" in cnames[1]:
+                    ton_rec = pinned_by_name.get("ton 618")
+                    if ton_rec is not None:
+                        exp_rs_au = schwarzschild_radius_km(float(ton_rec["mass_msun"])) / AU_KM
+                        exp_nep_au = float(COMPARISON_RINGS_AU["neptune_orbit_30au"])
+                        exp_ratio = exp_rs_au / exp_nep_au
+                        rel_err = abs(true_ratio - exp_ratio) / exp_ratio
+                        max_comp_err = max(max_comp_err, rel_err)
+                        if rel_err > tol:
+                            errors.append(
+                                f"comparison_ring TON 618/Neptune AU ratio {true_ratio:.6f} "
+                                f"!= pinned {exp_ratio:.6f} (rel_err={rel_err:.4%} > {tol:.2%})"
+                            )
+
+            if "comparison_ring_true_ratio" in files:
+                baked_tr = float(np.asarray(npz_data["comparison_ring_true_ratio"], dtype=np.float64).ravel()[0])
+                rel_err = abs(baked_tr - true_ratio) / true_ratio
+                max_comp_err = max(max_comp_err, rel_err)
+                if rel_err > tol:
+                    errors.append(
+                        f"comparison_ring_true_ratio {baked_tr:.6f} != AU ratio {true_ratio:.6f} "
+                        f"(rel_err={rel_err:.4%} > {tol:.2%})"
+                    )
+
+            for rkey in ("comparison_ring_radii_rg", "comparison_ring_drawn_radii"):
+                if rkey not in files:
+                    continue
+                vals = np.asarray(npz_data[rkey], dtype=np.float64).ravel()
+                if vals.size != 2 or np.any(vals <= 0.0) or not np.all(np.isfinite(vals)):
+                    errors.append(f"{rkey} must have 2 positive finite radii, got {vals.tolist()}")
+                    continue
+                got_ratio = float(vals[0] / vals[1])
+                rel_err = abs(got_ratio - true_ratio) / true_ratio
+                max_comp_err = max(max_comp_err, rel_err)
+                if rel_err > tol:
+                    errors.append(
+                        f"{rkey} ratio {got_ratio:.6f} != true ratio {true_ratio:.6f} "
+                        f"(rel_err={rel_err:.4%} > {tol:.2%})"
+                    )
+
+            metrics["comparison_ring_true_ratio"] = float(true_ratio)
+            metrics["comparison_ring_ratio_rel_err"] = float(max_comp_err)
+
+    return errors, metrics
 
 
 def main() -> int:

@@ -19,13 +19,8 @@ from pydantic import ValidationError
 from blender_kit.camera_rigs import ContinuousOrbitRig
 from blender_kit.render_polish import (
     apply_final_grade,
-    apply_volumetric_glow,
-    composite_transparent_layers,
     dense_spiral_particles,
-    sort_transparent_back_to_front,
     spiral_particle_depth,
-    volumetric_glow_alpha,
-    volumetric_glow_sprite,
 )
 from sim_core.shot_design import (
     check_shot_keyframes,
@@ -152,20 +147,6 @@ def test_rig_evaluates_fov_and_roll():
         math.cos(math.radians(10.0)), abs=1e-6)
 
 
-def test_glow_alpha_no_hard_edge():
-    a = volumetric_glow_alpha(np.array([0.0, 0.5, 0.9, 0.99, 1.0]))
-    assert a[0] > a[1] > a[2] > a[3] > 0.0
-    assert a[4] == 0.0
-    sprite = volumetric_glow_sprite(64, (0.4, 0.6, 1.0), strength=0.6)
-    assert sprite.shape == (64, 64, 4)
-    assert sprite[0, 0, 3] == 0.0  # corner outside rim
-    frame = np.zeros((100, 100, 3), dtype=np.float32)
-    out = apply_volumetric_glow(frame, (0.5, 0.5), 0.4, (0.2, 0.4, 0.8))
-    assert out[50, 50, 2] > out[50, 80, 2] > 0.0
-    assert apply_volumetric_glow(frame, (0.5, 0.5), 0.4, (1, 1, 1),
-                                 strength=0.0) is frame
-
-
 def test_spiral_depth_and_density():
     pts = dense_spiral_particles(24000, radius_units=10.0, seed=17)
     assert pts["positions"].shape == (24000, 3)
@@ -176,26 +157,6 @@ def test_spiral_depth_and_density():
         camera_pos=(10.0, 0.0, 0.0), near_dist=10.0, far_dist=100.0)
     assert d["size_scale"][0] > d["size_scale"][1]
     assert d["alpha_scale"][0] > d["alpha_scale"][1]
-
-
-def test_transparency_sort_back_to_front():
-    layers = [
-        {"name": "near", "centroid": (0.0, 0.0, 2.0)},
-        {"name": "far", "centroid": (0.0, 0.0, 20.0)},
-        {"name": "mid", "centroid": (0.0, 0.0, 8.0)},
-    ]
-    ordered = sort_transparent_back_to_front(layers, (0.0, 0.0, 0.0))
-    assert [x["name"] for x in ordered] == ["far", "mid", "near"]
-    # Order changes the blend: near red over far blue reads redder
-    # than the reverse.
-    red = np.zeros((2, 2, 4), dtype=np.float32); red[..., 0] = 1; red[..., 3] = 0.5
-    blue = np.zeros((2, 2, 4), dtype=np.float32); blue[..., 2] = 1; blue[..., 3] = 0.5
-    out = composite_transparent_layers(
-        np.zeros((2, 2, 3), dtype=np.float32),
-        [{"rgba": red, "centroid": (0, 0, 2)},
-         {"rgba": blue, "centroid": (0, 0, 20)}],
-        (0, 0, 0))
-    assert out[0, 0, 0] > out[0, 0, 2]
 
 
 def test_final_grade_identity_and_lift():

@@ -387,7 +387,9 @@ def _point_cloud_object(name: str, points: np.ndarray, material=None,
     bpy.context.collection.objects.link(obj)
     if material is not None:
         mesh.materials.append(material)
-    # Geometry Nodes: instance a small icosphere on every point.
+    # Geometry Nodes: convert vertices directly to native PointCloud spheres
+    # via GeometryNodeMeshToPoints (Rig v8 M1.3: eliminates RealizeInstances
+    # icosphere bloat while preserving star_color / star_strength attributes).
     mod = obj.modifiers.new("PF_Points", "NODES")
     tree = bpy.data.node_groups.new(name + "_gn", "GeometryNodeTree")
     mod.node_group = tree
@@ -397,23 +399,16 @@ def _point_cloud_object(name: str, points: np.ndarray, material=None,
                               socket_type="NodeSocketGeometry")
     gin = tree.nodes.new("NodeGroupInput")
     gout = tree.nodes.new("NodeGroupOutput")
-    ico = tree.nodes.new("GeometryNodeMeshIcoSphere")
-    ico.inputs["Radius"].default_value = point_radius
-    ico.inputs["Subdivisions"].default_value = 1
-    inst = tree.nodes.new("GeometryNodeInstanceOnPoints")
-    tree.links.new(gin.outputs[0], inst.inputs["Points"])
-    tree.links.new(ico.outputs["Mesh"], inst.inputs["Instance"])
-    # Realize + Set Material, same pattern as galaxy_builder: without it
-    # the instanced icospheres render black, mesh material notwithstanding.
-    real = tree.nodes.new("GeometryNodeRealizeInstances")
-    tree.links.new(inst.outputs["Instances"], real.inputs["Geometry"])
+    m2p = tree.nodes.new("GeometryNodeMeshToPoints")
+    m2p.inputs["Radius"].default_value = float(point_radius)
+    tree.links.new(gin.outputs[0], m2p.inputs["Mesh"])
     if material is not None:
         set_mat = tree.nodes.new("GeometryNodeSetMaterial")
         set_mat.inputs["Material"].default_value = material
-        tree.links.new(real.outputs["Geometry"], set_mat.inputs["Geometry"])
+        tree.links.new(m2p.outputs["Points"], set_mat.inputs["Geometry"])
         tree.links.new(set_mat.outputs["Geometry"], gout.inputs[0])
     else:
-        tree.links.new(real.outputs["Geometry"], gout.inputs[0])
+        tree.links.new(m2p.outputs["Points"], gout.inputs[0])
     return obj
 
 

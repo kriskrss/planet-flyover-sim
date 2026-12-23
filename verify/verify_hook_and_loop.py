@@ -40,14 +40,20 @@ LOOP_QUAT_TOL_DEG = 0.1
 LOOP_SEAM_DIFF_RATIO = 2.5
 
 
-def check_hook(frame0, cards=None, duration=None):
+def check_hook(frame0, cards=None, duration=None, *,
+               hook_opening=None, has_cards=None):
     """Return a list of hook errors. Empty list means the hook passes.
 
     frame0 keys: hero_px, group_span_frac, trails, trail_span_frac,
     card1_alpha, counter_text, first_second_motion_px_per_sec.
     Hero presence passes on hero_px >= 18 or group_span_frac >= 0.22.
-    Trail span is only checked when trails is true. When cards are
-    given, the first card must start at u_start 0 or t_start 0.
+    Trail span is only checked when trails is true. When has_cards is
+    True (default when omitted, preserving legacy/card fail-closed
+    behaviour), card1_alpha must be 1.0 and the first card must start at
+    0. When has_cards is False (card-free minimal_narrated_v1 reels),
+    card1_alpha is waived in favour of real hook checks (frame-0
+    question present and answer withheld until reveal_u >= 0.55 for
+    unresolved_question mode, or frame0_hook_alpha == 1.0).
     """
     errors = []
     frame0 = frame0 or {}
@@ -72,9 +78,61 @@ def check_hook(frame0, cards=None, duration=None):
                 f"(need >= {TRAIL_SPAN_MIN_FRAC} when trails are on)"
             )
 
-    alpha = frame0.get("card1_alpha")
-    if alpha is None or abs(float(alpha) - 1.0) > 1e-9:
-        errors.append(f"card 1 alpha at frame 0 must be 1.0, got {alpha}")
+    if has_cards is None:
+        effective_has_cards = bool(frame0.get("has_cards", True))
+    else:
+        effective_has_cards = bool(has_cards)
+
+    hook_info = hook_opening if isinstance(hook_opening, dict) else {}
+    hook_mode = str(hook_info.get("mode") or "")
+
+    if effective_has_cards:
+        alpha = frame0.get("card1_alpha")
+        if alpha is None or abs(float(alpha) - 1.0) > 1e-9:
+            errors.append(f"card 1 alpha at frame 0 must be 1.0, got {alpha}")
+    elif hook_mode != "unresolved_question":
+        # Card-free non-question reel must still show a frame-0 hook.
+        h_alpha = frame0.get("frame0_hook_alpha")
+        if h_alpha is None or abs(float(h_alpha) - 1.0) > 1e-9:
+            errors.append(
+                f"card-free frame 0 hook alpha must be 1.0, got {h_alpha}"
+            )
+
+    if hook_mode == "unresolved_question":
+        question = str(hook_info.get("question") or "").strip()
+        answer = str(hook_info.get("answer") or "").strip()
+        reveal_u = hook_info.get("reveal_u")
+        if not question or not hook_info.get("frame0_question_present"):
+            errors.append(
+                "unresolved_question hook question is absent at frame 0"
+            )
+        h_alpha = hook_info.get("frame0_hook_alpha", frame0.get("frame0_hook_alpha"))
+        if h_alpha is None or abs(float(h_alpha) - 1.0) > 1e-9:
+            errors.append(
+                f"unresolved_question frame 0 hook alpha must be 1.0, got {h_alpha}"
+            )
+        if reveal_u is None or float(reveal_u) < 0.55 - 1e-9:
+            errors.append(
+                f"unresolved_question reveal_u must be >= 0.55, got {reveal_u}"
+            )
+        if answer and question and answer.lower() in question.lower():
+            errors.append(
+                "unresolved_question spoils answer in frame 0 question text"
+            )
+        if hook_info.get("schedule_error"):
+            errors.append(
+                f"unresolved_question schedule error: {hook_info['schedule_error']}"
+            )
+        earliest = hook_info.get("earliest_answer_u")
+        if hook_info.get("answer_before_reveal") or (
+            earliest is not None
+            and reveal_u is not None
+            and float(earliest) < float(reveal_u) - 1e-6
+        ):
+            errors.append(
+                f"unresolved_question answer scheduled/rendered at u={earliest} "
+                f"before reveal_u={reveal_u}"
+            )
 
     # Counter: required when declared. Legacy reports that carry a
     # counter_text key are held to it; producer reports carry
@@ -94,7 +152,7 @@ def check_hook(frame0, cards=None, duration=None):
             f"(need > {MOTION_MIN_PX_PER_SEC:g} px/s)"
         )
 
-    if cards:
+    if effective_has_cards and cards:
         first = cards[0]
         start = first.get("u_start", first.get("t_start"))
         if start is None or abs(float(start)) > 1e-9:
@@ -184,6 +242,8 @@ def verify_report(report):
         report.get("frame0", {}),
         cards=report.get("cards"),
         duration=report.get("duration_sec", report.get("duration")),
+        hook_opening=report.get("hook_opening"),
+        has_cards=report.get("has_cards"),
     )
     loop = report.get("loop") or {}
     if loop.get("seamless", "cam_pos" in loop):

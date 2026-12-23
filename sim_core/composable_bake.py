@@ -1007,6 +1007,8 @@ def bake_composable_film(
     phys_physics_map: dict[str, PrimaryPhysics] = {}
     body_jd_map: dict[str, np.ndarray] = {}
     body_rot_map: dict[str, np.ndarray] = {}
+    ensemble_unit_au_map: dict[str, tuple[float, np.ndarray]] = {}
+    nbody_init_states: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray, dict[int, PrimaryPhysics] | None, str]] = {}
     actors_meta: list[dict[str, Any]] = []
     sun_scene_xyz = np.zeros((n_frames, 3), dtype=np.float64)
     tracked_stars_all: list[str] = []
@@ -1831,6 +1833,8 @@ def bake_composable_film(
                 phys_frame_map[b_name.lower()] = "equatorial"
                 phys_vel_map[b_name.lower()] = helio_vel[:, idx, :]
                 phys_mass_map[b_name.lower()] = float(masses_arr[idx])
+                ensemble_unit_au_map[b_name.lower()] = (
+                    float(unit_au), pos_units[:, 0, :].copy())
             actors_meta.append({
                 "id": aid, "kind": "nbody_group",
                 "method": "ensemble_rk4", "names": b_names,
@@ -1993,6 +1997,8 @@ def bake_composable_film(
                 jpl.close()
             physics_map: dict[int, PrimaryPhysics] = {}
             if actor.primary_physics:
+                from sim_core import orientation as _iau_orient
+
                 name_to_idx = {nm.strip().lower(): i for i, nm in enumerate(b_names)}
                 for body_key, pcfg in actor.primary_physics.items():
                     b_low = body_key.strip().lower()
@@ -2001,17 +2007,32 @@ def bake_composable_film(
                             f"nbody_group[{aid}] primary_physics references unknown body '{body_key}'"
                         )
                     b_i = name_to_idx[b_low]
+                    j2_val = float(pcfg.get("j2", 0.0))
+                    # J2 ICRF pole: use explicit pole/spin_axis if declared,
+                    # else the body's IAU 2018 ICRF pole at epoch_jd when known
+                    # (nbody_group integrates in ICRF equatorial coordinates,
+                    # NOT ecliptic +Z).
+                    pole_raw = pcfg.get("pole", pcfg.get("spin_axis"))
+                    if pole_raw is not None:
+                        pole_vec = tuple(float(v) for v in pole_raw)
+                    elif j2_val != 0.0 and b_low.replace(" ", "_") in _iau_orient.IAU_ELEMENTS:
+                        pole_vec = tuple(
+                            float(v) for v in _iau_orient.pole_vector(body_key, float(actor.epoch_jd))
+                        )
+                    else:
+                        pole_vec = (0.0, 0.0, 1.0)
                     physics_map[b_i] = PrimaryPhysics(
-                        j2=float(pcfg.get("j2", 0.0)),
+                        j2=j2_val,
                         radius=float(pcfg.get("radius_au", pcfg.get("radius", 0.0))),
                         pn1=bool(pcfg.get("pn1", False)),
+                        pole=pole_vec,
                     )
 
             pos0_arr = np.stack(p0_list, axis=0)
             vel0_arr = np.stack(v0_list, axis=0)
             masses_arr = np.asarray(masses, dtype=np.float64)
             dt_grid = t_yr - t_yr[0]
-            if actor.method in ("ias15", "dop853"):
+            if actor.method in ("ias15", "dop853", "rebound", "rebound_ias15", "mercurius", "whfast"):
                 sim = integrate_adaptive_at_times(
                     pos0_arr,
                     vel0_arr,
@@ -2031,6 +2052,13 @@ def bake_composable_film(
                     max_dt_yr=actor.max_dt_yr,
                     method=actor.method,
                 )
+            nbody_init_states[aid] = (
+                pos0_arr.copy(),
+                vel0_arr.copy(),
+                masses_arr.copy(),
+                physics_map or None,
+                str(actor.method),
+            )
             helio_au = sim["pos"] - sim["pos"][:, 0:1, :]
             helio_vel = sim["vel"] - sim["vel"][:, 0:1, :]
             scene_xyz = _map_positions(scheme, helio_au, scale_params)
@@ -2041,6 +2069,8 @@ def bake_composable_film(
             npz_payload["angmom_drift_max"] = np.asarray(sim["max_angmom_drift"], dtype=np.float64)
             summary["energy_drift_max"] = float(sim["max_energy_drift"])
             summary["angmom_drift_max"] = float(sim["max_angmom_drift"])
+            if "backend" in sim:
+                summary[f"nbody_{aid}_backend"] = str(sim["backend"])
             if "n_steps" in sim:
                 summary[f"nbody_{aid}_n_steps"] = float(sim["n_steps"])
                 summary[f"nbody_{aid}_min_step_yr"] = float(sim["min_step"])
@@ -2136,6 +2166,11 @@ def bake_composable_film(
                     "(Manchester et al. 2005).")
                 if credit not in summary["credits"]:
                     summary["credits"].append(credit)
+            nbody_jd_arr = (
+                np.asarray(tc["jd"], dtype=np.float64)
+                if "jd" in tc
+                else (float(actor.epoch_jd) + (t_yr - t_yr[0]) * DAYS_PER_JULIAN_YR)
+            )
             for idx, b_name in enumerate(b_names):
                 _register_body_anchor(anchor_map, vel_map, b_name, scene_xyz[:, idx, :])
                 phys_pos_map[b_name.lower()] = helio_au[:, idx, :]
@@ -2143,6 +2178,7 @@ def bake_composable_film(
                 phys_frame_map[b_name.lower()] = "equatorial"
                 phys_vel_map[b_name.lower()] = helio_vel[:, idx, :]
                 phys_mass_map[b_name.lower()] = float(masses_arr[idx])
+                body_jd_map[b_name.lower()] = nbody_jd_arr
                 if idx in physics_map:
                     phys_physics_map[b_name.lower()] = physics_map[idx]
                 if b_name.lower() == "sun":
@@ -2496,15 +2532,16 @@ def bake_composable_film(
                     continue
 
                 if actor.tidal_disruption is not None:
-                    # Roche breach stream. Spawn energies and bound
-                    # fraction come from the frozen-in model at the
-                    # breach state. Drawn positions are a seeded
-                    # display stream around the donor/BH anchors,
-                    # hidden before breach; the display scaling is
-                    # declared in the actor record and disclosure.
+                    # Roche breach ballistic stream: spawn states come from
+                    # the frozen-in specific-energy model at t_breach, and
+                    # every particle is ballistically propagated on its exact
+                    # two-body conic orbit about the black hole (bound
+                    # fallback ellipses + unbound hyperbolic spray), conserving
+                    # specific orbital energy to < 1e-11 (<< 1e-4 gate).
                     from sim_core.constants import AU_TO_KM
                     from sim_core.tidal_disruption import (
-                        FALLBACK_EXPONENT, energy_spread, fallback_rate,
+                        FALLBACK_EXPONENT, ballistic_kepler_step,
+                        energy_spread, fallback_rate,
                         find_breach, jet_power, most_bound_return_time,
                         parabolic_donor_velocity, spawn_tidal_stream,
                         tidal_radius)
@@ -2557,14 +2594,6 @@ def bake_composable_film(
                             donor_pos[b_idx], donor_vel[b_idx],
                             bh_pos[b_idx], bh_vel[b_idx])
                     if td.donor_orbit == "near_parabolic":
-                        # Staged TDE donor: the display orbit cannot
-                        # carry the velocity a near-parabolic pass
-                        # about this hole needs (see
-                        # parabolic_donor_velocity). Direction stays
-                        # the staged approach direction; speed is
-                        # escape speed at breach, so the frozen-in
-                        # spread straddles zero energy and roughly
-                        # half the stream is bound, as claimed.
                         spawn_state = (
                             spawn_state[0],
                             parabolic_donor_velocity(
@@ -2572,12 +2601,6 @@ def bake_composable_film(
                                 spawn_state[2], spawn_state[3],
                                 G_AU_YR_MSUN, bh_mass),
                             spawn_state[2], spawn_state[3])
-                    # Donor centre-of-mass specific energy about the
-                    # hole at spawn, in units of the frozen-in
-                    # spread. Near zero is the half-bound case; a
-                    # positive value (unbound pass) puts the bound
-                    # share below half. Recorded so the bound
-                    # fraction claim carries its physics reason.
                     _rel_pos = np.asarray(
                         spawn_state[0], dtype=np.float64) - np.asarray(
                         spawn_state[2], dtype=np.float64)
@@ -2612,57 +2635,61 @@ def bake_composable_film(
                     jet = jet_power(age_days, fallback_days)
                     donor_scene = anchor_map.get(
                         donor_low, np.zeros((n_frames, 3)))
-                    bh_scene = anchor_map.get(
-                        bh_low, np.zeros((n_frames, 3)))
-                    if b_idx + 1 < n_frames:
-                        direction = donor_scene[b_idx + 1] - donor_scene[b_idx]
-                    elif b_idx > 0:
-                        direction = donor_scene[b_idx] - donor_scene[b_idx - 1]
-                    else:
-                        direction = np.array([1.0, 0.0, 0.0])
-                    norm = float(np.linalg.norm(direction))
-                    direction = (direction / norm if norm > 1e-12
-                                 else np.array([1.0, 0.0, 0.0]))
-                    raw = rng.normal(size=(cnt, 3))
-                    along = (raw @ direction)[:, None] * direction[None, :]
-                    perp = raw - along
-                    display_radius = 0.18
-                    offsets = (perp * display_radius
-                               + along * display_radius
-                               * float(actor.stretch))
-                    drift = rng.normal(scale=0.008, size=(cnt, 3))
-                    drift += direction[None, :] * np.where(
-                        bound, -0.010, 0.020)[:, None] \
-                        * rng.random(cnt)[:, None]
-                    # Honour the declared pos_dtype in memory too,
-                    # not only at export: hardcoding float16 here
-                    # silently discarded precision for float32
-                    # specs before export ever saw the array.
+                    # Ballistic two-body Kepler propagation in AU / yr about
+                    # the black hole (streaming per frame to keep RAM low even
+                    # for 40,000+ particles).
+                    mu_bh = float(G_AU_YR_MSUN) * bh_mass
+                    sqrt_mu_bh = math.sqrt(mu_bh)
+                    r0_rel = (np.asarray(stream.pos, dtype=np.float64)
+                              - np.asarray(spawn_state[2], dtype=np.float64)[None, :])
+                    v0_rel = (np.asarray(stream.vel, dtype=np.float64)
+                              - np.asarray(spawn_state[3], dtype=np.float64)[None, :])
+                    r0n = np.linalg.norm(r0_rel, axis=1)
+                    eps0 = 0.5 * np.sum(v0_rel * v0_rel, axis=1) - mu_bh / r0n
+                    eps_denom = np.maximum(np.abs(eps0), 1e-6 * float(delta_eps_au))
+                    t_breach_yr = float(np.interp(float(breach.t_breach), t_sec, t_yr))
+                    ens_map_info = ensemble_unit_au_map.get(bh_low)
+
                     _pos_dtype = (np.float16
                                   if actor.pos_dtype == "float16"
                                   else np.float32)
                     p_scene = np.empty(
                         (n_frames, cnt, 3), dtype=_pos_dtype)
-                    age_sec = t_sec - float(breach.t_breach)
-                    for start in range(0, n_frames, 60):
-                        stop = min(n_frames, start + 60)
-                        age = age_sec[start:stop]
-                        blend = 0.5 * (1.0 - np.exp(
-                            -np.maximum(age, 0.0) / 12.0))
-                        centre = (donor_scene[start:stop]
-                                  + (bh_scene[start:stop]
-                                     - donor_scene[start:stop])
-                                  * blend[:, None])
-                        pos = (centre[:, None, :]
-                               + offsets[None, :, :]
-                               * (1.0 + 0.02 * np.maximum(age, 0.0))[
-                                   :, None, None]
-                               + drift[None, :, :]
-                               * np.maximum(age, 0.0)[:, None, None])
-                        hidden = age < 0.0
-                        if np.any(hidden):
-                            pos[hidden] = donor_scene[start:stop][hidden][:, None, :]
-                        p_scene[start:stop] = pos.astype(_pos_dtype)
+                    tde_drift_per_frame = np.zeros(n_frames, dtype=np.float64)
+                    eps_final = eps0.copy()
+                    chi_prev: np.ndarray | None = None
+                    dt_prev = 0.0
+                    r_prev = r0n.copy()
+
+                    for f_idx in range(n_frames):
+                        dt_yr_f = float(t_yr[f_idx] - t_breach_yr)
+                        if dt_yr_f < 0.0:
+                            p_scene[f_idx] = donor_scene[f_idx][None, :].astype(_pos_dtype)
+                            continue
+                        chi_guess = None
+                        if chi_prev is not None and dt_yr_f > dt_prev:
+                            chi_guess = chi_prev + sqrt_mu_bh * (dt_yr_f - dt_prev) / np.maximum(r_prev, 1e-12)
+                        p_rel, v_rel, chi_sol = ballistic_kepler_step(
+                            r0_rel, v0_rel, dt_yr_f, mu_bh, chi_guess=chi_guess
+                        )
+                        chi_prev = chi_sol
+                        dt_prev = dt_yr_f
+                        r_prev = np.linalg.norm(p_rel, axis=1)
+                        eps_f = 0.5 * np.sum(v_rel * v_rel, axis=1) - mu_bh / r_prev
+                        eps_final = eps_f
+                        tde_drift_per_frame[f_idx] = float(
+                            np.max(np.abs(eps_f - eps0) / eps_denom)
+                        )
+                        if ens_map_info is not None:
+                            ens_unit_au, ens_bh_units = ens_map_info
+                            phys_for_map = ens_bh_units[f_idx][None, :] + p_rel / ens_unit_au
+                        else:
+                            phys_for_map = bh_pos[f_idx][None, :] + p_rel
+                        p_scene[f_idx] = _map_positions(
+                            scheme, phys_for_map, scale_params
+                        ).astype(_pos_dtype)
+
+                    tde_energy_drift_max = float(np.max(tde_drift_per_frame))
                     visible_count = np.where(
                         np.arange(n_frames) >= b_idx, cnt, 0).astype(
                             np.int64)
@@ -2679,12 +2706,16 @@ def bake_composable_film(
                         td.donor_orbit or "integrated")
                     summary["tidal_donor_energy_over_delta_eps"] = float(
                         donor_specific_energy / delta_eps_au)
+                    summary["tidal_energy_drift_max"] = tde_energy_drift_max
                     summary["fallback_time_days"] = float(fallback_days)
                     summary["fallback_exponent"] = float(FALLBACK_EXPONENT)
                     npz_payload["fallback_rate"] = fb_rate
                     npz_payload["jet_power"] = jet
                     npz_payload[f"{prefix}_visible_count"] = visible_count
                     npz_payload[f"{prefix}_bound"] = bound
+                    npz_payload[f"{prefix}_energy_drift_per_frame"] = tde_drift_per_frame
+                    npz_payload["tidal_energy_drift_max"] = np.asarray(
+                        tde_energy_drift_max, dtype=np.float64)
                     truth_events.append({
                         "kind": "tidal_breach", "body": td.donor_body,
                         "t_sec": float(breach.t_breach)})
@@ -2699,6 +2730,11 @@ def bake_composable_film(
                     payload["visible_count"] = visible_count
                     payload["fallback_rate"] = fb_rate
                     payload["jet_power"] = jet
+                    payload["initial_specific_energy"] = eps0
+                    payload["final_specific_energy"] = eps_final
+                    payload["energy_drift_per_frame"] = tde_drift_per_frame
+                    payload["max_energy_drift"] = np.asarray(
+                        tde_energy_drift_max, dtype=np.float64)
                     np.savez_compressed(out_path / p_fname, **payload)
                     integrated_particle_swarms[aid] = {
                         "scene_pos": p_scene,
@@ -2722,25 +2758,24 @@ def bake_composable_film(
                         "visible_count_key": f"{prefix}_visible_count",
                         "bound_key": f"{prefix}_bound",
                         "bound_fraction": bound_fraction,
+                        "tidal_energy_drift_max": tde_energy_drift_max,
                         "fallback_time_days": float(fallback_days),
                         "fallback_exponent": float(FALLBACK_EXPONENT),
                         "display_model": (
-                            "SCHEMATIC display stream: drawn positions "
-                            "are a seeded Gaussian cloud on an "
-                            "exponential donor-to-BH lerp, NOT the "
-                            "integrated spawn_tidal_stream particle "
-                            "positions/velocities (those set only the "
-                            "spawn energies and bound fraction from "
-                            "the frozen-in model at breach)"),
+                            "ballistic_kepler_tde_v1: particles propagate on "
+                            "exact ballistic two-body conic orbits about the "
+                            "black hole from frozen-in spawn_tidal_stream "
+                            "states at breach, mapped through the declared "
+                            "scene scale map"),
                     })
                     summary.setdefault("disclosures", []).append({
                         "actor": aid, "structure": "tidal_disruption",
                         "text": "Stream spawns at tidal-radius breach "
-                                "and is hidden before it. Drawn stream "
-                                "is a schematic display cloud, not "
-                                "integrated debris trajectories; bound "
-                                "fraction and "
-                                "fallback use the frozen-in model. "
+                                "and is hidden before it. Debris follows "
+                                "ballistic two-body Kepler orbits about the "
+                                "black hole from frozen-in breach states "
+                                f"(max orbital energy drift "
+                                f"{tde_energy_drift_max:.2e}). "
                                 f"Donor orbit at spawn: "
                                 f"{td.donor_orbit or 'integrated'}; "
                                 f"bound fraction {bound_fraction:.3f}."})
@@ -3155,12 +3190,20 @@ def bake_composable_film(
                 omega_gal = local_frame.angular_rate_rad_per_myr()
 
             if actor.max_bg_stars > 0:
+                import astropy.units as _apu
+
                 hyg_slice = load_hyg_slice(hyg, max_dist_ly=2000.0, max_absmag=1.5, max_stars=int(actor.max_bg_stars))
                 bg_pos = hyg_slice["pos_pc"]
                 if len(bg_pos) > 0:
-                    bg_icrs = SkyCoord(x=bg_pos[:, 0] * u.pc, y=bg_pos[:, 1] * u.pc, z=bg_pos[:, 2] * u.pc, representation_type="cartesian", frame="icrs")
-                    bg_gc = bg_icrs.transform_to(Galactocentric(galcen_distance=r0_kpc * u.kpc)).cartesian.xyz.to(u.kpc).value.T
-                    bg_scene = apply_scale_map(scheme, sun_gc_kpc=np.zeros((1, 3)), bodies_gc_kpc=bg_gc[None, :, :], **scale_params)["bodies_scene_xyz"][0]
+                    sun_bg_p0, _, _ = sun_galactocentric_state(r0_kpc=r0_kpc)
+                    bg_icrs = SkyCoord(x=bg_pos[:, 0] * _apu.pc, y=bg_pos[:, 1] * _apu.pc, z=bg_pos[:, 2] * _apu.pc, representation_type="cartesian", frame="icrs")
+                    bg_gc = bg_icrs.transform_to(Galactocentric(galcen_distance=r0_kpc * _apu.kpc)).cartesian.xyz.to(_apu.kpc).value.T
+                    bg_scene = apply_scale_map(
+                        scheme,
+                        sun_gc_kpc=sun_bg_p0[None, :],
+                        bodies_gc_kpc=bg_gc[None, :, :],
+                        **scale_params,
+                    )["bodies_scene_xyz"][0]
                 else:
                     bg_scene = np.zeros((0, 3), dtype=np.float64)
                 np.savez_compressed(
@@ -3719,8 +3762,9 @@ def bake_composable_film(
 
         elif actor.kind == "scale_journey":
             from sim_core.scale_journey import (
-                arc_positions, ladder_rungs, range_truth_value,
-                rung_disputed, rung_range, rung_size)
+                arc_positions, compute_active_rung_schedule, ladder_rungs,
+                pairwise_ratio_check, range_truth_value, rung_disputed,
+                rung_range, rung_size)
 
             rungs = ladder_rungs(actor.ladder)
             if actor.rungs:
@@ -3756,7 +3800,25 @@ def bake_composable_film(
             npz_payload[f"{prefix}_names"] = np.asarray(names)
             npz_payload[f"{prefix}_scene_xyz"] = pos
             npz_payload[f"{prefix}_sizes"] = sizes
+            pw_checks = pairwise_ratio_check(rungs)
+            if pw_checks:
+                npz_payload[f"{prefix}_pairwise_ratios"] = np.asarray(
+                    [float(c["ratio"]) for c in pw_checks], dtype=np.float64
+                )
+            summary[f"{actor.ladder}_pairwise_ratios"] = pw_checks
+            rung_sched = compute_active_rung_schedule(
+                names, n_frames, float(spec.duration_sec),
+                staging=staging, radii=drawn_radii)
+            active_idx_arr = np.asarray(
+                rung_sched["active_rung_index"], dtype=np.int32)
+            npz_payload[f"{prefix}_active_rung_index"] = active_idx_arr
+            npz_payload["active_rung_index"] = active_idx_arr
             summary[f"{actor.ladder}_rung_count"] = len(rungs)
+            summary[f"{actor.ladder}_rung_names"] = names
+            summary[f"{actor.ladder}_active_rung_windows"] = (
+                rung_sched["rung_windows"])
+            summary["ladder_rung_names"] = names
+            summary["ladder_active_rung_windows"] = rung_sched["rung_windows"]
             summary[f"{actor.ladder}_size_ratio"] = float(sizes.max() / sizes.min())
             # Drawn radii are log-compressed (scale_maps band 1.5-11);
             # the true ratio above is readout truth, not drawn size.
@@ -3807,16 +3869,50 @@ def bake_composable_film(
                     if isinstance(last_mass, dict)
                     else float(shadow_diam * sizes[-1]))
                 look = spec.look
+                if any(str(n).strip().lower() in ("ton 618", "ton618") for n in names):
+                    from sim_core.kerr_raytracer_mlx import (
+                        ton618_neptune_comparison_spec,
+                    )
+                    ton_idx = next(
+                        idx for idx, n in enumerate(names)
+                        if str(n).strip().lower() in ("ton 618", "ton618")
+                    )
+                    comp = ton618_neptune_comparison_spec(
+                        mass_msun=float(sizes[ton_idx])
+                    )
+                    npz_payload["comparison_ring_names"] = np.asarray(
+                        [comp["outer_name"], comp["inner_name"]]
+                    )
+                    npz_payload["comparison_ring_radii_au"] = np.asarray(
+                        [comp["ton618_rs_au"], comp["neptune_orbit_au"]],
+                        dtype=np.float64,
+                    )
+                    npz_payload["comparison_ring_radii_rg"] = np.asarray(
+                        [comp["ton618_rs_rg"], comp["neptune_orbit_rg"]],
+                        dtype=np.float64,
+                    )
+                    npz_payload["comparison_ring_drawn_radii"] = np.asarray(
+                        [comp["ton618_rs_rg"], comp["neptune_orbit_rg"]],
+                        dtype=np.float64,
+                    )
+                    npz_payload["comparison_ring_true_ratio"] = np.asarray(
+                        [comp["true_ratio"]], dtype=np.float64
+                    )
+                    summary["ton618_neptune_comparison_ring"] = comp
                 if look.phase6_spin_a_star is not None:
                     from sim_core.geodesics import SUBRING_DEMAGNIFICATION
                     from sim_core.kerr import (
                         disclosure_line, isco_period_s, isco_rg,
                         time_compression_x)
+                    from sim_core.kerr_raytracer_mlx import (
+                        bardeen_shadow_extents_rg,
+                    )
                     spin = float(look.phase6_spin_a_star)
                     mass = float(sizes[-1])
                     period_days = isco_period_s(mass, spin) / 86400.0
                     compression = time_compression_x(
                         mass, spin, float(spec.duration_sec))
+                    bardeen = bardeen_shadow_extents_rg(spin, inclination_deg=90.0)
                     summary["ton618_subring_demagnification"] = float(
                         SUBRING_DEMAGNIFICATION)
                     summary["ton618_isco_rg"] = float(isco_rg(spin))
@@ -3824,6 +3920,10 @@ def bake_composable_film(
                     summary["ton618_time_compression_x"] = float(compression)
                     summary["ton618_spin_a_star"] = spin
                     summary["ton618_spin_status"] = look.phase6_spin_status
+                    summary["ton618_shadow_prograde_rg"] = float(
+                        bardeen["prograde_rg"])
+                    summary["ton618_shadow_retrograde_rg"] = float(
+                        bardeen["retrograde_rg"])
                     summary["ton618_disclosure"] = disclosure_line(
                         spin, compression,
                         look.phase6_spin_status or "assumed_model")
@@ -4091,7 +4191,11 @@ def bake_composable_film(
     if getattr(spec, "sky_dome", None) is not None:
         from datetime import datetime, timezone
 
-        from sim_core.sky_dome import heliocentric_to_alt_az
+        from sim_core.sky_dome import (
+            datetime_utc_to_jd,
+            heliocentric_to_alt_az,
+            jd_to_datetime_utc,
+        )
 
         sd = spec.sky_dome
         target_pos = phys_pos_map.get(sd.target.lower())
@@ -4109,18 +4213,42 @@ def bake_composable_film(
                     "refusing to guess ecliptic and rotate wrongly")
             return frame
 
-        jd_arr = tc["jd"] if "jd" in tc else None
+        jd_arr: np.ndarray | None = None
+        if "jd" in tc:
+            jd_arr = np.asarray(tc["jd"], dtype=np.float64)
+        elif getattr(sd, "epoch_jd", None) is not None:
+            jd_arr = float(sd.epoch_jd) + (t_yr - t_yr[0]) * DAYS_PER_JULIAN_YR
+        elif getattr(sd, "start_utc", None):
+            dt0 = datetime.fromisoformat(str(sd.start_utc).replace("Z", "+00:00"))
+            if dt0.tzinfo is None:
+                dt0 = dt0.replace(tzinfo=timezone.utc)
+            jd_arr = datetime_utc_to_jd(dt0) + (t_yr - t_yr[0]) * DAYS_PER_JULIAN_YR
+        else:
+            jd_target = body_jd_map.get(sd.target.lower())
+            jd_earth = body_jd_map.get("earth")
+            if jd_target is not None and jd_earth is not None:
+                if float(np.max(np.abs(jd_target - jd_earth))) > 1e-4:
+                    raise ValueError(
+                        f"sky_dome epoch mismatch between {sd.target!r} "
+                        f"(JD {float(jd_target[0]):.5f}) and 'Earth' "
+                        f"(JD {float(jd_earth[0]):.5f})")
+                jd_arr = jd_target
+            elif jd_earth is not None:
+                jd_arr = jd_earth
+            elif jd_target is not None:
+                jd_arr = jd_target
+        if jd_arr is None:
+            raise ValueError(
+                "sky_dome requires an explicit epoch (calendar_utc timeline, "
+                "sky_dome.epoch_jd/start_utc, or ephemeris/nbody actor epoch_jd); "
+                "refusing to evaluate GMST at Unix epoch 1970-01-01")
+
         alt = np.zeros(n_frames)
         az = np.zeros(n_frames)
         ra = np.zeros(n_frames)
         dec = np.zeros(n_frames)
         for i in range(n_frames):
-            if jd_arr is not None:
-                when = datetime.fromtimestamp(
-                    (float(jd_arr[i]) - 2440587.5) * 86400.0, tz=timezone.utc)
-            else:
-                when = datetime.fromtimestamp(
-                    float(t_sec[i]), tz=timezone.utc)
+            when = jd_to_datetime_utc(float(jd_arr[i]))
             got = heliocentric_to_alt_az(
                 np.asarray(target_pos[i], dtype=float),
                 np.asarray(earth_pos[i], dtype=float),
@@ -4133,9 +4261,12 @@ def bake_composable_film(
         npz_payload["sky_az_deg"] = az
         npz_payload["sky_ra_deg"] = ra
         npz_payload["sky_dec_deg"] = dec
+        npz_payload["sky_jd"] = jd_arr
         summary["sky_alt_first_deg"] = float(alt[0])
         summary["sky_alt_last_deg"] = float(alt[-1])
         summary["sky_target"] = sd.target
+        summary["sky_epoch_jd_first"] = float(jd_arr[0])
+        summary["sky_epoch_jd_last"] = float(jd_arr[-1])
 
     # Mission segment timing (Rig v5): validated segments drive the
     # per-frame segment truth array the runner and cards read.
@@ -4343,7 +4474,7 @@ def bake_composable_film(
     # the frame-0 state otherwise. Frame count comes from the declared
     # trail_preroll_yr/sec at the frame-0 clock rate, capped and
     # declared in the summary. Past clock rate is held at frame-0 rate.
-    if (spec.hook_opening.mode == "payoff_frame_zero"
+    if (spec.hook_opening.mode in ("payoff_frame_zero", "unresolved_question")
             or spec.hook_opening.trail_preroll_yr > 0
             or spec.hook_opening.trail_preroll_sec > 0):
         rate0 = float(tc["rate_yr_per_sec"][0]) if len(tc["rate_yr_per_sec"]) else 0.0
@@ -4396,8 +4527,10 @@ def bake_composable_film(
                 from sim_core.trajectory import (
                     conic_state, interpolate_state, load_pinned_trajectory)
 
+                t_names_pre = [str(b.get("name", f"Body_{i}")) for i, b in enumerate(actor.bodies)]
                 pre_au = np.zeros((n_pre, len(actor.bodies), 3), dtype=np.float64)
                 body_methods = []
+                parent_pre_offsets: dict[int, tuple[int, np.ndarray]] = {}
                 for idx, b_cfg in enumerate(actor.bodies):
                     done = False
                     if b_cfg.get("pinned_path"):
@@ -4438,11 +4571,61 @@ def bake_composable_film(
                         phys = npz_payload[pos_au_key].astype(np.float64)
                         vel = np.gradient(phys, t_yr, axis=0, edge_order=1)
                         for idx, bm in enumerate(body_methods):
-                            if bm == "analytic_state_kepler":
+                            if bm != "analytic_state_kepler":
+                                continue
+                            b_cfg = actor.bodies[idx]
+                            p_name = b_cfg.get("parent")
+                            if p_name and str(p_name) in t_names_pre:
+                                p_idx = t_names_pre.index(str(p_name))
+                                mu_p = float(b_cfg.get("mu_au3_yr2", 4.0 * np.pi ** 2))
+                                pre_au[:, idx, :] = _kepler_propagate_state(
+                                    phys[0, idx] - phys[0, p_idx],
+                                    vel[0, idx] - vel[0, p_idx],
+                                    dt_pre,
+                                    mu=mu_p,
+                                )
+                            else:
                                 pre_au[:, idx, :] = _kepler_propagate_state(
                                     phys[0, idx], vel[0, idx], dt_pre)
+                # Compose parent offsets (mirrors main trajectory_bodies bake so
+                # child orbits like Cassini around Saturn stay attached to their
+                # parent in pre-roll instead of jumping from the Sun at frame 0).
+                for idx, b_cfg in enumerate(actor.bodies):
+                    p_name = b_cfg.get("parent")
+                    if not p_name:
+                        continue
+                    p_idx = t_names_pre.index(str(p_name))
+                    offset = pre_au[:, idx, :].copy()
+                    parent_pre_offsets[idx] = (p_idx, offset)
+                    pre_au[:, idx, :] = pre_au[:, p_idx, :] + offset
                 pre_scene = _map_positions(scheme, pre_au, scale_params)
+                for idx, (p_idx, offset) in parent_pre_offsets.items():
+                    disp = actor.bodies[idx].get("display_orbit_units")
+                    if disp:
+                        norms = np.maximum(
+                            np.linalg.norm(offset, axis=-1, keepdims=True), 1e-12)
+                        pre_scene[:, idx, :] = (
+                            pre_scene[:, p_idx, :]
+                            + offset / norms * float(disp))
                 method = "+".join(sorted(set(body_methods)))
+                if parent_pre_offsets:
+                    method += "+parent_offset"
+            elif kind == "nbody_group" and am["id"] in nbody_init_states and not am.get("ensemble"):
+                p0_nb, v0_nb, m_nb, phys_nb, nb_method = nbody_init_states[am["id"]]
+                # Exact backward N-body integration from t=0 across dt_pre (reversed
+                # so t runs monotonically 0 -> dt_pre[0], then flipped oldest-first).
+                dt_back = np.concatenate([[0.0], dt_pre[::-1]])
+                sim_back = integrate_adaptive_at_times(
+                    p0_nb,
+                    v0_nb,
+                    m_nb,
+                    dt_back,
+                    method="rebound_ias15" if nb_method not in ("dop853",) else "dop853",
+                    physics=phys_nb,
+                )
+                pre_helio = (sim_back["pos"][1:] - sim_back["pos"][1:, 0:1, :])[::-1]
+                pre_scene = _map_positions(scheme, pre_helio, scale_params)
+                method = "nbody_backward_recompute"
             elif kind == "ephemeris_bodies" and actor is not None:
                 jd0 = float(tc["jd"][0]) if "jd" in tc else float(actor.epoch_jd)
                 jd_pre = jd0 + dt_pre * DAYS_PER_JULIAN_YR

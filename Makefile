@@ -2,15 +2,14 @@ UV ?= uv
 BLENDER ?= blender
 JOBS ?= 4
 SLUG ?= same-stars-every-night
-# Dark-space master encode contract (hud_overlay/composite.py
-# MASTER_CRF / X264_PARAMS; keep in sync). crf 15 + aq-strength
-# 1.00 + psy-rd keeps two-scale sky grain alive in near-flat
-# panning gradients; crf 16 / aq 0.90 let x264 discard white
-# dither and three masters failed Mach banding (0.0493 / 0.0326 /
-# 0.0354 vs the 0.02 ceiling, Dec 16, 2026 Mac rebuild).
-MASTER_CRF ?= 15
-MASTER_PRESET ?= slow
-X264_PARAMS ?= aq-mode=3:aq-strength=1.00:psy-rd=1.5,0.15
+# Dark-space master encode contract (Rig v8 W1.4 / Carbon P0-7;
+# keep in sync with hud_overlay/composite.py MASTER_CRF / MASTER_PRESET /
+# X264_PARAMS). Adaptive gradient-only +-1.5 LSB dither + CRF 19 medium
+# 10-bit keeps masters <45 MB (<7 Mbps), eliminates destructive CRF 23 ig.mp4
+# re-encodes, and holds Mach banding <=0.015 on both master and ig.
+MASTER_CRF ?= 19
+MASTER_PRESET ?= medium
+X264_PARAMS ?= aq-mode=3:aq-strength=1.25:psy-rd=1.5,1.00:deblock=-1,-1:no-dct-decimate=1:trellis=2:subme=8:qcomp=0.70
 FILM_DIR := films/$(SLUG)
 SCRIPT_MD := $(FILM_DIR)/SCRIPT.md
 # VARIANT=<sec> builds that cut from a retimed spec into out/<sec>s/.
@@ -70,7 +69,7 @@ score:
 	$(UV) run python -m audio_kit.loudness $(OUT_DIR)/score_raw.wav $(OUT_DIR)/score.wav --target-lufs -16.0 --true-peak -1.2
 
 preview: verify-spec verify-data bake
-	@RUNNER=$$($(UV) run python -c "from sim_core.spec_schema import load_spec; s=load_spec('$(SPEC)'); print('blender_kit/scene_runner.py' if (s.schema_version>=2 or s.template=='composable') else f'blender_kit/templates/{s.template}.py')"); \
+	@RUNNER=$$($(UV) run python -c "from sim_core.spec_schema import load_spec; s=load_spec('$(SPEC)'); assert s.schema_version>=2 or s.template=='composable', f'Legacy v1 template {s.template!r} archived in v1-archive-2026-12-22'; print('blender_kit/scene_runner.py')"); \
 	PYTHONPATH=. $(BLENDER) -b --python-use-system-env --python $${RUNNER} -- --spec $(SPEC) --truth $(OUT_DIR)/truth_frames.npz --out $(OUT_DIR) --preview --force
 	$(UV) run python -m verify.verify_hud_bounds $(OUT_DIR)/screen_anchors.json --spec $(SPEC) --truth $(OUT_DIR)/truth_frames.npz
 	$(UV) run python -m hud_overlay.composite --spec $(SPEC) --truth $(OUT_DIR)/truth_frames.npz --anchors $(OUT_DIR)/screen_anchors.json --out $(OUT_DIR) --preview --force
@@ -89,7 +88,7 @@ build: verify-spec verify-data bake score
 	@# then compiles publish_approved from that bound record only.
 	$(UV) run python -m tools.gate_results films/$(SLUG) --out-dir $(OUT_DIR) --spec $(SPEC)
 	$(if $(VARIANT),@echo "variant build: gate record stays with the base film",$(UV) run python -m tools.gate_record films/$(SLUG))
-	$(UV) run python -m tools.scratch_gc --slug $(SLUG) --apply
+	$(UV) run python -m tools.scratch_gc --slug $(SLUG) --immediate --apply
 
 verify:
 	$(UV) run python -m tools.gate_results films/$(SLUG) --out-dir $(OUT_DIR) --spec $(SPEC)
@@ -194,3 +193,12 @@ hybrid-ingest:
 	$(UV) run python -m tools.hybrid_restyle ingest films/$(SLUG)
 hybrid-build:
 	$(UV) run python -m tools.hybrid_restyle build films/$(SLUG)
+
+# Rig v8 Phase 8 (M1.4): synchronized split-screen renderer & clean gen-video overlay route.
+.PHONY: split-view-proof hybrid-overlay
+SPLIT_OUT ?= out/split_view_proof
+OVERLAY_OUT ?= out/hybrid_overlay_proof
+split-view-proof:
+	$(UV) run python -m blender_kit.split_view proof --out $(SPLIT_OUT) --frames 90 --fps 30
+hybrid-overlay:
+	$(UV) run python -m tools.hybrid_overlay $(if $(BASE),--base $(BASE),--synthetic-base) --out $(OVERLAY_OUT) $(if $(TRIM),--trim-to-spec,)

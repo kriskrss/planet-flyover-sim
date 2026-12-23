@@ -90,17 +90,19 @@ def critical_impact_rg(a_star: float, prograde: bool = True) -> float:
     return -math.copysign(r_ph ** 1.5 - a, raw or 1.0)
 
 
-def omega_coord(r_rg: float, a_star: float) -> float:
-    """Coordinate angular speed of a prograde circular orbit.
+def omega_coord(r_rg: float, a_star: float, prograde: bool = True) -> float:
+    """Coordinate angular speed magnitude of an equatorial circular orbit.
 
-    Omega = 1 / (r^(3/2) + a*) in units of c^3/(GM). This is the
-    differential-Keplerian rate the MRI disc strands advect at:
-    inner strands lap outer strands, which is the shear on screen.
+    Omega = 1 / (r^(3/2) +/- |a*|) in units of c^3/(GM), with + for
+    prograde (co-rotating with the spin axis, regardless of spin sign)
+    and - for retrograde. A negative ``a_star`` flips the spin axis just
+    as in ``isco_rg`` and ``photon_orbit_rg``, so ``omega_coord(r, -a*)``
+    equals ``omega_coord(r, +a*)`` and never fails at ``a* = -1`` ISCO.
     """
-    a = _check_spin(a_star)
+    a = abs(_check_spin(a_star))
     if r_rg <= 0:
         raise ValueError("r_rg must be positive")
-    denom = float(r_rg) ** 1.5 + a
+    denom = float(r_rg) ** 1.5 + (a if prograde else -a)
     if denom <= 0:
         raise ValueError(
             "r_rg inside the retrograde photon region: "
@@ -109,39 +111,47 @@ def omega_coord(r_rg: float, a_star: float) -> float:
 
 
 def omega_physical_rad_s(r_rg: float, a_star: float,
-                         mass_msun: float) -> float:
+                         mass_msun: float, prograde: bool = True) -> float:
     """Coordinate angular speed in rad/s for a hole of given mass."""
     if mass_msun <= 0:
         raise ValueError("mass_msun must be positive")
-    return omega_coord(r_rg, a_star) * C_SI ** 3 / (
+    return omega_coord(r_rg, a_star, prograde=prograde) * C_SI ** 3 / (
         G_SI * float(mass_msun) * MSUN_KG)
 
 
 def orbital_period_s(r_rg: float, a_star: float,
-                     mass_msun: float) -> float:
-    """Coordinate orbital period T = 2 pi (r^(3/2) + a*) GM/c^3."""
+                     mass_msun: float, prograde: bool = True) -> float:
+    """Coordinate orbital period T = 2 pi (r^(3/2) +/- |a*|) GM/c^3."""
     if mass_msun <= 0 or r_rg <= 0:
         raise ValueError("mass and radius must be positive")
-    a = _check_spin(a_star)
-    if float(r_rg) ** 1.5 + a <= 0:
+    a = abs(_check_spin(a_star))
+    denom = float(r_rg) ** 1.5 + (a if prograde else -a)
+    if denom <= 0:
         raise ValueError(
             "r_rg inside the retrograde photon region: "
             "orbital period undefined")
-    return (2.0 * math.pi * (float(r_rg) ** 1.5 + a)
+    return (2.0 * math.pi * denom
             * G_SI * float(mass_msun) * MSUN_KG / C_SI ** 3)
 
 
-def isco_period_s(mass_msun: float, a_star: float) -> float:
-    """Orbital period at the prograde ISCO, seconds.
+def isco_period_s(mass_msun: float, a_star: float,
+                  prograde: bool = True) -> float:
+    """Orbital period at the ISCO, seconds.
 
-    TON 618 (5.3e10 Suns) at assumed a* = 0.6: ISCO 3.829 r_g,
+    TON 618 (5.3e10 Suns) at assumed a* = 0.6: prograde ISCO 3.829 r_g,
     period about 1.33e7 s, about 154 days.
     """
-    return orbital_period_s(isco_rg(a_star), a_star, mass_msun)
+    return orbital_period_s(
+        isco_rg(a_star, prograde=prograde),
+        a_star,
+        mass_msun,
+        prograde=prograde,
+    )
 
 
 def time_compression_x(mass_msun: float, a_star: float,
-                       film_sec: float, revolutions: float = 1.0) -> float:
+                       film_sec: float, revolutions: float = 1.0,
+                       prograde: bool = True) -> float:
     """Speedup when ``revolutions`` ISCO turns play in ``film_sec``.
 
     One TON 618 ISCO revolution across the 51 s proof film is a
@@ -150,7 +160,8 @@ def time_compression_x(mass_msun: float, a_star: float,
     """
     if film_sec <= 0 or revolutions <= 0:
         raise ValueError("film_sec and revolutions must be positive")
-    return isco_period_s(mass_msun, a_star) * float(revolutions) / float(film_sec)
+    return (isco_period_s(mass_msun, a_star, prograde=prograde)
+            * float(revolutions) / float(film_sec))
 
 
 def speedup_label(factor: float) -> str:

@@ -423,10 +423,18 @@ def _card_layout(card: dict, truth: dict, size: tuple[int, int] = (1080, 1920),
             box_w = max(box_w, needed_w(takeaway.upper(), 24, bold=True))
         for line in note_lines:
             box_w = max(box_w, needed_w(line, 26))
+        counter = counter_text(card, truth) if card.get("counter_key") else ""
+        counter_label = str(card.get("counter_label") or "").strip() if counter else ""
+        if counter_label:
+            box_w = max(box_w, needed_w(counter_label.upper(), 24, bold=True))
+        if counter:
+            box_w = max(box_w, needed_w(counter, 38, bold=True))
         row_h = 58 * scale
         box_h = (104 * scale + row_h * len(rows)
                  + 36 * scale * len(note_lines)
-                 + (52 * scale if takeaway else 24 * scale))
+                 + (52 * scale if takeaway else 24 * scale)
+                 + (34 * scale if counter_label else 0.0)
+                 + (48 * scale if counter else 0.0))
         box_h += float(sparkline_height)
         y0 = height - 420 * scale - box_h
         box_w, font_scale = fit(box_w, y0, box_h, 92 * scale)
@@ -437,11 +445,16 @@ def _card_layout(card: dict, truth: dict, size: tuple[int, int] = (1080, 1920),
             spans.append((label, 32, False, "left"))
             spans.append((value, 36, True, "right"))
         spans.extend((line, 26, False, "left") for line in note_lines)
+        if counter_label:
+            spans.append((counter_label.upper(), 24, True, "left"))
+        if counter:
+            spans.append((counter, 38, True, "left"))
         if takeaway:
             spans.append((takeaway.upper(), 24, True, "left"))
         return {"preset": preset, "x0": margin, "y0": y0,
                 "box_w": box_w, "box_h": box_h, "header": header, "rows": rows,
-                "notes": note_lines,
+                "notes": note_lines, "counter": counter,
+                "counter_label": counter_label,
                 "takeaway": takeaway, "scale": scale, "font": font,
                 "font_scale": font_scale,
                 "drawn_box": drawn_box(margin, y0, box_w, box_h,
@@ -460,19 +473,30 @@ def _card_layout(card: dict, truth: dict, size: tuple[int, int] = (1080, 1920),
         if text:
             lines.extend((line, False) for line in _wrap(scratch, text, font(34), base_w - 68 * scale))
     counter = counter_text(card, truth)
-    if counter:
+    counter_label = str(card.get("counter_label") or "").strip()
+    if counter and not counter_label:
         lines.append((counter, True))
     box_w = base_w
     for text, bold in lines:
         box_w = max(box_w, needed_w(text, 36 if bold else 34, bold=bold))
+    if counter and counter_label:
+        box_w = max(box_w, needed_w(counter_label.upper(), 24, bold=True))
+        box_w = max(box_w, needed_w(counter, 38, bold=True))
     line_h = 48 * scale
-    box_h = 44 * scale + line_h * max(1, len(lines)) + float(sparkline_height)
+    counter_extra_h = (34 * scale + 48 * scale) if (counter and counter_label) else 0.0
+    box_h = (44 * scale + line_h * max(1 if not counter_extra_h else 0, len(lines))
+             + counter_extra_h + float(sparkline_height))
     y0 = height - 520 * scale - box_h
     box_w, font_scale = fit(box_w, y0, box_h, 68 * scale)
     spans = [(text, 36 if bold else 34, bold, "left")
              for text, bold in lines]
+    if counter and counter_label:
+        spans.append((counter_label.upper(), 24, True, "left"))
+        spans.append((counter, 38, True, "left"))
     return {"preset": preset, "x0": margin, "y0": y0,
-            "box_w": box_w, "box_h": box_h, "lines": lines, "scale": scale,
+            "box_w": box_w, "box_h": box_h, "lines": lines,
+            "counter": counter, "counter_label": counter_label,
+            "spans": spans, "scale": scale,
             "font": font, "font_scale": font_scale,
             "drawn_box": drawn_box(margin, y0, box_w, box_h,
                                    font_scale, spans)}
@@ -548,6 +572,12 @@ def render_card_image(card: dict, truth: dict, size: tuple[int, int] = (1080, 19
             draw.text((x0 + 34 * scale, y), line, font=font(26),
                       fill=_MUTED)
             y += 36 * scale
+        if lay.get("counter_label") and lay.get("counter"):
+            draw.text((x0 + 34 * scale, y + 4 * scale), lay["counter_label"].upper(), font=font(24, bold=True), fill=_MINT)
+            y += 34 * scale
+        if lay.get("counter"):
+            draw.text((x0 + 34 * scale, y), lay["counter"], font=font(38, bold=True), fill=_GOLD)
+            y += 48 * scale
         if lay["takeaway"]:
             draw.text((x0 + 34 * scale, y + 6 * scale), lay["takeaway"].upper(), font=font(24, bold=True), fill=_CYAN)
         return image
@@ -557,6 +587,10 @@ def render_card_image(card: dict, truth: dict, size: tuple[int, int] = (1080, 19
     for text, bold in lay["lines"]:
         draw.text((x0 + 34 * scale, y), text, font=font(36 if bold else 34, bold=bold), fill=_WHITE if bold else _GOLD)
         y += 48 * scale
+    if lay.get("counter_label") and lay.get("counter"):
+        draw.text((x0 + 34 * scale, y + 4 * scale), lay["counter_label"].upper(), font=font(24, bold=True), fill=_MINT)
+        y += 34 * scale
+        draw.text((x0 + 34 * scale, y), lay["counter"], font=font(38, bold=True), fill=_GOLD)
     return image
 
 
@@ -1554,3 +1588,186 @@ def render_labels_image(anchors_frame: dict | None, size: tuple[int, int] = (108
                           u + 5 * scale, v + 5 * scale], fill=_CYAN)
             _draw_pill(draw, x, y, item["label"], font, scale)
     return image
+
+
+# --- Dynamic ladder-card sync (Rig v8 W1.3) ---
+
+
+def _norm_rung_key(name: str) -> str:
+    text = " ".join(str(name or "").strip().upper().split())
+    if text.endswith(", HOME"):
+        text = text[: -len(", HOME")].strip()
+    return text
+
+
+def extract_ladder_windows(truth_summary: dict | None) -> list[dict]:
+    """Return active_rung_windows list from truth_summary.json, or []."""
+    if not isinstance(truth_summary, dict):
+        return []
+    direct = truth_summary.get("ladder_active_rung_windows")
+    if isinstance(direct, list) and direct:
+        return direct
+    for key, val in truth_summary.items():
+        if str(key).endswith("_active_rung_windows") and isinstance(val, list) and val:
+            return val
+    return []
+
+
+def active_rung_at(
+    truth_summary: dict | None,
+    truth_arrays: dict | None = None,
+    *,
+    frame_idx: int | None = None,
+    u: float | None = None,
+    t_sec: float | None = None,
+    duration_sec: float | None = None,
+) -> dict | None:
+    """Resolve the active scale-journey rung at a frame or timestamp.
+
+    Prefers per-frame ``active_rung_index`` from truth_frames.npz when present,
+    falling back to ``ladder_active_rung_windows`` in truth_summary.json.
+    """
+    summary = truth_summary if isinstance(truth_summary, dict) else {}
+    windows = extract_ladder_windows(summary)
+    names = summary.get("ladder_rung_names")
+    if not isinstance(names, list) or not names:
+        for key, val in summary.items():
+            if str(key).endswith("_rung_names") and isinstance(val, list) and val:
+                names = val
+                break
+    if (not isinstance(names, list) or not names) and windows:
+        by_idx = {int(w["index"]): str(w["name"]) for w in windows if "index" in w and "name" in w}
+        if by_idx:
+            names = [by_idx[i] for i in sorted(by_idx)]
+
+    if truth_arrays and frame_idx is not None:
+        arr = truth_arrays.get("active_rung_index")
+        if arr is None:
+            for k, v in truth_arrays.items():
+                if str(k).endswith("_active_rung_index"):
+                    arr = v
+                    break
+        if arr is not None and len(arr) > 0:
+            clamped = min(max(0, int(frame_idx)), len(arr) - 1)
+            idx = int(arr[clamped])
+            name = (
+                str(names[idx])
+                if isinstance(names, list) and 0 <= idx < len(names)
+                else str(idx)
+            )
+            win = next(
+                (w for w in windows if int(w.get("index", -1)) == idx),
+                None,
+            )
+            return {"index": idx, "name": name, "window": win}
+
+    if not windows:
+        return None
+
+    if frame_idx is not None:
+        f = int(frame_idx)
+        for win in windows:
+            if "frame_start" in win and "frame_end" in win:
+                if int(win["frame_start"]) <= f <= int(win["frame_end"]):
+                    return {
+                        "index": int(win.get("index", 0)),
+                        "name": str(win["name"]),
+                        "window": win,
+                    }
+
+    if t_sec is not None:
+        t = float(t_sec)
+        for i, win in enumerate(windows):
+            if "t_start_sec" in win and "t_end_sec" in win:
+                t0, t1 = float(win["t_start_sec"]), float(win["t_end_sec"])
+                if (t0 <= t < t1) or (i == len(windows) - 1 and t0 <= t <= t1 + 1e-6):
+                    return {
+                        "index": int(win.get("index", i)),
+                        "name": str(win["name"]),
+                        "window": win,
+                    }
+
+    if u is None and t_sec is not None and duration_sec and float(duration_sec) > 0:
+        u = float(t_sec) / float(duration_sec)
+    if u is not None:
+        u_val = min(1.0, max(0.0, float(u)))
+        for i, win in enumerate(windows):
+            if "u_start" in win and "u_end" in win:
+                u0, u1 = float(win["u_start"]), float(win["u_end"])
+                if (u0 <= u_val < u1) or (i == len(windows) - 1 and u0 <= u_val <= u1 + 1e-6):
+                    return {
+                        "index": int(win.get("index", i)),
+                        "name": str(win["name"]),
+                        "window": win,
+                    }
+    return None
+
+
+def sync_ladder_card_windows(
+    cards: list[dict],
+    truth_summary: dict | None,
+) -> list[dict]:
+    """Bind ladder beat-card [u_start, u_end] windows to active rung timestamps.
+
+    For any beat_card whose ``rung_name`` or normalized ``header`` (stripping
+    ``, HOME``) matches a rung in ``ladder_active_rung_windows``, binds its
+    display window strictly inside that rung's active window so the card never
+    shows a wrong rung name over another active rung. Non-ladder films (no
+    active_rung_windows in truth_summary) return cards unchanged.
+    """
+    windows = extract_ladder_windows(truth_summary)
+    if not windows:
+        return [dict(c) for c in cards]
+
+    by_norm: dict[str, dict] = {}
+    for win in windows:
+        key = _norm_rung_key(str(win.get("name", "")))
+        if key:
+            by_norm[key] = win
+
+    synced = [dict(c) for c in cards]
+    for idx, card in enumerate(synced):
+        if card.get("preset") != "beat_card":
+            continue
+        raw_target = card.get("rung_name") or card.get("header") or ""
+        norm = _norm_rung_key(str(raw_target))
+        win = by_norm.get(norm)
+        if win is None:
+            continue
+        w0 = float(win["u_start"])
+        w1 = float(win["u_end"])
+        # Clamp strictly within the active rung window, avoiding overlap with
+        # neighboring cards while never bleeding outside [w0, w1].
+        if idx > 0 and synced[idx - 1].get("u_end") is not None:
+            prev_end = float(synced[idx - 1]["u_end"])
+            if prev_end > w0 and prev_end < w1:
+                w0 = prev_end
+        if idx + 1 < len(synced) and synced[idx + 1].get("u_start") is not None:
+            nxt_preset = synced[idx + 1].get("preset")
+            nxt_start = float(synced[idx + 1]["u_start"])
+            if nxt_preset == "reference_end_card" and nxt_start < w1 and nxt_start > w0:
+                w1 = nxt_start
+        if w1 > w0:
+            card["u_start"] = round(w0, 6)
+            card["u_end"] = round(w1, 6)
+            card["synced_rung_name"] = str(win["name"])
+    return synced
+
+
+def bind_active_rung_to_card(
+    card: dict,
+    active_rung: dict | None,
+    *,
+    home_reference: str = "",
+) -> dict:
+    """Resolve dynamic rung header onto a card when sync_active_rung is set."""
+    if not active_rung:
+        return card
+    if not card.get("sync_active_rung") and card.get("header") != "{ACTIVE_RUNG}":
+        return card
+    out = dict(card)
+    name = str(active_rung["name"])
+    is_home = bool(home_reference and _norm_rung_key(home_reference) == _norm_rung_key(name))
+    out["header"] = f"{name.upper()}, HOME" if is_home else name.upper()
+    out["active_rung_name"] = name
+    return out

@@ -2461,6 +2461,10 @@ class HudCardSpec(BaseModel):
     takeaway: str = ""
     u_start: float | None = Field(default=None, ge=0.0, le=1.0)
     u_end: float | None = Field(default=None, ge=0.0, le=1.0)
+    # Rig v8 W1.3 dynamic ladder-card sync: bind card window and/or header
+    # to the active rung from truth_summary.json / truth_frames.npz.
+    rung_name: str | None = None
+    sync_active_rung: bool = False
 
 
 class SparklineSpec(BaseModel):
@@ -2489,6 +2493,47 @@ class StackedRowSpec(BaseModel):
     truth_key: str | None = None
 
 
+class MinimalBeatSpec(BaseModel):
+    """Borderless kinetic text beat for hud.format: minimal_narrated_v1 (Rig v8 W1.3)."""
+
+    id: str = Field(min_length=1)
+    marker: str = ""
+    text: str = ""
+    u_start: float | None = Field(default=None, ge=0.0, le=1.0)
+    u_end: float | None = Field(default=None, ge=0.0, le=1.0)
+    duration_sec: float = Field(default=4.0, gt=0.0, le=30.0)
+    is_reveal: bool = False
+    position: Literal["top", "lower_third"] = "top"
+    sync_active_rung: bool = False
+
+
+class MinimalCounterSpec(BaseModel):
+    """Borderless bottom-left tabular live counter for minimal_narrated_v1.
+
+    Always requires and prints counter_label + formatted value + unit.
+    """
+
+    counter_key: str = Field(min_length=1)
+    counter_label: str = Field(min_length=1)
+    counter_unit: str = ""
+    counter_unit_key: str | None = None
+    counter_fmt: str = "{:,.0f}"
+    counter_index: int | None = Field(default=None, ge=0)
+    u_start: float = Field(default=0.0, ge=0.0, le=1.0)
+    u_end: float = Field(default=1.0, ge=0.0, le=1.0)
+
+
+class NarrationSpec(BaseModel):
+    """Spoken narration track + authored beat markers (Rig v8 W1.3)."""
+
+    audio_path: str | None = None
+    beats_path: str | None = None
+    script: str = ""
+    voice: str = "en-US-AndrewMultilingualNeural"
+    markers: dict[str, str] = Field(default_factory=dict)
+    music_duck_db: float = Field(default=-14.0, ge=-30.0, le=-6.0)
+
+
 class HudSpec(BaseModel):
     """2D vector HUD layout and numeric display configuration."""
 
@@ -2501,8 +2546,18 @@ class HudSpec(BaseModel):
     cards: list[HudCardSpec] = Field(default_factory=list)
     # Rig v3: five_cards_v1 sparse timed-text format (Dec 15 house format).
     # Rig v7 Phase 4: stacked_infographic_v1, nine persistent rows.
-    format: Literal["legacy", "five_cards_v1", "stacked_infographic_v1"] = "legacy"
+    # Rig v8 W1.3: minimal_narrated_v1 borderless narrated HUD (zero panels).
+    format: Literal[
+        "legacy",
+        "five_cards_v1",
+        "stacked_infographic_v1",
+        "minimal_narrated_v1",
+    ] = "legacy"
     stacked_rows: list[StackedRowSpec] = Field(default_factory=list)
+    minimal_beats: list[MinimalBeatSpec] = Field(default_factory=list)
+    live_counter: MinimalCounterSpec | None = None
+    max_callouts: int = Field(default=3, ge=0, le=3)
+    narration_beats_path: str | None = None
     min_card_gap_sec: float = Field(default=1.8, ge=0.0, le=10.0)
     home_pin: dict[str, Any] = Field(default_factory=dict)
     show_labels: bool = True
@@ -2645,6 +2700,10 @@ class LookSpec(BaseModel):
         default=None, ge=0, le=6)
     phase6_field_width_start_rs: float | None = Field(default=None, gt=0.0)
     phase6_field_width_end_rs: float | None = Field(default=None, gt=0.0)
+    # Rig v8 Phase 5 (M1.1): MLX GPU 3D Kerr geodesic raytracer and
+    # true-scale comparison ring (34.8:1 TON 618 r_s vs Neptune orbit).
+    kerr_raytracer: Literal["mlx", "blender"] | None = None
+    comparison_ring: Literal["ton618_neptune_true_scale"] | None = None
     # Rig v6 Phase 6 pulsar magnetosphere look (P6.6, T6.6):
     # oblique rotator declaration consumed by
     # morphology.build_pulsar_magnetosphere via the runner.
@@ -2680,11 +2739,11 @@ class LookSpec(BaseModel):
     # Explicit visual-craft occupancy waiver (line-art orbit systems
     # cannot meet the hero-disc floor); counted in gate metrics.
     occupancy_waiver_reason: str | None = None
-    # TPDF dither amplitude at master encode, in 8-bit LSB. House
-    # default +-4 (hud_overlay.composite encode contract). A film
-    # whose dark gradient still bands at +-4 declares a stronger
-    # amplitude here; the composite reads it, nothing else does.
-    dither_amplitude_lsb: float = Field(default=4.0, ge=0.0, le=6.0)
+    # Adaptive gradient-only TPDF dither amplitude at master encode, in 8-bit LSB.
+    # Rig v8 W1.4 / Carbon P0-7: default 1.5 LSB; legacy specs declaring >1.5
+    # remain loadable for schema compatibility and are clamped to 1.5 LSB at
+    # encode time by hud_overlay.composite._spec_dither_amplitude.
+    dither_amplitude_lsb: float = Field(default=1.5, ge=0.0, le=6.0)
     # Render polish final grade (Dec 17), applied in float in
     # hud_overlay.composite before dither on every composite path
     # (five-card, legacy, no-HUD). Defaults are identity, so
@@ -3034,7 +3093,16 @@ class NBodyGroupActorSpec(BaseModel):
     bodies: list[str] = Field(default_factory=list)
     kernel: Literal["de421", "de440s"] = "de440s"
     epoch_jd: float = 2451545.0
-    method: Literal["verlet", "yoshida4", "ias15", "dop853"] = "yoshida4"
+    method: Literal[
+        "verlet",
+        "yoshida4",
+        "ias15",
+        "dop853",
+        "rebound",
+        "rebound_ias15",
+        "mercurius",
+        "whfast",
+    ] = "yoshida4"
     max_dt_yr: float = Field(default=1.0 / 365.25, gt=0.0)
     rtol: float = Field(default=1e-12, gt=0.0)
     atol: float = Field(default=1e-14, gt=0.0)
@@ -3295,11 +3363,42 @@ class PackagingSpec(BaseModel):
 
 
 class HookOpeningSpec(BaseModel):
-    """Hook-first opening construction (Rig v3, D1: bake level, no jump cut)."""
+    """Hook-first opening construction (Rig v3 D1; Rig v8 W1.3 unresolved_question)."""
 
-    mode: Literal["none", "payoff_frame_zero"] = "none"
+    mode: Literal["none", "payoff_frame_zero", "unresolved_question"] = "none"
     trail_preroll_yr: float = Field(default=0.0, ge=0.0)
     trail_preroll_sec: float = Field(default=0.0, ge=0.0)
+    # Rig v8 W1.3 unresolved_question fields: Frame-0 asks an unresolved
+    # question and withholds the answer/payoff until u >= reveal_u (>= 0.55).
+    question: str = ""
+    answer: str = ""
+    reveal_u: float = Field(default=0.55, ge=0.0, le=1.0)
+
+    @model_validator(mode="after")
+    def check_unresolved_question(self) -> HookOpeningSpec:
+        if self.mode == "unresolved_question":
+            q = (self.question or "").strip()
+            a = (self.answer or "").strip()
+            if not q:
+                raise ValueError(
+                    "hook_opening.mode 'unresolved_question' requires non-empty "
+                    "hook_opening.question for frame 0"
+                )
+            if not a:
+                raise ValueError(
+                    "hook_opening.mode 'unresolved_question' requires non-empty "
+                    "hook_opening.answer (withheld until reveal_u >= 0.55)"
+                )
+            if float(self.reveal_u) < 0.55 - 1e-9:
+                raise ValueError(
+                    f"hook_opening.reveal_u must be >= 0.55 for unresolved_question, "
+                    f"got {self.reveal_u}"
+                )
+            if a.lower() in q.lower():
+                raise ValueError(
+                    "hook_opening.question must not spoil hook_opening.answer at frame 0"
+                )
+        return self
 
 
 class LoopSpec(BaseModel):
@@ -3375,12 +3474,17 @@ class SkyDomeSpec(BaseModel):
     """Observer sky-dome readout (Rig v4 F5.1, wired in Rig v5).
 
     The bake converts the target's heliocentric position to observer
-    alt-az truth arrays that cards and claims read.
+    alt-az truth arrays that cards and claims read. ``epoch_jd`` or
+    ``start_utc`` may be provided when the timeline has no calendar UTC
+    window; otherwise the bake resolves the epoch from the baked ephemeris
+    / N-body actors and fails loud if no epoch exists.
     """
 
     target: str = Field(min_length=1)
     lat_deg: float = Field(ge=-90.0, le=90.0)
     lon_deg: float = Field(ge=-180.0, le=180.0)
+    epoch_jd: float | None = None
+    start_utc: str | None = None
 
 
 class MissionSegmentSpec(BaseModel):
@@ -3658,7 +3762,7 @@ class HybridSpec(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     enabled: bool = False
-    transport: Literal["flow_pack", "veo_api"] = "flow_pack"
+    transport: Literal["flow_pack", "veo_api", "hybrid_overlay"] = "flow_pack"
     style_preset: Literal[
         "relativistic_plasma", "volumetric_gas", "planetary_cinema"
     ] = "planetary_cinema"
@@ -3730,6 +3834,7 @@ class FilmSpec(BaseModel):
     packaging: PackagingSpec = Field(default_factory=PackagingSpec)
     hook_opening: HookOpeningSpec = Field(default_factory=HookOpeningSpec)
     loop: LoopSpec = Field(default_factory=LoopSpec)
+    narration: NarrationSpec | None = None
     series_id: str = ''
     # Rig v7 Phase 1 visual quality bar. ``v7`` opts the film into
     # hard V1-V7 checks in preview (verify_visual_craft), build and
@@ -4015,18 +4120,22 @@ class FilmSpec(BaseModel):
         v6 = getattr(self.packaging, "script_contract", "") == "v6"
         if (v6 or self.camera.shot is not None
                 or self.hud.format in ("five_cards_v1",
-                                       "stacked_infographic_v1")) \
+                                       "stacked_infographic_v1",
+                                       "minimal_narrated_v1")) \
                 and self.schema_version < 3:
             raise ValueError(
                 "camera.shot / script_contract v6 / five_cards_v1 / "
-                "stacked_infographic_v1 requires schema_version: 3 "
-                "(gate routing is fail-closed, not opt-in by omission)")
+                "stacked_infographic_v1 / minimal_narrated_v1 requires "
+                "schema_version: 3 (gate routing is fail-closed, not "
+                "opt-in by omission)")
         if self.schema_version >= 3 and not (
-                self.hook_opening.mode == "payoff_frame_zero"
+                self.hook_opening.mode in ("payoff_frame_zero",
+                                           "unresolved_question")
                 or self.loop.seamless):
             raise ValueError(
                 "schema_version 3 requires hook_opening mode "
-                "payoff_frame_zero or loop.seamless for Gate B3")
+                "payoff_frame_zero or unresolved_question, or "
+                "loop.seamless for Gate B3")
         orbit_actors = [a for a in self.actors
                         if a.kind == "orbit_event_trigger"]
         son = self.score.sonification
@@ -4163,6 +4272,61 @@ class FilmSpec(BaseModel):
                 raise ValueError(
                     "vertical_solar_stack bodies must be Sun through "
                     f"Neptune in order, got {stack_actors[0].bodies}")
+
+        if self.hud.format == "minimal_narrated_v1":
+            if self.hud.cards:
+                raise ValueError(
+                    "minimal_narrated_v1 is card-free (zero panels); "
+                    "drop hud.cards")
+            if self.hud.stacked_rows:
+                raise ValueError(
+                    "minimal_narrated_v1 does not accept hud.stacked_rows")
+            if self.mode != "narrated_sim" and self.narration is None:
+                raise ValueError(
+                    "minimal_narrated_v1 requires mode: narrated_sim "
+                    "or a narration declaration")
+            has_hook = (
+                self.hook_opening.mode == "unresolved_question"
+                or (
+                    self.hook_opening.mode == "payoff_frame_zero"
+                    and self.hook is not None
+                    and any(str(l).strip() for l in self.hook.lines)
+                )
+            )
+            if not has_hook:
+                raise ValueError(
+                    "minimal_narrated_v1 requires hook_opening.mode "
+                    "unresolved_question (with question/answer) or "
+                    "payoff_frame_zero with hook.lines")
+            if self.hook_opening.mode == "unresolved_question":
+                reveal_u = float(self.hook_opening.reveal_u)
+                ans_low = self.hook_opening.answer.strip().lower()
+                for beat in self.hud.minimal_beats:
+                    if beat.u_start is not None and beat.u_end is not None:
+                        if beat.u_end <= beat.u_start:
+                            raise ValueError(
+                                f"minimal_beat {beat.id} needs u_start < u_end"
+                            )
+                    is_rev = (
+                        beat.is_reveal
+                        or beat.marker.strip().upper() == "REVEAL"
+                        or (ans_low and ans_low in (beat.text or "").lower())
+                    )
+                    if is_rev and beat.u_start is not None and beat.u_start < reveal_u - 1e-9:
+                        raise ValueError(
+                            f"minimal_beat {beat.id} schedules answer/reveal at "
+                            f"u_start={beat.u_start:.3f}, before reveal_u={reveal_u:.2f}"
+                        )
+            for beat in self.hud.minimal_beats:
+                if beat.u_start is not None and beat.u_end is not None:
+                    if beat.u_end <= beat.u_start:
+                        raise ValueError(
+                            f"minimal_beat {beat.id} needs u_start < u_end"
+                        )
+            if self.hud.live_counter is not None:
+                lc = self.hud.live_counter
+                if lc.u_end <= lc.u_start:
+                    raise ValueError("hud.live_counter needs u_start < u_end")
 
         assert self.epoch is not None
         if self.epoch.clock_schedule[-1].t_sec + 1e-6 < self.duration_sec:

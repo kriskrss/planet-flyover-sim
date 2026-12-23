@@ -131,16 +131,6 @@ def test_bridge_cards_written_by_build(tmp_path: Path):
     assert all(s.get("card_path") for s in bridges)
 
 
-def test_dem_status_reported_by_bootstrap_main(tmp_path: Path, capsys):
-    from tools.bootstrap_data import main
-
-    (tmp_path / "checksums.sha256").write_text("")
-    rc = main(["--verify-only", "--data-dir", str(tmp_path)])
-    out = capsys.readouterr().out
-    assert rc == 0  # UNPINNED is deferred, not a failure
-    assert out.count("DEM UNPINNED") >= 6
-
-
 def test_mission_segment_layer_consumes_bake_index():
     from hud_overlay.composite import _mission_segment_layer
 

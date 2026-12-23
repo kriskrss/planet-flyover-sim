@@ -2237,11 +2237,13 @@ class ShotSpec(BaseModel):
         "oblique_to_polar_mandala",
         "vertical_stack_infographic",
         "group_stack_pullback_orbit",
+        "hero_crop_pullback",
     ]
     hero: str = Field(min_length=1)
     secondary: str | None = None
     hero_radius_units: float | None = Field(default=None, gt=0.0)
-    fill_frac: float | None = Field(default=None, gt=0.0, le=1.0)
+    # Over 1.0 only passes the hero_crop_pullback band.
+    fill_frac: float | None = Field(default=None, gt=0.0, le=1.25)
     zoom_ratio: float | None = Field(default=None, gt=1.0)
     zoom_curve: Literal[
         "log_exp_cruise", "periapsis_hyperbolic", "stepped_rung_log"
@@ -2703,6 +2705,9 @@ class LookSpec(BaseModel):
     # Rig v8 Phase 5 (M1.1): MLX GPU 3D Kerr geodesic raytracer and
     # true-scale comparison ring (34.8:1 TON 618 r_s vs Neptune orbit).
     kerr_raytracer: Literal["mlx", "blender"] | None = None
+    # "photoreal" draws granulation, spots, prominences and a streaming
+    # corona on any body named Sun (blender_kit.real_sun). Films opt in.
+    sun_style: Literal["classic", "photoreal"] = "classic"
     # Cycles Metal + OpenVDB hero route (blender_kit.volume_builders).
     # volume_builders None follows the engine: on for cycles_metal.
     render_engine: Literal["eevee", "cycles_metal"] = "eevee"
@@ -3479,6 +3484,44 @@ class ElectronOrbitalActorSpec(BaseModel):
         return [check_state(state) for state in v]
 
 
+class KerrFallSpec(BaseModel):
+    """Free fall into the hole, taking over from the authored keyframes."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    start_sec: float = Field(gt=0.0)
+    # Seconds for the inward speed to ramp from hovering to free fall.
+    ease_sec: float = Field(default=3.0, ge=0.5, le=10.0)
+    # Stop just outside the horizon, as a multiple of its radius.
+    stop_horizon_factor: float = Field(default=1.03, ge=1.02, le=3.0)
+    fade_out_sec: float = Field(default=0.6, ge=0.0, le=3.0)
+
+
+class KerrBlackHoleActorSpec(BaseModel):
+    """Ray-traced spinning black hole seen by an exact local observer.
+
+    Camera keyframe ``dist`` is in gravitational radii and needs
+    ``fov_x_deg`` on every keyframe. Mass comes from the pinned catalogue.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["kerr_black_hole"]
+    id: str = Field(min_length=1)
+    name: str = "TON 618"
+    spin_a_star: float = Field(ge=0.0, le=0.998)
+    spin_status: Literal["assumed_model", "measured"]
+    disk_outer_rg: float = Field(default=24.0, gt=6.0, le=60.0)
+    disk_exposure: float = Field(default=1.3, gt=0.0, le=10.0)
+    star_exposure: float = Field(default=2.5, ge=0.0, le=20.0)
+    disk_coherence_m: float = Field(default=60.0, ge=10.0, le=500.0)
+    bloom: float = Field(default=0.16, ge=0.0, le=1.0)
+    # Shutter samples per frame: anti-aliasing and motion blur together.
+    samples: int = Field(default=8, ge=1, le=64)
+    shutter: float = Field(default=0.5, ge=0.0, le=1.0)
+    fall: KerrFallSpec | None = None
+
+
 class CosmicStructureActorSpec(BaseModel):
     """Heliosphere, galactic structure, Local Group, Cosmic Web (Phase 3)."""
 
@@ -3778,6 +3821,7 @@ ActorSpec = Annotated[
         CurveCloudActorSpec,
         FovFrameActorSpec,
         ElectronOrbitalActorSpec,
+        KerrBlackHoleActorSpec,
         CosmicStructureActorSpec,
         ScaleJourneyActorSpec,
         InteriorActorSpec,
@@ -4228,6 +4272,22 @@ class FilmSpec(BaseModel):
                         ClockKnot(t_sec=float(self.duration_sec), rate_yr_per_sec=rate, label=lbl),
                     ]
                 self.epoch = EpochSpec(start_yr=float(self.timeline.start_yr), clock_schedule=sched)
+
+        kerr = [a for a in self.actors if a.kind == "kerr_black_hole"]
+        if kerr:
+            from sim_core.kerr_camera import resolve_fall_keyframes
+
+            if len(self.actors) != 1:
+                raise ValueError("a kerr_black_hole film takes no other actors")
+            if self.look.kerr_raytracer != "mlx":
+                raise ValueError("kerr_black_hole needs look.kerr_raytracer: mlx")
+            if any(k.fov_x_deg is None for k in self.camera.keyframes):
+                raise ValueError("kerr_black_hole keyframes need fov_x_deg")
+            if kerr[0].fall is not None:
+                # Gates read the keyframes, so they must show the real path.
+                self.camera.keyframes = [
+                    CameraKeyframe(**k)
+                    for k in resolve_fall_keyframes(self, kerr[0])]
 
         if self.hud.format == "five_cards_v1":
             cards = self.hud.cards

@@ -30,7 +30,7 @@ import hashlib
 import json
 import math
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -230,6 +230,17 @@ class KerrCameraConfig:
     sky_pitch_deg: float = 0.0
     dither_lsb: float = 1.5
     dither_seed: int = 0
+    # "far" uses impact parameters of a distant observer (shadow measurement
+    # and legacy films). "local" uses the exact frame of an observer at
+    # r_obs_rg, moving inward at infall_beta relative to the local ZAMO.
+    observer: str = "far"
+    infall_beta: float = 0.0
+    # Where the hole sits on screen, as an offset from the centre in pixels.
+    shift_px: tuple[float, float] = (0.0, 0.0)
+    # "sheared" winds up without limit. "plasma" renews the turbulence every
+    # disk_coherence_m, as real disc turbulence does, at the same orbital speed.
+    disk_style: str = "sheared"
+    disk_coherence_m: float = 60.0
 
     def px_per_rg(self) -> float:
         """Exact focal scale at the black-hole plane in pixels per r_g."""
@@ -287,6 +298,38 @@ inline float kerr_fbm3(float3 p) {
         amp *= 0.50f;
     }
     return v;
+}
+
+inline float kerr_plasma_layer(float ang, float log_r, float seed) {
+    float2 c = float2(cos(ang), sin(ang));
+    float3 p = float3(c * 3.2f, log_r * 6.5f + seed);
+    float warp = kerr_fbm3(p * 0.8f + 4.3f);
+    p.z += 1.9f * warp;
+    float broad = kerr_fbm3(p);
+    float ridge = 1.0f - abs(2.0f * kerr_fbm3(float3(c * 7.5f, p.z * 2.6f)) - 1.0f);
+    float fine = kerr_fbm3(float3(c * 21.0f, p.z * 6.5f));
+    // Fine wisps keep the gas detailed when the camera is right above it.
+    float wisp = 1.0f - abs(2.0f * kerr_fbm3(float3(c * 58.0f, p.z * 19.0f)) - 1.0f);
+    return 0.42f * broad + 0.32f * ridge * ridge + 0.16f * fine + 0.10f * wisp * wisp;
+}
+
+inline float kerr_plasma(float phi, float log_r, float omega, float t, float span) {
+    // Two overlapping generations, each carried at the exact orbital rate and
+    // replaced after one coherence time, so shear never winds up into grooves.
+    float x = t / span;
+    float v = 0.0f, w2 = 0.0f;
+    for (int k = 0; k < 2; ++k) {
+        float y = x + 0.5f * float(k);
+        float cyc = floor(y);
+        float age = (y - cyc - 0.5f) * span;
+        float w = 1.0f - abs(2.0f * (y - cyc) - 1.0f);
+        float seed = 17.31f * fmod(cyc, 64.0f) + 5.7f * float(k);
+        float ang = phi - omega * age + 2.4f * log_r + seed;
+        v += w * (kerr_plasma_layer(ang, log_r, seed) - 0.42f);
+        w2 += w * w;
+    }
+    // Keep contrast constant through the crossfade.
+    return smoothstep(-0.19f, 0.31f, v / sqrt(max(w2, 1e-4f)));
 }
 
 inline float3 kerr_blackbody_linear(float temp_k) {
@@ -393,8 +436,8 @@ float sky_yaw = params[26];
 float sky_pitch = params[27];
 
 // Pixel offset from screen center (+y is UP).
-float cx = (float(px) + 0.5f) - 0.5f * float(W);
-float cy = 0.5f * float(H) - (float(py) + 0.5f);
+float cx = (float(px) + 0.5f) - 0.5f * float(W) - params[30];
+float cy = 0.5f * float(H) - (float(py) + 0.5f) + params[31];
 float cr = cos(roll_rad);
 float sr = sin(roll_rad);
 float sx = cx * cr - cy * sr;
@@ -422,14 +465,39 @@ float a2 = a * a;
 float xi = alpha * st0;
 float eta = beta * beta + (alpha * alpha - a2) * ct0 * ct0;
 
+float obs_shift = 1.0f;     // nu_camera / nu_infinity
+float radial_sign = 1.0f;
+if (params[28] > 0.5f) {
+    // Exact local frame. Screen right is -phi, up is -theta, forward is -r;
+    // the arriving photon moves against the viewing direction.
+    float dz_cam = f_px * inv_len;
+    float beta_in = params[29];
+    float gam = rsqrt(max(1.0f - beta_in * beta_in, 1e-9f));
+    float sig = r_obs * r_obs + a2 * ct0 * ct0;
+    float del = r_obs * r_obs - 2.0f * r_obs + a2;
+    float r2a2 = r_obs * r_obs + a2;
+    float big_a = r2a2 * r2a2 - a2 * del * st0 * st0;
+    float lapse = sqrt(max(sig * del / big_a, 1e-9f));
+    float drag = 2.0f * a * r_obs / big_a;
+    float varpi = st0 * sqrt(big_a / sig);
+    float e_zamo = gam * (1.0f - beta_in * dz_cam);
+    float pr_zamo = gam * (dz_cam - beta_in);
+    float e_inf = max(lapse * e_zamo + drag * varpi * dx_cam, 1e-4f);
+    xi = varpi * dx_cam / e_inf;
+    alpha = xi / st0;
+    beta = sqrt(sig) * dy_cam / e_inf;
+    eta = beta * beta + (alpha * alpha - a2) * ct0 * ct0;
+    radial_sign = pr_zamo >= 0.0f ? 1.0f : -1.0f;
+    obs_shift = 1.0f / e_inf;
+}
+float A1 = eta + xi * xi - a2;
 float E_ang = eta + xi * xi;          // |v|^2 - a^2 * n_z^2
-float A1 = E_ang - a2;
 float K = eta + (xi - a) * (xi - a);
 float A3 = a2 * eta;
 
 float u = 1.0f / r_obs;
 float U0 = 1.0f - A1 * u * u + 2.0f * K * u * u * u - A3 * u * u * u * u;
-float pu = sqrt(max(U0, 0.0f));
+float pu = radial_sign * sqrt(max(U0, 0.0f));
 
 // Singularity-free unit-sphere angular state n = (sin th cos psi, sin th sin psi, cos th),
 // evolving under exact Kerr ODE: n'' = -(E_ang + 2 a^2 n_z^2) n + a^2 n_z z_hat.
@@ -562,12 +630,15 @@ for (int step = 0; step < max_steps; ++step) {
                 float ringlets = 0.58f + 0.42f * sin(log_r * 17.0f + fbm_c * 5.2f);
                 float turb = clamp(0.45f * fbm_c + 0.55f * fbm_f, 0.0f, 1.0f) * ringlets;
                 float filament = smoothstep(0.12f, 0.88f, turb);
+                if (params[32] > 0.5f) {
+                    filament = kerr_plasma(phi_c, log_r, omega, sim_time, params[33]);
+                }
 
                 // Exact Kerr relativistic redshift & Doppler beaming factor g = nu_obs / nu_emit.
                 float r_m15 = 1.0f / r32;
                 float num = sqrt(max(1.0f - 3.0f / r_c + 2.0f * a * r_m15, 0.035f));
                 float den = max(1.0f + (a - xi) * r_m15, 0.16f);
-                float g = clamp(num / den, 0.16f, 3.0f);
+                float g = clamp(obs_shift * num / den, 0.16f, 3.0f);
 
                 float beam = pow(g, 3.4f);
                 float order_gain = (crossings == 0) ? 1.0f : ((crossings == 1) ? 1.45f : 1.95f);
@@ -576,7 +647,10 @@ for (int step = 0; step < max_steps; ++step) {
                 float t_emit = 5800.0f * pow(max(rn, 0.65f), -0.62f) * (0.72f + 0.52f * filament);
                 float3 bb_rgb = kerr_blackbody_linear(t_emit * g);
 
-                float emit_mag = disk_exp * nt_prof * (0.28f + 1.55f * filament) * beam * order_gain;
+                float glow = params[32] > 0.5f
+                    ? 0.05f + 1.9f * filament * filament * (0.35f + 0.65f * filament)
+                    : 0.28f + 1.55f * filament;
+                float emit_mag = disk_exp * nt_prof * glow * beam * order_gain;
                 float tau = clamp(
                     (0.32f + 1.15f * filament) * radial_mask * ((crossings == 0) ? 1.0f : 0.55f),
                     0.0f,
@@ -705,13 +779,22 @@ def _aces_filmic_srgb_mlx(
     dither_lsb: float = 1.5,
     seed: int = 0,
     cfg: KerrCameraConfig | None = None,
+    hue_keep: float = 0.0,
 ) -> Any:
     """Fast GPU ACES filmic tone map + linear->sRGB + adaptive gradient-only dither + true-scale comparison rings."""
     m = require_mlx()
     x = m.maximum(hdr_rgb, 0.0)
     # ACES Narkowicz fitted curve
     a, b, c, d, e = 2.51, 0.03, 2.43, 0.59, 0.14
-    mapped = m.clip((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0)
+    def curve(v):
+        return m.clip((v * (a * v + b)) / (v * (c * v + d) + e), 0.0, 1.0)
+
+    mapped = curve(x)
+    if hue_keep > 0.0:
+        # Per-channel mapping bleaches hot plasma to white; mixing in a
+        # peak-only mapping keeps its colour.
+        peak = m.maximum(x.max(axis=-1, keepdims=True), 1e-6)
+        mapped = (1.0 - hue_keep) * mapped + hue_keep * (x / peak) * curve(peak)
     # Exact sRGB transfer function
     srgb = m.where(
         mapped <= 0.0031308,
@@ -772,6 +855,64 @@ def _aces_filmic_srgb_mlx(
         vals_255 = vals_255 * (1.0 - w_in) + col_in * w_in
 
     return m.clip(m.round(vals_255), 0.0, 255.0).astype(m.uint8)
+
+
+def iris_exposure(metered: np.ndarray, fps: float, target: float = 0.62,
+                  settle_sec: float = 0.7) -> np.ndarray:
+    """Smooth per-frame exposure, like a camera iris following the light."""
+    want = np.log(target / np.maximum(np.asarray(metered, dtype=np.float64), 0.05))
+    want = np.clip(want, math.log(0.03), math.log(1.6))
+    sigma = max(settle_sec * fps, 1e-6)
+    half = int(3 * sigma) + 1
+    k = np.exp(-0.5 * (np.arange(-half, half + 1) / sigma) ** 2)
+    padded = np.pad(want, half, mode="edge")
+    return np.exp(np.convolve(padded, k / k.sum(), mode="valid"))
+
+
+def _halton(index: int, base: int) -> float:
+    f, r = 1.0, 0.0
+    while index > 0:
+        f /= base
+        r += f * (index % base)
+        index //= base
+    return r
+
+
+def _resize_linear(img: Any, h: int, w: int) -> Any:
+    m = require_mlx()
+    for axis, size in ((0, h), (1, w)):
+        n = int(img.shape[axis])
+        x = m.clip((m.arange(size, dtype=m.float32) + 0.5) * (n / size) - 0.5,
+                   0.0, n - 1.0)
+        lo = m.floor(x).astype(m.int32)
+        t = (x - lo).reshape((-1, 1, 1) if axis == 0 else (1, -1, 1))
+        img = (m.take(img, lo, axis=axis) * (1.0 - t)
+               + m.take(img, m.minimum(lo + 1, n - 1), axis=axis) * t)
+    return img
+
+
+def _bloom_mlx(hdr: Any, strength: float) -> Any:
+    """Lens glow from bright areas: three octaves of Gaussian blur."""
+    m = require_mlx()
+    h, w = int(hdr.shape[0]), int(hdr.shape[1])
+    luma = (hdr * m.array([0.2126, 0.7152, 0.0722])).sum(axis=-1, keepdims=True)
+    bright = hdr * m.clip((luma - 0.55) / 0.9, 0.0, 1.0)
+    x = m.arange(-6, 7, dtype=m.float32)
+    k = m.exp(-0.5 * (x / 2.4) ** 2)
+    k = k / k.sum()
+    kv = m.broadcast_to(k.reshape(1, 13, 1, 1), (3, 13, 1, 1))
+    kh = m.broadcast_to(k.reshape(1, 1, 13, 1), (3, 1, 13, 1))
+    out = m.zeros_like(hdr)
+    for scale, weight in ((4, 0.5), (12, 0.3), (40, 0.2)):
+        # Average pooling (edge padded) keeps small highlights stable.
+        ph, pw = -h % scale, -w % scale
+        small = m.pad(bright, [(0, ph), (0, pw), (0, 0)], mode="edge")
+        small = small.reshape((h + ph) // scale, scale, (w + pw) // scale,
+                              scale, 3).mean(axis=(1, 3))[None]
+        small = m.conv2d(small, kv, padding=(6, 0), groups=3)
+        small = m.conv2d(small, kh, padding=(0, 6), groups=3)[0]
+        out = out + weight * _resize_linear(small, h, w)
+    return strength * out
 
 
 def load_hyg_starfield_equirect(
@@ -869,6 +1010,12 @@ class KerrRaytracerMLX:
                 float(cfg.comparison_intensity),
                 math.radians(float(cfg.sky_yaw_deg)),
                 math.radians(float(cfg.sky_pitch_deg)),
+                1.0 if cfg.observer == "local" else 0.0,
+                float(cfg.infall_beta),
+                float(cfg.shift_px[0]),
+                float(cfg.shift_px[1]),
+                1.0 if cfg.disk_style == "plasma" else 0.0,
+                float(cfg.disk_coherence_m),
             ],
             dtype=np.float32,
         )
@@ -930,6 +1077,47 @@ class KerrRaytracerMLX:
         if return_hdr:
             out["hdr"] = np.array(hdr_mx, copy=False)
         return out
+
+    def meter(self, cfg: KerrCameraConfig) -> float:
+        """Brightness of the brightest 6 percent of the frame (small render)."""
+        k = 8
+        hdr, _ = self.render_frame_raw(replace(
+            cfg, width=cfg.width // k, height=cfg.height // k,
+            shift_px=(cfg.shift_px[0] / k, cfg.shift_px[1] / k)))
+        lum = np.array(hdr) @ np.array([0.2126, 0.7152, 0.0722])
+        return float(np.percentile(lum, 94.0))
+
+    def render_film_frame(
+        self,
+        samples: list[KerrCameraConfig],
+        *,
+        bloom: float = 0.16,
+        exposure: float = 1.0,
+    ) -> np.ndarray:
+        """Average jittered samples across the shutter, add bloom, tone map.
+
+        Each sample is one full frame at its own instant and sub-pixel offset,
+        so one loop gives both anti-aliasing and true motion blur.
+        """
+        m = require_mlx()
+        total = None
+        for i, cfg in enumerate(samples):
+            jx, jy = _halton(i + 1, 2) - 0.5, _halton(i + 1, 3) - 0.5
+            hdr, _ = self.render_frame_raw(replace(
+                cfg, shift_px=(cfg.shift_px[0] + jx, cfg.shift_px[1] + jy)))
+            # Limit single-sample sparkle before averaging.
+            hdr = m.minimum(hdr * float(exposure), 16.0)
+            total = hdr if total is None else total + hdr
+            m.eval(total)
+        hdr = total / float(len(samples))
+        if bloom > 0.0:
+            hdr = hdr + _bloom_mlx(hdr, float(bloom))
+        cfg = samples[len(samples) // 2]
+        rgb = _aces_filmic_srgb_mlx(
+            hdr, dither_lsb=float(cfg.dither_lsb), seed=int(cfg.dither_seed),
+            hue_keep=0.55)
+        m.eval(rgb)
+        return np.array(rgb, copy=False)
 
     def measure_shadow_extents(
         self,
@@ -1220,6 +1408,13 @@ def render_spec_frames(
     height = int(manifest.get("height", spec.resolution[1]))
     fps = int(manifest.get("fps", spec.fps))
 
+    actor = next((x for x in spec.actors if x.kind == "kerr_black_hole"), None)
+    if actor is not None:
+        return _render_film(
+            spec, actor, np.load(truth_path), frames, out,
+            raytracer or KerrRaytracerMLX(sky_width=8192, sky_height=4096),
+            width=width, height=height, fps=fps, force=force)
+
     a_star = float(
         spec.look.phase6_spin_a_star
         if spec.look.phase6_spin_a_star is not None
@@ -1311,6 +1506,74 @@ def render_spec_frames(
         "wall_sec": round(wall, 4),
         "sec_per_frame": round(wall / max(1, n_frames), 4),
     }
+
+
+def _render_film(
+    spec: Any, actor: Any, truth: Any, frames: list[dict[str, Any]], out: Path,
+    rt: KerrRaytracerMLX, *, width: int, height: int, fps: int, force: bool,
+) -> dict[str, Any]:
+    """Render a kerr_black_hole film along its baked camera track."""
+    t0 = time.perf_counter()
+    n = len(frames)
+    track = {k: np.asarray(truth[f"kerr_{k}"], dtype=np.float64) for k in (
+        "r_rg", "elev_deg", "azim_deg", "drag_deg", "roll_deg", "fov_x_deg",
+        "uv_x", "uv_y", "beta_in", "clock_m")}
+    index = np.arange(n, dtype=np.float64)
+
+    def config(x: float, seed: int) -> KerrCameraConfig:
+        v = {k: float(np.interp(x, index, arr)) for k, arr in track.items()}
+        return KerrCameraConfig(
+            width=width, height=height, a_star=float(actor.spin_a_star),
+            r_obs_rg=v["r_rg"], inclination_deg=90.0 - v["elev_deg"],
+            azimuth_deg=v["azim_deg"] + v["drag_deg"], fov_x_deg=v["fov_x_deg"],
+            roll_deg=v["roll_deg"], infall_beta=v["beta_in"], observer="local",
+            shift_px=((v["uv_x"] - 0.5) * width, (v["uv_y"] - 0.5) * height),
+            # The offset only picks which turbulence the film opens on.
+            sim_time=300.0 + v["clock_m"], disk_style="plasma",
+            disk_coherence_m=float(actor.disk_coherence_m),
+            r_disk_out_rg=float(actor.disk_outer_rg),
+            disk_exposure=float(actor.disk_exposure),
+            star_exposure=float(actor.star_exposure),
+            dither_lsb=min(float(spec.look.dither_amplitude_lsb), 1.5),
+            dither_seed=seed)
+
+    metered = np.array([rt.meter(config(float(i), 0)) for i in range(n)])
+    exposure = iris_exposure(metered, fps)
+    fade = float(actor.fall.fade_out_sec) if actor.fall else 0.0
+    left = (n - 1 - index) / fps
+    # Ends dim, not black, so the loop back to the opening has no dead frame.
+    dim = 0.2 + 0.8 * np.clip(left / fade, 0.0, 1.0) ** 2 if fade > 0 else np.ones(n)
+    frames_dir = out / "frames_3d"
+    frames_dir.mkdir(parents=True, exist_ok=True)
+    count = int(actor.samples)
+    r_hor = horizon_rg(float(actor.spin_a_star))
+    anchors = []
+    for i in range(n):
+        path = frames_dir / f"frame_{i:04d}.png"
+        if force or not path.exists():
+            shots = [config(min(i + float(actor.shutter) * (j + 0.5) / count, n - 1.0),
+                            i + 1) for j in range(count)]
+            Image.fromarray(rt.render_film_frame(
+                shots, bloom=float(actor.bloom),
+                exposure=float(exposure[i] * dim[i]))).save(path, compress_level=1)
+        cfg = config(float(i), 0)
+        anchors.append({
+            "frame": i, "t_sec": float(frames[i].get("t_sec", i / fps)),
+            "t_yr": float(frames[i].get("t_yr", 0.0)),
+            "rate_label": str(frames[i].get("rate_label", "")),
+            "anchors": {actor.name: {
+                "u": 0.5 * width + cfg.shift_px[0], "v": 0.5 * height + cfg.shift_px[1],
+                "z_cam": cfg.r_obs_rg, "r_px": round(r_hor * cfg.px_per_rg(), 3),
+                "in_frame": True}}})
+    (out / "screen_anchors.json").write_text(json.dumps({
+        "width": width, "height": height, "fps": fps, "num_frames": n,
+        "frames": anchors}, indent=2) + "\n", encoding="utf-8")
+    (out / "kerr_exposure.json").write_text(json.dumps(
+        {"exposure": [round(float(e), 5) for e in exposure]}) + "\n",
+        encoding="utf-8")
+    wall = time.perf_counter() - t0
+    return {"renderer": "mlx_kerr_film", "jobs": 1, "frames": n,
+            "wall_sec": round(wall, 4), "sec_per_frame": round(wall / max(1, n), 4)}
 
 
 def main(argv: list[str] | None = None) -> int:

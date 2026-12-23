@@ -71,6 +71,7 @@ def test_registry_matches_schema_literals() -> None:
         "oblique_to_polar_mandala",
         "vertical_stack_infographic",
         "group_stack_pullback_orbit",
+        "hero_crop_pullback",
     }
     assert set(ZOOM_CURVES) == {"log_exp_cruise", "periapsis_hyperbolic", "stepped_rung_log"}
     for name in SHOT_NAMES:
@@ -90,7 +91,8 @@ def test_each_preset_compiles_inside_contract(name: str) -> None:
     assert preset.lens_band[0] <= compiled.lens_mm <= preset.lens_band[1]
     assert compiled.metrics["zoom_ratio"] >= preset.zoom_floor
     assert preset.fill_band[0] <= compiled.metrics["fill_frac_frame0"] <= preset.fill_band[1]
-    assert 0.38 <= compiled.metrics["fill_frac_frame0"] <= 0.72
+    if name != "hero_crop_pullback":  # cropped by a frame edge on purpose
+        assert 0.38 <= compiled.metrics["fill_frac_frame0"] <= 0.72
     for kf in kfs:
         assert preset.elev_band[0] <= kf["elev_deg"] <= preset.elev_band[1]
         assert kf["screen_uv"] != (0.5, 0.5)

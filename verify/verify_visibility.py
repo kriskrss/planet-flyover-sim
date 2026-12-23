@@ -496,7 +496,7 @@ def _extract_hero_targets(
     if int(getattr(spec, "schema_version", 1)) >= 2 or (scene_package and int(scene_package.get("schema_version", 1)) >= 2):
         for actor in _v2_actors_list(spec, scene_package):
             kind = actor.get("kind")
-            if kind not in ("ephemeris_bodies", "kepler_bodies", "nbody_group", "star_field_6d", "trajectory_bodies", "scale_journey", "orbit_event_trigger"):
+            if kind not in ("ephemeris_bodies", "kepler_bodies", "nbody_group", "star_field_6d", "trajectory_bodies", "scale_journey", "orbit_event_trigger", "kerr_black_hole"):
                 continue
             aid = str(actor.get("id", ""))
             pos_key = actor.get("pos_key") or f"actor_{aid}_scene_xyz"
@@ -1291,6 +1291,9 @@ def verify_visibility(
     occluded_frames = 0
     clipped_frames = 0
     skim_clipped_exempt_frames = 0
+    kerr_fall_start_sec = next(
+        (float(a.fall.start_sec) for a in getattr(spec, "actors", []) or []
+         if getattr(a, "kind", "") == "kerr_black_hole" and a.fall), None)
     has_sheet = (
         str(getattr(spec, "template", "")) in ("gravity_grid", "gravity_sheet", "rogue_well")
         or any(a.get("kind") == "potential_sheet" for a in _v2_actors_list(spec, scene_package))
@@ -1521,6 +1524,15 @@ def verify_visibility(
                         and str(getattr(shot, "preset", "")) == \
                         "periapsis_skim_to_system_reveal" \
                         and f_idx < int(0.58 * n_frames):
+                    skim_clipped_exempt_frames += 1
+                elif shot is not None \
+                        and str(getattr(shot, "preset", "")) == \
+                        "hero_crop_pullback" \
+                        and f_idx < int(0.36 * n_frames):
+                    skim_clipped_exempt_frames += 1
+                elif kerr_fall_start_sec is not None and \
+                        float(frames[f_idx]["t_sec"]) >= kerr_fall_start_sec:
+                    # Falling into the hole: it must outgrow the frame.
                     skim_clipped_exempt_frames += 1
                 else:
                     clipped_frames += 1

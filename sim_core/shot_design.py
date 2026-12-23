@@ -162,6 +162,25 @@ SHOT_PRESETS: dict[str, ShotPreset] = {
             azim_start_deg=-70.0,
             direction="pullback",
         ),
+        # Opens close enough that a frame edge crops the subject, low in the
+        # frame under the question, then pulls back to the whole scene.
+        ShotPreset(
+            name="hero_crop_pullback",
+            zoom_curve="log_exp_cruise",
+            zoom_floor=2.5,
+            zoom_default=4.0,
+            fill_default=1.05,
+            fill_band=(0.95, 1.25),
+            elev_start=12.0,
+            elev_mid=20.0,
+            elev_end=28.0,
+            elev_band=(4.0, 45.0),
+            lens_mm=40.0,
+            lens_band=(28.0, 60.0),
+            orbit_deg=65.0,
+            azim_start_deg=-35.0,
+            direction="pullback",
+        ),
         ShotPreset(
             name="oblique_cutaway_orbit",
             zoom_curve="log_exp_cruise",
@@ -308,6 +327,28 @@ SHOT_PRESETS: dict[str, ShotPreset] = {
 }
 
 SHOT_NAMES = tuple(SHOT_PRESETS)
+
+# Hero crop: the opening subject is larger than the frame edge allows. These
+# replace the fits-inside-the-frame rules for that one preset.
+HERO_CROP_PRESET = "hero_crop_pullback"
+HERO_CROP_UV = (0.64, 0.62)
+HERO_CROP_AREA = (0.35, 0.60)
+
+
+def hero_visible_area(fill_frac: float, uv: tuple[float, float],
+                      resolution: tuple[int, int] = (1080, 1920)) -> float:
+    """Share of the frame a disc of this width covers, after edge cropping."""
+    w, h = float(resolution[0]), float(resolution[1])
+    r = 0.5 * float(fill_frac) * w
+    n = 960
+    total = 0.0
+    for i in range(n):
+        y = (i + 0.5) * h / n - float(uv[1]) * h
+        if abs(y) < r:
+            half = math.sqrt(r * r - y * y)
+            cx = float(uv[0]) * w
+            total += max(0.0, min(w, cx + half) - max(0.0, cx - half))
+    return total / (n * w)
 ZOOM_CURVES = ("log_exp_cruise", "periapsis_hyperbolic", "stepped_rung_log")
 
 
@@ -324,8 +365,8 @@ def solve_distance(hero_radius_units: float, fill_frac: float, fov_x_deg: float)
     """
     if hero_radius_units <= 0.0:
         raise ValueError("hero_radius_units must be positive")
-    if not 0.0 < fill_frac <= 1.0:
-        raise ValueError(f"fill_frac must be in (0, 1], got {fill_frac}")
+    if not 0.0 < fill_frac <= 1.25:
+        raise ValueError(f"fill_frac must be in (0, 1.25], got {fill_frac}")
     return float(hero_radius_units) / (float(fill_frac) * math.tan(math.radians(fov_x_deg) * 0.5))
 
 
@@ -387,8 +428,8 @@ def group_span_framing(
         if float(r) <= 0.0:
             raise ValueError(
                 f"group_subjects radius must be positive, got {r}")
-    if not 0.0 < fill_frac <= 1.0:
-        raise ValueError(f"fill_frac must be in (0, 1], got {fill_frac}")
+    if not 0.0 < fill_frac <= 1.25:
+        raise ValueError(f"fill_frac must be in (0, 1.25], got {fill_frac}")
     width, height = float(resolution[0]), float(resolution[1])
     x_lo = min(x - r for x, _y, r in subjects)
     x_hi = max(x + r for x, _y, r in subjects)
@@ -1041,6 +1082,9 @@ def compile_shot(
                 symmetric=preset.symmetric,
                 resolution=resolution,
             )
+            if preset.name == HERO_CROP_PRESET and u <= dwell_u + 1e-9:
+                uv = HERO_CROP_UV if r["handedness"] != "right" else (
+                    round(1.0 - HERO_CROP_UV[0], 4), HERO_CROP_UV[1])
         kf: dict[str, Any] = {
             "t_sec": round(float(t), 4),
             "dist": round(float(dist), 6),
@@ -1275,7 +1319,8 @@ def check_shot_keyframes(
         fill0 = max(ext0["fill_x"], ext0["fill_y"])
     else:
         fill0 = fill_frac_at(hero_radius_units, dists[0], fovs[0])
-    if not HERO_FILL_MIN <= fill0 <= HERO_FILL_MAX:
+    if preset_name != HERO_CROP_PRESET and \
+            not HERO_FILL_MIN <= fill0 <= HERO_FILL_MAX:
         errors.append(
             f"hero fill at frame 0 is {fill0:.2f} of frame width, "
             f"want {HERO_FILL_MIN} to {HERO_FILL_MAX}"
@@ -1384,11 +1429,26 @@ def check_shot_keyframes(
                     f"{where} {label} top v {v_s - r_v:.3f} overlaps Card 1 "
                     f"(bottom v {CARD1_BOTTOM_V:.3f})"
                 )
+            if preset_name == HERO_CROP_PRESET:
+                # Up close a sphere's outline is wider than its equator.
+                near = min(hero_radius_units / float(k["dist"]), 0.99)
+                area = hero_visible_area(
+                    2.0 * r_u / math.sqrt(1.0 - near * near), (u_s, v_s),
+                    resolution)
+                if not HERO_CROP_AREA[0] <= area <= HERO_CROP_AREA[1]:
+                    errors.append(
+                        f"{where} hero covers {area:.0%} of the frame, want "
+                        f"{HERO_CROP_AREA[0]:.0%} to {HERO_CROP_AREA[1]:.0%}")
+                if u_s - r_u >= 0.0 and u_s + r_u <= 1.0:
+                    errors.append(f"{where} hero is not cropped by a frame edge")
+                continue
             if u_s - r_u < 0.0 or u_s + r_u > 1.0 or v_s - r_v < 0.0 or v_s + r_v > 1.0:
                 errors.append(f"{where} {label} leaves the frame")
             if u_s + r_u > ICON_STACK_LEFT_U and v_s + r_v > ICON_STACK_TOP_V:
                 errors.append(f"{where} {label} overlaps the Reels icon stack")
         else:
+            if preset_name == HERO_CROP_PRESET and idx == 1:
+                continue  # the opening framing holds through the dwell
             if not OPEN_TOP_V - 0.02 <= v_s <= OPEN_BOTTOM_V + 0.02:
                 errors.append(
                     f"keyframe {idx} hero centre v {v_s:.3f} outside the open window "

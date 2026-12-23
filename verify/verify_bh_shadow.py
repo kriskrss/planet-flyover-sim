@@ -157,6 +157,8 @@ _BH_BODY_NAMES = {
 def spec_has_black_hole(spec) -> bool:
     """Any BH actor/body/parent in the spec, not only ladders."""
     for actor in getattr(spec, "actors", []) or []:
+        if getattr(actor, "kind", "") == "kerr_black_hole":
+            return True
         if getattr(actor, "kind", "") == "scale_journey" and \
                 getattr(actor, "ladder", "") == "black_holes":
             return True

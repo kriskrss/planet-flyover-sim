@@ -49,6 +49,10 @@ def compute_render_stamp(
     for src in sorted(kit.rglob("*.py")):
         kit_hash.update(str(src.relative_to(kit)).encode())
         kit_hash.update(bytes.fromhex(_sha256_file(src)))
+    # The Kerr raytracer draws whole films outside blender_kit.
+    kerr = kit.parent / "sim_core" / "kerr_raytracer_mlx.py"
+    if kerr.is_file():
+        kit_hash.update(kerr.read_bytes())
     files["blender_kit"] = kit_hash.hexdigest()
     # Texture-only and pinned DEM/moon changes must also invalidate cached frames.
     data_dir = kit.parent / "data"

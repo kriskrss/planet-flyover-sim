@@ -1850,7 +1850,16 @@ def render_scene_package(
             for b_i, b_name in enumerate(b_names):
                 rad = float(radii_map.get(b_name, 0.22))
                 col = colors_map.get(b_name, _TRAIL_PALETTE[(a_idx + b_i) % len(_TRAIL_PALETTE)])
-                obj = _build_body_object(
+                real_sun = (b_name.strip().lower() == "sun"
+                            and look_cfg.get("sun_style") == "photoreal")
+                if real_sun:
+                    from blender_kit.real_sun import build_real_sun
+
+                    obj, _boil = build_real_sun(
+                        b_name, rad, tuple(pos_arr[0, b_i]), cam)
+                    frame_updaters.append(
+                        lambda f_idx, ctx, boil=_boil: boil(ctx["t_sec"]))
+                obj = obj if real_sun else _build_body_object(
                     b_name,
                     radius=rad,
                     location=tuple(pos_arr[0, b_i]),

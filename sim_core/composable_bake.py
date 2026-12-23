@@ -3717,6 +3717,29 @@ def bake_composable_film(
                         "and colours mark the wavefunction sign."})
             actors_meta.append({**actor.model_dump(), "prefix": prefix})
 
+        elif actor.kind == "kerr_black_hole":
+            from sim_core.kerr_camera import bake_track
+
+            k_track, k_truth = bake_track(spec, actor)
+            npz_payload.update({f"kerr_{k}": v for k, v in k_track.items()})
+            summary.update(k_truth)
+            origin = np.zeros((n_frames, 1, 3), dtype=np.float64)
+            npz_payload[f"{prefix}_names"] = np.asarray([actor.name])
+            npz_payload[f"{prefix}_scene_xyz"] = origin
+            _register_body_anchor(anchor_map, vel_map, actor.name, origin[:, 0, :])
+            text = (
+                f"Light paths follow the exact Kerr metric. Spin a* = "
+                f"{actor.spin_a_star:g} is "
+                + ("an assumed model value" if actor.spin_status == "assumed_model"
+                   else "measured")
+                + ". Gas texture is illustrative, exposure adapts like a camera.")
+            summary.setdefault("disclosures", []).append(
+                {"actor": aid, "structure": "kerr_black_hole", "text": text})
+            actors_meta.append({
+                **actor.model_dump(), "prefix": prefix, "names": [actor.name],
+                "names_key": f"{prefix}_names", "pos_key": f"{prefix}_scene_xyz",
+                "radii_units": {actor.name: k_truth["kerr_horizon_rg"]}, "trails": False})
+
         elif actor.kind == "cosmic_structure":
             from sim_core.cosmic_structures import disclosure_text, load_cosmic_structures
 

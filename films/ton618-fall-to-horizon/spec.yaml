@@ -1,0 +1,110 @@
+# Free fall into TON 618. Camera distances are in gravitational radii (r_g).
+# From 13 s the camera is a free-falling observer: the path is integrated, not
+# keyed, and the light bending, colour shift and disc all use the same clock.
+schema_version: 3
+slug: ton618-fall-to-horizon
+template: composable
+mode: narrated_sim
+duration_sec: 36.0
+fps: 30
+resolution: [1080, 1920]
+packaging:
+  title: What Falling Into TON 618 Feels Like
+  topic_class: superlative_scale
+  is_news_peg: false
+  script_contract: v6
+  hero_object: TON 618
+  hero_number: 387
+  comparison: false
+  claims:
+  - label: Days of free fall to the horizon, on the falling clock
+    truth_key: kerr_fall_days
+    expected: 387
+    tol: 5
+  - label: Head-to-foot stretch at the horizon, in Earth gravities
+    truth_key: kerr_horizon_tide_g
+    expected: 9.2e-13
+    tol: 5.0e-14
+  - label: Horizon radius in AU at assumed spin
+    truth_key: kerr_horizon_radius_au
+    expected: 942
+    tol: 3
+  - label: TON 618 mass, midpoint of about 40 to 66 billion Suns
+    truth_key: kerr_mass_msun
+    expected: 53000000000.0
+    tol: 1000000000.0
+hook_opening:
+  mode: unresolved_question
+  question: What would it feel like to fall into TON 618?
+  answer: You would feel nothing
+  reveal_u: 0.75
+narration:
+  audio_path: narration.wav
+  # A marker fires when the voice reaches it, so each one leads its sentence.
+  script: >-
+    What would it feel like to fall into TON 618? [HOOK_END]
+    [MASS] This black hole holds about fifty billion Suns.
+    [SIZE] Its horizon is thirty times wider than the orbit of Neptune.
+    [DROP] Now, let go.
+    From here, the fall takes about a year.
+    [BLUE] You speed up, and the light ahead turns blue.
+    And when you cross the horizon?
+    If you survived the heat, [REVEAL] you would feel nothing.
+    No wall. No jolt. You just can never leave.
+  music_duck_db: -14.0
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+  - {t_sec: 0.0, rate_yr_per_sec: 0.050, label: FALLING CLOCK}
+  - {t_sec: 13.0, rate_yr_per_sec: 0.050, label: FALLING CLOCK}
+  - {t_sec: 16.0, rate_yr_per_sec: 0.071, label: FALLING CLOCK}
+  - {t_sec: 26.0, rate_yr_per_sec: 0.071, label: FALLING CLOCK}
+  # Slow motion for the last days; the on-screen counter shows it.
+  - {t_sec: 28.0, rate_yr_per_sec: 0.032, label: FALLING CLOCK}
+  - {t_sec: 30.0, rate_yr_per_sec: 0.009, label: FALLING CLOCK}
+  - {t_sec: 36.0, rate_yr_per_sec: 0.003, label: FALLING CLOCK}
+actors:
+- id: hole
+  kind: kerr_black_hole
+  name: TON 618
+  spin_a_star: 0.6
+  spin_status: assumed_model
+  fall:
+    start_sec: 13.0
+    ease_sec: 3.0
+# Unused by the raytracer, which works in r_g directly.
+scale_map:
+  scheme: scale_journey_v1
+  inner_scale: 1.0
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  keyframes:
+  - {t_sec: 0.0, target: TON 618, dist: 16.0, elev_deg: 5.0, azim_deg: 0.0, fov_x_deg: 52.0, screen_uv: [0.62, 0.62]}
+  - {t_sec: 4.0, target: TON 618, dist: 18.5, elev_deg: 6.5, azim_deg: 14.0, fov_x_deg: 52.0, screen_uv: [0.60, 0.60]}
+  - {t_sec: 12.0, target: TON 618, dist: 40.0, elev_deg: 15.0, azim_deg: 48.0, fov_x_deg: 50.0, screen_uv: [0.5, 0.52]}
+  - {t_sec: 13.0, target: TON 618, dist: 40.0, elev_deg: 15.0, azim_deg: 50.0, fov_x_deg: 50.0, screen_uv: [0.5, 0.52]}
+  - {t_sec: 27.0, target: TON 618, dist: 40.0, elev_deg: 15.0, azim_deg: 50.0, fov_x_deg: 58.0, screen_uv: [0.5, 0.52]}
+  - {t_sec: 36.0, target: TON 618, dist: 40.0, elev_deg: 15.0, azim_deg: 50.0, fov_x_deg: 80.0, screen_uv: [0.5, 0.58]}
+hud:
+  format: minimal_narrated_v1
+  max_callouts: 0
+  live_counter:
+    counter_key: kerr_days_to_horizon
+    counter_label: DAYS TO THE HORIZON
+    counter_fmt: '{:,.0f}'
+    u_start: 0.361
+  minimal_beats:
+  - {id: b_mass, marker: MASS, text: About 50 billion Suns, u_start: 0.11, u_end: 0.20, position: top}
+  - {id: b_size, marker: SIZE, text: 30x wider than Neptune's orbit, u_start: 0.21, u_end: 0.33, position: top}
+  - {id: b_drop, marker: DROP, text: Free fall begins, u_start: 0.37, u_end: 0.45, position: top}
+  - {id: b_blue, marker: BLUE, text: The light ahead turns blue, u_start: 0.55, u_end: 0.66, position: top}
+  - {id: b_reveal, marker: REVEAL, text: You would feel nothing, u_start: 0.79, u_end: 0.96, is_reveal: true, position: top}
+score:
+  style: pedal_drone_swell
+look:
+  surface_style: observatory_physical
+  kerr_raytracer: mlx
+  bg_hex: '#05070B'
+  vignette_strength: 0.05

@@ -228,7 +228,7 @@ class KerrCameraConfig:
     comparison_intensity: float = 1.0
     sky_yaw_deg: float = 0.0
     sky_pitch_deg: float = 0.0
-    dither_lsb: float = 1.0
+    dither_lsb: float = 1.5
     dither_seed: int = 0
 
     def px_per_rg(self) -> float:
@@ -663,9 +663,46 @@ def _get_kerr_kernel() -> Any:
     return _KERNEL_CACHE
 
 
+def _sided_span_mlx(luma: Any, stride: int) -> Any:
+    """Star-safe sided finite-difference span at pixel ``stride``.
+
+    Takes ``min(|L(x+s) - L(x)|, |L(x) - L(x-s)|)`` along x and y, then
+    ``max(sx, sy)``:
+    - Smooth gradients (and smooth crests/troughs) have both sides nonzero.
+    - Pure flat black shadow or flat sky has both sides strictly 0.
+    - Flat sky adjacent to an isolated star has one side 0, so ``min`` is 0.
+    """
+    m = require_mlx()
+    h, w = int(luma.shape[0]), int(luma.shape[1])
+    s = int(stride)
+    if w > s:
+        dx = m.abs(luma[:, s:] - luma[:, :-s])
+        if s == 1:
+            dx_f = m.pad(dx, [(0, 0), (0, 1)], mode="edge")
+            dx_b = m.pad(dx, [(0, 0), (1, 0)], mode="edge")
+        else:
+            dx_f = m.pad(dx, [(0, 0), (0, s)])
+            dx_b = m.pad(dx, [(0, 0), (s, 0)])
+        sx = m.minimum(dx_f, dx_b)
+    else:
+        sx = m.zeros_like(luma)
+    if h > s:
+        dy = m.abs(luma[s:, :] - luma[:-s, :])
+        if s == 1:
+            dy_f = m.pad(dy, [(0, 1), (0, 0)], mode="edge")
+            dy_b = m.pad(dy, [(1, 0), (0, 0)], mode="edge")
+        else:
+            dy_f = m.pad(dy, [(0, s), (0, 0)])
+            dy_b = m.pad(dy, [(s, 0), (0, 0)])
+        sy = m.minimum(dy_f, dy_b)
+    else:
+        sy = m.zeros_like(luma)
+    return m.maximum(sx, sy)
+
+
 def _aces_filmic_srgb_mlx(
     hdr_rgb: Any,
-    dither_lsb: float = 1.0,
+    dither_lsb: float = 1.5,
     seed: int = 0,
     cfg: KerrCameraConfig | None = None,
 ) -> Any:
@@ -682,31 +719,30 @@ def _aces_filmic_srgb_mlx(
         1.055 * m.power(m.maximum(mapped, 1e-7), 1.0 / 2.4) - 0.055,
     )
     vals_255 = srgb * 255.0
-    if dither_lsb > 0.0:
-        # Adaptive gradient-only TPDF dither (Carbon 6A #2: <= 1.5 LSB, zero on flat sky/shadow).
-        amp = min(float(dither_lsb), 1.5)
+    amp = min(max(float(dither_lsb), 0.0), 1.5)
+    if amp > 0.0:
+        # Star-safe multi-stride adaptive gradient-only luma dither
+        # (Carbon 6A #2: strictly <= 1.5 LSB, 0 grain on flat black shadow/sky).
+        # Bounded arcsine distribution sin(pi*(u - 0.5))*amp has exact zero mean
+        # and stays strictly inside [-amp, +amp] LSB while retaining enough
+        # variance to survive H.264 10-bit CRF 19 Frame-0 intra quantization.
         luma = (
             0.2126 * vals_255[..., 0]
             + 0.7152 * vals_255[..., 1]
             + 0.0722 * vals_255[..., 2]
         )
-        gx = m.abs(luma[:, 1:] - luma[:, :-1])
-        gx = m.pad(gx, [(0, 0), (0, 1)])
-        gy = m.abs(luma[1:, :] - luma[:-1, :])
-        gy = m.pad(gy, [(0, 1), (0, 0)])
-        grad = gx + gy
-        mask = (
-            (luma >= 3.0)
-            & (luma <= 80.0)
-            & (grad > 0.02)
-            & (grad < 10.0)
-        )
+        span1 = _sided_span_mlx(luma, 1)
+        span4 = _sided_span_mlx(luma, 4)
+        span8 = _sided_span_mlx(luma, 8)
+        span = m.maximum(m.maximum(span1 * 4.0, span4), span8)
+        grad_mask = m.clip((span - 0.001) / 0.004, 0.0, 1.0)
+        low_mask = m.clip(luma - 2.2, 0.0, 1.0)
+        high_mask = m.clip((120.0 - luma) / 35.0, 0.0, 1.0)
+        mask = grad_mask * low_mask * high_mask
         key = m.random.key(int(seed))
-        k1, k2 = m.random.split(key)
-        u1 = m.random.uniform(shape=luma.shape, key=k1, dtype=m.float32)
-        u2 = m.random.uniform(shape=luma.shape, key=k2, dtype=m.float32)
-        tpdf = (u1 + u2 - 1.0) * amp
-        noise = m.where(mask, tpdf, 0.0)[..., None]
+        u1 = m.random.uniform(shape=luma.shape, key=key, dtype=m.float32)
+        dither = m.sin((u1 - 0.5) * math.pi) * amp
+        noise = (dither * mask)[..., None]
         vals_255 = vals_255 + noise
 
     if cfg is not None and cfg.comparison_ring:
@@ -1123,7 +1159,7 @@ def render_ton618_sequence(
             comparison_inner_rg=float(comp["neptune_orbit_rg"]),
             comparison_sigma_px=0.85,
             sky_yaw_deg=sky_yaw,
-            dither_lsb=1.0,
+            dither_lsb=1.5,
             dither_seed=i + 1,
         )
         t0 = time.perf_counter()

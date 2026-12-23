@@ -321,3 +321,145 @@ def test_schema_and_pyproject_declare_mlx_kerr_and_comparison_ring():
 
     pyproject_text = (REPO / "pyproject.toml").read_text(encoding="utf-8")
     assert '"mlx' in pyproject_text, "pyproject.toml must declare mlx dependency"
+
+
+# --- 6. Phase 5 Fix Cycle 1 Regressions: dark-gradient banding + zero shadow grain + sharded MLX dispatch ---
+
+
+def test_adaptive_dither_closeup_banding_and_zero_shadow_grain(
+    shared_raytracer: KerrRaytracerMLX,
+):
+    """Close-up r_obs=24 frame must pass Mach banding <= 0.015 with strictly 0 grain in shadow & flat sky."""
+    import mlx.core as mx
+    from sim_core.kerr_raytracer_mlx import _aces_filmic_srgb_mlx
+    from verify.verify_pixel_gate import mach_banding_score
+
+    comp = ton618_neptune_comparison_spec()
+    cfg = KerrCameraConfig(
+        width=1080,
+        height=1920,
+        a_star=TON618_ASSUMED_SPIN,
+        r_obs_rg=24.0,
+        inclination_deg=78.0,
+        azimuth_deg=-25.0,
+        fov_x_deg=24.0,
+        comparison_ring=True,
+        comparison_outer_rg=float(comp["ton618_rs_rg"]),
+        comparison_inner_rg=float(comp["neptune_orbit_rg"]),
+        comparison_sigma_px=0.85,
+        dither_lsb=1.5,
+        dither_seed=1,
+    )
+    res = shared_raytracer.render_frame(cfg, return_captured=True, return_hdr=True)
+    assert isinstance(res, dict)
+    rgb = res["rgb"]
+    cap = res["captured"].astype(bool)
+    hdr = res["hdr"]
+
+    luma_u8 = np.round(
+        0.2126 * rgb[..., 0] + 0.7152 * rgb[..., 1] + 0.0722 * rgb[..., 2]
+    ).astype(np.uint8)
+    mb = mach_banding_score(luma_u8)
+    assert mb["tiles"] > 0, f"Expected qualifying dark-gradient tiles at r_obs=24, got {mb}"
+    assert mb["score"] is not None and mb["score"] <= 0.015, (
+        f"Close-up r_obs=24 Mach banding {mb['score']} exceeds 0.015: {mb}"
+    )
+
+    # Pure black-hole shadow interior (excluding comparison ring bands) must have strictly 0 grain.
+    h, w = cap.shape
+    yy, xx = np.mgrid[0:h, 0:w]
+    rr = np.hypot(xx + 0.5 - 0.5 * w, 0.5 * h - (yy + 0.5))
+    px_per_rg = cfg.px_per_rg()
+    r_out = cfg.comparison_outer_rg * px_per_rg
+    r_in = cfg.comparison_inner_rg * px_per_rg
+    ring_band = (np.abs(rr - r_out) < 6.0) | (np.abs(rr - r_in) < 5.0)
+    pure_shadow = cap & (hdr.max(axis=2) == 0.0) & (~ring_band)
+    assert int(pure_shadow.sum()) > 100_000
+    sh_vals = rgb[pure_shadow]
+    assert int(sh_vals.max()) == 0
+    assert float(sh_vals.std()) == 0.0
+
+    # Pure flat sky (even with isolated bright/dim stars) must receive strictly 0 grain on flat pixels,
+    # and dither amplitude must remain capped at <= 1.5 LSB even if a caller passes > 1.5.
+    flat = np.full((128, 128, 3), 0.008, dtype=np.float32)
+    flat[32, 32] = 2.0
+    flat[96, 96] = 0.02
+    rgb_nodither = np.array(_aces_filmic_srgb_mlx(mx.array(flat), dither_lsb=0.0, seed=7))
+    rgb_dithered = np.array(_aces_filmic_srgb_mlx(mx.array(flat), dither_lsb=6.0, seed=7))
+    diff = np.abs(rgb_dithered.astype(np.int32) - rgb_nodither.astype(np.int32))
+    diff[32, 32] = 0
+    diff[96, 96] = 0
+    assert int(diff.max()) == 0, "Flat sky pixels around isolated stars must have strictly 0 grain"
+
+
+def test_render_sharded_mlx_dispatch_produces_frames_and_anchors(tmp_path: Path):
+    """tools/render_sharded.py with look.kerr_raytracer='mlx' dispatches to MLX and writes frames_3d + screen_anchors.json."""
+    from PIL import Image
+    from tools.render_sharded import run_sharded_render
+    from verify.verify_pixel_gate import mach_banding_score
+
+    spec_src = (REPO / "films" / "ton618-kerr-strands-and-subrings" / "spec.yaml").read_text(
+        encoding="utf-8"
+    )
+    spec_mlx = spec_src.replace(
+        "  surface_style: observatory_physical\n",
+        "  surface_style: observatory_physical\n"
+        "  kerr_raytracer: mlx\n"
+        "  comparison_ring: ton618_neptune_true_scale\n",
+    )
+    spec_path = tmp_path / "spec_mlx.yaml"
+    spec_path.write_text(spec_mlx, encoding="utf-8")
+
+    truth_path = tmp_path / "truth_frames.npz"
+    np.savez(truth_path, frame=np.array([0, 1], dtype=np.int32))
+    manifest_path = tmp_path / "frame_manifest.json"
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "width": 1080,
+                "height": 1920,
+                "fps": 30,
+                "num_frames": 2,
+                "frames": [{"frame": 0, "t_sec": 0.0}, {"frame": 1, "t_sec": 1.0 / 30.0}],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    out_dir = tmp_path / "out_mlx"
+    stats = run_sharded_render(
+        template="composable",
+        spec_path=spec_path,
+        truth_path=truth_path,
+        out_dir=out_dir,
+        jobs=2,
+        force=True,
+        manifest_path=manifest_path,
+        blender_bin="nonexistent-blender-binary-must-not-run",
+    )
+    assert stats["renderer"] == "mlx_kerr"
+    assert stats["frames"] == 2
+
+    f0_path = out_dir / "frames_3d" / "frame_0000.png"
+    f1_path = out_dir / "frames_3d" / "frame_0001.png"
+    anchors_path = out_dir / "screen_anchors.json"
+    assert f0_path.is_file()
+    assert f1_path.is_file()
+    assert anchors_path.is_file()
+
+    f0_rgb = np.asarray(Image.open(f0_path).convert("RGB"))
+    assert f0_rgb.shape == (1920, 1080, 3)
+    f0_luma = np.round(
+        0.2126 * f0_rgb[..., 0] + 0.7152 * f0_rgb[..., 1] + 0.0722 * f0_rgb[..., 2]
+    ).astype(np.uint8)
+    mb = mach_banding_score(f0_luma)
+    assert mb["score"] is None or mb["score"] <= 0.015, f"frame_0000 banding {mb} exceeds 0.015"
+
+    anchors = json.loads(anchors_path.read_text(encoding="utf-8"))
+    assert anchors["width"] == 1080
+    assert anchors["height"] == 1920
+    assert anchors["num_frames"] == 2
+    assert len(anchors["frames"]) == 2
+    ton_anchor = anchors["frames"][0]["anchors"]["TON 618"]
+    assert ton_anchor["in_frame"] is True
+    assert ton_anchor["r_px"] > 0.0

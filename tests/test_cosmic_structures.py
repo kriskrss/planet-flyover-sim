@@ -102,7 +102,6 @@ def test_cosmic_builder_geometry_helpers():
         local_group_placements,
         radcliffe_spine_points,
     )
-    from sim_core.multiscale import LY_AU, shell_radius
 
     spine = radcliffe_spine_points(length_scene=20.0, amplitude_scene=1.14)
     assert spine.shape == (129, 3)
@@ -113,12 +112,10 @@ def test_cosmic_builder_geometry_helpers():
     assert abs(spine[0, 2]) < 1e-9
     assert abs(spine[-1, 2]) < 1e-9
 
-    # Placements shell-mapped at a Local Group scale: home at origin,
+    # Placements monotone-mapped at Local Group scale: home at origin,
     # M31 farther out than the LMC, ordering preserved.
-    L = 9.6  # field radius about 4e9 AU, about 63,000 ly
-
     def radius_for_ly(distance_ly):
-        return float(shell_radius(distance_ly * LY_AU, L))
+        return float(np.log1p(distance_ly / 1e4))
 
     placements = local_group_placements(radius_for_ly)
     by_name = {p["name"]: p for p in placements}

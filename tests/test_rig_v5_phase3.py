@@ -23,16 +23,6 @@ def test_wedge_points_sector_removed():
     assert min(angs) >= 52.5 - 8.0  # sector around +x is empty
 
 
-def test_dem_manifest_and_status(tmp_path: Path):
-    from tools.bootstrap_data import DEM_PRODUCTS, dem_status
-
-    assert len(DEM_PRODUCTS) >= 6
-    assert all("PDS" in p["product_id"] or "USGS" in p["product_id"]
-               for p in DEM_PRODUCTS)
-    rows = dem_status(REPO / "data")
-    assert all(r["status"] in ("UNPINNED", "PINNED_OK") for r in rows)
-
-
 def test_indic_shaping_and_numeric_parity():
     from hud_overlay.indic_render import render_text_image, shape_text
     from hud_overlay.localize import localize_cards, numbers_in

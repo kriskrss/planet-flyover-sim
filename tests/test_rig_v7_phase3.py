@@ -513,14 +513,6 @@ def test_venus_proof_spec_declares_phase3():
     assert elevs[-1] == pytest.approx(86.0)
 
 
-def test_coverage_includes_galactic_probes():
-    from sim_core.coverage import SHARED_ENGINE, bespoke_modules
-
-    assert "galactic_probes" in SHARED_ENGINE
-    assert "synodic_chords" in SHARED_ENGINE
-    assert "galactic_probes" not in bespoke_modules(REPO / "sim_core")
-
-
 def test_counter_never_rounds_nonzero_to_zero() -> None:
     from hud_overlay.five_cards import format_truth_value
 

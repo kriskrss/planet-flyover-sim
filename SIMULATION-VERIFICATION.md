@@ -78,4 +78,15 @@ Once `GATE.md` records `PASS` or `PASS WITH NOTES` and the master syncs from the
 - **Hard fail 16 (sheet clipping, floating bodies, or closed black hole floor):** any planet, moon, or star clips through the sheet mesh or floats detached above its dimple, or a black hole throat renders as a lit or closed floor instead of a dark open void.
 - **Hard fail 17 (inverted well-depth order or broken Hill/ISCO physics):** on any shared sheet, a lighter body makes a deeper well than a heavier one (Moon < Earth < Jupiter < Sun < black hole must hold), moons drift outside their planet's dimple or intersect the planet sphere, or a stable black-hole test orbit sits inside 3 r_s.
 - **Hard fail 18 (faceted dimples, torn funnel triangles, or exposed sheet border):** visible triangle creases or grid-crawl shimmer on moving planet dimples, stretched triangles across a black hole throat, or an unintended outer edge of the sheet entering the camera frame.
+
+## Standing Rules — Stop Doing Immediately (Carbon Report 2026-12-22, Section 6A)
+
+_Verbatim standing rules from Carbon rig review report (`2026-12-22`), Section 6A. Mandatory across all rig workflows and gate reviews._
+
+### 6A. Stop Doing Immediately (Process & Design Anti-Patterns)
+1. **STOP building silent 5-card textbox reels as the default rig workflow.** All 12 Dec 19 v7 proofs still burned 4.6 hours rendering `five_cards_v1` rounded-rect panels that spoil the answer on frame 0—directly opposite to Dec 22's winning narrated format.
+2. **STOP fighting Mach banding with `±6 LSB` full-sky grain + `CRF 15 slow`.** It bloats files to `80–111 MB`, contaminates V1 occupancy, slows encoding 3×, and gets completely wiped out whenever `master.mp4 > 80 MB` triggers `CRF 23` `ig.mp4` re-encoding. Use adaptive gradient-only dither (`±1.5 LSB`) or 10-bit masters.
+3. **STOP masking bad 3D renders with HUD cards or occupancy hacks.** `ton618/spec.yaml:138-140` literally moved Card 2 earlier (`u=0.20`) *"so the card covers any remaining dark frames"*; `venus` dimmed its defining 5-petal chord web to `alpha: 0.02` (making it nearly invisible!) just to stay inside V4 halo bounds. Fix the 3D shot/shader, never game the gate.
+4. **STOP rendering photoreal black holes, nebulae, or planetary catastrophes with EEVEE translucent UV spheres, `POLY` sticks, and realized icosphere confetti.** Use either real ray-marched Kerr (`mlx`) / OpenVDB Volumes (Cycles Metal) OR let Muse video generation own organic/surface shots and composite rig counters on top.
+5. **STOP chasing 6-hour full-rebuild calibration loops on `fill_frac` / `zoom_ratio` without locking `camera_rigs.py` and fixing preview speed first.**
 - Gate A validates the sheet schema and the analogy disclosure. Gate B1 asserts monotonic well depths, sphere seating tolerances, the Galilean Laplace relation, and ISCO plunge behaviour. Multi-act sheet films render 6 preview stills (2, 25, 55, 70, 88, 96 percent) so every act is checked before the full render.

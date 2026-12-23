@@ -1,21 +1,11 @@
-"""Render polish pass (Dec 17, 2026): glow, spiral depth, sorting, grade.
+"""Render polish pass (Dec 17, 2026): spiral depth and final color grade.
 
 Pure-NumPy helpers plus thin Blender wiring. Every function is
 opt-in: identity defaults keep pre-polish films byte-identical.
 
-- Soft volumetric glow: a smoothstep-falloff sprite with no hard
-  edge, composited in float and TPDF-dithered at encode (the
-  existing composite contract), so the gradient cannot band. The
-  Mach banding gate (verify_pixel_gate, ceiling 0.02) is the check.
 - Dense particle spiral depth: per-particle size/alpha falloff
   with depth from the camera, so a spiral reads as a volume, not
   a flat disc of equal dots.
-- Transparency sorting: translucent shells/waves composite
-  back-to-front by camera depth. EEVEE sorts blended objects by
-  origin distance; assign_transparency_sort puts each shell's
-  origin at its centroid and records the draw order, and
-  sort_transparent_back_to_front is the same rule for float
-  compositing and tests.
 - Final color grade: shadow lift, gamma, gain, saturation in
   float32 before dither. Defaults are identity.
 """
@@ -23,71 +13,9 @@ opt-in: identity defaults keep pre-polish films byte-identical.
 from __future__ import annotations
 
 import math
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Sequence
 
 import numpy as np
-
-
-def volumetric_glow_alpha(
-    r_norm: np.ndarray | float,
-    strength: float = 1.0,
-    power: float = 2.2,
-) -> np.ndarray:
-    """Glow alpha for normalized radius r in [0, 1].
-
-    (1 - r^2)^power with a smoothstep shoulder: derivative is zero
-    at the rim, so there is no visible sprite edge to band. Alpha
-    is exactly 0 at and beyond r=1.
-    """
-    r = np.clip(np.asarray(r_norm, dtype=np.float64), 0.0, 1.0)
-    base = np.clip(1.0 - r * r, 0.0, 1.0) ** float(power)
-    shoulder = 1.0 - (3.0 * r * r - 2.0 * r * r * r) * 0.35
-    return (float(strength) * base * shoulder).astype(np.float32)
-
-
-def volumetric_glow_sprite(
-    size_px: int,
-    color_rgb: Sequence[float],
-    strength: float = 0.6,
-    power: float = 2.2,
-) -> np.ndarray:
-    """RGBA float32 glow sprite, premultiplied color, alpha falloff."""
-    n = int(size_px)
-    if n < 8:
-        raise ValueError("glow sprite size_px must be at least 8")
-    axis = (np.arange(n, dtype=np.float64) + 0.5) / n * 2.0 - 1.0
-    xx, yy = np.meshgrid(axis, axis)
-    r = np.hypot(xx, yy)
-    alpha = volumetric_glow_alpha(r, strength=strength, power=power)
-    sprite = np.zeros((n, n, 4), dtype=np.float32)
-    for c in range(3):
-        sprite[..., c] = float(color_rgb[c]) * alpha
-    sprite[..., 3] = alpha
-    return sprite
-
-
-def apply_volumetric_glow(
-    rgb_f32: np.ndarray,
-    center_uv: tuple[float, float],
-    radius_frac: float,
-    color_rgb: Sequence[float],
-    strength: float = 0.6,
-    power: float = 2.2,
-) -> np.ndarray:
-    """Additive soft glow over a float frame, before HUD and dither."""
-    arr = np.asarray(rgb_f32, dtype=np.float32)
-    if float(strength) <= 0.0 or float(radius_frac) <= 0.0:
-        return arr
-    height, width = arr.shape[0], arr.shape[1]
-    cx, cy = float(center_uv[0]) * width, float(center_uv[1]) * height
-    radius_px = float(radius_frac) * width
-    yy, xx = np.mgrid[0:height, 0:width].astype(np.float64)
-    r = np.hypot(xx - cx, yy - cy) / max(radius_px, 1e-6)
-    alpha = volumetric_glow_alpha(r, strength=strength, power=power)
-    out = arr.astype(np.float64)
-    for c in range(3):
-        out[..., c] += float(color_rgb[c]) * alpha
-    return np.clip(out, 0.0, 1.0).astype(np.float32)
 
 
 def spiral_particle_depth(
@@ -165,44 +93,6 @@ def dense_spiral_particles(
     }
 
 
-def sort_transparent_back_to_front(
-    items: Iterable[Mapping[str, Any]],
-    camera_pos: Sequence[float],
-) -> list[Mapping[str, Any]]:
-    """Translucent items sorted far-to-near by centroid depth.
-
-    Each item needs a ``centroid`` (x, y, z). Ties keep input
-    order, so nested shells declared outer-first stay stable.
-    """
-    cam = np.asarray(camera_pos, dtype=np.float64)
-    indexed = list(enumerate(items))
-
-    def _depth(pair: tuple[int, Mapping[str, Any]]) -> tuple[float, int]:
-        centroid = np.asarray(pair[1]["centroid"], dtype=np.float64)
-        return (-float(np.linalg.norm(centroid - cam)), pair[0])
-
-    return [item for _i, item in sorted(indexed, key=_depth)]
-
-
-def composite_transparent_layers(
-    base_rgb_f32: np.ndarray,
-    layers: Iterable[Mapping[str, Any]],
-    camera_pos: Sequence[float],
-) -> np.ndarray:
-    """Alpha-composite RGBA float layers back-to-front by depth.
-
-    Each layer: ``rgba`` HxWx4 float in [0, 1] and ``centroid``.
-    Sorting is the point: a near shell over a far wave must blend
-    in that order or the overlap colour is wrong.
-    """
-    out = np.asarray(base_rgb_f32, dtype=np.float64).copy()
-    for layer in sort_transparent_back_to_front(layers, camera_pos):
-        rgba = np.asarray(layer["rgba"], dtype=np.float64)
-        alpha = rgba[..., 3:4]
-        out = rgba[..., :3] * alpha + out * (1.0 - alpha)
-    return np.clip(out, 0.0, 1.0).astype(np.float32)
-
-
 def apply_final_grade(
     rgb_f32: np.ndarray,
     shadow_lift: float = 0.0,
@@ -229,26 +119,3 @@ def apply_final_grade(
                 + 0.0722 * arr[..., 2])[..., None]
         arr = luma + (arr - luma) * float(saturation)
     return np.clip(arr, 0.0, 1.0).astype(np.float32)
-
-
-def assign_transparency_sort(objects: Sequence[Any], camera_pos: Sequence[float]) -> list[str]:
-    """Blender wiring: record back-to-front order on shell objects.
-
-    EEVEE blended transparency sorts by object origin distance, so
-    each object's origin must sit at its geometry centroid for the
-    sort to mean anything. Callers build shells centred on their
-    origin; this records the expected draw order as a custom
-    property for gate/debug reads and returns names far-to-near.
-    """
-    items = [
-        {"name": str(obj.name), "centroid": tuple(float(v) for v in obj.location),
-         "obj": obj}
-        for obj in objects
-    ]
-    ordered = sort_transparent_back_to_front(items, camera_pos)
-    for rank, item in enumerate(ordered):
-        try:
-            item["obj"]["pf_transparency_sort_rank"] = rank
-        except Exception:
-            pass
-    return [str(item["name"]) for item in ordered]

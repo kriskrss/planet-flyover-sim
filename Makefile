@@ -70,7 +70,7 @@ score:
 	$(UV) run python -m audio_kit.loudness $(OUT_DIR)/score_raw.wav $(OUT_DIR)/score.wav --target-lufs -16.0 --true-peak -1.2
 
 preview: verify-spec verify-data bake
-	@RUNNER=$$($(UV) run python -c "from sim_core.spec_schema import load_spec; s=load_spec('$(SPEC)'); print('blender_kit/scene_runner.py' if (s.schema_version>=2 or s.template=='composable') else f'blender_kit/templates/{s.template}.py')"); \
+	@RUNNER=$$($(UV) run python -c "from sim_core.spec_schema import load_spec; s=load_spec('$(SPEC)'); assert s.schema_version>=2 or s.template=='composable', f'Legacy v1 template {s.template!r} archived in v1-archive-2026-12-22'; print('blender_kit/scene_runner.py')"); \
 	PYTHONPATH=. $(BLENDER) -b --python-use-system-env --python $${RUNNER} -- --spec $(SPEC) --truth $(OUT_DIR)/truth_frames.npz --out $(OUT_DIR) --preview --force
 	$(UV) run python -m verify.verify_hud_bounds $(OUT_DIR)/screen_anchors.json --spec $(SPEC) --truth $(OUT_DIR)/truth_frames.npz
 	$(UV) run python -m hud_overlay.composite --spec $(SPEC) --truth $(OUT_DIR)/truth_frames.npz --anchors $(OUT_DIR)/screen_anchors.json --out $(OUT_DIR) --preview --force

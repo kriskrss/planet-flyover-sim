@@ -1506,20 +1506,6 @@ def make_moon_material(
     return mat
 
 
-def make_test_sphere_material() -> Any:
-    """Neutral light-grey material for black hole test spheres."""
-    b = _require_bpy()
-    mat = b.data.materials.new("Mat_TestSphere")
-    nt = ensure_node_tree(mat)
-    nt.nodes.clear()
-    out = nt.nodes.new("ShaderNodeOutputMaterial")
-    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
-    bsdf.inputs["Base Color"].default_value = hex_to_linear_rgba("#B9BDC4", alpha=1.0)
-    bsdf.inputs["Roughness"].default_value = 0.6
-    nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
-    return mat
-
-
 # ---------------------------------------------------------------------------
 # Phase 2, proposal C2: physical surface shaders (opt-in).
 #

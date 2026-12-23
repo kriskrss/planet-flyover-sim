@@ -68,3 +68,14 @@ Before a new scene template enters routine rotation, judge it across five plain 
   - **`neon` (multi-rung scale ladders):** single-mesh open emissive wireframe (`#2563EB` blue on the flat plane easing smoothly to `#FFFFFF` white inside funnels over `#010103` space), with bodies and accretion rings visible cleanly through the wireframe cones.
 - **Truth and scale honesty (analogy disclosure):** every gravity_grid film's SCRIPT.md and upload description states plainly that the sheet is a 2D height diagram of gravitational potential, not a physical fabric in space; that orbits run frictionlessly from real gravitational equations; and that well depths, body sizes, and spacings are scaled for visibility.
 - **On-screen text (hud.mode):** full (hook, leader-line labels, clock), minimal_readout (one bottom safe-zone pill with active subject mass and escape speed, zero leader lines), none (clean wordless image for narrated-slate films; channel wording rules still bind SCRIPT.md and metadata).
+
+## Standing Rules (Carbon Report 2026-12-22, Section 6A)
+
+_Verbatim standing rules from Carbon rig review report (`2026-12-22`), Section 6A (also enforced in `SIMULATION-VERIFICATION.md`):_
+
+### 6A. Stop Doing Immediately (Process & Design Anti-Patterns)
+1. **STOP building silent 5-card textbox reels as the default rig workflow.** All 12 Dec 19 v7 proofs still burned 4.6 hours rendering `five_cards_v1` rounded-rect panels that spoil the answer on frame 0—directly opposite to Dec 22's winning narrated format.
+2. **STOP fighting Mach banding with `±6 LSB` full-sky grain + `CRF 15 slow`.** It bloats files to `80–111 MB`, contaminates V1 occupancy, slows encoding 3×, and gets completely wiped out whenever `master.mp4 > 80 MB` triggers `CRF 23` `ig.mp4` re-encoding. Use adaptive gradient-only dither (`±1.5 LSB`) or 10-bit masters.
+3. **STOP masking bad 3D renders with HUD cards or occupancy hacks.** `ton618/spec.yaml:138-140` literally moved Card 2 earlier (`u=0.20`) *"so the card covers any remaining dark frames"*; `venus` dimmed its defining 5-petal chord web to `alpha: 0.02` (making it nearly invisible!) just to stay inside V4 halo bounds. Fix the 3D shot/shader, never game the gate.
+4. **STOP rendering photoreal black holes, nebulae, or planetary catastrophes with EEVEE translucent UV spheres, `POLY` sticks, and realized icosphere confetti.** Use either real ray-marched Kerr (`mlx`) / OpenVDB Volumes (Cycles Metal) OR let Muse video generation own organic/surface shots and composite rig counters on top.
+5. **STOP chasing 6-hour full-rebuild calibration loops on `fill_frac` / `zoom_ratio` without locking `camera_rigs.py` and fixing preview speed first.**

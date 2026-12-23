@@ -9,7 +9,7 @@ from PIL import Image, ImageDraw
 
 from audio_kit.loudness import check_audio_stem, measure_loudness, normalize_audio
 from audio_kit.score_gen import generate_score
-from hud_overlay.composite import encode_master_mp4
+from hud_overlay.composite import encode_frames_dir_dithered
 from verify.verify_film import verify_film
 
 
@@ -47,7 +47,7 @@ def test_score_gen_loudness_and_verify_film_pipeline(tmp_path: Path) -> None:
         draw.rectangle([120, 1400, 120 + (f * 4) % 720, 1425], fill=(76, 201, 240))
         img.save(frames_dir / f"frame_{f:04d}.png", format="PNG")
 
-    encode_master_mp4(frames_dir, norm_wav, master_mp4, fps=fps, width=1080, height=1920)
+    encode_frames_dir_dithered(frames_dir, norm_wav, master_mp4, fps=fps, width=1080, height=1920)
     assert master_mp4.exists()
 
     # 4. Run full Gate C/D verification on finished MP4 (including post-AAC loudness).

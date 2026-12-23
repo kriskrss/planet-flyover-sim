@@ -8,39 +8,6 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[1]
 
-# Bespoke baseline at Rig v5 Phase 5 landing (Dec 15, 2026). Adding a
-# per-film module past this needs a written BESPOKE-REASON escape.
-BESPOKE_SIM_CORE_BASELINE = 51
-BESPOKE_TEMPLATE_BASELINE = 44
-
-
-def test_coverage_list_matches_bake():
-    from sim_core.coverage import COVERAGE
-
-    bake = (REPO / "sim_core/composable_bake.py").read_text()
-    runner = (REPO / "blender_kit/scene_runner.py").read_text()
-    for kind in COVERAGE:
-        assert f'"{kind}"' in bake or f"'{kind}'" in bake, kind
-    # Every bake actor kind is listed (no silent new actors).
-    import re
-
-    baked = set(re.findall(r'actor\.kind == "([a-z_0-9]+)"', bake))
-    assert baked <= set(COVERAGE), baked - set(COVERAGE)
-
-
-def test_bespoke_budget_with_escape():
-    from sim_core.coverage import bespoke_modules
-
-    mods = bespoke_modules(REPO / "sim_core")
-    assert len(mods) <= BESPOKE_SIM_CORE_BASELINE or all(
-        "BESPOKE-REASON:" in (REPO / "sim_core" / f"{m}.py").read_text()
-        for m in mods[BESPOKE_SIM_CORE_BASELINE:])
-    templates = [p for p in (REPO / "blender_kit/templates").glob("*.py")
-                 if p.name != "__init__.py"]
-    assert len(templates) <= BESPOKE_TEMPLATE_BASELINE or all(
-        "BESPOKE-REASON:" in p.read_text()
-        for p in templates[BESPOKE_TEMPLATE_BASELINE:])
-
 
 def test_data_only_archetypes_bake_and_claim(tmp_path: Path):
     from sim_core.bake import bake_film

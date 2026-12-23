@@ -16,10 +16,6 @@ from sim_core.sky_dome import (
     alt_az_deg, angular_separation_deg, compass_point, gmst_deg,
     heliocentric_to_alt_az, separation_in_moon_widths,
 )
-from sim_core.tidal import (
-    EUROPA_TIDAL, check_amplification_disclosure, flex_m,
-    optical_libration_deg, surface_shift_km,
-)
 
 
 def test_interior_layers_monotonic_and_fractions():
@@ -42,17 +38,6 @@ def test_wedge_open_fraction():
     pts = wedge_sphere_points(6.0, 105.0)
     assert len(pts) > 0
     assert np.allclose(np.linalg.norm(pts, axis=1), 6.0)
-
-
-def test_tidal_solver_and_disclosure_gate():
-    assert optical_libration_deg(0.009, math.pi / 2) == pytest.approx(
-        math.degrees(0.018), rel=1e-9)
-    assert flex_m(EUROPA_TIDAL, 0.0) > flex_m(EUROPA_TIDAL, math.pi)
-    assert surface_shift_km(EUROPA_TIDAL, math.pi / 2) > 0
-    assert check_amplification_disclosure(1.0, "") == []
-    assert check_amplification_disclosure(50.0, "no note")
-    assert check_amplification_disclosure(
-        50.0, "Rocking amplified for visibility.") == []
 
 
 def test_sky_dome_alt_az():

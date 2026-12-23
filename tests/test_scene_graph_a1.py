@@ -191,16 +191,9 @@ def test_v2_composable_bake_gates_and_blender_scene_runner(tmp_path: Path) -> No
     assert len(sh_data["frames"]) == 2
 
 
-def test_v1_bake_emits_scene_package_and_keeps_truth_bit_identical(tmp_path: Path) -> None:
-    spec_path = REPO_ROOT / "films" / "the-closest-planet" / "spec.yaml"
-    delivered_npz = REPO_ROOT / "films" / "the-closest-planet" / "out" / "truth_frames.npz"
-    expected_sha = hashlib.sha256(delivered_npz.read_bytes()).hexdigest()
+def test_v1_archived_template_bake_fails_loud(tmp_path: Path) -> None:
+    import pytest
 
-    out_dir = tmp_path / "tcp_out"
-    bake_film(spec_path, out_dir)
-    actual_sha = hashlib.sha256((out_dir / "truth_frames.npz").read_bytes()).hexdigest()
-    assert actual_sha == expected_sha
-    assert (out_dir / "scene_package.json").exists()
-    pkg = json.loads((out_dir / "scene_package.json").read_text(encoding="utf-8"))
-    assert pkg["schema_version"] == 1
-    assert pkg["slug"] == "the-closest-planet"
+    spec_path = REPO_ROOT / "films" / "the-closest-planet" / "spec.yaml"
+    with pytest.raises(ValueError, match="v1-archive-2026-12-22"):
+        bake_film(spec_path, tmp_path / "tcp_out")

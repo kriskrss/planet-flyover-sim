@@ -330,13 +330,9 @@ def test_dark_space_encode_contract():
         composite.tpdf_dither_rgb24).parameters[
             "amplitude_lsb"].default == 4.0
     assert inspect.signature(
-        composite.encode_master_mp4).parameters["crf"].default == 15
-    assert inspect.signature(
         composite.encode_master_pipe).parameters["crf"].default == 15
     assert inspect.signature(
         composite.encode_master_pipe).parameters["preset"].default == "slow"
-    assert inspect.signature(
-        composite.encode_master_mp4).parameters["preset"].default == "slow"
     src = inspect.getsource(composite)
     assert "aq-strength=0.85" not in src
     # Makefile encode settings stay in sync with the contract.

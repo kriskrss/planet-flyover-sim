@@ -4,12 +4,12 @@ JOBS ?= 4
 SLUG ?= same-stars-every-night
 # Dark-space master encode contract (Rig v8 W1.4 / Carbon P0-7;
 # keep in sync with hud_overlay/composite.py MASTER_CRF / MASTER_PRESET /
-# X264_PARAMS). Adaptive gradient-only +-1.5 LSB dither + CRF 18 medium
-# keeps masters <45 MB (<7 Mbps), eliminates destructive CRF 23 ig.mp4
+# X264_PARAMS). Adaptive gradient-only +-1.5 LSB dither + CRF 19 medium
+# 10-bit keeps masters <45 MB (<7 Mbps), eliminates destructive CRF 23 ig.mp4
 # re-encodes, and holds Mach banding <=0.015 on both master and ig.
-MASTER_CRF ?= 18
+MASTER_CRF ?= 19
 MASTER_PRESET ?= medium
-X264_PARAMS ?= aq-mode=3:aq-strength=1.00:psy-rd=1.5,0.15
+X264_PARAMS ?= aq-mode=3:aq-strength=1.25:psy-rd=1.5,1.00:deblock=-1,-1:no-dct-decimate=1:trellis=2:subme=8:qcomp=0.70
 FILM_DIR := films/$(SLUG)
 SCRIPT_MD := $(FILM_DIR)/SCRIPT.md
 # VARIANT=<sec> builds that cut from a retimed spec into out/<sec>s/.

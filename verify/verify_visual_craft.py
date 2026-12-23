@@ -895,11 +895,11 @@ def build_v7_report(resolved: dict, tmp_dir) -> dict:
         adjacent.append((scene_occupancy(frame, boxes),
                          scene_occupancy(nxt, boxes_next)))
         if mode == "preview_comp":
-            amp = 4.0
+            amp = 1.5
             if resolved.get("spec_path"):
                 amp = float((_load_spec_raw(resolved["spec_path"])
                              .get("look") or {}).get(
-                                 "dither_amplitude_lsb", 4.0))
+                                 "dither_amplitude_lsb", 1.5))
             band_luma = preview_banding_luma(frame, seed=idx,
                                              amplitude_lsb=amp)
         else:

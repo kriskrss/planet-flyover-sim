@@ -79,17 +79,26 @@ from sim_core.spec_schema import load_spec
 # 3x, and triggered destructive CRF 23 ig.mp4 re-encodes.
 #
 # New contract:
-# - Adaptive gradient-only TPDF dither capped at +-1.5 LSB (0 grain on flat
-#   sky where grad==0, grain only on dark gradients where Mach terraces form).
-# - CRF 18 medium with aq-mode=3:aq-strength=1.00:psy-rd=1.5,0.15 keeps 50s
-#   1080x1920 masters <45 MB (<7 Mbps), holds Mach banding <=0.015, and lets
-#   ig.mp4 be a lossless copy of master.mp4 (no destructive CRF 23 re-encode).
-# - Optional 10-bit archive pix_fmt ("yuv420p10le") supported via --pix-fmt.
+# - Adaptive gradient-only white TPDF dither capped at +-1.5 LSB (0 grain on
+#   flat sky where grad==0, grain only on dark gradients where Mach terraces
+#   form, 0 chroma speckle).
+# - CRF 19 medium 10-bit yuv420p10le master with intra-preserving x264 params
+#   (aq-mode=3:aq-strength=1.25:psy-rd=1.5,1.00:deblock=-1,-1:no-dct-decimate=1:
+#   trellis=2:subme=8:qcomp=0.70) so Frame-0 I-frame macroblocks retain +-1.5 LSB
+#   dark-halo dither (Mach banding <=0.015 on Frame 0/mid/end) while keeping 50s
+#   masters <45 MB (<7 Mbps) and composite+encode <45 s.
+# - 8-bit yuv420p ig.mp4 derived at IG_CRF (20, never destructive CRF 23) with
+#   accurate_rnd+full_chroma_int + error-diffusion dither and the same x264
+#   intra-preserving params, holding <45 MB and Mach banding <=0.015.
 # Makefile MASTER_CRF / MASTER_PRESET / X264_PARAMS stay in sync.
-MASTER_CRF = 18
+MASTER_CRF = 19
+IG_CRF = 20
 MASTER_PRESET = "medium"
 MASTER_PIX_FMT = "yuv420p10le"
-X264_PARAMS = "aq-mode=3:aq-strength=1.00:psy-rd=1.5,0.15"
+X264_PARAMS = (
+    "aq-mode=3:aq-strength=1.25:psy-rd=1.5,1.00:"
+    "deblock=-1,-1:no-dct-decimate=1:trellis=2:subme=8:qcomp=0.70"
+)
 # Adaptive gradient-only dither cap and default (Carbon P0-7).
 # Legacy specs declaring 4.0-6.0 LSB are clamped to MAX_DITHER_AMPLITUDE_LSB
 # at encode time so no silent +-6 LSB full-sky noise path remains.
@@ -234,8 +243,16 @@ def _gradient_dark_mask(arr: _np.ndarray) -> _np.ndarray:
         + arr[..., 2] * _np.float32(0.0722)
     )
     if _cv2 is not None:
+        # 5x5 median suppresses isolated 1-2 px point stars so they do not
+        # dilate into 35x35 grain squares on flat #05070B space, while
+        # preserving smooth dark gradients and >=5 px Mach terraces intact.
+        luma_for_span = (
+            _cv2.medianBlur(luma, 5)
+            if luma.shape[0] >= 5 and luma.shape[1] >= 5
+            else luma
+        )
         kernel = _cv2.getStructuringElement(_cv2.MORPH_RECT, (35, 35))
-        span = _cv2.dilate(luma, kernel) - _cv2.erode(luma, kernel)
+        span = _cv2.dilate(luma_for_span, kernel) - _cv2.erode(luma_for_span, kernel)
     else:
         dx1 = _np.abs(_np.diff(luma, axis=1, prepend=luma[:, :1]))
         dy1 = _np.abs(_np.diff(luma, axis=0, prepend=luma[:1, :]))
@@ -250,7 +267,7 @@ def _gradient_dark_mask(arr: _np.ndarray) -> _np.ndarray:
                 span[step:, :] = _np.maximum(span[step:, :], dys)
                 span[:-step, :] = _np.maximum(span[:-step, :], dys)
     grad_mask = _np.clip(
-        (span - _np.float32(1e-5)) * _np.float32(510.0), 0.0, 1.0
+        (span - _np.float32(1e-5)) * _np.float32(5000.0), 0.0, 1.0
     )
     dark_mask = _np.clip(
         _np.float32(1.0)
@@ -287,16 +304,16 @@ def tpdf_dither_rgb24(
         return _np.clip(_np.round(arr * 255.0), 0, 255).astype(_np.uint8)
     rng = _np.random.default_rng(int(seed))
     h, w = arr.shape[:2]
-    # Two-scale luma TPDF noise strictly within [-amp, +amp] LSB (half white
-    # TPDF + half 4px bilinear correlated TPDF), masked strictly to dark
-    # gradients (0 grain on flat sky, 0 chroma speckle).
+    # Pure white luma TPDF noise strictly within [-amp, +amp] LSB, masked
+    # strictly to dark gradients (0 grain on flat sky, 0 chroma speckle).
+    # Keeping full variance at pixel scale preserves the +-1.5 LSB dither
+    # across Frame-0 intra coding without exceeding the 1.5 LSB ceiling.
     white = (
         rng.random((h, w), dtype=_np.float32)
         + rng.random((h, w), dtype=_np.float32)
         - _np.float32(1.0)
-    ) * _np.float32((amp * 0.5) / 255.0)
-    corr = _sky_grain_noise(arr.shape, int(seed), amp * 0.5)[..., 0]
-    noise = ((white + corr) * mask)[..., None]
+    ) * _np.float32(amp / 255.0)
+    noise = (white * mask)[..., None]
     return _np.clip(_np.round((arr + noise) * _np.float32(255.0)), 0, 255).astype(
         _np.uint8
     )
@@ -485,7 +502,7 @@ def encode_ig_mp4(
     out_ig_mp4: Path | str,
     duration_sec: float,
     max_mb: float = 95.0,
-    crf: int = MASTER_CRF,
+    crf: int = IG_CRF,
     preset: str = MASTER_PRESET,
     x264_params: str = X264_PARAMS,
     audio_bitrate: str = "160k",
@@ -561,11 +578,12 @@ def _finalize_ig_mp4(
         shutil.copyfile(master_mp4, ig_mp4)
         print("Master is 8-bit yuv420p under 80 MB: ig.mp4 is a lossless copy (no re-encode).")
         return ig_mp4
+    ig_crf = min(int(enc_settings.get("crf", MASTER_CRF)) + 1, 20)
     return encode_ig_mp4(
         master_mp4=master_mp4,
         out_ig_mp4=ig_mp4,
         duration_sec=duration_sec,
-        crf=int(enc_settings.get("crf", MASTER_CRF)),
+        crf=ig_crf,
         preset=str(enc_settings.get("preset", MASTER_PRESET)),
         x264_params=str(enc_settings.get("x264_params", X264_PARAMS)),
     )

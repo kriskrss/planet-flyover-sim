@@ -473,3 +473,99 @@ def test_gate_results_wires_motion_and_pixel_gate_for_ig_mp4(tmp_path: Path, mon
     assert any("ig.mp4" in a for c in motion_calls for a in c)
     assert any("master.mp4" in a for c in pixel_calls for a in c)
     assert any("ig.mp4" in a for c in pixel_calls for a in c)
+
+
+def test_verify_pixels_catches_frame0_banding_and_honest_10bit_decode(tmp_path: Path):
+    """verify_pixels samples Frame 0 + multiple u honestly without 10-bit swscale dither hiding terraces."""
+    from verify.verify_pixel_gate import BANDING_SAMPLE_US, verify_pixels
+
+    h, w = 640, 360
+    yy, xx = np.mgrid[0:h, 0:w]
+    r = np.sqrt(((xx - w / 2) / (w / 2)) ** 2 + ((yy - h / 2) / (h / 2)) ** 2)
+    # Quantized Mach staircase on frame 0 only; clean flat #05070B sky on all later frames.
+    stair_u8 = np.clip(np.round(48.0 * np.exp(-r * 2.2) + 6.0), 0, 255).astype(np.uint8)
+    stair_rgb = np.stack([stair_u8, stair_u8, stair_u8], axis=-1)
+    clean_rgb = np.full((h, w, 3), [5, 7, 11], dtype=np.uint8)
+
+    # Encode 10-bit master where ONLY frame 0 has the quantized staircase (frames 1..59 clean sky).
+    mp4 = tmp_path / "f0_stair_10bit.mp4"
+    proc = subprocess.Popen(
+        [
+            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+            "-f", "rawvideo", "-pix_fmt", "rgb24",
+            "-s", f"{w}x{h}", "-r", "30", "-i", "-",
+            "-c:v", "libx264", "-profile:v", "high10", "-pix_fmt", "yuv420p10le",
+            "-crf", "16", "-preset", "ultrafast", str(mp4),
+        ],
+        stdin=subprocess.PIPE,
+    )
+    assert proc.stdin is not None
+    proc.stdin.write(stair_rgb.tobytes())
+    for _ in range(59):
+        proc.stdin.write(clean_rgb.tobytes())
+    proc.stdin.close()
+    proc.wait()
+    assert proc.returncode == 0
+
+    rep = verify_pixels(
+        mp4, expect_width=w, expect_height=h,
+        expect_duration_sec=2.0, expect_fps=30.0,
+        has_cards=False,
+    )
+    assert rep["passed"] is False, rep
+    assert any("Mach banding" in e for e in rep["errors"]), rep["errors"]
+    sampled_us = [f.get("u") for f in rep["metrics"]["depth"]["banding_frames"]]
+    assert sampled_us == list(BANDING_SAMPLE_US)
+    assert rep["metrics"]["depth"]["banding_frames"][0]["score"] > 0.02
+
+
+def test_production_encode_holds_frame0_banding_under_015_both_master_and_ig(tmp_path: Path):
+    """Production CRF 18/19 + intra-preserving x264 params + <=1.5 LSB adaptive dither hold <=0.015 on Frame 0 both master and ig."""
+    from hud_overlay.composite import (
+        IG_CRF,
+        MASTER_CRF,
+        MASTER_PIX_FMT,
+        MASTER_PRESET,
+        X264_PARAMS,
+        _pipe_frames_parallel,
+        encode_ig_mp4,
+        tpdf_dither_rgb24,
+    )
+    from verify.verify_pixel_gate import verify_pixels
+
+    h, w = 640, 360
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    r = np.sqrt(((xx - w / 2) / (w / 2)) ** 2 + ((yy - h / 2) / (h / 2)) ** 2)
+    base_glow = np.clip((52.0 * np.exp(-r * 2.2) + 5.0) / 255.0, 0.0, 1.0).astype(np.float32)
+
+    def render_fn(idx: int) -> bytes:
+        shift = np.float32(idx * 0.002)
+        g = np.clip(base_glow + shift * (r < 0.8), 0.0, 1.0)
+        rgb = np.stack([g, g * np.float32(0.95), g * np.float32(0.85)], axis=-1)
+        return tpdf_dither_rgb24(rgb, seed=idx, amplitude_lsb=1.5).tobytes()
+
+    wav = tmp_path / "silence.wav"
+    with wave.open(str(wav), "wb") as wf:
+        wf.setnchannels(2)
+        wf.setsampwidth(2)
+        wf.setframerate(48000)
+        wf.writeframes(b"\x00\x00\x00\x00" * 48000 * 2)
+
+    master = tmp_path / "master.mp4"
+    ig = tmp_path / "ig.mp4"
+    _pipe_frames_parallel(
+        60, render_fn, wav, master, fps=30, width=w, height=h,
+        crf=MASTER_CRF, preset=MASTER_PRESET, x264_params=X264_PARAMS,
+        pix_fmt=MASTER_PIX_FMT, workers=4,
+    )
+    encode_ig_mp4(master, ig, duration_sec=2.0, crf=IG_CRF, preset=MASTER_PRESET, x264_params=X264_PARAMS)
+
+    for label, mp4 in (("master", master), ("ig", ig)):
+        rep = verify_pixels(
+            mp4, expect_width=w, expect_height=h,
+            expect_duration_sec=2.0, expect_fps=30.0,
+            has_cards=False,
+        )
+        assert rep["passed"] is True, (label, rep["errors"])
+        b = rep["metrics"]["depth"]["banding"]
+        assert b is None or b <= 0.015, (label, b, rep["metrics"]["depth"]["banding_frames"])

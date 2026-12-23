@@ -692,6 +692,13 @@ def test_gate_v7_card_free_opt_out_both_ways() -> None:
 
 
 def test_pixel_gate_card_free_opt_out_both_ways(tmp_path: Path) -> None:
+    from hud_overlay.composite import (
+        MASTER_CRF,
+        MASTER_PIX_FMT,
+        MASTER_PRESET,
+        X264_PARAMS,
+        tpdf_dither_rgb24,
+    )
     from hud_overlay.minimal_narrated import minimal_frame_layout, render_minimal_frame
     from sim_core.spec_schema import FilmSpec
     from verify.verify_pixel_gate import verify_pixels
@@ -701,12 +708,17 @@ def test_pixel_gate_card_free_opt_out_both_ways(tmp_path: Path) -> None:
     lay0 = minimal_frame_layout(spec, 0.0, 0, truth_summary=truth, size=(540, 960))
     overlay0 = render_minimal_frame(spec, 0.0, 0, truth_summary=truth, size=(540, 960))
 
-    # Build a 2s 30fps synthetic video with dark space + bright hero disc + borderless text
-    bg = Image.new("RGBA", (540, 960), (6, 8, 12, 255))
-    arr = np.asarray(bg).copy()
-    yy, xx = np.mgrid[0:960, 0:540]
-    disc = (xx - 270) ** 2 + (yy - 520) ** 2 <= 90 ** 2
-    arr[disc] = [210, 175, 110, 255]
+    # Build a 2s 30fps synthetic video with dark space + bright hero disc (soft glow) + borderless text,
+    # dithered and encoded with the production contract so hard-edge ringing does not manufacture a
+    # spurious Mach-band halo on flat sky under honest RGB24->BT.709 decode.
+    yy, xx = np.mgrid[0:960, 0:540].astype(np.float32)
+    rr = np.sqrt((xx - 270.0) ** 2 + (yy - 520.0) ** 2)
+    glow = np.clip((38.0 * np.exp(-rr / 260.0) + 6.0) / 255.0, 0.0, 1.0)
+    base_f32 = np.stack([glow * 0.85, glow * 0.90, glow], axis=-1)
+    disc = rr <= 90.0
+    base_f32[disc] = [210.0 / 255.0, 175.0 / 255.0, 110.0 / 255.0]
+    arr_u8 = tpdf_dither_rgb24(base_f32, seed=0)
+    arr = np.dstack([arr_u8, np.full((960, 540), 255, dtype=np.uint8)])
     comp = Image.alpha_composite(Image.fromarray(arr, mode="RGBA"), overlay0).convert("RGB")
     frame_png = tmp_path / "frame.png"
     comp.save(frame_png)
@@ -716,7 +728,9 @@ def test_pixel_gate_card_free_opt_out_both_ways(tmp_path: Path) -> None:
         [
             "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
             "-loop", "1", "-t", "2", "-i", str(frame_png),
-            "-r", "30", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+            "-r", "30", "-c:v", "libx264", "-pix_fmt", MASTER_PIX_FMT,
+            "-crf", str(MASTER_CRF), "-preset", MASTER_PRESET,
+            "-x264-params", X264_PARAMS,
             str(mp4),
         ],
         capture_output=True,

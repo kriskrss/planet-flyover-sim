@@ -315,19 +315,23 @@ def test_dark_space_encode_contract():
     from hud_overlay import composite
 
     # Rig v8 W1.4 / Carbon P0-7 encode contract: 10-bit yuv420p10le
-    # CRF 18 medium + adaptive gradient-only +-1.5 LSB dither (0 grain
-    # on flat sky), replacing legacy +-4..6 LSB + CRF 15 slow bloat.
-    assert composite.MASTER_CRF == 18
+    # CRF 19 medium + intra-preserving x264 params + adaptive gradient-only
+    # +-1.5 LSB dither (0 grain on flat sky), replacing legacy +-4..6 LSB +
+    # CRF 15 slow bloat.
+    assert composite.MASTER_CRF == 19
+    assert composite.IG_CRF == 20
     assert composite.MASTER_PRESET == "medium"
     assert composite.MASTER_PIX_FMT == "yuv420p10le"
-    assert composite.X264_PARAMS == \
-        "aq-mode=3:aq-strength=1.00:psy-rd=1.5,0.15"
+    assert composite.X264_PARAMS == (
+        "aq-mode=3:aq-strength=1.25:psy-rd=1.5,1.00:"
+        "deblock=-1,-1:no-dct-decimate=1:trellis=2:subme=8:qcomp=0.70"
+    )
     assert composite.MAX_DITHER_AMPLITUDE_LSB == 1.5
     assert inspect.signature(
         composite.tpdf_dither_rgb24).parameters[
             "amplitude_lsb"].default == 1.5
     assert inspect.signature(
-        composite.encode_master_pipe).parameters["crf"].default == 18
+        composite.encode_master_pipe).parameters["crf"].default == 19
     assert inspect.signature(
         composite.encode_master_pipe).parameters["preset"].default == "medium"
     assert inspect.signature(
@@ -337,7 +341,7 @@ def test_dark_space_encode_contract():
     # Makefile encode settings stay in sync with the contract.
     makefile = (Path(__file__).resolve().parents[1]
                 / "Makefile").read_text()
-    assert "MASTER_CRF ?= 18" in makefile
+    assert "MASTER_CRF ?= 19" in makefile
     assert "MASTER_PRESET ?= medium" in makefile
     assert "X264_PARAMS ?= " + composite.X264_PARAMS in makefile
     # Legacy specs declaring >1.5 LSB still load cleanly and are clamped

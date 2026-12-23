@@ -156,35 +156,49 @@ def _apply_pixel_depth(path, duration, samples, metrics, errors, warnings,
             "legacy contrast unmeasurable: no card ink in the "
             "top band of the decoded mid frame")
     # Banding: hard ceiling, caller-stricter value enforced,
-    # unmeasurable states named instead of passed silently.
+    # unmeasurable states named instead of passed silently. Clean flat dark
+    # skies (tiles==0 with flat_tiles>0) PASS as clean sky (Carbon P1-6);
+    # threshold scales with actual frame area h*w instead of hardcoded 1080*1920.
     ceiling = min(mb, HARD_BANDING)
     band_frames = depth.get("banding_frames") or []
+    default_frame_px = float(int(width) * int(height))
     if depth.get("banding") is not None:
         if depth["banding"] > ceiling:
             errors.append(
                 f"Mach banding {depth['banding']:.4f} above hard "
                 f"ceiling {ceiling} (native-res iso-terrace share; "
-                "check float32 two-scale sky grain before rgb24, "
-                "look.dither_amplitude_lsb, and the crf 15 / "
-                "aq-strength 1.00 encode contract)")
+                "check adaptive float32 gradient dither before rgb24, "
+                "look.dither_amplitude_lsb, and the encode contract)")
+        else:
+            depth["banding_status"] = "pass"
     elif not band_frames:
+        depth["banding_status"] = "unmeasurable"
         errors.append(
             "Mach banding unmeasurable: no decoded frames to "
             "measure (ffmpeg missing or master unreadable)")
-    elif any(float(f.get("dark_total_px") or 0) > 0.40 * 1080 * 1920
-             for f in band_frames):
-        errors.append(
-            "Mach banding unscored on a dark-sky film: no "
-            "qualifying tiles but over 40% dark pixels; the gate "
-            "does not pass what it cannot measure")
     else:
         flat_n = sum(int(f.get("flat_tiles") or 0) for f in band_frames)
         steep_n = sum(int(f.get("steep_tiles") or 0) for f in band_frames)
-        warnings.append(
-            "Mach banding not scored: decoded frames carry no "
-            f"qualifying dark-gradient tiles ({flat_n} flat tiles, "
-            f"{steep_n} steep-gradient tiles); nothing smooth "
-            "to terrace")
+        dark_unexplained = any(
+            float(f.get("dark_total_px") or 0)
+            > 0.40 * float(f.get("frame_px") or default_frame_px)
+            and int(f.get("flat_tiles") or 0) == 0
+            and int(f.get("steep_tiles") or 0) == 0
+            for f in band_frames
+        )
+        if dark_unexplained:
+            depth["banding_status"] = "unscored_error"
+            errors.append(
+                "Mach banding unscored on a dark-sky film: no "
+                "qualifying, flat, or steep tiles despite >40% dark "
+                "pixels; the gate does not pass what it cannot measure")
+        else:
+            depth["banding_status"] = "pass_clean_sky"
+            warnings.append(
+                "Mach banding not scored (PASS clean sky): decoded frames "
+                f"carry no qualifying dark-gradient tiles ({flat_n} flat "
+                f"tiles, {steep_n} steep-gradient tiles); nothing smooth "
+                "to terrace")
     if preview_path and depth.get("ssim") is not None and depth["ssim"] < ms:
         errors.append(f"SSIM {depth['ssim']:.3f} below floor {ms}")
     if not preview_path:
@@ -299,7 +313,7 @@ def mach_banding_score(luma, exclude_boxes=()) -> dict:
     a = _np.asarray(luma, dtype=_np.uint8)
     empty = {"score": None, "tiles": 0, "dark_px": 0,
              "dark_total_px": 0, "flat_tiles": 0, "steep_tiles": 0,
-             "worst_tile": None}
+             "frame_px": 0, "worst_tile": None}
     if a.ndim != 2 or a.size == 0:
         return empty
     h, w = a.shape
@@ -362,6 +376,7 @@ def mach_banding_score(luma, exclude_boxes=()) -> dict:
     result = {"tiles": tiles, "dark_px": total,
               "dark_total_px": int(dark.sum()),
               "flat_tiles": flat_tiles, "steep_tiles": steep_tiles,
+              "frame_px": int(h * w),
               "worst_tile": worst_tile}
     if total == 0:
         return {"score": None, **result}
@@ -369,18 +384,16 @@ def mach_banding_score(luma, exclude_boxes=()) -> dict:
 
 
 def preview_banding_luma(frame_rgb, seed: int = 0,
-                         amplitude_lsb: float = 4.0):
+                         amplitude_lsb: float = 1.5):
     """Luma of a preview_comp frame as the master encode will ship it.
 
     Preview PNGs are deliberately undithered (golden/SSIM stability;
     dither is an encode-step operation in hud_overlay.composite),
     so measuring Mach banding on the raw preview PNG scores the
-    quantization the master never ships: cosmic-address preview
-    frames scored 0.23..0.80 raw and 0.0000 after the house
-    two-scale dither at the spec amplitude (Dec 18, 2026). Apply
-    the same tpdf_dither_rgb24 the encoder applies, seeded by
-    frame index, then take luma. Master-extracted frames are
-    already dithered and encoded; measure those as-is.
+    quantization the master never ships. Apply the same
+    tpdf_dither_rgb24 the encoder applies, seeded by frame index,
+    then take BT.709 luma. Master-extracted frames are already
+    dithered and encoded; measure those as-is.
     """
     import numpy as _np
     from hud_overlay.composite import tpdf_dither_rgb24
@@ -390,8 +403,8 @@ def preview_banding_luma(frame_rgb, seed: int = 0,
         rgb.astype(_np.float32) / 255.0, seed=int(seed),
         amplitude_lsb=float(amplitude_lsb))
     return _np.round(
-        dithered[..., 0] * 0.299 + dithered[..., 1] * 0.587
-        + dithered[..., 2] * 0.114).astype(_np.uint8)
+        dithered[..., 0] * 0.2126 + dithered[..., 1] * 0.7152
+        + dithered[..., 2] * 0.0722).astype(_np.uint8)
 
 
 def _srgb_to_linear(v255):

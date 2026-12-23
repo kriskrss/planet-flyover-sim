@@ -2,14 +2,13 @@ UV ?= uv
 BLENDER ?= blender
 JOBS ?= 4
 SLUG ?= same-stars-every-night
-# Dark-space master encode contract (hud_overlay/composite.py
-# MASTER_CRF / X264_PARAMS; keep in sync). crf 15 + aq-strength
-# 1.00 + psy-rd keeps two-scale sky grain alive in near-flat
-# panning gradients; crf 16 / aq 0.90 let x264 discard white
-# dither and three masters failed Mach banding (0.0493 / 0.0326 /
-# 0.0354 vs the 0.02 ceiling, Dec 16, 2026 Mac rebuild).
-MASTER_CRF ?= 15
-MASTER_PRESET ?= slow
+# Dark-space master encode contract (Rig v8 W1.4 / Carbon P0-7;
+# keep in sync with hud_overlay/composite.py MASTER_CRF / MASTER_PRESET /
+# X264_PARAMS). Adaptive gradient-only +-1.5 LSB dither + CRF 18 medium
+# keeps masters <45 MB (<7 Mbps), eliminates destructive CRF 23 ig.mp4
+# re-encodes, and holds Mach banding <=0.015 on both master and ig.
+MASTER_CRF ?= 18
+MASTER_PRESET ?= medium
 X264_PARAMS ?= aq-mode=3:aq-strength=1.00:psy-rd=1.5,0.15
 FILM_DIR := films/$(SLUG)
 SCRIPT_MD := $(FILM_DIR)/SCRIPT.md

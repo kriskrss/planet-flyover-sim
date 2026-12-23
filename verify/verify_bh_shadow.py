@@ -177,14 +177,176 @@ def spec_has_black_hole(spec) -> bool:
     return False
 
 
+def verify_baked_bh_truth(
+    out_dir: Path | str,
+    pinned_records: list[dict],
+    *,
+    rel_tol: float = 0.05,
+) -> list[str]:
+    """Validate baked truth_frames.npz and screen_anchors.json BH radii.
+
+    Checks actual baked black-hole masses/radii in ``truth_frames.npz`` against
+    pinned ``scale_ladders_pinned.json`` records (mass_msun / mass_range_msun
+    and derived shadow/Schwarzschild radii) and verifies BH entries in
+    ``screen_anchors.json`` carry valid positive radii when in frame.
+    """
+    import numpy as np
+
+    out = Path(out_dir)
+    errors: list[str] = []
+    by_name: dict[str, dict] = {}
+    for rec in pinned_records:
+        raw_name = str(rec.get("name") or "").strip()
+        if raw_name:
+            by_name[raw_name.lower()] = rec
+            norm = normalize_black_hole_name(raw_name).lower()
+            by_name[norm] = rec
+
+    truth_npz = out / "truth_frames.npz"
+    if truth_npz.is_file():
+        with np.load(truth_npz, allow_pickle=False) as z:
+            files = set(z.files)
+            # 1) Scale-ladder baked names + sizes (sizes are mass_msun for BH ladders).
+            for key in sorted(files):
+                if not key.endswith("_names"):
+                    continue
+                sizes_key = key[:-6] + "_sizes"
+                if sizes_key not in files:
+                    continue
+                names = [str(v) for v in z[key].tolist()]
+                sizes = np.asarray(z[sizes_key], dtype=float).ravel()
+                if len(names) != len(sizes):
+                    errors.append(
+                        f"truth_frames.npz {key}/{sizes_key} length mismatch "
+                        f"({len(names)} vs {len(sizes)})"
+                    )
+                    continue
+                for name, baked_val in zip(names, sizes):
+                    rec = by_name.get(name.strip().lower()) or by_name.get(
+                        normalize_black_hole_name(name).lower()
+                    )
+                    if rec is None:
+                        continue
+                    baked_shadow = shadow_radius_km(float(baked_val)) if baked_val > 0 else 0.0
+                    if baked_val <= 0 or not math.isfinite(baked_val):
+                        errors.append(
+                            f"truth_frames.npz {name}: non-positive baked mass/size {baked_val}"
+                        )
+                        continue
+                    rng = rec.get("mass_range_msun")
+                    if rng is not None:
+                        lo, hi = float(rng[0]), float(rng[1])
+                        if not (lo * (1.0 - rel_tol) <= baked_val <= hi * (1.0 + rel_tol)):
+                            errors.append(
+                                f"truth_frames.npz {name}: baked mass {baked_val:g} Msun "
+                                f"(shadow {baked_shadow:.3g} km) outside pinned range "
+                                f"[{lo:g}, {hi:g}] Msun"
+                            )
+                    else:
+                        expected = float(rec["mass_msun"])
+                        exp_shadow = shadow_radius_km(expected)
+                        if abs(baked_shadow - exp_shadow) / max(exp_shadow, 1e-9) > rel_tol:
+                            errors.append(
+                                f"truth_frames.npz {name}: baked shadow radius "
+                                f"{baked_shadow:.4g} km differs from pinned "
+                                f"{exp_shadow:.4g} km (>{rel_tol:.0%})"
+                            )
+
+            # 2) Explicit baked shadow / Schwarzschild radius arrays if present.
+            for rkey, fn, label in (
+                ("bh_shadow_radius_km", shadow_radius_km, "shadow radius"),
+                ("shadow_radius_km", shadow_radius_km, "shadow radius"),
+                ("bh_rs_km", schwarzschild_radius_km, "Schwarzschild r_s"),
+                ("r_s_km", schwarzschild_radius_km, "Schwarzschild r_s"),
+            ):
+                if rkey not in files:
+                    continue
+                vals = np.asarray(z[rkey], dtype=float).ravel()
+                if vals.size == 0:
+                    continue
+                # Match against bh_name if stored, else against matching pinned mass.
+                bh_names = []
+                for nk in ("bh_names", "bh_name", "actor_ladder_names"):
+                    if nk in files:
+                        raw_n = z[nk]
+                        bh_names = (
+                            [str(raw_n.item())]
+                            if raw_n.ndim == 0
+                            else [str(v) for v in raw_n.tolist()]
+                        )
+                        break
+                if bh_names and len(bh_names) == vals.size:
+                    pairs = list(zip(bh_names, vals))
+                elif bh_names and vals.size == 1:
+                    pairs = [(bh_names[-1], float(vals[0]))]
+                else:
+                    pairs = []
+                for bname, baked_r in pairs:
+                    rec = by_name.get(bname.strip().lower()) or by_name.get(
+                        normalize_black_hole_name(bname).lower()
+                    )
+                    if rec is None:
+                        continue
+                    rng = rec.get("mass_range_msun")
+                    if rng is not None:
+                        lo_r, hi_r = fn(float(rng[0])), fn(float(rng[1]))
+                        if not (lo_r * (1.0 - rel_tol) <= baked_r <= hi_r * (1.0 + rel_tol)):
+                            errors.append(
+                                f"truth_frames.npz {rkey} ({bname}): baked {label} "
+                                f"{baked_r:.4g} km outside pinned [{lo_r:.4g}, {hi_r:.4g}] km"
+                            )
+                    else:
+                        exp_r = fn(float(rec["mass_msun"]))
+                        if abs(baked_r - exp_r) / max(exp_r, 1e-9) > rel_tol:
+                            errors.append(
+                                f"truth_frames.npz {rkey} ({bname}): baked {label} "
+                                f"{baked_r:.4g} km != pinned {exp_r:.4g} km (>{rel_tol:.0%})"
+                            )
+
+    anchors_path = out / "screen_anchors.json"
+    if anchors_path.is_file():
+        try:
+            anchors_data = json.loads(anchors_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            errors.append(f"screen_anchors.json unreadable: {exc}")
+            return errors
+        frames = anchors_data.get("frames") or []
+        bh_seen = 0
+        bad_r = 0
+        for fr in frames:
+            for aname, rec in (fr.get("anchors") or {}).items():
+                if not isinstance(rec, dict):
+                    continue
+                low = aname.strip().lower()
+                if low not in by_name and low not in _BH_BODY_NAMES:
+                    continue
+                bh_seen += 1
+                if rec.get("in_frame", True):
+                    r_px = float(rec.get("r_px") or 0.0)
+                    if not math.isfinite(r_px) or r_px <= 0.0:
+                        bad_r += 1
+        if bh_seen > 0 and bad_r > 0:
+            errors.append(
+                f"screen_anchors.json: {bad_r}/{bh_seen} in-frame black-hole "
+                "anchor samples have non-positive/non-finite r_px"
+            )
+    return errors
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
+    spec_path_str: str | None = None
+    out_dir_str: str | None = None
+    if "--out-dir" in argv:
+        idx = argv.index("--out-dir")
+        out_dir_str = argv[idx + 1]
+        argv = argv[:idx] + argv[idx + 2:]
     if "--spec" in argv:
         idx = argv.index("--spec")
-        spec_path = argv[idx + 1]
+        spec_path_str = argv[idx + 1]
         argv = argv[:idx] + argv[idx + 2:]
         from sim_core.spec_schema import load_spec
-        spec = load_spec(spec_path)
+        spec = load_spec(spec_path_str)
         if not spec_has_black_hole(spec):
             print("FAIL: --spec has no black-hole actor",
                   file=sys.stderr)
@@ -211,6 +373,15 @@ def main(argv: list[str] | None = None) -> int:
               f"r_s {rep['rs_km']:.4g} km, "
               f"shadow {rep['shadow_radius_au']:.4g} AU radius, "
               f"rings inside: {rings or 'none'}")
+    resolved_out: Path | None = None
+    if out_dir_str:
+        resolved_out = Path(out_dir_str)
+    elif spec_path_str:
+        cand = Path(spec_path_str).resolve().parent / "out"
+        if (cand / "truth_frames.npz").is_file() or (cand / "screen_anchors.json").is_file():
+            resolved_out = cand
+    if resolved_out is not None:
+        errors.extend(verify_baked_bh_truth(resolved_out, records))
     if errors:
         for err in errors:
             print(f"FAIL: {err}", file=sys.stderr)

@@ -2735,11 +2735,11 @@ class LookSpec(BaseModel):
     # Explicit visual-craft occupancy waiver (line-art orbit systems
     # cannot meet the hero-disc floor); counted in gate metrics.
     occupancy_waiver_reason: str | None = None
-    # TPDF dither amplitude at master encode, in 8-bit LSB. House
-    # default +-4 (hud_overlay.composite encode contract). A film
-    # whose dark gradient still bands at +-4 declares a stronger
-    # amplitude here; the composite reads it, nothing else does.
-    dither_amplitude_lsb: float = Field(default=4.0, ge=0.0, le=6.0)
+    # Adaptive gradient-only TPDF dither amplitude at master encode, in 8-bit LSB.
+    # Rig v8 W1.4 / Carbon P0-7: default 1.5 LSB; legacy specs declaring >1.5
+    # remain loadable for schema compatibility and are clamped to 1.5 LSB at
+    # encode time by hud_overlay.composite._spec_dither_amplitude.
+    dither_amplitude_lsb: float = Field(default=1.5, ge=0.0, le=6.0)
     # Render polish final grade (Dec 17), applied in float in
     # hud_overlay.composite before dither on every composite path
     # (five-card, legacy, no-HUD). Defaults are identity, so

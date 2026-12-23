@@ -156,4 +156,7 @@ def test_dark_aq_encode_master_and_ig(tmp_path: Path) -> None:
     assert check_moov_before_mdat(ig)
     info = probe_media(master)
     assert info["codec"] == "h264"
-    assert info["pix_fmt"] == "yuv420p"
+    assert info["pix_fmt"] == "yuv420p10le"
+    ig_info = probe_media(ig)
+    assert ig_info["codec"] == "h264"
+    assert ig_info["pix_fmt"] == "yuv420p"

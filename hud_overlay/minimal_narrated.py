@@ -17,11 +17,22 @@ Design contract (Carbon W1.3 / P0-5 / Section 6A):
 from __future__ import annotations
 
 import math
+import threading
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
+
+try:
+    import cv2 as _cv2  # type: ignore[import-not-found]
+except ImportError:
+    _cv2 = None
+
+_FEATHER_CACHE_LOCK = threading.Lock()
+_FEATHER_CACHE: OrderedDict[tuple, Image.Image] = OrderedDict()
+_FEATHER_CACHE_MAX = 128
 
 from hud_overlay.five_cards import (
     _load_font,
@@ -322,10 +333,37 @@ def _draw_feathered_text_layer(
 
     Strictly zero rectangles, zero rounded-rect boxes, zero solid panels: the
     scrim is generated solely by blurring the rasterized glyph mask itself.
+    Static text layers are cached across frames and blurred within the tight
+    glyph bounding box (using OpenCV when available) for fast multi-threaded
+    compositing.
     """
     w, h = int(size[0]), int(size[1])
     if not draw_commands or alpha_mult <= 1e-4:
         return Image.new("RGBA", (w, h), (0, 0, 0, 0))
+
+    alpha_q = round(float(alpha_mult), 3)
+    cache_key = (
+        w,
+        h,
+        round(float(scale), 4),
+        alpha_q,
+        tuple(
+            (
+                round(float(cmd["xy"][0]), 1),
+                round(float(cmd["xy"][1]), 1),
+                str(cmd["text"]),
+                getattr(cmd["font"], "size", 0),
+                tuple(cmd["fill"]),
+                bool(cmd.get("tabular", False)),
+            )
+            for cmd in draw_commands
+        ),
+    )
+    with _FEATHER_CACHE_LOCK:
+        cached = _FEATHER_CACHE.get(cache_key)
+        if cached is not None:
+            _FEATHER_CACHE.move_to_end(cache_key)
+            return cached
 
     # 1. Rasterize pure glyph alpha mask on a blank L image
     mask = Image.new("L", (w, h), 0)
@@ -336,45 +374,71 @@ def _draw_feathered_text_layer(
         else:
             mdraw.text(cmd["xy"], cmd["text"], font=cmd["font"], fill=255)
 
-    # 2. Soft wide feathered dark halo strictly shaped like the glyphs
-    # Kept translucent (<= 105 alpha) so it never forms a solid dark panel
-    # behind words while lifting figure-ground separation over bright subjects.
-    wide_blur = mask.filter(ImageFilter.GaussianBlur(radius=max(2.0, 10.0 * scale)))
-    wide_arr = np.asarray(wide_blur, dtype=np.float32)
-    wide_alpha = np.clip(wide_arr * 1.15, 0.0, 105.0)
+    bbox = mask.getbbox()
+    if bbox is None:
+        return Image.new("RGBA", (w, h), (0, 0, 0, 0))
 
-    # 3. Tight drop shadow offset down by 3 px for crisp letter legibility
-    shadow_mask = Image.new("L", (w, h), 0)
+    wide_r = max(2.0, 10.0 * scale)
+    tight_r = max(1.0, 3.0 * scale)
     dy = max(1, int(round(3.0 * scale)))
-    shadow_mask.paste(mask, (0, dy))
-    tight_blur = shadow_mask.filter(ImageFilter.GaussianBlur(radius=max(1.0, 3.0 * scale)))
-    tight_arr = np.asarray(tight_blur, dtype=np.float32)
-    tight_alpha = np.clip(tight_arr * 0.95, 0.0, 200.0)
+    pad = int(math.ceil(wide_r * 3.2)) + dy + 4
+    bx0 = max(0, bbox[0] - pad)
+    by0 = max(0, bbox[1] - pad)
+    bx1 = min(w, bbox[2] + pad)
+    by1 = min(h, bbox[3] + pad)
+
+    # 2 & 3. Soft wide feathered halo + tight drop shadow strictly inside glyph ROI
+    roi_mask = mask.crop((bx0, by0, bx1, by1))
+    roi_w, roi_h = bx1 - bx0, by1 - by0
+    if _cv2 is not None:
+        m_arr = np.asarray(roi_mask, dtype=np.float32)
+        wide_arr = _cv2.GaussianBlur(m_arr, (0, 0), sigmaX=wide_r, sigmaY=wide_r)
+        wide_alpha = np.clip(wide_arr * 1.15, 0.0, 105.0)
+        sh_arr = np.zeros_like(m_arr)
+        if dy < roi_h:
+            sh_arr[dy:, :] = m_arr[:-dy, :]
+        tight_arr = _cv2.GaussianBlur(sh_arr, (0, 0), sigmaX=tight_r, sigmaY=tight_r)
+        tight_alpha = np.clip(tight_arr * 0.95, 0.0, 200.0)
+    else:
+        wide_blur = roi_mask.filter(ImageFilter.GaussianBlur(radius=wide_r))
+        wide_alpha = np.clip(np.asarray(wide_blur, dtype=np.float32) * 1.15, 0.0, 105.0)
+        shadow_roi = Image.new("L", (roi_w, roi_h), 0)
+        shadow_roi.paste(roi_mask, (0, dy))
+        tight_blur = shadow_roi.filter(ImageFilter.GaussianBlur(radius=tight_r))
+        tight_alpha = np.clip(np.asarray(tight_blur, dtype=np.float32) * 0.95, 0.0, 200.0)
 
     scrim_alpha = np.maximum(wide_alpha, tight_alpha)
     if alpha_mult < 1.0:
         scrim_alpha *= float(alpha_mult)
 
-    scrim_rgba = np.zeros((h, w, 4), dtype=np.uint8)
-    scrim_rgba[..., 0] = 4
-    scrim_rgba[..., 1] = 6
-    scrim_rgba[..., 2] = 10
-    scrim_rgba[..., 3] = np.clip(np.round(scrim_alpha), 0, 255).astype(np.uint8)
-    layer = Image.fromarray(scrim_rgba, mode="RGBA")
+    scrim_roi = np.zeros((roi_h, roi_w, 4), dtype=np.uint8)
+    scrim_roi[..., 0] = 4
+    scrim_roi[..., 1] = 6
+    scrim_roi[..., 2] = 10
+    scrim_roi[..., 3] = np.clip(np.round(scrim_alpha), 0, 255).astype(np.uint8)
 
-    # 4. Crisp foreground glyphs on top
-    fg = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    fdraw = ImageDraw.Draw(fg)
+    # 4. Crisp foreground glyphs composited inside ROI, then pasted into full frame
+    fg_roi = Image.new("RGBA", (roi_w, roi_h), (0, 0, 0, 0))
+    fdraw = ImageDraw.Draw(fg_roi)
     for cmd in draw_commands:
         fill = cmd["fill"]
         if alpha_mult < 1.0:
             fill = (fill[0], fill[1], fill[2], int(round(fill[3] * alpha_mult)))
+        rel_xy = (float(cmd["xy"][0]) - bx0, float(cmd["xy"][1]) - by0)
         if cmd.get("tabular"):
-            _draw_tabular_text(fdraw, cmd["xy"], cmd["text"], cmd["font"], fill)
+            _draw_tabular_text(fdraw, rel_xy, cmd["text"], cmd["font"], fill)
         else:
-            fdraw.text(cmd["xy"], cmd["text"], font=cmd["font"], fill=fill)
+            fdraw.text(rel_xy, cmd["text"], font=cmd["font"], fill=fill)
 
-    return Image.alpha_composite(layer, fg)
+    comp_roi = Image.alpha_composite(Image.fromarray(scrim_roi, mode="RGBA"), fg_roi)
+    out = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    out.paste(comp_roi, (bx0, by0))
+
+    with _FEATHER_CACHE_LOCK:
+        _FEATHER_CACHE[cache_key] = out
+        while len(_FEATHER_CACHE) > _FEATHER_CACHE_MAX:
+            _FEATHER_CACHE.popitem(last=False)
+    return out
 
 
 def _overlaps(a: tuple[float, float, float, float], b: tuple[float, float, float, float], margin: float = 8.0) -> bool:

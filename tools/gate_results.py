@@ -60,6 +60,7 @@ GATES: dict[str, dict[str, str]] = {
     "hud_b2": {"verify_hud_bounds": "verify.verify_hud_bounds"},
     "film_cd": {
         "verify_film": "verify.verify_film",
+        "verify_motion": "verify.verify_motion",
         "verify_pixel_gate": "verify.verify_pixel_gate",
     },
     "visual_craft": {
@@ -306,6 +307,17 @@ def write_gate_results(film_dir: Path, *, out_dir: Path | None = None,
     if (out_dir / "frames_comp").is_dir():
         film_cmd += ["--frames-dir", f"{out_rel}/frames_comp"]
 
+    motion_cmds = [["python", "-m", "verify.verify_motion", master_rel]]
+    pixel_cmds = [[
+        "python", "-m", "verify.verify_pixel_gate", master_rel,
+        "--spec", spec_rel]]
+    if (out_dir / "ig.mp4").is_file():
+        motion_cmds.append(["python", "-m", "verify.verify_motion",
+                            f"{out_rel}/ig.mp4"])
+        pixel_cmds.append([
+            "python", "-m", "verify.verify_pixel_gate",
+            f"{out_rel}/ig.mp4", "--spec", spec_rel])
+
     plan: dict[str, dict[str, dict | list]] = {
         "spec_a": {"verify_spec": [[
             "python", "-m", "verify.verify_spec", spec_rel,
@@ -324,7 +336,7 @@ def write_gate_results(film_dir: Path, *, out_dir: Path | None = None,
             _na("schema_version < 3: no A2 claims contract"),
             "verify_bh_shadow": [[
                 "python", "-m", "verify.verify_bh_shadow",
-                "--spec", spec_rel]]
+                "--spec", spec_rel, "--out-dir", out_rel]]
             if applicable["verify_bh_shadow"] else
             _na("no black-hole actor, body, parent or ladder in spec"),
         },
@@ -334,9 +346,8 @@ def write_gate_results(film_dir: Path, *, out_dir: Path | None = None,
             "--truth", f"{out_rel}/truth_frames.npz"]]},
         "film_cd": {
             "verify_film": [film_cmd],
-            "verify_pixel_gate": [[
-                "python", "-m", "verify.verify_pixel_gate", master_rel,
-                "--spec", spec_rel]],
+            "verify_motion": motion_cmds,
+            "verify_pixel_gate": pixel_cmds,
         },
         "visual_craft": {
             "verify_visual_craft": [[

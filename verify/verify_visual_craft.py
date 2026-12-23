@@ -57,7 +57,7 @@ from PIL import Image
 
 OCCUPANCY_MIN = 0.045
 OCCUPANCY_MAX = 0.58
-OCCUPANCY_LUMA = 10  # luma > 10/255 counts as scene, per Carbon 2.4
+OCCUPANCY_LUMA = 14  # luma > 14/255 counts as scene (above +-1.5 LSB dither floor, Carbon P0-7)
 GOLDEN_SIZE = (270, 480)  # (width, height)
 GOLDEN_SSIM_MIN = 0.88
 GOLDEN_MAX_BYTES_EACH = 30 * 1024
@@ -67,27 +67,44 @@ DEFAULT_GOLDEN_ROOT = Path(__file__).resolve().parent.parent / "tests" / "golden
 THUMBNAIL_SIZE = GOLDEN_SIZE  # 270x480 feed-thumbnail legibility size
 THUMBNAIL_CONTRAST_MIN = 0.15  # luma (p98 - p50) / 255 floor at thumbnail size
 
+_BT709_WEIGHTS = np.array([0.2126, 0.7152, 0.0722], dtype=np.float64)
+
 
 def _as_luma(frame) -> np.ndarray:
-    """PIL image, path, or array to uint8 gray HxW."""
+    """PIL image, path, or array to uint8 BT.709 gray HxW.
+
+    Only floating-point inputs with max <= 1.0 are scaled by 255.0; integer
+    uint8 near-black frames (e.g. all 1s) stay at luma 1 instead of corrupting
+    to 255. PIL/path color inputs convert via RGB -> BT.709 weights so PIL and
+    NumPy paths match exactly (Carbon P1-6).
+    """
     if isinstance(frame, (str, Path)):
         with Image.open(frame) as img:
-            return np.asarray(img.convert("L"), dtype=np.uint8)
-    if isinstance(frame, Image.Image):
-        return np.asarray(frame.convert("L"), dtype=np.uint8)
-    arr = np.asarray(frame)
+            if img.mode == "L":
+                return np.asarray(img, dtype=np.uint8)
+            arr = np.asarray(img.convert("RGB"), dtype=np.uint8)
+    elif isinstance(frame, Image.Image):
+        if frame.mode == "L":
+            return np.asarray(frame, dtype=np.uint8)
+        arr = np.asarray(frame.convert("RGB"), dtype=np.uint8)
+    else:
+        arr = np.asarray(frame)
+
+    is_float = np.issubdtype(arr.dtype, np.floating)
     if arr.ndim == 3:
-        arr = arr[..., :3].astype(float)
-        arr = arr @ np.array([0.2126, 0.7152, 0.0722])
-        if arr.max() <= 1.0:
-            arr = arr * 255.0
-        return np.clip(np.round(arr), 0, 255).astype(np.uint8)
-    if arr.dtype != np.uint8:
-        arr = arr.astype(float)
-        if arr.max() <= 1.0:
-            arr = arr * 255.0
-        arr = np.clip(np.round(arr), 0, 255).astype(np.uint8)
-    return arr
+        rgb = arr[..., :3].astype(np.float64)
+        if is_float and rgb.size and float(rgb.max()) <= 1.0:
+            rgb = rgb * 255.0
+        luma = rgb @ _BT709_WEIGHTS
+        return np.clip(np.round(luma), 0, 255).astype(np.uint8)
+    if is_float:
+        vals = arr.astype(np.float64)
+        if vals.size and float(vals.max()) <= 1.0:
+            vals = vals * 255.0
+        return np.clip(np.round(vals), 0, 255).astype(np.uint8)
+    if arr.dtype == np.uint8:
+        return arr
+    return np.clip(arr, 0, 255).astype(np.uint8)
 
 
 def _keep_mask(shape, exclude_boxes=()) -> np.ndarray:
@@ -908,7 +925,11 @@ def build_v7_report(resolved: dict, tmp_dir) -> dict:
         band = mach_banding_score(band_luma, exclude_boxes=band_exclude)
         if band.get("score") is not None:
             banding_scores.append(band["score"])
-        elif band.get("dark_total_px", 0) > 0.40 * size[0] * size[1]:
+        elif (
+            band.get("flat_tiles", 0) == 0
+            and band.get("steep_tiles", 0) == 0
+            and band.get("dark_total_px", 0) > 0.40 * size[0] * size[1]
+        ):
             banding_dark_unscored = True
         card_boxes = _active_card_boxes(
             cards, truth, idx / fps, duration, size, sparkline=raw_spark)

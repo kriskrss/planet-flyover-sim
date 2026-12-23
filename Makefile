@@ -193,3 +193,12 @@ hybrid-ingest:
 	$(UV) run python -m tools.hybrid_restyle ingest films/$(SLUG)
 hybrid-build:
 	$(UV) run python -m tools.hybrid_restyle build films/$(SLUG)
+
+# Rig v8 Phase 8 (M1.4): synchronized split-screen renderer & clean gen-video overlay route.
+.PHONY: split-view-proof hybrid-overlay
+SPLIT_OUT ?= out/split_view_proof
+OVERLAY_OUT ?= out/hybrid_overlay_proof
+split-view-proof:
+	$(UV) run python -m blender_kit.split_view proof --out $(SPLIT_OUT) --frames 90 --fps 30
+hybrid-overlay:
+	$(UV) run python -m tools.hybrid_overlay $(if $(BASE),--base $(BASE),--synthetic-base) --out $(OVERLAY_OUT) $(if $(TRIM),--trim-to-spec,)

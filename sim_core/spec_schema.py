@@ -3762,7 +3762,7 @@ class HybridSpec(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     enabled: bool = False
-    transport: Literal["flow_pack", "veo_api"] = "flow_pack"
+    transport: Literal["flow_pack", "veo_api", "hybrid_overlay"] = "flow_pack"
     style_preset: Literal[
         "relativistic_plasma", "volumetric_gas", "planetary_cinema"
     ] = "planetary_cinema"

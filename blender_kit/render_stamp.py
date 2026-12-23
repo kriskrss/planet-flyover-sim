@@ -50,14 +50,24 @@ def compute_render_stamp(
         kit_hash.update(str(src.relative_to(kit)).encode())
         kit_hash.update(bytes.fromhex(_sha256_file(src)))
     files["blender_kit"] = kit_hash.hexdigest()
-    # Texture-only changes must also invalidate cached frames.
-    tex_dir = kit.parent / "data" / "textures"
-    if tex_dir.is_dir():
-        tex_hash = hashlib.sha256()
-        for src in sorted(p for p in tex_dir.rglob("*") if p.is_file()):
-            tex_hash.update(str(src.relative_to(tex_dir)).encode())
-            tex_hash.update(str(src.stat().st_size).encode())
-            tex_hash.update(bytes.fromhex(_sha256_file(src)))
+    # Texture-only and pinned DEM/moon changes must also invalidate cached frames.
+    data_dir = kit.parent / "data"
+    tex_hash = hashlib.sha256()
+    hashed_any = False
+    for sub in ("textures", "dem", "moons"):
+        sub_dir = data_dir / sub
+        if sub_dir.is_dir():
+            for src in sorted(p for p in sub_dir.rglob("*") if p.is_file()):
+                tex_hash.update(str(src.relative_to(data_dir)).encode())
+                tex_hash.update(str(src.stat().st_size).encode())
+                tex_hash.update(bytes.fromhex(_sha256_file(src)))
+                hashed_any = True
+    dem_manifest = data_dir / "dem_manifest.json"
+    if dem_manifest.is_file():
+        tex_hash.update(b"dem_manifest.json")
+        tex_hash.update(bytes.fromhex(_sha256_file(dem_manifest)))
+        hashed_any = True
+    if hashed_any:
         files["textures"] = tex_hash.hexdigest()
     for path in extra_files:
         path = Path(path)

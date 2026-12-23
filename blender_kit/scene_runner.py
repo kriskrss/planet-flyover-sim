@@ -55,6 +55,7 @@ from blender_kit.materials import (
     make_silicone_sheet_material,
     make_star_surface_material,
     make_tapered_trail_material,
+    resolve_body_albedo_path,
 )
 from blender_kit.preview_plan import select_preview_frames
 from blender_kit.project_2d import project_world_points, write_screen_anchors
@@ -2556,7 +2557,8 @@ def render_scene_package(
             }
             _limb_obj = _p6.build_limb_foreground(
                 patch, name=f"{aid}_Limb",
-                texture_path=(tex_dir / "2k_moon.jpg")
+                texture_path=resolve_body_albedo_path(
+                    "Moon", textures_dir=tex_dir)
                 if tex_dir is not None else None)
             limb_state.update({
                 "obj": _limb_obj,
@@ -2595,12 +2597,11 @@ def render_scene_package(
                     for _child in _bt["obj"].children:
                         _child.hide_render = True
             for disc in actor.get("discs") or []:
-                _tex_name = {
-                    "Moon": "2k_moon.jpg", "Earth": "2k_earth_daymap.jpg",
-                    "Mars": "2k_mars.jpg", "Jupiter": "2k_jupiter.jpg",
-                    "Saturn": "2k_saturn.jpg", "Uranus": "2k_uranus.jpg",
-                    "Neptune": "2k_neptune.jpg",
-                }.get(str(disc["body"]))
+                _disc_tex = (
+                    resolve_body_albedo_path(
+                        str(disc["body"]), textures_dir=tex_dir)
+                    if tex_dir is not None else None
+                )
                 disc_obj = _p6.build_sky_disc(
                     float(disc["angular_diameter_deg"]),
                     float(disc["disc_distance_units"]),
@@ -2610,8 +2611,7 @@ def render_scene_package(
                         str(disc["body"]), (0.85, 0.90, 1.0, 1.0)),
                     inner_angular_diameter_deg=disc.get(
                         "inner_angular_diameter_deg"),
-                    texture_path=(tex_dir / _tex_name)
-                    if tex_dir is not None and _tex_name else None)
+                    texture_path=_disc_tex)
                 _keyframe_visibility_window(
                     disc_obj, int(disc["start_frame"]),
                     int(disc["end_frame"]), n_frames)

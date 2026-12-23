@@ -127,3 +127,38 @@ def test_sha256_file(tmp_path):
     path = tmp_path / "x.bin"
     path.write_bytes(b"abc")
     assert sha256_file(path) == hashlib.sha256(b"abc").hexdigest()
+
+
+def test_bootstrap_has_no_stale_dem_list_and_verify_data_has_zero_unpinned():
+    import subprocess
+    import sys
+
+    from tools import bootstrap_data
+
+    assert not hasattr(bootstrap_data, "DEM_PRODUCTS")
+    assert not hasattr(bootstrap_data, "dem_status")
+
+    repo_root = Path(__file__).resolve().parent.parent
+    boot_proc = subprocess.run(
+        [sys.executable, str(repo_root / "tools" / "bootstrap_data.py"), "--verify-only"],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert boot_proc.returncode == 0, boot_proc.stderr
+
+    dem_proc = subprocess.run(
+        [sys.executable, str(repo_root / "tools" / "fetch_dem.py"), "status"],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert dem_proc.returncode == 0, dem_proc.stderr
+
+    combined = boot_proc.stdout + "\n" + dem_proc.stdout
+    unpinned_lines = [ln for ln in combined.splitlines() if "UNPINNED" in ln]
+    pinned_ok_lines = [ln for ln in dem_proc.stdout.splitlines() if ln.startswith("DEM PINNED_OK ")]
+    assert unpinned_lines == [], f"Unexpected UNPINNED lines: {unpinned_lines}"
+    assert len(pinned_ok_lines) == 6, f"Expected 6 DEM PINNED_OK lines, got {pinned_ok_lines}"

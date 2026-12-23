@@ -303,6 +303,30 @@ def verify_baked_bh_truth(
                                 f"{baked_r:.4g} km != pinned {exp_r:.4g} km (>{rel_tol:.0%})"
                             )
 
+            # 3) True-scale comparison ring check (< 0.1% ratio error, Rig v8 M1.1).
+            if "comparison_ring_radii_au" in files:
+                r_au = np.asarray(z["comparison_ring_radii_au"], dtype=float).ravel()
+                if r_au.size != 2 or np.any(r_au <= 0.0) or not np.all(np.isfinite(r_au)):
+                    errors.append(
+                        f"truth_frames.npz comparison_ring_radii_au invalid: {r_au.tolist()}"
+                    )
+                else:
+                    true_r = float(r_au[0] / r_au[1])
+                    for ck in ("comparison_ring_radii_rg", "comparison_ring_drawn_radii"):
+                        if ck not in files:
+                            continue
+                        cv = np.asarray(z[ck], dtype=float).ravel()
+                        if cv.size != 2 or np.any(cv <= 0.0) or not np.all(np.isfinite(cv)):
+                            errors.append(f"truth_frames.npz {ck} invalid: {cv.tolist()}")
+                            continue
+                        got_r = float(cv[0] / cv[1])
+                        rel_e = abs(got_r - true_r) / true_r
+                        if rel_e > 1e-3:
+                            errors.append(
+                                f"truth_frames.npz {ck} ratio {got_r:.6f} != true ratio "
+                                f"{true_r:.6f} (rel_err={rel_e:.4%} > 0.10%)"
+                            )
+
     anchors_path = out / "screen_anchors.json"
     if anchors_path.is_file():
         try:
@@ -331,6 +355,54 @@ def verify_baked_bh_truth(
                 "anchor samples have non-positive/non-finite r_px"
             )
     return errors
+
+
+def verify_comparison_ring_rendered_ratio(
+    img_rgb,
+    expected_outer_px: float,
+    expected_inner_px: float,
+    *,
+    expected_ratio: float | None = None,
+    center_xy: tuple[float, float] | None = None,
+    rel_tol: float = 1e-3,
+) -> dict:
+    """Gate check: rendered comparison-ring pixel-diameter ratio must stay < rel_tol (0.1%).
+
+    Measures both ring pixel diameters directly from ``img_rgb`` (via
+    ``sim_core.kerr_raytracer_mlx.measure_comparison_ring_pixels``) and checks
+    against ``expected_ratio`` (default ``expected_outer_px / expected_inner_px``).
+    """
+    from sim_core.kerr_raytracer_mlx import measure_comparison_ring_pixels
+
+    meas = measure_comparison_ring_pixels(
+        img_rgb,
+        expected_outer_px=float(expected_outer_px),
+        expected_inner_px=float(expected_inner_px),
+        center_xy=center_xy,
+    )
+    target_ratio = (
+        float(expected_ratio)
+        if expected_ratio is not None
+        else float(expected_outer_px) / float(expected_inner_px)
+    )
+    rel_err = abs(float(meas["measured_ratio"]) - target_ratio) / max(target_ratio, 1e-12)
+    errors: list[str] = []
+    if rel_err >= float(rel_tol):
+        errors.append(
+            f"rendered comparison ring pixel diameter ratio {meas['measured_ratio']:.5f} "
+            f"(D_out={meas['outer_diameter_px']:.3f} px / D_in={meas['inner_diameter_px']:.3f} px) "
+            f"differs from expected {target_ratio:.5f} by {rel_err:.4%} (>= {rel_tol:.2%})"
+        )
+    return {
+        "passed": len(errors) == 0,
+        "errors": errors,
+        "outer_diameter_px": float(meas["outer_diameter_px"]),
+        "inner_diameter_px": float(meas["inner_diameter_px"]),
+        "measured_ratio": float(meas["measured_ratio"]),
+        "expected_ratio": target_ratio,
+        "rel_error": rel_err,
+        "rel_error_pct": rel_err * 100.0,
+    }
 
 
 def main(argv: list[str] | None = None) -> int:

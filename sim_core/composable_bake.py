@@ -3720,7 +3720,8 @@ def bake_composable_film(
         elif actor.kind == "scale_journey":
             from sim_core.scale_journey import (
                 arc_positions, compute_active_rung_schedule, ladder_rungs,
-                range_truth_value, rung_disputed, rung_range, rung_size)
+                pairwise_ratio_check, range_truth_value, rung_disputed,
+                rung_range, rung_size)
 
             rungs = ladder_rungs(actor.ladder)
             if actor.rungs:
@@ -3756,6 +3757,12 @@ def bake_composable_film(
             npz_payload[f"{prefix}_names"] = np.asarray(names)
             npz_payload[f"{prefix}_scene_xyz"] = pos
             npz_payload[f"{prefix}_sizes"] = sizes
+            pw_checks = pairwise_ratio_check(rungs)
+            if pw_checks:
+                npz_payload[f"{prefix}_pairwise_ratios"] = np.asarray(
+                    [float(c["ratio"]) for c in pw_checks], dtype=np.float64
+                )
+            summary[f"{actor.ladder}_pairwise_ratios"] = pw_checks
             rung_sched = compute_active_rung_schedule(
                 names, n_frames, float(spec.duration_sec),
                 staging=staging, radii=drawn_radii)
@@ -3819,16 +3826,50 @@ def bake_composable_film(
                     if isinstance(last_mass, dict)
                     else float(shadow_diam * sizes[-1]))
                 look = spec.look
+                if any(str(n).strip().lower() in ("ton 618", "ton618") for n in names):
+                    from sim_core.kerr_raytracer_mlx import (
+                        ton618_neptune_comparison_spec,
+                    )
+                    ton_idx = next(
+                        idx for idx, n in enumerate(names)
+                        if str(n).strip().lower() in ("ton 618", "ton618")
+                    )
+                    comp = ton618_neptune_comparison_spec(
+                        mass_msun=float(sizes[ton_idx])
+                    )
+                    npz_payload["comparison_ring_names"] = np.asarray(
+                        [comp["outer_name"], comp["inner_name"]]
+                    )
+                    npz_payload["comparison_ring_radii_au"] = np.asarray(
+                        [comp["ton618_rs_au"], comp["neptune_orbit_au"]],
+                        dtype=np.float64,
+                    )
+                    npz_payload["comparison_ring_radii_rg"] = np.asarray(
+                        [comp["ton618_rs_rg"], comp["neptune_orbit_rg"]],
+                        dtype=np.float64,
+                    )
+                    npz_payload["comparison_ring_drawn_radii"] = np.asarray(
+                        [comp["ton618_rs_rg"], comp["neptune_orbit_rg"]],
+                        dtype=np.float64,
+                    )
+                    npz_payload["comparison_ring_true_ratio"] = np.asarray(
+                        [comp["true_ratio"]], dtype=np.float64
+                    )
+                    summary["ton618_neptune_comparison_ring"] = comp
                 if look.phase6_spin_a_star is not None:
                     from sim_core.geodesics import SUBRING_DEMAGNIFICATION
                     from sim_core.kerr import (
                         disclosure_line, isco_period_s, isco_rg,
                         time_compression_x)
+                    from sim_core.kerr_raytracer_mlx import (
+                        bardeen_shadow_extents_rg,
+                    )
                     spin = float(look.phase6_spin_a_star)
                     mass = float(sizes[-1])
                     period_days = isco_period_s(mass, spin) / 86400.0
                     compression = time_compression_x(
                         mass, spin, float(spec.duration_sec))
+                    bardeen = bardeen_shadow_extents_rg(spin, inclination_deg=90.0)
                     summary["ton618_subring_demagnification"] = float(
                         SUBRING_DEMAGNIFICATION)
                     summary["ton618_isco_rg"] = float(isco_rg(spin))
@@ -3836,6 +3877,10 @@ def bake_composable_film(
                     summary["ton618_time_compression_x"] = float(compression)
                     summary["ton618_spin_a_star"] = spin
                     summary["ton618_spin_status"] = look.phase6_spin_status
+                    summary["ton618_shadow_prograde_rg"] = float(
+                        bardeen["prograde_rg"])
+                    summary["ton618_shadow_retrograde_rg"] = float(
+                        bardeen["retrograde_rg"])
                     summary["ton618_disclosure"] = disclosure_line(
                         spin, compression,
                         look.phase6_spin_status or "assumed_model")

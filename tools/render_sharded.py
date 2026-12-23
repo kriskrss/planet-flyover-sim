@@ -73,6 +73,18 @@ def run_sharded_render(
                                spec_path=spec_path)):
         print("frames_3d cache invalidated: render stamp changed")
 
+    # Rig v8 Phase 5 (M1.1): dispatch opt-in Kerr MLX specs directly to GPU raytracer.
+    from sim_core.spec_schema import load_spec as _load_spec
+    if _load_spec(spec_path).look.kerr_raytracer == "mlx":
+        from sim_core.kerr_raytracer_mlx import render_spec_frames
+        return render_spec_frames(
+            spec_path=spec_path,
+            truth_path=truth_path,
+            out_dir=out_dir,
+            manifest_path=manifest_path,
+            force=force,
+        )
+
     env = dict(os.environ)
     repo_root = str(Path(__file__).resolve().parent.parent)
     pp = env.get("PYTHONPATH", "")

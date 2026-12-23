@@ -2700,6 +2700,10 @@ class LookSpec(BaseModel):
         default=None, ge=0, le=6)
     phase6_field_width_start_rs: float | None = Field(default=None, gt=0.0)
     phase6_field_width_end_rs: float | None = Field(default=None, gt=0.0)
+    # Rig v8 Phase 5 (M1.1): MLX GPU 3D Kerr geodesic raytracer and
+    # true-scale comparison ring (34.8:1 TON 618 r_s vs Neptune orbit).
+    kerr_raytracer: Literal["mlx", "blender"] | None = None
+    comparison_ring: Literal["ton618_neptune_true_scale"] | None = None
     # Rig v6 Phase 6 pulsar magnetosphere look (P6.6, T6.6):
     # oblique rotator declaration consumed by
     # morphology.build_pulsar_magnetosphere via the runner.

@@ -144,7 +144,7 @@ def test_gate_c2_and_gc_in_makefile():
     gate_results = (REPO / "tools/gate_results.py").read_text(
         encoding="utf-8")
     assert "verify.verify_pixel_gate" in gate_results
-    assert "scratch_gc --slug $(SLUG) --apply" in build
+    assert "scratch_gc --slug $(SLUG) --immediate --apply" in build
 
 
 def test_timed_bake_line(tmp_path: Path):

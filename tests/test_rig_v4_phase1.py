@@ -47,6 +47,69 @@ def test_gc_refuses_protected(tmp_path):
     assert d.exists()
 
 
+def test_gc_immediate_gated_on_publish_approved(tmp_path, capsys):
+    from tools.scratch_gc import main as gc_main
+
+    # Film with publish_approved=True: all scratch dirs + score_raw.wav reaped immediately.
+    approved_out = tmp_path / "films" / "approved-film" / "out"
+    for name in ("frames_3d", "frames_comp", "preview_3d", "preview_comp", "frames_hybrid_base"):
+        d = approved_out / name
+        d.mkdir(parents=True)
+        (d / "frame_0000.png").write_bytes(b"p" * (2 * 1024 * 1024))
+    (approved_out / "score_raw.wav").write_bytes(b"w" * (1 * 1024 * 1024))
+    (approved_out / "master.mp4").write_bytes(b"m" * (60 * 1024 * 1024))
+    (approved_out / "ig.mp4").write_bytes(b"i" * 1024)
+    (approved_out / "truth_summary.json").write_text("{}")
+    (approved_out / "upload_pack.json").write_text(json.dumps({"publish_approved": True}))
+
+    # Film with publish_approved=False: untouched even with --immediate --apply.
+    unapproved_out = tmp_path / "films" / "unapproved-film" / "out"
+    (unapproved_out / "frames_3d").mkdir(parents=True)
+    (unapproved_out / "frames_3d" / "frame_0000.png").write_bytes(b"u" * 4096)
+    (unapproved_out / "upload_pack.json").write_text(json.dumps({"publish_approved": False}))
+
+    # Film missing upload_pack.json: untouched even with --immediate --apply.
+    missing_pack_out = tmp_path / "films" / "no-pack-film" / "out"
+    (missing_pack_out / "frames_3d").mkdir(parents=True)
+    (missing_pack_out / "frames_3d" / "frame_0000.png").write_bytes(b"n" * 4096)
+
+    # Dry-run default does not delete even with --immediate.
+    assert gc_main(["--root", str(tmp_path), "--immediate"]) == 0
+    dry_report = json.loads(capsys.readouterr().out)
+    assert dry_report["dry_run"] is True
+    assert dry_report["immediate"] is True
+    assert dry_report["max_age_hours"] == 0.0
+    assert (approved_out / "frames_3d").exists()
+    assert (approved_out / "score_raw.wav").exists()
+
+    # --immediate --apply deletes approved scratch only and keeps protected files.
+    assert gc_main(["--root", str(tmp_path), "--immediate", "--apply"]) == 0
+    apply_report = json.loads(capsys.readouterr().out)
+    assert apply_report["dry_run"] is False
+    assert apply_report["deleted_dirs"] == 5
+    assert apply_report["deleted_files"] == 1
+    assert apply_report["errors"] == []
+
+    for name in ("frames_3d", "frames_comp", "preview_3d", "preview_comp", "frames_hybrid_base"):
+        assert not (approved_out / name).exists()
+    assert not (approved_out / "score_raw.wav").exists()
+    assert (approved_out / "master.mp4").exists()
+    assert (approved_out / "ig.mp4").exists()
+    assert (approved_out / "truth_summary.json").exists()
+    assert (approved_out / "upload_pack.json").exists()
+
+    # Remaining film dir excluding master.mp4 is well under 50 MB.
+    non_master_bytes = sum(
+        p.stat().st_size for p in (tmp_path / "films" / "approved-film").rglob("*")
+        if p.is_file() and p.name != "master.mp4"
+    )
+    assert non_master_bytes < 50 * 1024 * 1024
+
+    # Unapproved and missing-pack films are untouched.
+    assert (unapproved_out / "frames_3d" / "frame_0000.png").exists()
+    assert (missing_pack_out / "frames_3d" / "frame_0000.png").exists()
+
+
 def _film(tmp_path: Path) -> Path:
     film = tmp_path / "demo"
     (film / "out").mkdir(parents=True)

@@ -89,7 +89,7 @@ build: verify-spec verify-data bake score
 	@# then compiles publish_approved from that bound record only.
 	$(UV) run python -m tools.gate_results films/$(SLUG) --out-dir $(OUT_DIR) --spec $(SPEC)
 	$(if $(VARIANT),@echo "variant build: gate record stays with the base film",$(UV) run python -m tools.gate_record films/$(SLUG))
-	$(UV) run python -m tools.scratch_gc --slug $(SLUG) --apply
+	$(UV) run python -m tools.scratch_gc --slug $(SLUG) --immediate --apply
 
 verify:
 	$(UV) run python -m tools.gate_results films/$(SLUG) --out-dir $(OUT_DIR) --spec $(SPEC)

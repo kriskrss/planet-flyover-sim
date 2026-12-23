@@ -1612,7 +1612,23 @@ def render_scene_package(
     ambient_emission = float(look_cfg.get("ambient_emission", 0.01))
 
     scene = reset_scene()
-    configure_eevee_render(scene, width=width, height=height, samples=int(samples), fps=fps)
+    render_engine_mode = str(look_cfg.get("render_engine", "eevee")).strip().lower()
+    use_volume_builders = bool(
+        look_cfg.get("volume_builders", render_engine_mode in ("cycles", "cycles_metal"))
+    )
+    if render_engine_mode in ("cycles", "cycles_metal"):
+        from blender_kit.volume_builders import configure_cycles_metal_render
+
+        configure_cycles_metal_render(
+            scene,
+            width=width,
+            height=height,
+            samples=int(look_cfg.get("cycles_samples", min(int(samples), 12))),
+            fps=fps,
+            volume_step_rate=float(look_cfg.get("volume_step_rate", 1.8)),
+        )
+    else:
+        configure_eevee_render(scene, width=width, height=height, samples=int(samples), fps=fps)
 
     # HYG starfield default on for space films; look.starfield=false
     # in the package disables it even when a bg file was baked.
@@ -2397,9 +2413,15 @@ def render_scene_package(
                         elif ladder == "nebulae":
                             _kind = str(morphs[r_i]) if r_i < len(morphs) \
                                 and morphs[r_i] else "planetary_nebula_shell"
-                            _morph.build_nebula(
-                                kind=_kind, name=f"{aid}_{r_name}",
-                                radius=radius, seed=1000 + r_i)
+                            if use_volume_builders:
+                                from blender_kit import volume_builders as _vb
+                                _vb.build_nebula_volume(
+                                    kind=_kind, name=f"{aid}_{r_name}",
+                                    radius=radius, seed=1000 + r_i)
+                            else:
+                                _morph.build_nebula(
+                                    kind=_kind, name=f"{aid}_{r_name}",
+                                    radius=radius, seed=1000 + r_i)
                         elif ladder == "stars":
                             teff = float(teffs[r_i]) if r_i < len(teffs) and teffs[r_i] else 5778.0
                             _range = (_rung_ranges[r_i]
@@ -2413,7 +2435,13 @@ def render_scene_package(
                             if _is_disputed and _range:
                                 _body_radius = radius * float(
                                     _range["min"]) / float(_range["max"])
-                            _morph.build_star(teff, name=f"{aid}_{r_name}", radius=_body_radius)
+                            if use_volume_builders:
+                                from blender_kit import volume_builders as _vb
+                                _vb.build_star_corona_volume(
+                                    teff_k=teff, name=f"{aid}_{r_name}",
+                                    radius=_body_radius, seed=2000 + r_i)
+                            else:
+                                _morph.build_star(teff, name=f"{aid}_{r_name}", radius=_body_radius)
                             if _is_disputed and _range:
                                 _morph.build_disputed_envelope(
                                     f"{aid}_{r_name}", radius,
@@ -2421,7 +2449,13 @@ def render_scene_package(
                                     float(_range["max"]))
                         else:
                             morph = str(morphs[r_i]) if r_i < len(morphs) and morphs[r_i] else "barred_spiral"
-                            _morph.build_galaxy(morph, name=f"{aid}_{r_name}", radius=radius)
+                            if use_volume_builders:
+                                from blender_kit import volume_builders as _vb
+                                _vb.build_galaxy_volume(
+                                    morphology=morph, name=f"{aid}_{r_name}",
+                                    radius=radius, seed=3000 + r_i)
+                            else:
+                                _morph.build_galaxy(morph, name=f"{aid}_{r_name}", radius=radius)
                             if _halo_range and str(r_name) == "IC 1101":
                                 # cD halo veil, separate from the
                                 # stellar diameter that sorts the

@@ -94,6 +94,33 @@ def configure_eevee_render(
     scene.view_settings.exposure = 0.0
 
 
+def configure_cycles_metal_render(
+    scene: Any,
+    width: int = 1080,
+    height: int = 1920,
+    samples: int = 12,
+    fps: int = 30,
+    color_mode: str = "RGB",
+    color_depth: str = "16",
+    dither_intensity: float = 1.0,
+    **kwargs: Any,
+) -> dict[str, Any]:
+    """Configure Blender 5.3 Cycles on Apple Silicon Metal GPU with OIDN denoising."""
+    from blender_kit.volume_builders import configure_cycles_metal_render as _cfg
+
+    return _cfg(
+        scene,
+        width=width,
+        height=height,
+        samples=samples,
+        fps=fps,
+        color_mode=color_mode,
+        color_depth=color_depth,
+        dither_intensity=dither_intensity,
+        **kwargs,
+    )
+
+
 def camera_angular_velocity_deg_s(
     cam_pos_prev: Any,
     target_prev: Any,

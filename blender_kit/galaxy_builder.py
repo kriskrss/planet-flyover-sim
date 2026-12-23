@@ -236,26 +236,21 @@ def build_point_cloud_starfield(
     gi = ng.nodes.new("NodeGroupInput")
     go = ng.nodes.new("NodeGroupOutput")
 
-    ico = ng.nodes.new("GeometryNodeMeshIcoSphere")
-    ico.inputs["Subdivisions"].default_value = int(subdivisions)
-    ico.inputs["Radius"].default_value = 1.0
-    smooth = ng.nodes.new("GeometryNodeSetShadeSmooth")
-
+    # Rig v8 M1.3: use native GeometryNodeMeshToPoints (zero RealizeInstances,
+    # zero icosphere triangle bloat). Preserves per-point star_color and
+    # star_strength on the GEOMETRY domain in both Cycles Metal and EEVEE.
+    _ = subdivisions  # kept for backwards-compatible signature
+    m2p = ng.nodes.new("GeometryNodeMeshToPoints")
     rad_in = ng.nodes.new("GeometryNodeInputNamedAttribute")
     rad_in.data_type = "FLOAT"
     rad_in.inputs["Name"].default_value = "star_radius"
 
-    inst = ng.nodes.new("GeometryNodeInstanceOnPoints")
-    real = ng.nodes.new("GeometryNodeRealizeInstances")
     set_mat = ng.nodes.new("GeometryNodeSetMaterial")
     set_mat.inputs["Material"].default_value = material
 
-    ng.links.new(gi.outputs["Geometry"], inst.inputs["Points"])
-    ng.links.new(ico.outputs["Mesh"], smooth.inputs["Geometry"])
-    ng.links.new(smooth.outputs["Geometry"], inst.inputs["Instance"])
-    ng.links.new(rad_in.outputs["Attribute"], inst.inputs["Scale"])
-    ng.links.new(inst.outputs["Instances"], real.inputs["Geometry"])
-    ng.links.new(real.outputs["Geometry"], set_mat.inputs["Geometry"])
+    ng.links.new(gi.outputs["Geometry"], m2p.inputs["Mesh"])
+    ng.links.new(rad_in.outputs["Attribute"], m2p.inputs["Radius"])
+    ng.links.new(m2p.outputs["Points"], set_mat.inputs["Geometry"])
     ng.links.new(set_mat.outputs["Geometry"], go.inputs["Geometry"])
     return obj
 
@@ -558,18 +553,15 @@ def build_particle_points(
 
     gi = ng.nodes.new("NodeGroupInput")
     go = ng.nodes.new("NodeGroupOutput")
-    ico = ng.nodes.new("GeometryNodeMeshIcoSphere")
-    ico.inputs["Subdivisions"].default_value = 1
-    ico.inputs["Radius"].default_value = float(point_radius)
-    inst = ng.nodes.new("GeometryNodeInstanceOnPoints")
-    real = ng.nodes.new("GeometryNodeRealizeInstances")
+    # Rig v8 M1.3: native PointCloud via MeshToPoints (eliminates RealizeInstances
+    # triangle-explosion overhead on multi-thousand-particle scenes).
+    m2p = ng.nodes.new("GeometryNodeMeshToPoints")
+    m2p.inputs["Radius"].default_value = float(point_radius)
     set_mat = ng.nodes.new("GeometryNodeSetMaterial")
     set_mat.inputs["Material"].default_value = material
 
-    ng.links.new(gi.outputs["Geometry"], inst.inputs["Points"])
-    ng.links.new(ico.outputs["Mesh"], inst.inputs["Instance"])
-    ng.links.new(inst.outputs["Instances"], real.inputs["Geometry"])
-    ng.links.new(real.outputs["Geometry"], set_mat.inputs["Geometry"])
+    ng.links.new(gi.outputs["Geometry"], m2p.inputs["Mesh"])
+    ng.links.new(m2p.outputs["Points"], set_mat.inputs["Geometry"])
     ng.links.new(set_mat.outputs["Geometry"], go.inputs["Geometry"])
     return obj
 

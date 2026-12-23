@@ -82,15 +82,6 @@ def gw_frequency_hz(omega_orb_rad_s: float | np.ndarray) -> np.ndarray:
     return np.asarray(omega_orb_rad_s, dtype=np.float64) / math.pi
 
 
-def orbital_omega_rad_s(separation: float | np.ndarray,
-                        total_mass: float, g: float = 1.0) -> np.ndarray:
-    """Keplerian orbital angular frequency sqrt(G M / r^3)."""
-    r = np.asarray(separation, dtype=np.float64)
-    if np.any(r <= 0) or total_mass <= 0:
-        raise ValueError("separation and mass must be positive")
-    return np.sqrt(g * total_mass / r ** 3)
-
-
 def gr_redshift_factor(r_over_rs: float | np.ndarray) -> np.ndarray:
     """sqrt(1 - r_s / r): 0 at the horizon, 1 far away."""
     x = np.asarray(r_over_rs, dtype=np.float64)
@@ -282,11 +273,8 @@ def synthesize_pulsar_stem(
         prev_gain = gain
     # One-pole low-pass: gentle overtone roll-off above ~3.2 kHz.
     alpha = 1.0 - math.exp(-2.0 * math.pi * 3200.0 / sample_rate)
-    filtered = np.empty_like(samples)
-    acc = 0.0
-    for i, x in enumerate(samples):
-        acc += alpha * (x - acc)
-        filtered[i] = acc
+    from scipy.signal import lfilter
+    filtered = lfilter([alpha], [1.0, alpha - 1.0], samples)
     samples = _limit_peak(filtered)
     peak = float(np.max(np.abs(samples))) if n else 0.0
     return SonificationStem(
@@ -346,7 +334,7 @@ def synthesize_orbit_event_stem(
     # Slowest body loudest, fastest softest: the low note carries.
     order = sorted(range(len(bodies)),
                    key=lambda i: -bodies[i].period_seconds)
-    voice_gain = {idx: 0.52 - 0.09 * rank
+    voice_gain = {idx: max(0.08, 0.52 - 0.09 * rank)
                   for rank, idx in enumerate(order)}
     log_lo, log_hi = math.log(4.0), math.log(max(drum_max_rate_hz, 8.0))
     for idx, body in enumerate(bodies):

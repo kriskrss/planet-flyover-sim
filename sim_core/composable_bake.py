@@ -3696,6 +3696,27 @@ def bake_composable_film(
                 "credit": actor.credit,
             })
 
+        elif actor.kind == "electron_orbital":
+            from sim_core.orbitals import orbital_schedule, shown_radius
+
+            if spec.look.render_engine != "cycles_metal":
+                raise ValueError(
+                    f"electron_orbital {aid} is a volume; set "
+                    "look.render_engine: cycles_metal")
+            o_index, o_mix = orbital_schedule(
+                actor.states, n_frames, float(actor.morph_frac))
+            npz_payload[f"{prefix}_state_index"] = o_index
+            npz_payload[f"{prefix}_state_mix"] = o_mix
+            npz_payload[f"{prefix}_shown_bohr_radii"] = np.array([
+                shown_radius(actor.states, int(i), float(m))
+                for i, m in zip(o_index, o_mix)])
+            summary.setdefault("disclosures", []).append({
+                "actor": aid, "structure": "electron_orbital",
+                "text": "Cloud brightness follows the exact hydrogen "
+                        "probability density. Zoom changes between states "
+                        "and colours mark the wavefunction sign."})
+            actors_meta.append({**actor.model_dump(), "prefix": prefix})
+
         elif actor.kind == "cosmic_structure":
             from sim_core.cosmic_structures import disclosure_text, load_cosmic_structures
 

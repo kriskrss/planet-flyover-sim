@@ -14,7 +14,7 @@ def test_ton618_mid_blowout_moves_zoom_not_fill():
               {"fill_frac": 0.52, "zoom_ratio": 7.0,
                "dither_amplitude_lsb": 4.0})
     assert "fill_frac" not in r["changes"]
-    assert r["changes"]["zoom_ratio"] == 11.24
+    assert r["changes"]["zoom_ratio"] == 8.87
     assert r["predicted"]["mid_occupancy"] == 0.42
 
 

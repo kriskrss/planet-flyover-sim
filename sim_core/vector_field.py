@@ -50,16 +50,6 @@ PREM_LAYERS: tuple[tuple[float, float], ...] = (
 )
 
 
-def prem_density(radius_km: float) -> float:
-    """Density of the declared PREM reduction at a radius, kg/m^3."""
-    if radius_km < 0 or radius_km > EARTH_RADIUS_KM:
-        raise ValueError("radius outside Earth; density is interior only")
-    for r_outer, rho in PREM_LAYERS:
-        if radius_km <= r_outer:
-            return rho
-    return PREM_LAYERS[-1][1]  # pragma: no cover
-
-
 def enclosed_mass_kg(radius_km: float) -> float:
     """Mass inside a radius, analytic for constant-density shells."""
     if radius_km < 0:
@@ -117,14 +107,6 @@ def potential_j_per_kg(radius_km: float) -> float:
     integral = float(np.trapezoid(g, grid * 1e3))
     surface = -G_SI * EARTH_MASS_KG / (EARTH_RADIUS_KM * 1e3)
     return surface - integral
-
-
-def gravity_profile(n: int = 241,
-                    r_max_km: float = 2.8 * EARTH_RADIUS_KM
-                    ) -> tuple[np.ndarray, np.ndarray]:
-    """(radius_km, g) series for the in-card sparkline."""
-    radii = np.linspace(0.0, r_max_km, n)
-    return radii, np.array([gravity_ms2(float(r)) for r in radii])
 
 
 def peak_gravity() -> tuple[float, float]:

@@ -819,7 +819,15 @@ def check_hypothetical_card1_guard(
             "packaging.hypothetical_basis stating what is invented "
             "and what is typical or measured")
 
-    if hud.get("format") != "five_cards_v1" or len(cards) != 5:
+    if hud.get("format") == "minimal_narrated_v1":
+        # No cards here: the frame-0 question is the opening text.
+        question = str((spec.get("hook_opening") or {}).get("question") or "")
+        if not _HYPOTHETICAL_RE.search(question):
+            errors.append(
+                f"hook_opening.question {question!r} does not contain the "
+                "word 'Hypothetical'; a hypothetical encounter is stated "
+                "in the opening text")
+    elif hud.get("format") != "five_cards_v1" or len(cards) != 5:
         errors.append(
             "hypothetical film has no five-card Card 1 to state "
             "'Hypothetical' on; the word belongs on Card 1, not "

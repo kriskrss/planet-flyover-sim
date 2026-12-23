@@ -125,12 +125,6 @@ def inertial_frame() -> Frame:
     return Frame(lambda t: np.zeros(3), lambda t: np.eye(3), name="inertial")
 
 
-def translated_frame(origin_fn: VecFn, name: str) -> Frame:
-    """A frame that follows an origin (SSB, heliocentric, planetocentric)
-    without rotating."""
-    return Frame(origin_fn, lambda t: np.eye(3), name=name)
-
-
 def co_rotating_frame(
     primary_fn: VecFn,
     secondary_fn: VecFn,

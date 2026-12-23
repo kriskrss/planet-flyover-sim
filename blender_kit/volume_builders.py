@@ -1680,3 +1680,55 @@ def build_star_corona_volume(
     out["backend"] = meta["backend"]
     out["vdb_path"] = meta["vdb_path"]
     return out
+
+
+def build_electron_orbital(actor: dict[str, Any], state_index: np.ndarray,
+                           state_mix: np.ndarray, morph_steps: int = 48) -> Any:
+    """Hydrogen orbital volume. Returns set_frame(frame_index).
+
+    Each distinct (state, mix) grid is one cached .vdb; holds reuse a
+    single file and a morph uses at most ``morph_steps`` files.
+    """
+    from blender_kit.compat_53 import hex_to_linear_rgba
+    from sim_core.orbitals import GRID_MARGIN, orbital_grid
+
+    states = [tuple(s) for s in actor["states"]]
+    radius = float(actor["radius_units"])
+    res = int(actor["resolution"]) | 1  # odd, so a voxel sits on the nucleus
+    pos = np.array(hex_to_linear_rgba(actor["color_positive"])[:3])
+    neg = np.array(hex_to_linear_rgba(actor["color_negative"])[:3])
+    voxel = 2.0 * GRID_MARGIN * radius / (res - 1)
+
+    def vdb_for(frame: int) -> Path:
+        idx = int(state_index[frame])
+        step = int(round(float(state_mix[frame]) * morph_steps))
+        if step == morph_steps:
+            idx, step = idx + 1, 0
+        pair = [states[idx]] + ([states[idx + 1]] if step else [])
+        path = DEFAULT_VDB_CACHE_DIR / _cache_key("orbital", {
+            "v": 2, "pair": pair, "step": step, "of": morph_steps,
+            "radius": radius, "res": res,
+            "colors": [actor["color_positive"], actor["color_negative"]]})
+        if not path.exists():
+            dens, sign = orbital_grid(states, idx, step / morph_steps, res)
+            # Compress range so outer lobes stay visible, fading to an
+            # exact zero before the grid edge.
+            glow = np.maximum(dens ** 0.6 - 0.01, 0.0).astype(np.float32)
+            lobe = np.where(sign[..., None] >= 0, pos, neg)
+            write_vdb_volume({
+                "voxel_size": voxel, "origin_ijk": (-(res // 2),) * 3,
+                "density": glow, "emission": glow,
+                "color": (lobe * (glow > 0)[..., None]).astype(np.float32),
+            }, path)
+        return path
+
+    material = _make_astrophysical_volume_material(
+        name=f"{actor['id']}_OrbitalMat",
+        emission_gain=float(actor["emission_gain"]) / radius,
+        absorption_gain=0.0, micro_noise_strength=0.0, has_dust=False)
+    obj = _link_vdb_volume_object(str(actor["id"]), vdb_for(0), material)
+
+    def set_frame(frame: int) -> None:
+        obj.data.filepath = str(vdb_for(frame).resolve())
+
+    return set_frame

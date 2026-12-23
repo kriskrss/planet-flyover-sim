@@ -38,3 +38,4 @@ data/moons/*.part
 data/starfield_hyg_*.exr
 data/starfield_hyg_*.json
 data/starfield_hyg_*.tmp.exr
+.cache/

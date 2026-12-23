@@ -53,11 +53,6 @@ def active_segment(segments: list[MissionSegment], t_sec: float) -> MissionSegme
     return segments[-1]
 
 
-def load_registry(path: str | Path) -> dict:
-    data = json.loads(Path(path).read_text(encoding="utf-8"))
-    return validate_registry(data)
-
-
 def validate_registry(data: dict) -> dict:
     """Franchise registry: series_id -> ordered episodes, no duplicates."""
     if not isinstance(data, dict) or not data:

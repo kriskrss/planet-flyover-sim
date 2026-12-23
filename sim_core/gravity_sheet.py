@@ -367,7 +367,12 @@ def evaluate_sheet_height_and_normals(
         dzdx = dzdx + (dz_dd_outer + dz_dd_core) * ux
         dzdy = dzdy + (dz_dd_outer + dz_dd_core) * uy
 
+    # The capped floor is flat, so its normals must point straight up;
+    # keeping the funnel slope there draws a lighting seam.
+    floor = z <= z_cap
     z = np.maximum(z, z_cap)
+    dzdx = np.where(floor, 0.0, dzdx)
+    dzdy = np.where(floor, 0.0, dzdy)
     normals = np.stack([-dzdx, -dzdy, np.ones(n_pts)], axis=-1)
     normals = normals / np.linalg.norm(normals, axis=-1, keepdims=True)
     return z, normals

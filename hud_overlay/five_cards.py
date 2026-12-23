@@ -1431,18 +1431,6 @@ def frame_truth(summary: dict, arrays: dict | None, frame_idx: int,
     return truth
 
 
-def declared_truth_keys(cards: list[dict]) -> list[str]:
-    keys = []
-    for card in cards or []:
-        for key_name in ("counter_key", "truth_key", "counter_unit_key"):
-            if card.get(key_name):
-                keys.append(str(card[key_name]))
-        for row in card.get("rows") or []:
-            if isinstance(row, dict) and row.get("truth_key"):
-                keys.append(str(row["truth_key"]))
-    return keys
-
-
 def _anchor_xy(entry: dict) -> tuple[float, float] | None:
     try:
         return float(entry["u"]), float(entry["v"])

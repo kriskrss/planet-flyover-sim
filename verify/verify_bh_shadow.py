@@ -405,6 +405,26 @@ def verify_comparison_ring_rendered_ratio(
     }
 
 
+def verify_drawn_comparison_ring(out_dir: Path) -> list[str]:
+    """Measure the drawn true-scale rings on frame 0, when a film has them."""
+    anchors = out_dir / "screen_anchors.json"
+    frame = out_dir / "frames_3d" / "frame_0000.png"
+    if not anchors.is_file() or not frame.is_file():
+        return []  # not rendered yet, or frames already cleaned up
+    frames = json.loads(anchors.read_text(encoding="utf-8")).get("frames") or [{}]
+    radii = frames[0].get("comparison_ring_px")
+    if not radii:
+        return []
+    import numpy as np
+    from PIL import Image
+
+    with Image.open(frame) as img:
+        rgb = np.asarray(img.convert("RGB"))
+    # Review gate: scale error at most 0.5 percent.
+    return verify_comparison_ring_rendered_ratio(
+        rgb, radii[0], radii[1], rel_tol=5e-3)["errors"]
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     spec_path_str: str | None = None
@@ -454,6 +474,7 @@ def main(argv: list[str] | None = None) -> int:
             resolved_out = cand
     if resolved_out is not None:
         errors.extend(verify_baked_bh_truth(resolved_out, records))
+        errors.extend(verify_drawn_comparison_ring(resolved_out))
     if errors:
         for err in errors:
             print(f"FAIL: {err}", file=sys.stderr)

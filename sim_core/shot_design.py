@@ -877,6 +877,7 @@ def compile_shot(
     # Distance at each knot time.
     if r["zoom_curve"] == "stepped_rung_log":
         radii = r["rung_radii"]
+        hold = 0.6
         if not radii:
             base = r["hero_radius_units"]
             if base is None:
@@ -884,6 +885,11 @@ def compile_shot(
                     "stepped_rung_log needs rung_radii or hero_radius_units to derive rungs"
                 )
             n = 5
+            # Short films leave less travel time between rungs, so hold
+            # each rung a little less to stay under the card zoom cap.
+            step_dex = math.log10(r["zoom_ratio"]) / (n - 1)
+            travel = step_dex / (0.97 * CARD_DEX_CAP) / (duration / n)
+            hold = min(hold, max(1.0 - travel, 0.0))
             radii = [float(base) * r["zoom_ratio"] ** (k / (n - 1)) for k in range(n)]
         if len(radii) < 2 or any(b <= a for a, b in zip(radii, radii[1:])):
             raise ValueError("rung_radii must be at least two strictly increasing radii")
@@ -894,7 +900,7 @@ def compile_shot(
         for k, d in enumerate(rung_dists):
             times.append(k * seg)
             dists.append(d)
-            times.append(duration if k == len(rung_dists) - 1 else (k + 0.6) * seg)
+            times.append(duration if k == len(rung_dists) - 1 else (k + hold) * seg)
             dists.append(d)
         hero_radius = float(radii[0])
         dist_start = rung_dists[0]

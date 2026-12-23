@@ -1268,17 +1268,26 @@ def render_spec_frames(
             Image.fromarray(rgb, mode="RGB").save(png_path)
         px_per_rg = cfg.px_per_rg()
         shadow_r_px = SCHWARZSCHILD_SHADOW_RG * px_per_rg
-        anchors_frames.append({
+        frame_anchor: dict[str, Any] = {
             "frame": i,
+            "t_sec": float(frames[i].get("t_sec", i / fps)),
+            "t_yr": float(frames[i].get("t_yr", 0.0)),
+            "rate_label": str(frames[i].get("rate_label", "")),
             "anchors": {
                 hero_name: {
-                    "x": 0.5 * width,
-                    "y": 0.5 * height,
+                    "u": 0.5 * width,
+                    "v": 0.5 * height,
+                    "z_cam": float(r_obs),
                     "r_px": round(float(shadow_r_px), 3),
                     "in_frame": True,
                 }
             },
-        })
+        }
+        if comp_enabled:
+            frame_anchor["comparison_ring_px"] = [
+                float(comp["ton618_rs_rg"]) * px_per_rg,
+                float(comp["neptune_orbit_rg"]) * px_per_rg]
+        anchors_frames.append(frame_anchor)
 
     wall = time.perf_counter() - t_wall0
     (out / "screen_anchors.json").write_text(

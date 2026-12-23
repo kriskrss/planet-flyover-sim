@@ -133,10 +133,29 @@ def run_sharded_render(
         procs.append((k, shard_anchors, subprocess.Popen(cmd, env=env)))
 
     failures: list[str] = []
-    for k, _, p in procs:
-        rc = p.wait()
-        if rc != 0:
-            failures.append(f"shard {k} exited with code {rc}")
+    pending = {k: p for k, _, p in procs}
+    try:
+        while pending and not failures:
+            for k, p in list(pending.items()):
+                rc = p.poll()
+                if rc is None:
+                    continue
+                del pending[k]
+                if rc != 0:
+                    failures.append(f"shard {k} exited with code {rc}")
+            if pending and not failures:
+                time.sleep(0.1)
+    finally:
+        # One shard failed (or we were interrupted): the film cannot
+        # complete, so stop the siblings instead of burning GPU time.
+        for p in pending.values():
+            p.terminate()
+        for p in pending.values():
+            try:
+                p.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                p.kill()
+                p.wait()
     if failures:
         raise RuntimeError("Sharded Blender render failed: " + "; ".join(failures))
 

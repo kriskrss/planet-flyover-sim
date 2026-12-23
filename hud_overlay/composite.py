@@ -196,37 +196,6 @@ def apply_vignette(rgb_f32, strength: float = DEFAULT_VIGNETTE_STRENGTH):
     return arr * gain[..., None]
 
 
-def _sky_grain_noise(shape, seed: int, amplitude_lsb: float):
-    """Correlated TPDF grain on a 4px bilinear grid, HxWx1 float32.
-
-    Uses OpenCV bilinear resize when available (~20x faster than NumPy grid
-    indexing, releases GIL for ThreadPoolExecutor). Amplitude is +-amplitude_lsb.
-    """
-    h, w = int(shape[0]), int(shape[1])
-    cell = 4
-    rng = _np.random.default_rng(int(seed) + 99991)
-    gh = int(_np.ceil(h / cell)) + 1
-    gw = int(_np.ceil(w / cell)) + 1
-    grid = (
-        rng.random((gh, gw), dtype=_np.float32)
-        + rng.random((gh, gw), dtype=_np.float32)
-        - _np.float32(1.0)
-    ) * _np.float32(float(amplitude_lsb) / 255.0)
-    if _cv2 is not None:
-        up = _cv2.resize(grid, (w, h), interpolation=_cv2.INTER_LINEAR)
-        return up[..., None].astype(_np.float32)
-    yy = _np.arange(h, dtype=_np.float32) / cell
-    xx = _np.arange(w, dtype=_np.float32) / cell
-    y0 = _np.floor(yy).astype(int)
-    x0 = _np.floor(xx).astype(int)
-    fy = (yy - y0)[:, None]
-    fx = (xx - x0)[None, :]
-    top = grid[y0][:, x0] * (1.0 - fx) + grid[y0][:, x0 + 1] * fx
-    bot = grid[y0 + 1][:, x0] * (1.0 - fx) \
-        + grid[y0 + 1][:, x0 + 1] * fx
-    return (top * (1.0 - fy) + bot * fy)[..., None].astype(_np.float32)
-
-
 def _gradient_dark_mask(arr: _np.ndarray) -> _np.ndarray:
     """Float32 HxW adaptive mask in [0, 1]: 0 on flat sky, 1 on dark gradients.
 
@@ -763,7 +732,7 @@ def _composite_no_hud(args: argparse.Namespace, spec: Any) -> int:
         try:
             with _np.load(args.truth) as _z:
                 if "t_yr" in _z:
-                    _arr = _np.asarray(_z["t_yr"], dtype=np.float64)
+                    _arr = _np.asarray(_z["t_yr"], dtype=_np.float64)
                     for _i in range(min(n_frames, len(_arr))):
                         t_yr_values[_i] = float(_arr[_i])
         except Exception:
@@ -1215,9 +1184,17 @@ def _phrase_caption_layers(phrases: list, spec: Any, cards: list, t_sec: float,
     x0, y0, x1, y1 = placed
     draw.rounded_rectangle([x0, y0, x1, y1], radius=16,
                            fill=(8, 12, 20, 200), outline=(76, 201, 240, 140), width=2)
-    font = _load_font(30)
+    scale = width / 1080.0
+    size_px = 30.0 * scale
+    font = _load_font(max(1, int(round(size_px))))
     tw = draw.textlength(active["text"], font=font)
-    draw.text((x0 + (x1 - x0 - tw) / 2, y0 + (y1 - y0) / 2 - 16),
+    max_tw = (x1 - x0) - 32.0 * scale
+    if tw > max_tw:
+        size_px *= max_tw / tw
+        font = _load_font(max(1, int(size_px)))
+        tw = draw.textlength(active["text"], font=font)
+    draw.text((x0 + (x1 - x0 - tw) / 2,
+               y0 + (y1 - y0) / 2 - 0.53 * size_px),
               active["text"], font=font, fill=(244, 247, 250, 255))
     return [layer]
 
@@ -2084,8 +2061,7 @@ def _composite_five_cards(args, spec) -> int:
         assert_frames_fresh, compute_render_stamp)
     _pkg = args.out / "scene_package.json"
     _manifest = args.out / "frame_manifest.json"
-    # Hybrid restyled frames carry no render stamp; their gate is
-    # verify_hybrid_restyle, run before this composite.
+    # An explicit --base-frames directory carries no render stamp.
     if not getattr(args, "base_frames", None):
         assert_frames_fresh(frames_3d_dir, compute_render_stamp(
             truth_path=Path(args.truth) if getattr(args, "truth", None)
@@ -2176,6 +2152,10 @@ def _composite_stacked(args, spec) -> int:
         raise ValueError(
             "stacked infographic anchor lock: " + "; ".join(lock_errors[:10]))
     grade = _grade_from_spec(spec)
+    # Blender already applied look.vignette_strength to the base.
+    vignette_strength = float(getattr(
+        getattr(spec, "look", None), "vignette_composite_strength", 0.0
+    ) or 0.0)
 
     def overlay_for(frame_idx, t_sec):
         anchors = {}
@@ -2186,8 +2166,9 @@ def _composite_stacked(args, spec) -> int:
             size=(width, height))]
 
     if args.preview:
-        assert_preview_fresh(args.out, Path(args.truth))
-        src_dir = args.out / "preview_3d"
+        if not getattr(args, "base_frames", None):
+            assert_preview_fresh(args.out, Path(args.truth))
+        src_dir = _base_frames_dir(args, "preview_3d")
         dst_dir = args.out / "preview_comp"
         dst_dir.mkdir(parents=True, exist_ok=True)
         made = []
@@ -2199,7 +2180,8 @@ def _composite_stacked(args, spec) -> int:
             t_sec = frame_idx / float(spec.fps)
             base_f = _base_float(png, width, height)
             frame_f = composite_layers_float(
-                base_f, overlay_for(frame_idx, t_sec), grade=grade)
+                base_f, overlay_for(frame_idx, t_sec),
+                vignette_strength=vignette_strength, grade=grade)
             out_png = dst_dir / png.name
             Image.fromarray(_np.clip(_np.round(frame_f * 255.0), 0, 255)
                             .astype(_np.uint8)).save(out_png)
@@ -2212,7 +2194,7 @@ def _composite_stacked(args, spec) -> int:
               f"into {dst_dir}")
         return 0
 
-    frames_3d_dir = args.out / "frames_3d"
+    frames_3d_dir = _base_frames_dir(args, "frames_3d")
     pngs = sorted(frames_3d_dir.glob("frame_*.png"))
     if not pngs:
         raise FileNotFoundError(f"No 3D frames found in {frames_3d_dir}")
@@ -2225,11 +2207,12 @@ def _composite_stacked(args, spec) -> int:
         assert_frames_fresh, compute_render_stamp)
     _pkg = args.out / "scene_package.json"
     _manifest = args.out / "frame_manifest.json"
-    assert_frames_fresh(frames_3d_dir, compute_render_stamp(
-        truth_path=Path(args.truth) if getattr(args, "truth", None) else None,
-        package_path=_pkg if _pkg.exists() else None,
-        manifest_path=_manifest if _manifest.exists() else None,
-        spec_path=Path(args.spec) if getattr(args, "spec", None) else None))
+    if not getattr(args, "base_frames", None):
+        assert_frames_fresh(frames_3d_dir, compute_render_stamp(
+            truth_path=Path(args.truth) if getattr(args, "truth", None) else None,
+            package_path=_pkg if _pkg.exists() else None,
+            manifest_path=_manifest if _manifest.exists() else None,
+            spec_path=Path(args.spec) if getattr(args, "spec", None) else None))
     audio_wav = args.audio if args.audio is not None else (args.out / "score.wav")
     if not audio_wav.exists():
         raise FileNotFoundError(f"Score WAV not found: {audio_wav}")
@@ -2246,7 +2229,8 @@ def _composite_stacked(args, spec) -> int:
         t_sec = idx / float(spec.fps)
         base_f = _base_float(pngs[idx], width, height)
         frame_f = composite_layers_float(
-            base_f, overlay_for(idx, t_sec), grade=grade)
+            base_f, overlay_for(idx, t_sec),
+            vignette_strength=vignette_strength, grade=grade)
         if idx in preview_idx:
             Image.fromarray(
                 _np.clip(_np.round(frame_f * 255.0), 0, 255)

@@ -115,7 +115,7 @@ def test_variant_package_fields_and_cues():
 
 def test_variant_package_peak_swell_u_and_no_mutation():
     spec = copy.deepcopy(SPEC)
-    spec["peak_swell_u"] = 0.64
+    spec["score"] = {"swell": {"peak_u": 0.64}}
     pkg = variant_package(spec, 60.0)
     assert pkg["edit_cues"]["t_peak_swell"] == pytest.approx(38.4)
     assert "t_start" not in spec["hud"]["cards"][0]

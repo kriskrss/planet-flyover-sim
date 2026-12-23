@@ -82,7 +82,6 @@ def compile_pack(film_dir: Path) -> dict:
     from tools.gate_results import (
         validate_gate_results,
         validate_hybrid_overlay_report,
-        validate_hybrid_report,
     )
 
     slug = spec.get("slug") or film_dir.name
@@ -96,29 +95,32 @@ def compile_pack(film_dir: Path) -> dict:
     publish_blockers = list(gate_blockers)
     generation_route = "rig_only"
     if hybrid_enabled:
-        if hybrid.get("transport") == "hybrid_overlay":
-            generation_route = "hybrid_overlay"
-            hybrid_verified, hybrid_blockers = validate_hybrid_overlay_report(
-                _load_json(out / "hybrid_overlay_report.json"), slug=slug,
-                spec_sha256=spec_sha, master_sha256=master_sha)
-        else:
-            generation_route = "hybrid_restyle"
-            hybrid_verified, hybrid_blockers = validate_hybrid_report(
-                _load_json(out / "hybrid_report.json"), slug=slug,
-                spec_sha256=spec_sha, master_sha256=master_sha)
+        generation_route = "hybrid_overlay"
+        hybrid_verified, hybrid_blockers = validate_hybrid_overlay_report(
+            _load_json(out / "hybrid_overlay_report.json"), slug=slug,
+            spec_sha256=spec_sha, master_sha256=master_sha)
         publish_blockers += hybrid_blockers
     if waivers:
         publish_blockers.append(
             "active waivers: " + ", ".join(waivers))
     if not artefacts.get("master.mp4"):
         publish_blockers.append("out/master.mp4 missing")
+    # Disclosure stays on unless a spec opts out in writing, and a film
+    # with generated footage can never opt out.
+    ai_disclosure = packaging.get("youtube_ai_synthetic_scene")
+    ai_disclosure = True if ai_disclosure is None else bool(ai_disclosure)
+    if hybrid_enabled and not ai_disclosure:
+        publish_blockers.append(
+            "packaging.youtube_ai_synthetic_scene is false on a film "
+            "with generated footage")
+        ai_disclosure = True
     publish_approved = not publish_blockers
     return {
         "slug": spec.get("slug") or film_dir.name,
         "schema_version": spec.get("schema_version"),
         "title": packaging.get("title") or spec.get("title"),
         "duration_sec": spec.get("duration_sec"),
-        "youtube_ai_synthetic_scene": True,
+        "youtube_ai_synthetic_scene": ai_disclosure,
         "generation_route": generation_route,
         "instagram_ai_label": hybrid_enabled,
         "visual_bar": spec.get("visual_bar"),
@@ -188,8 +190,10 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     pack = write_gate_record(args.film_dir)
     print(json.dumps({"slug": pack["slug"],
+                      "publish_approved": pack["publish_approved"],
+                      "publish_blockers": pack["publish_blockers"],
                       "missing_artefacts": pack["missing_artefacts"]}, indent=2))
-    return 0
+    return 0 if pack["publish_approved"] else 2
 
 
 if __name__ == "__main__":

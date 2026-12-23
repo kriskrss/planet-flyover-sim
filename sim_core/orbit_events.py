@@ -555,26 +555,3 @@ def bake_orbit_events(
         events=events,
         truth=truth,
     )
-
-
-def bodies_from_decl(decl_bodies: Sequence[Mapping[str, Any]],
-                     ) -> list[OrbitEventBody]:
-    return [OrbitEventBody(
-        name=str(b["name"]),
-        period_days=float(b["period_days"]),
-        orbit_radius_units=float(b["orbit_radius_units"]),
-        radius_units=float(b["radius_units"]),
-        color_hex=str(b["color_hex"]),
-        phase0_cycles=float(b.get("phase0_cycles", 0.0)),
-        mass_ratio_to_primary=float(
-            b.get("mass_ratio_to_primary", 0.0)),
-    ) for b in decl_bodies]
-
-
-def tempo_from_decl(decl: Mapping[str, Any]) -> TempoSchedule:
-    return TempoSchedule(
-        speedup_start=float(decl["speedup_start"]),
-        speedup_final=float(decl["speedup_final"]),
-        hold_until_sec=float(decl["hold_until_sec"]),
-        ramp_end_sec=float(decl["ramp_end_sec"]),
-    )

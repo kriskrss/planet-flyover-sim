@@ -449,6 +449,17 @@ def test_render_sharded_mlx_dispatch_produces_frames_and_anchors(tmp_path: Path)
 
     f0_rgb = np.asarray(Image.open(f0_path).convert("RGB"))
     assert f0_rgb.shape == (1920, 1080, 3)
+
+    # HUD labels read u/v; the gate measures the drawn true-scale rings.
+    from verify.verify_bh_shadow import verify_drawn_comparison_ring
+
+    payload = json.loads(anchors_path.read_text(encoding="utf-8"))
+    anchor, = payload["frames"][0]["anchors"].values()
+    assert (anchor["u"], anchor["v"]) == (540.0, 960.0) and anchor["z_cam"] > 0
+    assert verify_drawn_comparison_ring(out_dir) == []
+    payload["frames"][0]["comparison_ring_px"][0] *= 1.02
+    anchors_path.write_text(json.dumps(payload), encoding="utf-8")
+    assert verify_drawn_comparison_ring(out_dir)
     f0_luma = np.round(
         0.2126 * f0_rgb[..., 0] + 0.7152 * f0_rgb[..., 1] + 0.0722 * f0_rgb[..., 2]
     ).astype(np.uint8)

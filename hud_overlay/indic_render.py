@@ -400,37 +400,3 @@ def render_text_image(text: str, locale: str, size_px: int = 40,
             .astype(np.uint8)
     img.putalpha(Image.fromarray(alpha, mode="L"))
     return img
-
-
-def measure_text_px(text: str, locale: str, size_px: int = 40,
-                    fonts_dir: Path | None = None) -> float:
-    """Shaped advance width in pixels, for card line wrapping."""
-    from fontTools.ttLib import TTFont
-
-    glyphs = shape_text(text, locale, fonts_dir)
-    tt = TTFont(str(font_path(locale, fonts_dir)))
-    upem = float(tt["head"].unitsPerEm)
-    return sum(g["x_advance"] for g in glyphs) * float(size_px) / upem
-
-
-def render_localized_cards(cards: list[dict], locale: str,
-                           translations: dict, fonts_dir: Path | None = None):
-    """Localize then shape-check every card (Rig v5 Phase 3).
-
-    Returns localized card dicts with a `shaped` flag per card. Any
-    card whose text needs shaping renders through the shaper here, so
-    a missing font fails the build instead of shipping wrong glyphs.
-    """
-    from hud_overlay.localize import card_texts, localize_cards, \
-        shaping_required
-
-    out = localize_cards(cards, locale, translations)
-    for card in out:
-        texts = card_texts(card)
-        needs = any(shaping_required(t) for t in texts if t)
-        card["shaped"] = bool(needs)
-        if needs:
-            for t in texts:
-                if t:
-                    shape_text(t, locale, fonts_dir)
-    return out

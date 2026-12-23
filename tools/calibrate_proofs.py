@@ -50,6 +50,8 @@ import re
 import sys
 from pathlib import Path
 
+import yaml
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
@@ -115,13 +117,14 @@ def solve(m: dict, spec: dict) -> dict:
         notes.append("frame0 occupancy out of target but no fill_frac "
                      "in spec; author shot fill before calibrating")
 
-    # Zoom knob: mid only, area ~ 1/zoom, after fill scaling.
+    # Zoom knob: mid only, disc area ~ 1/zoom^2, after fill scaling.
     pred_mid = occm * fill_scale ** 2 if occm is not None else None
     if pred_mid is not None and zoom:
         if pred_mid > occ_hi:
-            new_zoom = zoom * pred_mid / occ_target_hi
+            new_zoom = zoom * math.sqrt(pred_mid / occ_target_hi)
         elif pred_mid < occ_lo:
-            new_zoom = zoom * pred_mid / OCC_TARGET_LO
+            new_zoom = zoom * math.sqrt(
+                max(pred_mid, 1e-4) / OCC_TARGET_LO)
         else:
             new_zoom = zoom
         if new_zoom != zoom:
@@ -133,9 +136,9 @@ def solve(m: dict, spec: dict) -> dict:
             new_zoom = min(ZOOM_MAX, max(floor, new_zoom))
         if abs(new_zoom - zoom) > 0.05:
             changes["zoom_ratio"] = round(new_zoom, 2)
-            pred_mid = pred_mid * zoom / new_zoom
+            pred_mid = pred_mid * (zoom / new_zoom) ** 2
     elif pred_mid is not None and not zoom and not (
-            OCC_LO <= pred_mid <= OCC_HI):
+            occ_lo <= pred_mid <= occ_hi):
         notes.append("mid occupancy out of target but no zoom_ratio "
                      "in spec; author shot zoom before calibrating")
 
@@ -188,43 +191,111 @@ def solve(m: dict, spec: dict) -> dict:
     return {"changes": changes, "predicted": predicted, "notes": notes}
 
 
+SPEC_KEYS = {
+    "fill_frac": ("camera", "shot"),
+    "zoom_ratio": ("camera", "shot"),
+    "vignette_strength": ("look",),
+    "dither_amplitude_lsb": ("look",),
+    "disc_strength": ("look",),
+}
+
+
+def _block(raw: dict, path: tuple[str, ...]) -> dict:
+    for part in path:
+        raw = (raw or {}).get(part) or {}
+    return raw
+
+
 def read_spec_values(spec_path: Path) -> dict:
-    text = spec_path.read_text(encoding="utf-8")
+    raw = yaml.safe_load(spec_path.read_text(encoding="utf-8")) or {}
     out = {}
-    for key in ("fill_frac", "zoom_ratio", "vignette_strength",
-                "dither_amplitude_lsb", "disc_strength"):
-        hit = re.search(rf"^\s*{key}:\s*([0-9.]+)", text, re.M)
-        if hit:
-            out[key] = float(hit.group(1))
-    bar = re.search(r"^visual_bar:\s*(\S+)", text, re.M)
-    if bar:
-        out["visual_bar"] = bar.group(1)
-    preset = re.search(r"^\s+preset:\s*(\S+)", text, re.M)
+    for key, path in SPEC_KEYS.items():
+        value = _block(raw, path).get(key)
+        if value is not None:
+            out[key] = float(value)
+    if raw.get("visual_bar"):
+        out["visual_bar"] = raw["visual_bar"]
+    preset = _block(raw, ("camera", "shot")).get("preset")
     if preset:
-        try:
-            from sim_core.shot_design import SHOT_PRESETS
-            sp = SHOT_PRESETS.get(preset.group(1))
-        except Exception:
-            sp = None
+        from sim_core.shot_design import SHOT_PRESETS
+        sp = SHOT_PRESETS.get(preset)
         if sp is not None:
             out["fill_band"] = sp.fill_band
             out["zoom_floor"] = sp.zoom_floor
     return out
 
 
+def _find_key(lines: list[str], key: str, start: int, end: int,
+              indent: int | None) -> tuple[int, int] | None:
+    """(line, indent) of a direct child ``key:`` in lines[start:end]."""
+    for i in range(start, end):
+        hit = re.match(r"^( *)([^\s#][^:]*):", lines[i])
+        if not hit:
+            continue
+        depth = len(hit.group(1))
+        if indent is None:
+            indent = depth
+        if depth == indent and hit.group(2) == key:
+            return i, depth
+    return None
+
+
+def _block_end(lines: list[str], start: int, depth: int) -> int:
+    for i in range(start + 1, len(lines)):
+        text = lines[i]
+        if text.strip() and not text.lstrip().startswith("#") \
+                and len(text) - len(text.lstrip(" ")) <= depth:
+            return i
+    return len(lines)
+
+
+def _set_value(text: str, path: tuple[str, ...], key: str, value) -> str:
+    """Set path.key in block-style YAML, keeping comments and layout."""
+    lines = text.splitlines(keepends=True)
+    if lines and not lines[-1].endswith("\n"):
+        lines[-1] += "\n"
+    start, end, depth, indent = 0, len(lines), -2, 0
+    for part in path:
+        found = _find_key(lines, part, start, end, indent)
+        if found is None:
+            if path != ("look",):
+                raise ValueError(f"no {'.'.join(path)} block to calibrate")
+            return "".join(lines) + f"look:\n  {key}: {value}\n"
+        line, depth = found
+        start, end, indent = line + 1, _block_end(lines, line, depth), None
+    found = _find_key(lines, key, start, end, None)
+    if found is not None:
+        lines[found[0]] = re.sub(r"^( *[^:]+:\s*)[^\s#]+",
+                                 rf"\g<1>{value}", lines[found[0]])
+    elif path == ("look",):
+        child = next((re.match(r"^ *", ln).group(0) for ln in lines[start:end]
+                      if ln.strip() and not ln.lstrip().startswith("#")),
+                     " " * (depth + 2))
+        lines.insert(start, f"{child}{key}: {value}\n")
+    else:
+        raise ValueError(f"no {key} line to calibrate")
+    return "".join(lines)
+
+
 def apply_changes(spec_path: Path, changes: dict) -> None:
+    """Edit only the named keys; refuse to write anything else."""
     text = spec_path.read_text(encoding="utf-8")
+    want = yaml.safe_load(text) or {}
     for key, value in changes.items():
-        pattern = re.compile(rf"^(\s*{key}:\s*)[0-9.]+", re.M)
-        if pattern.search(text):
-            text = pattern.sub(rf"\g<1>{value}", text, count=1)
-        elif key in ("vignette_strength", "dither_amplitude_lsb",
-                     "disc_strength"):
-            # Insert under look: so the value is explicit in git.
-            text = re.sub(r"^look:\n", f"look:\n  {key}: {value}\n",
-                          text, count=1, flags=re.M)
-        else:
-            raise ValueError(f"{spec_path}: no {key} line to calibrate")
+        path = SPEC_KEYS[key]
+        try:
+            text = _set_value(text, path, key, value)
+        except ValueError as exc:
+            raise ValueError(f"{spec_path}: {exc}") from exc
+        node = want
+        for part in path:
+            if node.get(part) is None:
+                node[part] = {}
+            node = node[part]
+        node[key] = value
+    if yaml.safe_load(text) != want:
+        raise ValueError(f"{spec_path}: calibration edit would change more "
+                         "than the calibrated keys; nothing written")
     spec_path.write_text(text, encoding="utf-8")
 
 
@@ -345,9 +416,14 @@ def main(argv=None) -> int:
                         _size = _img.size
                     boxes0, boxes_mid = gate_exclude_boxes(
                         spec_path, slug_dir, size=_size)
+                dither = (read_spec_values(spec_path)
+                          if spec_path.exists() else {}).get(
+                              "dither_amplitude_lsb", 1.5)
                 metrics[slug_dir.name] = measure_frames(
                     f0, fm, exclude_boxes_0=boxes0,
-                    exclude_boxes_mid=boxes_mid)
+                    exclude_boxes_mid=boxes_mid,
+                    # The encoder clamps at 1.5 LSB; measure what ships.
+                    dither_amplitude_lsb=min(dither, DITHER_MAX))
 
     report = {}
     print(f"{'film':44} {'occ0':>7} {'occmid':>7} {'band':>7}  changes")

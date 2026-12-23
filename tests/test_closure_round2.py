@@ -39,7 +39,7 @@ def test_gate_routing_fail_closed() -> None:
     with pytest.raises(Exception, match="schema_version"):
         FilmSpec.model_validate(raw)
     makefile = (REPO / "Makefile").read_text()
-    assert "JOBS ?= 4" in makefile
+    assert "JOBS ?= 2" in makefile
     assert "--truth $(OUT_DIR)/truth_frames.npz" in makefile
     assert "spec_has_black_hole" in makefile
 

@@ -97,10 +97,11 @@ def variant_package(spec_dict, duration_sec):
     hud = spec.get("hud", {}) or {}
     cards = hud.get("cards") or spec.get("cards") or []
     min_gap = float(hud.get("min_card_gap_sec", 1.5))
-    min_hold = float(hud.get("min_card_hold_sec", 2.0))
+    min_hold = 2.0
     timed = retime_cards(cards, duration_sec, min_hold, min_gap)
 
-    peak_u = spec.get("peak_swell_u", hud.get("peak_swell_u"))
+    peak_u = (((spec.get("score") or {}).get("swell") or {})
+              .get("peak_u"))
     if peak_u is not None:
         t_peak = float(peak_u) * duration_sec
     elif timed:

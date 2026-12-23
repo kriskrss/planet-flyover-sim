@@ -228,61 +228,6 @@ def cone_points(r_start: float, r_end: float, length: float,
     return start, end
 
 
-def build_eclipse_cone(cone, scale: float = 1.0 / 50_000.0,
-                       length_km: float = 380_000.0, name: str = "eclipse",
-                       earth_xyz=None, moon_xyz=None,
-                       earth_radius_units: float | None = None,
-                       eclipse_umbra_track: bool = False,
-                       umbra_units: float = 0.16,
-                       penumbra_units: float = 0.42,
-                       umbra_track_direction=None,
-                       umbra_track_arc_deg: float = 70.0):
-    """Translucent umbra and penumbra cones along +x.
-
-    The umbra track is opt-in and needs explicit Earth/Moon scene
-    anchors; without them it raises instead of referencing
-    undefined locals (the old copy-pasted block).
-    """
-    bpy = _require_bpy()
-    objects = []
-    for label, radius_km, rgba, alpha in (
-            ("penumbra", cone.penumbra_radius_km, (0.5, 0.55, 0.7, 1.0), 0.10),
-            ("umbra", max(cone.umbra_radius_km, 0.0), (0.02, 0.02, 0.05, 1.0), 0.45)):
-        bpy.ops.mesh.primitive_cone_add(
-            radius1=radius_km * scale, radius2=0.0,
-            depth=length_km * scale, vertices=64)
-        obj = bpy.context.active_object
-        obj.name = f"{name}_{label}"
-        obj.rotation_euler = (0.0, math.radians(90.0), 0.0)
-        obj.data.materials.append(_material(
-            bpy, obj.name + "_mat", rgba, emission=0.05, alpha=alpha))
-        objects.append(obj)
-    if eclipse_umbra_track or earth_radius_units is not None:
-        if earth_xyz is None or moon_xyz is None:
-            raise ValueError(
-                "eclipse umbra track needs earth_xyz and moon_xyz "
-                "scene anchors")
-        earth = np.asarray(earth_xyz, dtype=float)
-        moon = np.asarray(moon_xyz, dtype=float)
-        seg_len = float(np.linalg.norm(moon - earth))
-        if seg_len <= 1e-9:
-            raise ValueError("eclipse track needs distinct anchors")
-        if earth_radius_units is None:
-            earth_radius_units = 0.3
-        start_dir = (moon - earth) / seg_len
-        track_dir = umbra_track_direction
-        if track_dir is None:
-            track_dir = np.cross(np.array([0.0, 0.0, 1.0]), start_dir)
-            if np.linalg.norm(track_dir) <= 1e-9:
-                track_dir = np.array([0.0, 1.0, 0.0])
-        objects.extend(build_eclipse_umbra_track(
-            earth, float(earth_radius_units), start_dir, track_dir,
-            umbra_radius=float(umbra_units),
-            penumbra_radius=float(penumbra_units),
-            name=name + "_track", arc_deg=float(umbra_track_arc_deg)))
-    return objects
-
-
 def build_magnetosphere_shell(r0: float, alpha: float,
                               radius_units_per_re: float = 0.8,
                               name: str = "magnetosphere",

@@ -689,8 +689,13 @@ def generate_score(
 
     # Fade the musical bed only; the stem onset (frame-0 drum)
     # must not be muted by the bed fade-in.
-    fade_in = min(int(0.025 * SAMPLE_RATE), target_samples // 8)
-    fade_out = min(int(0.100 * SAMPLE_RATE), target_samples // 4)
+    # Looping scores keep only a 2 ms de-click at each edge: a normal
+    # fade would put back the volume dip the loop fold removes.
+    loops = bool(loop_turnaround) or swell_params is not None
+    fade_in = min(int((0.002 if loops else 0.025) * SAMPLE_RATE),
+                  target_samples // 8)
+    fade_out = min(int((0.002 if loops else 0.100) * SAMPLE_RATE),
+                   target_samples // 4)
     if fade_in > 0:
         ramp_in = 0.5 - 0.5 * np.cos(
             math.pi * np.linspace(0.0, 1.0, fade_in))
@@ -783,6 +788,8 @@ def apply_slow_swell(
     cutoff_start_hz to cutoff_peak_hz, and the reverb tail folds onto
     the start so the score loops without an amplitude notch.
     """
+    from scipy.signal import lfilter
+
     from audio_kit.slow_swell import circular_loop_fold, cutoff_hz, swell_envelope
 
     x = np.asarray(audio, dtype=np.float64)
@@ -802,11 +809,10 @@ def apply_slow_swell(
         for s in range(0, n, block):
             e = min(n, s + block)
             a = float(alpha[min(e - 1, n - 1)])
-            seg = col[s:e]
-            # One-pole recursion inside the block (short, vector tail).
-            for i in range(len(seg)):
-                acc += a * (seg[i] - acc)
-                y[s + i] = acc
+            # One-pole lowpass, state carried across blocks.
+            y[s:e], _ = lfilter([a], [1.0, a - 1.0], col[s:e],
+                                zi=[(1.0 - a) * acc])
+            acc = float(y[e - 1])
         out[:, ch] = y
     # Loop-tail fold: extend with a decaying echo of the ending, then
     # fold the tail onto the opening (no end fade, no notch).

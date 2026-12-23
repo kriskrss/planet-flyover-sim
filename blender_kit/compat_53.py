@@ -344,7 +344,5 @@ def set_material_render_method(mat: Any, method: str = "DITHERED") -> None:
 
 
 def update_scene_frame(scene: Any, frame: int) -> None:
-    """Set the current scene frame and flush dependency graph updates."""
-    b = _require_bpy()
+    """Set the current scene frame (frame_set evaluates the depsgraph)."""
     scene.frame_set(int(frame))
-    b.context.view_layer.update()

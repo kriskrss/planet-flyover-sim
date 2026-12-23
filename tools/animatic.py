@@ -100,12 +100,13 @@ def render_frame(film_dir: Path, frame_idx: int,
     return img
 
 
-def write_animatic(film_dir: Path, count: int = 5) -> list[Path]:
+def write_animatic(film_dir: Path, count: int = 5,
+                   out_dir: Path | None = None) -> list[Path]:
     manifest = json.loads(
         (film_dir / "out" / "frame_manifest.json").read_text(encoding="utf-8"))
     n = len(manifest["frames"])
     idxs = sorted({round(i * (n - 1) / max(count - 1, 1)) for i in range(count)})
-    dest = film_dir / "out" / "animatic"
+    dest = (out_dir or film_dir / "out") / "animatic"
     dest.mkdir(parents=True, exist_ok=True)
     written = []
     for idx in idxs:
@@ -117,10 +118,14 @@ def write_animatic(film_dir: Path, count: int = 5) -> list[Path]:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("film_dir", type=Path)
+    ap.add_argument("film", type=Path,
+                    help="film directory or its spec.yaml")
+    ap.add_argument("--out", type=Path,
+                    help="write animatic/ here (default: <film>/out)")
     ap.add_argument("--frames", type=int, default=5)
     args = ap.parse_args(argv)
-    for path in write_animatic(args.film_dir, args.frames):
+    film_dir = args.film.parent if args.film.is_file() else args.film
+    for path in write_animatic(film_dir, args.frames, args.out):
         print(path)
     return 0
 

@@ -1310,6 +1310,45 @@ def _ensure_sun_lights(
     return sun_light, fill
 
 
+def _ensure_body_key_lights(scene: Any, sun_light: Any,
+                            bodies: dict[str, Any]) -> dict[str, Any]:
+    """One directional key light per planet, for films that draw the Sun.
+
+    Compressed display distances make a single point light burn out the
+    inner planets and leave the outer ones black. Light linking gives
+    every body its true sunward direction at the same exposure. Bodies
+    shadow only themselves (rings included): at display scale an inner
+    planet would cast false eclipses on the outer ones. The point light
+    stays for everything else.
+    """
+    import bpy
+
+    def tree(obj):
+        return [obj, *obj.children_recursive]
+
+    handled = bpy.data.collections.new("KeyLightHandled")
+    for obj in bodies.values():
+        for part in tree(obj):
+            handled.objects.link(part)
+    for entry in handled.collection_objects:
+        entry.light_linking.link_state = "EXCLUDE"
+    sun_light.light_linking.receiver_collection = handled
+
+    lights = {}
+    for name, obj in bodies.items():
+        receivers = bpy.data.collections.new(f"KeyLight_{name}")
+        for part in tree(obj):
+            receivers.objects.link(part)
+        ldata = bpy.data.lights.new(name=f"KeyLight_{name}", type="SUN")
+        ldata.energy = SUN_LIGHT_ENERGY
+        light = bpy.data.objects.new(name=f"KeyLight_{name}", object_data=ldata)
+        scene.collection.objects.link(light)
+        light.light_linking.receiver_collection = receivers
+        light.light_linking.blocker_collection = receivers
+        lights[name] = light
+    return lights
+
+
 def _build_body_object(
     name: str,
     radius: float,
@@ -1613,9 +1652,9 @@ def render_scene_package(
 
     scene = reset_scene()
     render_engine_mode = str(look_cfg.get("render_engine", "eevee")).strip().lower()
-    use_volume_builders = bool(
-        look_cfg.get("volume_builders", render_engine_mode in ("cycles", "cycles_metal"))
-    )
+    use_volume_builders = look_cfg.get("volume_builders")
+    if use_volume_builders is None:
+        use_volume_builders = render_engine_mode in ("cycles", "cycles_metal")
     if render_engine_mode in ("cycles", "cycles_metal"):
         from blender_kit.volume_builders import configure_cycles_metal_render
 
@@ -2169,6 +2208,18 @@ def render_scene_package(
                     })
                 body_tracks.append(track)
 
+        elif kind == "electron_orbital":
+            from blender_kit.volume_builders import build_electron_orbital
+            _pre = actor["prefix"]
+            _orb = build_electron_orbital(
+                actor, truth_data[f"{_pre}_state_index"],
+                truth_data[f"{_pre}_state_mix"])
+            static_anchors.append({
+                "name": aid, "pos": (0.0, 0.0, 0.0),
+                "radius": float(actor["radius_units"]),
+                "start_f": 0, "end_f": n_frames - 1})
+            frame_updaters.append(
+                lambda f, _ctx, _o=_orb: _o(f) if f in render_set else None)
         elif kind in ("cosmic_structure", "curve_cloud", "fov_frame", "scale_journey"):
             try:
                 if kind == "cosmic_structure":
@@ -3338,6 +3389,12 @@ def render_scene_package(
         scene, sun_dir_arr[0] if n_frames else np.asarray(SUN_FALLBACK_DIRECTION),
         sun_body_obj, force_directional=_force_dir)
     sun_light_is_directional = sun_body_obj is None or _force_dir
+    body_keys: dict[str, Any] = {}
+    if not sun_light_is_directional:
+        body_keys = _ensure_body_key_lights(
+            scene, sun_light_obj,
+            {bt["name"]: bt["obj"] for bt in body_tracks
+             if bt["name"].strip().lower() != "sun"})
 
     if preview:
         render_set = set(select_preview_frames(manifest))
@@ -3434,6 +3491,8 @@ def render_scene_package(
                     s_u = s_vec / s_n if s_n > 1e-9 else sun_dir_f
                 else:
                     s_u = sun_dir_f
+                if bt["name"] in body_keys:
+                    _orient_directional_light(body_keys[bt["name"]], s_u)
                 for holder in (bt["obj"], *bt["obj"].children):
                     for mat in getattr(holder.data, "materials", []):
                         if mat and mat.use_nodes and "SunDirection" in mat.node_tree.nodes:
@@ -3458,17 +3517,20 @@ def render_scene_package(
             else:
                 rt["obj"].location = (float(p[0]), float(p[1]), float(p[2]))
 
-        for sw in swarm_tracks:
+        # Swarms, arrows and sheets feed pixels, never HUD anchors, so
+        # preview only rebuilds them on frames it draws.
+        drawn = f_idx in render_set
+        for sw in swarm_tracks if drawn else ():
             if sw.get("mode") == "integrated":
                 set_particle_frame(sw["obj"], sw["pos"], f_idx)
             else:
                 p = sw["parents"][f_idx] - sw["parents"][0]
                 sw["obj"].location = (float(p[0]), float(p[1]), float(p[2]))
 
-        for vt in vector_tracks:
+        for vt in vector_tracks if drawn else ():
             update_arrowhead(vt["obj"], vt["origin"][f_idx], vt["dir"][f_idx])
 
-        for sa in sheet_actors:
+        for sa in sheet_actors if drawn else ():
             wells_f = []
             for w in sa["wells"]:
                 w_val = float(truth_data[w["W_key"]][f_idx]) if w.get("W_key") in truth_data else float(w["W"])
@@ -3522,7 +3584,8 @@ def render_scene_package(
             cam.data.lens = float(
                 (cam.data.sensor_width * 0.5)
                 / math.tan(math.radians(float(_frame_fov)) * 0.5))
-        apply_camera_pose(cam, cam_pos, cam_target, up_vec=m_frame.get("cam_up"))
+        apply_camera_pose(cam, cam_pos, cam_target, up_vec=m_frame.get("cam_up"),
+                          flush=False)
         if cam.data.dof.use_dof:
             cam.data.dof.keyframe_insert("focus_distance", frame=f_idx)
         # BH lens discs billboard: face the camera every frame

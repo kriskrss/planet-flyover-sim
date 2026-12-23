@@ -211,6 +211,31 @@ def verify_spec(
     if getattr(spec.hook_opening, "mode", "none") == "unresolved_question":
         errors.extend(lint_text(spec.hook_opening.question, field_name="hook_opening.question"))
         errors.extend(lint_text(spec.hook_opening.answer, field_name="hook_opening.answer"))
+    errors.extend(lint_text(spec.packaging.title, field_name="packaging.title"))
+    for c_idx, card in enumerate(spec.hud.cards):
+        base = f"hud.cards[{c_idx}]"
+        texts = [("header", card.header), ("takeaway", card.takeaway),
+                 ("counter_label", card.counter_label)]
+        texts += [(f"headline[{i}]", t) for i, t in enumerate(card.headline)]
+        for prefix, block in [("", card)] + [
+                (f"stages[{i}].", st) for i, st in enumerate(card.stages)]:
+            if prefix:
+                texts.append((f"{prefix}header", block.header))
+            texts += [(f"{prefix}notes[{i}]", t)
+                      for i, t in enumerate(block.notes)]
+            for i, row in enumerate(block.rows):
+                texts += [(f"{prefix}rows[{i}].label", row.label),
+                          (f"{prefix}rows[{i}].value", row.value or "")]
+        for name, text in texts:
+            errors.extend(lint_text(text, field_name=f"{base}.{name}"))
+    for idx, row in enumerate(spec.hud.stacked_rows):
+        errors.extend(lint_text(row.body, field_name=f"hud.stacked_rows[{idx}].body"))
+        errors.extend(lint_text(row.fact, field_name=f"hud.stacked_rows[{idx}].fact"))
+    captions = spec_file.parent / "captions.json"
+    if captions.is_file():
+        for idx, phrase in enumerate(json.loads(captions.read_text(encoding="utf-8"))):
+            errors.extend(lint_text(str(phrase.get("text", "")),
+                                    field_name=f"captions.json[{idx}]"))
     for idx, beat in enumerate(getattr(spec.hud, "minimal_beats", None) or []):
         if beat.text:
             errors.extend(lint_text(beat.text, field_name=f"hud.minimal_beats[{idx}].text"))

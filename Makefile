@@ -1,6 +1,6 @@
 UV ?= uv
 BLENDER ?= blender
-JOBS ?= 4
+JOBS ?= 2
 SLUG ?= same-stars-every-night
 # Dark-space master encode contract (Rig v8 W1.4 / Carbon P0-7;
 # keep in sync with hud_overlay/composite.py MASTER_CRF / MASTER_PRESET /
@@ -42,7 +42,7 @@ help:
 	@echo "  make clean SLUG=<slug>        Remove intermediate PNG sequence directories"
 
 test:
-	$(UV) run pytest -v
+	$(UV) run pytest -q -n 8
 
 verify-spec:
 	$(UV) run python -m verify.verify_spec $(SPEC) --script $(SCRIPT_MD)
@@ -63,10 +63,12 @@ bake: $(if $(VARIANT),$(SPEC))
 	if [ "$$SCHEMA" -ge 3 ]; then $(UV) run python -m verify.verify_claims $(SPEC) $(OUT_DIR)/truth_summary.json; \
 	$(UV) run python -m tools.hook_report --spec $(SPEC) --out-dir $(OUT_DIR); fi
 	@$(MAKE) --no-print-directory verify-bh SLUG=$(SLUG) $(if $(VARIANT),VARIANT=$(VARIANT),)
+	$(UV) run python -m audio_kit.narrate --spec $(SPEC) --out-dir $(OUT_DIR) --align-only
 
 score:
 	$(UV) run python -m audio_kit.score_gen --spec $(SPEC) --out $(OUT_DIR)/score_raw.wav --truth $(OUT_DIR)/truth_frames.npz --summary $(OUT_DIR)/truth_summary.json --out-dir $(OUT_DIR)
 	$(UV) run python -m audio_kit.loudness $(OUT_DIR)/score_raw.wav $(OUT_DIR)/score.wav --target-lufs -16.0 --true-peak -1.2
+	$(UV) run python -m audio_kit.narrate --spec $(SPEC) --out-dir $(OUT_DIR)
 
 preview: verify-spec verify-data bake
 	@RUNNER=$$($(UV) run python -c "from sim_core.spec_schema import load_spec; s=load_spec('$(SPEC)'); assert s.schema_version>=2 or s.template=='composable', f'Legacy v1 template {s.template!r} archived in v1-archive-2026-12-22'; print('blender_kit/scene_runner.py')"); \
@@ -178,21 +180,6 @@ calibrate:
 
 verify-pixels:
 	$(UV) run python -m verify.verify_pixel_gate films/$(SLUG)/out/master.mp4 --spec films/$(SLUG)/spec.yaml
-
-# Rig v7 Phase 2 hybrid pipeline. base needs frames_3d from a render;
-# restyle writes the Flow Shot-Pack (or Veo request + budget check, no
-# spend); ingest normalizes Flow exports; build verifies Neptune Guard
-# and lobe occupancy, restores anchors if needed, composites cards
-# after restyle, and compiles upload_pack.json with the AI label on.
-.PHONY: hybrid-base hybrid-restyle hybrid-ingest hybrid-build
-hybrid-base:
-	$(UV) run python -m tools.hybrid_restyle base films/$(SLUG)
-hybrid-restyle:
-	$(UV) run python -m tools.hybrid_restyle restyle films/$(SLUG)
-hybrid-ingest:
-	$(UV) run python -m tools.hybrid_restyle ingest films/$(SLUG)
-hybrid-build:
-	$(UV) run python -m tools.hybrid_restyle build films/$(SLUG)
 
 # Rig v8 Phase 8 (M1.4): synchronized split-screen renderer & clean gen-video overlay route.
 .PHONY: split-view-proof hybrid-overlay

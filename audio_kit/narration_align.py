@@ -456,15 +456,6 @@ def load_narration_beats(path: Path | str) -> dict[str, Any]:
     return data
 
 
-def beat_lookup(beats_payload: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    """Map UPPERCASE marker name -> beat entry dict."""
-    out: dict[str, dict[str, Any]] = {}
-    for entry in beats_payload.get("beats") or []:
-        if isinstance(entry, dict) and entry.get("marker"):
-            out[str(entry["marker"]).upper()] = entry
-    return out
-
-
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Align authored narration beat markers using mlx-whisper."

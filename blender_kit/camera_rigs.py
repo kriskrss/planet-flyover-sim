@@ -740,6 +740,7 @@ def apply_camera_pose(
     cam_pos: np.ndarray | tuple[float, float, float],
     target_pos: np.ndarray | tuple[float, float, float],
     up_vec: np.ndarray | tuple[float, float, float] | None = None,
+    flush: bool = True,
 ) -> None:
     """Aim a Blender camera at target_pos from cam_pos using gimbal-safe orientation.
 
@@ -794,4 +795,5 @@ def apply_camera_pose(
         cam_obj["_pf_pose_count"] = int(cam_obj.get("_pf_pose_count", 0)) + 1
     except Exception:
         pass
-    bpy.context.view_layer.update()
+    if flush:
+        bpy.context.view_layer.update()

@@ -1808,22 +1808,6 @@ def make_silicone_sheet_material(
     return mat
 
 
-def make_black_hole_throat_material() -> Any:
-    """Pure black absorber for the event-horizon throat: no light response."""
-    b = _require_bpy()
-    mat = b.data.materials.new("Mat_BlackHoleThroat")
-    nt = ensure_node_tree(mat)
-    nt.nodes.clear()
-    out = nt.nodes.new("ShaderNodeOutputMaterial")
-    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
-    bsdf.inputs["Base Color"].default_value = (0.0, 0.0, 0.0, 1.0)
-    bsdf.inputs["Roughness"].default_value = 1.0
-    if "Specular IOR Level" in bsdf.inputs:
-        bsdf.inputs["Specular IOR Level"].default_value = 0.0
-    nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
-    return mat
-
-
 def make_moon_material(
     moon_name: str,
     textures_dir: Path | str | None = None,

@@ -29,8 +29,7 @@ def _film(tmp_path: Path, *, hybrid: bool = False) -> Path:
     spec = "slug: bound-film\nduration_sec: 45\n"
     if hybrid:
         spec += ("hybrid:\n  enabled: true\n"
-                 "  transport: flow_pack\n"
-                 "  style_preset: volumetric_gas\n")
+                 "  transport: hybrid_overlay\n")
     (film / "spec.yaml").write_text(spec)
     (film / "out" / "master.mp4").write_bytes(b"master-v1")
     return film
@@ -64,12 +63,15 @@ def _bound_gates(film: Path) -> dict:
 
 def _bound_hybrid(film: Path) -> dict:
     return {
-        "schema": gr.HYBRID_SCHEMA, "slug": "bound-film",
-        "generation_route": "hybrid_restyle",
+        "schema": gr.HYBRID_OVERLAY_SCHEMA, "slug": "bound-film",
+        "generation_route": "hybrid_overlay",
         "instagram_ai_label": True,
+        "tpad_used": False, "cloned_frames": 0, "aspect_drift_pct": 0.0,
         "spec_sha256": _sha(film / "spec.yaml"),
         "master_sha256": _sha(film / "out" / "master.mp4"),
-        "verification": {"passed": True},
+        "passed": True,
+        "motion_gate_base": {"passed": True},
+        "motion_gate_master": {"passed": True},
     }
 
 
@@ -89,8 +91,8 @@ def test_forged_arbitrary_gates_fail(tmp_path):
     # The exact pre-fix forge: g0..g6 plus a one-byte master.
     film = _film(tmp_path, hybrid=True)
     (film / "out" / "master.mp4").write_bytes(b"x")
-    _write(film, "hybrid_report.json",
-           {"verification": {"passed": True}})
+    _write(film, "hybrid_overlay_report.json",
+           {"passed": True})
     _write(film, "gate_results.json",
            {"gates": {f"g{i}": True for i in range(7)}})
     pack = compile_pack(film)
@@ -153,12 +155,12 @@ def test_conditional_check_cannot_skip_applicable_gate(tmp_path):
 def test_hybrid_report_must_be_bound(tmp_path):
     film = _film(tmp_path, hybrid=True)
     _write(film, "gate_results.json", _bound_gates(film))
-    _write(film, "hybrid_report.json",
-           {"verification": {"passed": True}})
+    _write(film, "hybrid_overlay_report.json",
+           {"passed": True})
     pack = compile_pack(film)
     assert pack["publish_approved"] is False
     assert pack["hybrid_verified"] is False
-    _write(film, "hybrid_report.json", _bound_hybrid(film))
+    _write(film, "hybrid_overlay_report.json", _bound_hybrid(film))
     pack = compile_pack(film)
     assert pack["publish_approved"] is True
     assert pack["hybrid_verified"] is True

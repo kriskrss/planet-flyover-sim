@@ -195,11 +195,6 @@ def parabolic_state(
     return pos, vel
 
 
-def vis_viva_speed(r_au: float, a_au: float, mu: float = MU_SUN_AU_YR) -> float:
-    """Vis-viva speed in AU/yr. Signed a: negative for hyperbolic."""
-    return math.sqrt(float(mu) * (2.0 / float(r_au) - 1.0 / float(a_au)))
-
-
 def vis_viva_residual(
     pos_au: Sequence[float] | np.ndarray,
     vel_au_yr: Sequence[float] | np.ndarray,

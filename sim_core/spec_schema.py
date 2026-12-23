@@ -2703,6 +2703,12 @@ class LookSpec(BaseModel):
     # Rig v8 Phase 5 (M1.1): MLX GPU 3D Kerr geodesic raytracer and
     # true-scale comparison ring (34.8:1 TON 618 r_s vs Neptune orbit).
     kerr_raytracer: Literal["mlx", "blender"] | None = None
+    # Cycles Metal + OpenVDB hero route (blender_kit.volume_builders).
+    # volume_builders None follows the engine: on for cycles_metal.
+    render_engine: Literal["eevee", "cycles_metal"] = "eevee"
+    volume_builders: bool | None = None
+    cycles_samples: int = Field(default=12, ge=1, le=512)
+    volume_step_rate: float = Field(default=1.8, gt=0.0, le=10.0)
     comparison_ring: Literal["ton618_neptune_true_scale"] | None = None
     # Rig v6 Phase 6 pulsar magnetosphere look (P6.6, T6.6):
     # oblique rotator declaration consumed by
@@ -3187,6 +3193,13 @@ class ParticleSwarmActorSpec(BaseModel):
                 f"particle_swarm[{self.id}] declares meteor_stream "
                 f"but distribution is {self.distribution!r}; the "
                 "declaration and the drawn stream must agree")
+        if self.distribution == "ring" and (
+                self.capture is not None
+                or self.tidal_disruption is not None):
+            raise ValueError(
+                f"particle_swarm[{self.id}] distribution ring is not "
+                "integrated, so capture / tidal_disruption would be "
+                "recorded but never simulated; use another distribution")
         if self.capture is not None:
             if list(self.capture.counter_keys) != \
                     ["swallowed_count", "survived_count"]:
@@ -3336,6 +3349,9 @@ class PackagingSpec(BaseModel):
     # Rig v6 Phase 2: an awe film is declared, not inferred. It is
     # the only class allowed look.star_glare.
     awe_film: bool = False
+    # YouTube "altered or synthetic" disclosure. None keeps it on;
+    # false is an explicit human decision for a rig-only film.
+    youtube_ai_synthetic_scene: bool | None = None
     is_news_peg: bool = False
     peg_lag_hours: float | None = None
     series_id: str = ""
@@ -3436,6 +3452,31 @@ class FovFrameActorSpec(BaseModel):
     agency: str = Field(min_length=1)
     instrument: str = Field(min_length=1)
     credit: str = Field(min_length=1)
+
+
+class ElectronOrbitalActorSpec(BaseModel):
+    """Hydrogen orbital cloud, morphing through (n, l, m) states."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["electron_orbital"]
+    id: str = Field(min_length=1)
+    states: list[tuple[int, int, int]] = Field(min_length=1, max_length=8)
+    radius_units: float = Field(default=3.0, gt=0.0)
+    # Share of the film spent morphing between states.
+    morph_frac: float = Field(default=0.45, gt=0.0, lt=1.0)
+    resolution: int = Field(default=96, ge=32, le=192)
+    emission_gain: float = Field(default=1.0, gt=0.0, le=50.0)
+    # Lobe colours for the two signs of the wavefunction.
+    color_positive: str = Field(default="#FFB45E", pattern=r"^#[0-9A-Fa-f]{6}$")
+    color_negative: str = Field(default="#4CC9F0", pattern=r"^#[0-9A-Fa-f]{6}$")
+
+    @field_validator("states")
+    @classmethod
+    def _valid_states(cls, v: list[tuple[int, int, int]]) -> list[tuple[int, int, int]]:
+        from sim_core.orbitals import check_state
+
+        return [check_state(state) for state in v]
 
 
 class CosmicStructureActorSpec(BaseModel):
@@ -3736,6 +3777,7 @@ ActorSpec = Annotated[
         TrajectoryBodiesActorSpec,
         CurveCloudActorSpec,
         FovFrameActorSpec,
+        ElectronOrbitalActorSpec,
         CosmicStructureActorSpec,
         ScaleJourneyActorSpec,
         InteriorActorSpec,
@@ -3751,10 +3793,8 @@ ActorSpec = Annotated[
 
 
 class HybridSpec(BaseModel):
-    """Rig v7 Phase 2 generation-restyle declaration.
+    """Generated-video base plus rig HUD (tools.hybrid_overlay).
 
-    The rig owns structure and motion. Generation restyles only the
-    wordless 3D pass, then hud_overlay composites cards afterward.
     Extra keys fail loud so a declaration nothing consumes cannot
     silently ship. ``enabled: false`` is the explicit rig-only state.
     """
@@ -3762,47 +3802,17 @@ class HybridSpec(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     enabled: bool = False
-    transport: Literal["flow_pack", "veo_api", "hybrid_overlay"] = "flow_pack"
-    style_preset: Literal[
-        "relativistic_plasma", "volumetric_gas", "planetary_cinema"
-    ] = "planetary_cinema"
-    protected_anchors: list[str] = Field(default_factory=list)
-    # Feathered 3D restore inside 1.15 * r_px (plan D3). 0 disables
-    # restore, which then makes a Neptune Guard miss a hard failure.
-    anchor_restore_alpha: float = Field(default=0.85, ge=0.0, le=1.0)
-    guide_boost: bool = True
-    # Fermi / diffuse-lobe occupancy floor on restyled frames.
-    # 0 disables the lobe gate for films with no diffuse subject.
-    lobe_occupancy_min: float = Field(default=0.10, ge=0.0, le=0.58)
-    envelope_correlation_min: float = Field(default=0.65, ge=0.0, le=1.0)
-    anchor_contrast_min: float = Field(default=0.12, ge=0.0, le=1.0)
-    # Veo only: hard per-run credit ceiling checked against the
-    # budget ledger before any call. Flow pack spends no API credits.
-    veo_credit_budget: float = Field(default=0.0, ge=0.0)
-    veo_credits_per_clip: float = Field(default=0.0, ge=0.0)
+    transport: Literal["hybrid_overlay"] = "hybrid_overlay"
 
-    @field_validator("protected_anchors")
+    @model_validator(mode="before")
     @classmethod
-    def _clean_anchors(cls, v: list[str]) -> list[str]:
-        cleaned = [str(a).strip() for a in v]
-        if any(not a for a in cleaned):
-            raise ValueError("hybrid.protected_anchors names must be non-empty")
-        if len(set(cleaned)) != len(cleaned):
-            raise ValueError("hybrid.protected_anchors must not repeat a name")
-        return cleaned
-
-    @model_validator(mode="after")
-    def _enabled_contract(self) -> HybridSpec:
-        if self.enabled and self.transport == "veo_api":
-            if self.veo_credit_budget <= 0 or self.veo_credits_per_clip <= 0:
-                raise ValueError(
-                    "hybrid veo_api needs veo_credit_budget and "
-                    "veo_credits_per_clip above zero; the ledger check "
-                    "is the spend guard")
-            if self.veo_credits_per_clip > self.veo_credit_budget:
-                raise ValueError(
-                    "hybrid.veo_credits_per_clip exceeds veo_credit_budget")
-        return self
+    def _drop_retired_restyle_keys(cls, data: Any) -> Any:
+        # Approved Rig v7 specs carry a disabled block for the retired
+        # restyle route, and their gate records are bound to the spec
+        # hash, so those files must keep loading unedited.
+        if isinstance(data, dict) and data.get("enabled") is False:
+            return {"enabled": False}
+        return data
 
 
 class FilmSpec(BaseModel):

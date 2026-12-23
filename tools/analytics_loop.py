@@ -112,7 +112,7 @@ def join(ledger: list[dict], metrics: list[dict]) -> list[dict]:
         out["shares"] = _num(m, "shares", "share_count")
         out["saves"] = _num(m, "saves", "saved")
         out["subs"] = _num(m, "subs", "subscribers_gained", "followers_gained")
-        if out["views"] and out["age_hours"]:
+        if out["views"] is not None and out["age_hours"]:
             out["views_per_day"] = out["views"] / max(out["age_hours"], 0.01) * 24.0
         else:
             out["views_per_day"] = None
@@ -135,13 +135,14 @@ def outlier_multiples(joined: list[dict]) -> list[dict]:
     for r in joined:
         b = age_bucket(r.get("age_hours"))
         r["age_bucket"] = b
-        if b and r.get("views_per_day"):
+        if b and r.get("views_per_day") is not None:
             buckets.setdefault(b, []).append(r["views_per_day"])
     medians = {b: statistics.median(v) for b, v in buckets.items() if v}
     for r in joined:
         med = medians.get(r.get("age_bucket") or "")
         r["outlier_multiple"] = (r["views_per_day"] / med
-                                 if med and r.get("views_per_day") else None)
+                                 if med and r.get("views_per_day") is not None
+                                 else None)
     return joined
 
 

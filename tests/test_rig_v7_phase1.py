@@ -289,7 +289,7 @@ def test_gate_fields(tmp_path):
         "slug: x\nhybrid:\n  enabled: true\n")
     pack = compile_pack(tmp_path)
     assert pack["instagram_ai_label"] is True
-    assert pack["generation_route"] == "hybrid_restyle"
+    assert pack["generation_route"] == "hybrid_overlay"
     assert pack["publish_approved"] is False
 
 

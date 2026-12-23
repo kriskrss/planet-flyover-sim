@@ -3,7 +3,7 @@
 Before this module, ``out/gate_results.json`` had no writer in the
 pipeline at all, and ``tools.gate_record.compile_pack`` accepted any
 seven truthy values under any names, plus any
-``hybrid_report.json`` claiming ``verification.passed``. A hand-made
+``hybrid_overlay_report.json`` claiming ``verification.passed``. A hand-made
 file with gates ``g0``..``g6``, a one-byte master and an unbound
 hybrid report compiled ``publish_approved: true``.
 
@@ -43,7 +43,6 @@ from pathlib import Path
 import yaml
 
 SCHEMA = "gate_results/v1"
-HYBRID_SCHEMA = "hybrid_report/v1"
 HYBRID_OVERLAY_SCHEMA = "hybrid_overlay_report/v1"
 WRITER = "tools.gate_results"
 
@@ -214,34 +213,6 @@ def validate_gate_results(payload, *, slug, spec_sha256, master_sha256,
                 blockers.append(
                     f"check {check_name} has no recorded "
                     f"python -m {module} command")
-    return not blockers, blockers
-
-
-def validate_hybrid_report(payload, *, slug, spec_sha256, master_sha256):
-    """(passed, blockers): hybrid verification bound to spec + master."""
-    blockers: list[str] = []
-    if not isinstance(payload, dict) or not payload:
-        return False, ["hybrid_report.json missing or unreadable"]
-    if payload.get("schema") != HYBRID_SCHEMA:
-        blockers.append(f"hybrid_report schema is not {HYBRID_SCHEMA}")
-    if payload.get("slug") != slug:
-        blockers.append("hybrid_report slug does not match spec slug")
-    if payload.get("generation_route") != "hybrid_restyle":
-        blockers.append("hybrid_report generation_route is not "
-                        "hybrid_restyle")
-    if payload.get("instagram_ai_label") is not True:
-        blockers.append("hybrid_report instagram_ai_label is not true")
-    if not _is_sha(payload.get("spec_sha256")) \
-            or payload.get("spec_sha256") != spec_sha256:
-        blockers.append("hybrid_report spec_sha256 does not match "
-                        "current spec.yaml (stale or forged)")
-    if not _is_sha(payload.get("master_sha256")) \
-            or payload.get("master_sha256") != master_sha256:
-        blockers.append("hybrid_report master_sha256 does not match "
-                        "current out/master.mp4 (stale, forged, or "
-                        "restyle never composited into this master)")
-    if (payload.get("verification") or {}).get("passed") is not True:
-        blockers.append("hybrid verification did not pass")
     return not blockers, blockers
 
 

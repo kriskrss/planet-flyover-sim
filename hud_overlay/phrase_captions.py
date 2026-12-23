@@ -69,7 +69,8 @@ def place_caption(card_boxes: list[tuple], width: int = 1080,
     above the safe top (180) without overlap: caller drops the phrase.
     """
     sx, sy = width / 1080.0, height / 1920.0
-    x0, x1 = int(84 * sx), int(996 * sx)
+    # Right edge clears the Reels icon stack (x > 890).
+    x0, x1 = int(84 * sx), int(890 * sx)
     pill_h = int(PILL_H * sy)
     y1 = int(BAND_Y[1] * sy)
     for _ in range(6):

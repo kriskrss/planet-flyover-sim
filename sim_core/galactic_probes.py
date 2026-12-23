@@ -232,13 +232,16 @@ def parabolic_minimum(
     if i == 0 or i == len(d_arr) - 1:
         return float(t_arr[i]), float(d_arr[i])
     y0, y1, y2 = float(d_arr[i - 1]), float(d_arr[i]), float(d_arr[i + 1])
-    denom = y0 - 2.0 * y1 + y2
-    if denom <= 0.0:
-        return float(t_arr[i]), y1
-    offset = max(-1.0, min(1.0, 0.5 * (y0 - y2) / denom))
-    step = float(t_arr[i + 1] - t_arr[i])
-    return (float(t_arr[i]) + offset * step,
-            y1 - 0.25 * (y0 - y2) * offset)
+    t0, t1, t2 = (float(v) for v in t_arr[i - 1:i + 2])
+    # Newton form of the 3-point quadratic: exact on uneven sample
+    # spacing, which variable-rate clocks produce.
+    d01 = (y1 - y0) / (t1 - t0)
+    d12 = (y2 - y1) / (t2 - t1)
+    curv = (d12 - d01) / (t2 - t0)
+    if curv <= 0.0:
+        return t1, y1
+    t_min = min(t2, max(t0, 0.5 * (t0 + t1) - d01 / (2.0 * curv)))
+    return t_min, y0 + d01 * (t_min - t0) + curv * (t_min - t0) * (t_min - t1)
 
 
 def encounter_minimum(

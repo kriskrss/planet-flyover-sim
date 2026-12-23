@@ -61,6 +61,7 @@ from blender_kit.preview_plan import select_preview_frames
 from blender_kit.project_2d import project_world_points, write_screen_anchors
 from blender_kit.shard_cli import add_shard_args, resolve_frame_range
 from blender_kit.sheet_mesh import create_sheet_object, update_sheet
+from blender_kit.starfield_sky import resolve_starfield_exr
 
 _TRAIL_PALETTE = [
     PALETTE_HEX["cyan_wave"],
@@ -378,15 +379,21 @@ def _dissolve_alpha(frame: int, intervals, fade_frames: int,
 
 def _key_rung_dissolve(objects, intervals, fade_frames: int,
                        n_frames: int) -> None:
-    """Keyframe material alpha/strength for one arc rung.
+    """Keyframe shader opacity for one arc rung via an unlinked Value node.
 
-    Materials are duplicated per rung first, so a fade never
-    touches a neighbour sharing a builder material. Principled
-    Alpha, Emission Strength, and transparent Mix factor all
-    scale by the dissolve alpha from their built base values.
+    Materials are duplicated per rung first, so a fade never touches a
+    neighbour sharing a builder material, and switched to BLENDED render
+    method. On each duplicated material with a linked Material Output
+    Surface (and/or Volume), inserts a ``ShaderNodeValue`` named
+    ``pf_dissolve_alpha`` driving a ``ShaderNodeMixShader`` between
+    ``ShaderNodeBsdfTransparent`` (alpha=0) and the original shader
+    (alpha=1) upstream of Material Output. Keyframing this unlinked Value
+    node works identically for shaders whose Principled Alpha, Emission
+    Strength, or Mix Fac sockets are procedurally linked. Materials with
+    neither Surface nor Volume linked are left untouched without error.
     """
     copies: dict[str, Any] = {}
-    driven = []  # (socket, base value)
+    driven = []  # unlinked pf_dissolve_alpha Value output sockets
     for obj in objects:
         data = getattr(obj, "data", None)
         materials = getattr(data, "materials", None)
@@ -403,40 +410,76 @@ def _key_rung_dissolve(objects, intervals, fade_frames: int,
                     dup.surface_render_method = "BLENDED"
                 elif hasattr(dup, "blend_method"):
                     dup.blend_method = "BLEND"
+                # Disable self-overlap so closed spheres fade cleanly from
+                # their front surface without back-hemisphere overdraw.
+                if hasattr(dup, "use_transparency_overlap"):
+                    dup.use_transparency_overlap = False
                 if dup.use_nodes and dup.node_tree is not None:
-                    for node in dup.node_tree.nodes:
-                        if node.type == "BSDF_PRINCIPLED":
-                            sock = node.inputs["Alpha"]
-                            driven.append((sock, float(
-                                sock.default_value)))
-                            if "Emission Strength" in node.inputs:
-                                esock = node.inputs["Emission Strength"]
-                                if float(esock.default_value) > 0.0:
-                                    driven.append((esock, float(
-                                        esock.default_value)))
-                        elif node.type == "EMISSION":
-                            sock = node.inputs["Strength"]
-                            driven.append((sock, float(
-                                sock.default_value)))
-                        elif node.type == "MIX_SHADER":
-                            sock = node.inputs["Fac"]
-                            driven.append((sock, float(
-                                sock.default_value)))
+                    nt = dup.node_tree
+                    outputs = [
+                        n for n in nt.nodes if n.type == "OUTPUT_MATERIAL"
+                    ]
+                    active_outputs = [
+                        n for n in outputs if getattr(n, "is_active_output", False)
+                    ]
+                    target_outputs = active_outputs or outputs
+                    wired_outputs = [
+                        out_n
+                        for out_n in target_outputs
+                        if (
+                            ("Surface" in out_n.inputs and out_n.inputs["Surface"].is_linked)
+                            or ("Volume" in out_n.inputs and out_n.inputs["Volume"].is_linked)
+                        )
+                    ]
+                    if wired_outputs:
+                        alpha_node = nt.nodes.new("ShaderNodeValue")
+                        alpha_node.name = "pf_dissolve_alpha"
+                        alpha_node.outputs[0].default_value = 1.0
+                        for out_n in wired_outputs:
+                            surf_in = out_n.inputs.get("Surface")
+                            if surf_in is not None and surf_in.is_linked:
+                                orig_link = surf_in.links[0]
+                                orig_sock = orig_link.from_socket
+                                nt.links.remove(orig_link)
+                                transp = nt.nodes.new("ShaderNodeBsdfTransparent")
+                                transp.name = "pf_dissolve_transparent"
+                                mix_sh = nt.nodes.new("ShaderNodeMixShader")
+                                mix_sh.name = "pf_dissolve_mix"
+                                nt.links.new(alpha_node.outputs[0], mix_sh.inputs["Fac"])
+                                nt.links.new(transp.outputs["BSDF"], mix_sh.inputs[1])
+                                nt.links.new(orig_sock, mix_sh.inputs[2])
+                                nt.links.new(mix_sh.outputs["Shader"], surf_in)
+                            vol_in = out_n.inputs.get("Volume")
+                            if vol_in is not None and vol_in.is_linked:
+                                orig_vlink = vol_in.links[0]
+                                orig_vsock = orig_vlink.from_socket
+                                nt.links.remove(orig_vlink)
+                                vol_mix = nt.nodes.new("ShaderNodeMixShader")
+                                vol_mix.name = "pf_dissolve_volume_mix"
+                                nt.links.new(alpha_node.outputs[0], vol_mix.inputs["Fac"])
+                                # inputs[1] left empty (zero volume at alpha=0)
+                                nt.links.new(orig_vsock, vol_mix.inputs[2])
+                                nt.links.new(vol_mix.outputs["Shader"], vol_in)
+                        driven.append(alpha_node.outputs[0])
             materials[slot_i] = copies[mat.name]
     if not driven or not intervals:
         return
     fade = max(int(fade_frames), 1)
     sample_frames = set()
     for start, end in intervals:
+        if start > 0:
+            sample_frames.add(start - 1)
+        if end < n_frames - 1:
+            sample_frames.add(end + 1)
         sample_frames.update((start, end))
-        for f in range(start, min(end, start + fade) + 1, 3):
+        for f in range(start, min(end, start + fade) + 1):
             sample_frames.add(f)
-        for f in range(max(start, end - fade), end + 1, 3):
+        for f in range(max(start, end - fade), end + 1):
             sample_frames.add(f)
     for frame in sorted(sample_frames):
         alpha = _dissolve_alpha(frame, intervals, fade, n_frames)
-        for sock, base in driven:
-            sock.default_value = base * alpha
+        for sock in driven:
+            sock.default_value = alpha
             sock.keyframe_insert("default_value", frame=frame)
 
 
@@ -1053,11 +1096,63 @@ def _build_milky_way_band(peak_luma: float, width_deg: float) -> Any:
     falloff.inputs[0].default_value = math.e
     nt.links.new(neg.outputs["Value"], falloff.inputs[1])
     nt.links.new(falloff.outputs["Value"], emit.inputs["Strength"])
-    nt.links.new(emit.outputs["Emission"], out.inputs["Surface"])
-    # Opaque emission: the shell replaces the world background, the
-    # HYG stars at 900 units stay in front of it.
+    # Additive transparent blend so the 8K EXR world starfield behind
+    # the shell shines through unobstructed while the band glows on top.
+    transp = nt.nodes.new("ShaderNodeBsdfTransparent")
+    transp.name = "MilkyWayBandTransparent"
+    add_sh = nt.nodes.new("ShaderNodeAddShader")
+    add_sh.name = "MilkyWayBandAdd"
+    nt.links.new(transp.outputs["BSDF"], add_sh.inputs[0])
+    nt.links.new(emit.outputs["Emission"], add_sh.inputs[1])
+    nt.links.new(add_sh.outputs["Shader"], out.inputs["Surface"])
+    set_material_render_method(mat, "BLENDED")
     obj.data.materials.append(mat)
     return obj
+
+
+def _is_custom_bg_starfield(pkg: dict[str, Any], bg_path: Path | None) -> bool:
+    """Return True when bg_stars_hyg.npz is an authored 3D star_field_6d slice.
+
+    The default background starfield (celestial-sphere stars placed on r=900)
+    is replaced by the 8K HYG EXR world sky. Only packages that actually
+    declare a ``star_field_6d`` actor AND carry a non-celestial-sphere 3D
+    ``bg_stars_hyg.npz`` (e.g. ``same-stars-every-night-recut-v6``'s
+    galactocentric neighborhood) preserve the point-cloud slice. Films with
+    ``star_field_6d`` + ``max_bg_stars: 0`` (e.g. ``voyager-1-and-2-billion-years``)
+    and all non-``star_field_6d`` films (even if re-baked over an existing
+    ``out/bg_stars_hyg.npz``) use the 8K EXR world sky.
+    """
+    has_sf6d_actor = any(
+        a.get("kind") == "star_field_6d" for a in (pkg.get("actors") or [])
+    )
+    if not has_sf6d_actor:
+        return False
+    if bg_path is None or not bg_path.exists():
+        return False
+    try:
+        with np.load(bg_path, allow_pickle=False) as bg:
+            if "scene_xyz" not in bg.files or len(bg["scene_xyz"]) == 0:
+                return False
+            radii = np.linalg.norm(bg["scene_xyz"].astype(np.float64), axis=1)
+        # Default far-sphere bakes place every star at R = 900.0 units.
+        return bool(np.max(np.abs(radii - 900.0)) > 1.0)
+    except Exception:
+        return False
+
+
+def _starfield_enabled_for_package(pkg: dict[str, Any], look_cfg: dict[str, Any]) -> bool:
+    """Resolve whether the background starfield is enabled for a scene package."""
+    if not bool(look_cfg.get("starfield", True)):
+        return False
+    lighting = pkg.get("lighting") or {}
+    if "starfield" in lighting and not bool(lighting["starfield"]):
+        return False
+    for actor in pkg.get("actors") or []:
+        if actor.get("kind") == "potential_sheet" and str(
+            actor.get("palette", "matte_grey")
+        ) == "matte_grey":
+            return False
+    return True
 
 
 def _setup_look_compositor(scene: Any, look_cfg: dict[str, Any]) -> None:
@@ -1518,31 +1613,52 @@ def render_scene_package(
 
     scene = reset_scene()
     configure_eevee_render(scene, width=width, height=height, samples=int(samples), fps=fps)
-    setup_observatory_world(scene, bg_hex=str(look_cfg.get("bg_hex", PALETTE_HEX["space_bg"])))
-    _setup_look_compositor(scene, look_cfg)
 
     # HYG starfield default on for space films; look.starfield=false
     # in the package disables it even when a bg file was baked.
-    bg_file = pkg.get("bg_stars_file") if bool(look_cfg.get("starfield", True)) else None
+    starfield_on = _starfield_enabled_for_package(pkg, look_cfg)
+    bg_file = pkg.get("bg_stars_file") if starfield_on else None
+    bg_path: Path | None = None
     if bg_file:
-        bg_path = truth_path.parent / str(bg_file)
-        if not bg_path.exists():
-            bg_path = out_dir / str(bg_file)
-        if bg_path.exists():
-            with np.load(bg_path, allow_pickle=False) as bg:
-                bg_xyz = bg["scene_xyz"].astype(np.float32)
-                bg_mag = bg["mag"].astype(np.float64)
-                bg_ci = bg["ci"].astype(np.float64)
-            if len(bg_xyz) > 0:
-                bg_attrs = starfield_attributes_from_hyg(bg_xyz, bg_mag, bg_ci)
-                build_point_cloud_starfield(
-                    name="HYG_Starfield",
-                    positions=bg_attrs["positions"],
-                    radii=bg_attrs["radii"],
-                    colors_linear=bg_attrs["colors"],
-                    strengths=bg_attrs["strengths"],
-                    subdivisions=1,
-                )
+        cand = truth_path.parent / str(bg_file)
+        if not cand.exists():
+            cand = out_dir / str(bg_file)
+        if cand.exists():
+            bg_path = cand
+
+    custom_bg_slice = bool(starfield_on and bg_path is not None and _is_custom_bg_starfield(pkg, bg_path))
+    starfield_exr: Path | None = None
+    if starfield_on and not custom_bg_slice:
+        # Default space sky: cached 8K HYG equirectangular EXR in world shader.
+        # Fails loud with exact build command if missing or stale.
+        exr_override = look_cfg.get("starfield_exr_path")
+        starfield_exr = resolve_starfield_exr(
+            exr_path=exr_override,
+            check_freshness=(exr_override is None),
+        )
+
+    setup_observatory_world(
+        scene,
+        bg_hex=str(look_cfg.get("bg_hex", PALETTE_HEX["space_bg"])),
+        starfield_exr_path=starfield_exr,
+    )
+    _setup_look_compositor(scene, look_cfg)
+
+    if custom_bg_slice and bg_path is not None:
+        with np.load(bg_path, allow_pickle=False) as bg:
+            bg_xyz = bg["scene_xyz"].astype(np.float32)
+            bg_mag = bg["mag"].astype(np.float64)
+            bg_ci = bg["ci"].astype(np.float64)
+        if len(bg_xyz) > 0:
+            bg_attrs = starfield_attributes_from_hyg(bg_xyz, bg_mag, bg_ci)
+            build_point_cloud_starfield(
+                name="HYG_Starfield",
+                positions=bg_attrs["positions"],
+                radii=bg_attrs["radii"],
+                colors_linear=bg_attrs["colors"],
+                strengths=bg_attrs["strengths"],
+                subdivisions=1,
+            )
 
     # Milky Way band is opt-in (D2); peak luma already cap-checked.
     if phase2_cfg["milky_way_band"]:
@@ -3373,6 +3489,8 @@ def render_scene_package(
                 (cam.data.sensor_width * 0.5)
                 / math.tan(math.radians(float(_frame_fov)) * 0.5))
         apply_camera_pose(cam, cam_pos, cam_target, up_vec=m_frame.get("cam_up"))
+        if cam.data.dof.use_dof:
+            cam.data.dof.keyframe_insert("focus_distance", frame=f_idx)
         # BH lens discs billboard: face the camera every frame
         # instead of foreshortening as a flat XY circle.
         for _lens in billboard_objs:

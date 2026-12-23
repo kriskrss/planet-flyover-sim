@@ -170,8 +170,17 @@ def setup_observatory_world(
     scene: Any,
     bg_hex: str = PALETTE_HEX["space_bg"],
     strength: float = 1.0,
+    starfield_exr_path: Any = None,
+    starfield_strength: float = 1.0,
 ) -> Any:
-    """Create or update the dark Observatory space background world."""
+    """Create or update the dark Observatory space background world.
+
+    When ``starfield_exr_path`` is provided, samples the equirectangular HDR
+    HYG starfield EXR in linear Rec.709 and adds it over the ``bg_hex`` base
+    sky color so deep-space background chroma is preserved beneath crisp stars.
+    When ``starfield_exr_path`` is None (``look.starfield=false`` or custom
+    3D starfield), wires the flat ``bg_hex`` Background shader unchanged.
+    """
     b = _require_bpy()
     world = scene.world
     if world is None:
@@ -180,15 +189,54 @@ def setup_observatory_world(
     if not world.use_nodes:
         world.use_nodes = True
     nt = world.node_tree
-    bg = nt.nodes.get("Background")
-    if bg is None:
-        bg = nt.nodes.new("ShaderNodeBackground")
-    out = nt.nodes.get("World Output")
-    if out is None:
-        out = nt.nodes.new("ShaderNodeOutputWorld")
+    nt.nodes.clear()
+    bg = nt.nodes.new("ShaderNodeBackground")
+    bg.name = "Background"
+    out = nt.nodes.new("ShaderNodeOutputWorld")
+    out.name = "World Output"
     nt.links.new(bg.outputs["Background"], out.inputs["Surface"])
-    bg.inputs["Color"].default_value = hex_to_linear_rgba(bg_hex, alpha=1.0)
+    base_rgba = hex_to_linear_rgba(bg_hex, alpha=1.0)
+    bg.inputs["Color"].default_value = base_rgba
     bg.inputs["Strength"].default_value = float(strength)
+
+    if starfield_exr_path is not None:
+        from pathlib import Path
+
+        exr_p = Path(starfield_exr_path)
+        if not exr_p.exists() or exr_p.stat().st_size <= 0:
+            raise FileNotFoundError(f"Starfield EXR not found: {exr_p}")
+        img = b.data.images.load(str(exr_p.resolve()), check_existing=True)
+        try:
+            img.colorspace_settings.name = "Linear Rec.709"
+        except Exception:
+            pass
+
+        tex_coord = nt.nodes.new("ShaderNodeTexCoord")
+        tex_coord.name = "HYG_Starfield_TexCoord"
+        env_tex = nt.nodes.new("ShaderNodeTexEnvironment")
+        env_tex.name = "HYG_Starfield_Env"
+        env_tex.projection = "EQUIRECTANGULAR"
+        env_tex.interpolation = "Linear"
+        env_tex.image = img
+
+        star_scale = nt.nodes.new("ShaderNodeVectorMath")
+        star_scale.name = "HYG_Starfield_Strength"
+        star_scale.operation = "SCALE"
+        star_scale.inputs["Scale"].default_value = float(starfield_strength)
+
+        base_rgb = nt.nodes.new("ShaderNodeRGB")
+        base_rgb.name = "ObservatoryBaseSky"
+        base_rgb.outputs["Color"].default_value = base_rgba
+
+        sky_add = nt.nodes.new("ShaderNodeVectorMath")
+        sky_add.name = "ObservatorySkyAdd"
+        sky_add.operation = "ADD"
+
+        nt.links.new(tex_coord.outputs["Generated"], env_tex.inputs["Vector"])
+        nt.links.new(env_tex.outputs["Color"], star_scale.inputs[0])
+        nt.links.new(base_rgb.outputs["Color"], sky_add.inputs[0])
+        nt.links.new(star_scale.outputs["Vector"], sky_add.inputs[1])
+        nt.links.new(sky_add.outputs["Vector"], bg.inputs["Color"])
     return world
 
 

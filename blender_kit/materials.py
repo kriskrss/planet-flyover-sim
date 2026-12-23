@@ -637,18 +637,23 @@ def make_planet_pbr_material(
     color_socket = tex_node.outputs["Color"]
 
     # Earth cloud-deck blend + ocean/land specular roughness modulation.
+    cloud_fac = None
     if canonical == "Earth" and use_cloud_layer and "clouds" in aux:
         cloud_path = tex_root / aux["clouds"]
         if cloud_path.exists():
             cloud_node = nt.nodes.new("ShaderNodeTexImage")
+            cloud_node.name = "EarthCloudTexture"
             cloud_node.image = b.data.images.load(str(cloud_path), check_existing=True)
             cloud_rgb = nt.nodes.new("ShaderNodeRGBToBW")
+            cloud_rgb.name = "EarthCloudLuminance"
             nt.links.new(cloud_node.outputs["Color"], cloud_rgb.inputs["Color"])
             cloud_fac = nt.nodes.new("ShaderNodeMath")
+            cloud_fac.name = "EarthCloudAlpha"
             cloud_fac.operation = "MULTIPLY"
             cloud_fac.inputs[1].default_value = 0.72
             nt.links.new(cloud_rgb.outputs["Val"], cloud_fac.inputs[0])
             mix_clouds = nt.nodes.new("ShaderNodeMixRGB")
+            mix_clouds.name = "EarthCloudColorMix"
             mix_clouds.blend_type = "MIX"
             mix_clouds.inputs["Color2"].default_value = (1.0, 1.0, 1.0, 1.0)
             nt.links.new(cloud_fac.outputs["Value"], mix_clouds.inputs["Fac"])
@@ -659,15 +664,29 @@ def make_planet_pbr_material(
         spec_path = tex_root / aux["specular"]
         if spec_path.exists():
             spec_node = nt.nodes.new("ShaderNodeTexImage")
+            spec_node.name = "EarthSpecularTexture"
             spec_node.image = _load_image_non_color(b, spec_path)
             rough_map = nt.nodes.new("ShaderNodeMapRange")
+            rough_map.name = "EarthSurfaceRoughness"
             rough_map.inputs["From Min"].default_value = 0.0
             rough_map.inputs["From Max"].default_value = 1.0
             rough_map.inputs["To Min"].default_value = 0.90
             rough_map.inputs["To Max"].default_value = 0.42
             rough_map.clamp = True
             nt.links.new(spec_node.outputs["Color"], rough_map.inputs["Value"])
-            nt.links.new(rough_map.outputs["Result"], bsdf.inputs["Roughness"])
+            if cloud_fac is not None:
+                # Mask ocean specular glint beneath cloud tops:
+                # roughness = lerp(surface_roughness, 0.95, cloud_alpha).
+                rough_mix = nt.nodes.new("ShaderNodeMix")
+                rough_mix.name = "EarthCloudRoughnessMask"
+                rough_mix.data_type = "FLOAT"
+                rough_mix.clamp_factor = True
+                rough_mix.inputs[3].default_value = 0.95  # B_Float (matte clouds)
+                nt.links.new(cloud_fac.outputs["Value"], rough_mix.inputs[0])  # Factor_Float
+                nt.links.new(rough_map.outputs["Result"], rough_mix.inputs[2])  # A_Float
+                nt.links.new(rough_mix.outputs[0], bsdf.inputs["Roughness"])  # Result_Float
+            else:
+                nt.links.new(rough_map.outputs["Result"], bsdf.inputs["Roughness"])
 
     # Tangent-space normal relief (pinned USGS DEM normals for Mars/Mercury/Venus;
     # pinned legacy normals for Earth and Moon when present).

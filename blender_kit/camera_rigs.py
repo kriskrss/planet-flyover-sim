@@ -527,27 +527,48 @@ class ContinuousOrbitRig:
         target_lookup: Mapping[str, np.ndarray | tuple[float, float, float]]
         | Callable[[str, float], np.ndarray | tuple[float, float, float]],
     ) -> list[tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]]:
-        """Evaluate poses frame by frame, parallel-transporting y_up.
+        """Evaluate poses frame by frame with world-up +Z basis and polar-cap transport.
 
-        evaluate_full is memoryless: its spherical basis flips y_up by 180 deg
-        when a path crosses elev = +/-90 deg while the azimuth changes. This
-        sequence walk transports the previous frame's up vector along the
-        forward-vector arc instead, so over-the-pole shots keep a continuous
-        roll. The screen_uv aim shift is recomputed with the transported axes
-        so the subject still lands on the requested screen point.
+        When ``|elev_deg| <= 80 deg``, the unrolled reference basis is the
+        world-up ``+Z`` spherical basis (preventing holonomy Dutch-roll on
+        ordinary orbits). Near polar caps (``80 deg < |elev_deg| < 88 deg``),
+        the unrolled reference smoothly blends via quintic smoothstep into
+        parallel transport of the previous unrolled up vector, reaching pure
+        parallel transport for ``|elev_deg| >= 88 deg`` so over-the-pole
+        crossings stay continuous with no 180 deg flip.
 
-        Closed paths (seamless loops: dist, elevation, azimuth modulo
-        360 and screen_uv all return to their start values at the
-        final keyframe) get a periodic twist correction. Parallel
-        transport around a full orbit accumulates holonomy, so the
-        transported up vector ends rotated against its start even
-        though the spherical pose closes; without correction the
-        loop seam jumps in roll and aim (pulsar lighthouse: 1.9
-        units of camera position at the seam). The holonomy is
-        measured at the endpoint and distributed linearly over the
-        sequence, so roll stays continuous and closes exactly.
-        Open paths are unchanged.
+        Authored ``roll_deg`` is applied on every frame on top of the unrolled
+        reference basis, and ``screen_uv`` aim offsets use per-frame animated
+        ``evaluate_fov_x_deg(t_f)`` in both the main walk and the closed-loop
+        holonomy correction pass.
         """
+        polar_blend_start_deg = 80.0
+        polar_blend_end_deg = 88.0
+
+        def _rot_plane(
+            xr: np.ndarray, yu: np.ndarray, angle_rad: float
+        ) -> tuple[np.ndarray, np.ndarray]:
+            cos_a, sin_a = math.cos(angle_rad), math.sin(angle_rad)
+            return xr * cos_a + yu * sin_a, yu * cos_a - xr * sin_a
+
+        def _shift_aim(
+            t_f: float,
+            dist: float,
+            target_pos: np.ndarray,
+            xr: np.ndarray,
+            yu: np.ndarray,
+            zb: np.ndarray,
+        ) -> tuple[np.ndarray, np.ndarray]:
+            u_s, v_s = self.evaluate_screen_uv(t_f)
+            if abs(u_s - 0.5) > 1e-9 or abs(v_s - 0.5) > 1e-9:
+                half_w = dist * math.tan(math.radians(self.evaluate_fov_x_deg(t_f)) * 0.5)
+                half_h = half_w * self.height / self.width
+                shift = (0.5 - u_s) * 2.0 * half_w * xr + (v_s - 0.5) * 2.0 * half_h * yu
+                aim = target_pos + shift
+            else:
+                aim = target_pos
+            return aim + dist * zb, aim
+
         t_list = [float(t) for t in t_vals]
         t_end = float(self._t[-1]) if len(self._t) else None
         closed = False
@@ -556,6 +577,8 @@ class ContinuousOrbitRig:
             d1, e1, a1 = self.evaluate_spherical(t_end)
             uv0 = self.evaluate_screen_uv(t_list[0])
             uv1 = self.evaluate_screen_uv(t_end)
+            r0 = self.evaluate_roll_deg(t_list[0])
+            r1 = self.evaluate_roll_deg(t_end)
             az_diff = abs((a1 - a0 + 180.0) % 360.0 - 180.0)
             closed = (
                 abs(d1 / d0 - 1.0) < 1e-6
@@ -563,35 +586,62 @@ class ContinuousOrbitRig:
                 and az_diff < 1e-6
                 and abs(uv1[0] - uv0[0]) < 1e-9
                 and abs(uv1[1] - uv0[1]) < 1e-9
+                and abs(r1 - r0) < 1e-6
                 and self.waypoints[0].target == self.waypoints[-1].target
             )
         walk = t_list + [t_end] if closed and t_end > t_list[-1] + 1e-9 else t_list
         out: list[tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = []
         prev_fwd: np.ndarray | None = None
-        prev_up: np.ndarray | None = None
+        prev_ref_up: np.ndarray | None = None
         for t in walk:
             t_f = float(t)
-            cam_pos, aim_target, x_right, y_up, z_back = self.evaluate_full(t_f, target_lookup)
+            dist, elev_deg, azim_deg = self.evaluate_spherical(t_f)
+            target_pos = self.evaluate_target(t_f, target_lookup)
+            x_world, y_world, z_back = spherical_camera_basis(elev_deg, azim_deg)
             fwd = -z_back
-            if prev_fwd is not None and prev_up is not None:
-                y_t = parallel_transport_up(prev_fwd, fwd, prev_up)
-                x_t = np.cross(y_t, z_back)
-                n_x = float(np.linalg.norm(x_t))
-                if n_x > 1e-9:
-                    x_t = x_t / n_x
-                    y_t = np.cross(z_back, x_t)
-                    u_s, v_s = self.evaluate_screen_uv(t_f)
-                    if abs(u_s - 0.5) > 1e-9 or abs(v_s - 0.5) > 1e-9:
-                        dist, _el, _az = self.evaluate_spherical(t_f)
-                        target_pos = self.evaluate_target(t_f, target_lookup)
-                        half_w = dist * math.tan(self._fov_x_rad * 0.5)
-                        half_h = dist * math.tan(self._fov_y_rad * 0.5)
-                        shift = (0.5 - u_s) * 2.0 * half_w * x_t + (v_s - 0.5) * 2.0 * half_h * y_t
-                        aim_target = target_pos + shift
-                        cam_pos = aim_target + dist * z_back
-                    x_right, y_up = x_t, y_t
+
+            if prev_fwd is None or prev_ref_up is None:
+                x_ref, y_ref = x_world, y_world
+            else:
+                abs_el = abs(float(elev_deg))
+                if abs_el <= polar_blend_start_deg:
+                    x_ref, y_ref = x_world, y_world
+                else:
+                    y_pt = parallel_transport_up(prev_fwd, fwd, prev_ref_up)
+                    if abs_el >= polar_blend_end_deg:
+                        x_t = np.cross(y_pt, z_back)
+                        n_x = float(np.linalg.norm(x_t))
+                        if n_x > 1e-9:
+                            x_ref = x_t / n_x
+                            y_ref = np.cross(z_back, x_ref)
+                        else:
+                            x_ref, y_ref = x_world, y_world
+                    else:
+                        w_polar = _quintic_smoothstep(
+                            (abs_el - polar_blend_start_deg)
+                            / (polar_blend_end_deg - polar_blend_start_deg)
+                        )
+                        delta = math.atan2(
+                            float(np.dot(np.cross(y_world, y_pt), z_back)),
+                            float(np.dot(y_world, y_pt)),
+                        )
+                        x_ref, y_ref = _rot_plane(x_world, y_world, w_polar * delta)
+                        n_x = float(np.linalg.norm(x_ref))
+                        if n_x > 1e-9:
+                            x_ref = x_ref / n_x
+                            y_ref = np.cross(z_back, x_ref)
+
+            prev_fwd, prev_ref_up = fwd, y_ref
+
+            roll_rad = math.radians(self.evaluate_roll_deg(t_f))
+            if abs(roll_rad) > 1e-12:
+                x_right, y_up = _rot_plane(x_ref, y_ref, roll_rad)
+            else:
+                x_right, y_up = x_ref, y_ref
+
+            cam_pos, aim_target = _shift_aim(t_f, dist, target_pos, x_right, y_up, z_back)
             out.append((cam_pos, aim_target, x_right, y_up, z_back))
-            prev_fwd, prev_up = fwd, y_up
+
         if closed and len(out) >= 2:
             y_start = out[0][3]
             y_end = out[-1][3]
@@ -606,21 +656,10 @@ class ContinuousOrbitRig:
                 corrected = []
                 for t_f, (cam_pos, aim_target, x_right, y_up, z_back) in zip(walk, out):
                     angle = -holonomy * (t_f - t0) / span
-                    cos_a, sin_a = math.cos(angle), math.sin(angle)
-
-                    def _rot(v: np.ndarray) -> np.ndarray:
-                        return v * cos_a + np.cross(z_back, v) * sin_a
-
-                    x_c, y_c = _rot(x_right), _rot(y_up)
-                    u_s, v_s = self.evaluate_screen_uv(t_f)
-                    if abs(u_s - 0.5) > 1e-9 or abs(v_s - 0.5) > 1e-9:
-                        dist, _el, _az = self.evaluate_spherical(t_f)
-                        target_pos = self.evaluate_target(t_f, target_lookup)
-                        half_w = dist * math.tan(self._fov_x_rad * 0.5)
-                        half_h = dist * math.tan(self._fov_y_rad * 0.5)
-                        shift = (0.5 - u_s) * 2.0 * half_w * x_c + (v_s - 0.5) * 2.0 * half_h * y_c
-                        aim_target = target_pos + shift
-                        cam_pos = aim_target + dist * z_back
+                    x_c, y_c = _rot_plane(x_right, y_up, angle)
+                    dist, _el, _az = self.evaluate_spherical(t_f)
+                    target_pos = self.evaluate_target(t_f, target_lookup)
+                    cam_pos, aim_target = _shift_aim(t_f, dist, target_pos, x_c, y_c, z_back)
                     corrected.append((cam_pos, aim_target, x_c, y_c, z_back))
                 out = corrected
             out = out[: len(t_list)]
@@ -747,6 +786,10 @@ def apply_camera_pose(
 
     cam_obj.rotation_mode = "QUATERNION"
     cam_obj.rotation_quaternion = basis_to_quaternion_wxyz(x_right, y_up, z_back)
+    # Track target distance for Depth of Field only when DOF was explicitly enabled.
+    dof = getattr(getattr(cam_obj, "data", None), "dof", None)
+    if dof is not None and bool(getattr(dof, "use_dof", False)):
+        dof.focus_distance = float(direction.length)
     try:
         cam_obj["_pf_pose_count"] = int(cam_obj.get("_pf_pose_count", 0)) + 1
     except Exception:

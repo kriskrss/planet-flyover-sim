@@ -364,12 +364,26 @@ def test_hybrid_overlay_spec_and_gate_binding(tmp_path):
         "spec_sha256": spec_sha,
         "master_sha256": master_sha,
         "passed": True,
+        "motion_gate_base": {"passed": True},
         "motion_gate_master": {"passed": True},
     }
     ok, blockers = validate_hybrid_overlay_report(
         valid_report, slug="overlay-film", spec_sha256=spec_sha, master_sha256=master_sha
     )
     assert ok and not blockers
+
+    # Missing or failed motion_gate_base fails validation loud
+    missing_base = {k: v for k, v in valid_report.items() if k != "motion_gate_base"}
+    ok_mb, blockers_mb = validate_hybrid_overlay_report(
+        missing_base, slug="overlay-film", spec_sha256=spec_sha, master_sha256=master_sha
+    )
+    assert not ok_mb and any("motion_gate_base" in b for b in blockers_mb)
+
+    failed_base = dict(valid_report, motion_gate_base={"passed": False})
+    ok_fb, blockers_fb = validate_hybrid_overlay_report(
+        failed_base, slug="overlay-film", spec_sha256=spec_sha, master_sha256=master_sha
+    )
+    assert not ok_fb and any("motion_gate_base" in b for b in blockers_fb)
 
     # Tpad or aspect drift fails validation loud
     bad_tpad = dict(valid_report, tpad_used=True)
@@ -412,6 +426,7 @@ def test_end_to_end_split_view_and_hybrid_overlay_pass_motion_gate(tmp_path):
     assert split_rep["physics"]["clock_ratio_error"] < 1e-6
     assert split_rep["motion_gate_master"]["passed"] is True
     assert split_rep["motion_gate_ig"]["passed"] is True
+    assert len(split_rep["motion_gate_master"]["metrics"]["hud_exclude_boxes_360x640"]) >= 5
     # Flat and curved panes must visibly differ
     assert all(m > 0.01 for m in split_rep["pane_luma_mad_keyframes"])
 
@@ -435,5 +450,82 @@ def test_end_to_end_split_view_and_hybrid_overlay_pass_motion_gate(tmp_path):
     assert ov_rep["sync_drift_frames"] == 0
     assert ov_rep["generation_route"] == "hybrid_overlay"
     assert ov_rep["instagram_ai_label"] is True
+    assert ov_rep["motion_gate_base"]["passed"] is True
     assert ov_rep["motion_gate_master"]["passed"] is True
     assert ov_rep["motion_gate_ig"]["passed"] is True
+    assert len(ov_rep["motion_gate_master"]["metrics"]["hud_exclude_boxes_360x640"]) >= 5
+
+
+def test_hybrid_overlay_rejects_ken_burns_still_pan_zoom(tmp_path):
+    """Adversarial Ken-Burns still+pan clip MUST fail loud and never be laundered by overlays."""
+    import cv2
+
+    from verify.verify_motion import verify_motion
+
+    n_frames, w, h = 65, 360, 640
+    # Deterministic textured still canvas (no particles/sparkles; rich low/mid-freq structure)
+    cw, ch = w + 160, h + 160
+    yy, xx = np.mgrid[0:ch, 0:cw].astype(np.float32)
+    base_tex = (
+        0.50
+        + 0.22 * np.sin(xx * 0.055 + 1.4 * np.cos(yy * 0.032))
+        + 0.16 * np.cos(yy * 0.068 - xx * 0.029)
+        + 0.12 * np.sin((xx * 0.091) + (yy * 0.083))
+    )
+    # Add distinct textured crater-like spots for strong LK corner features
+    for cx, cy, rad, amp in (
+        (180, 220, 26, 0.35),
+        (310, 340, 32, -0.32),
+        (240, 480, 28, 0.30),
+        (150, 560, 24, -0.28),
+        (350, 520, 30, 0.34),
+        (270, 190, 22, -0.30),
+    ):
+        r2 = ((xx - cx) ** 2 + (yy - cy) ** 2) / float(rad * rad)
+        base_tex += amp * np.exp(-r2) * np.cos(np.sqrt(r2) * 3.0)
+    still = np.clip(base_tex, 0.05, 0.95)
+    still_rgb = np.stack(
+        [
+            np.clip(still * 240.0 + 10.0, 0, 255),
+            np.clip(still * 195.0 + 20.0, 0, 255),
+            np.clip((1.0 - 0.5 * still) * 180.0, 0, 255),
+        ],
+        axis=-1,
+    ).astype(np.uint8)
+
+    # Pure 2D pan (+ subtle zoom) over the single still frame -> textbook Ken-Burns
+    frames = np.empty((n_frames, h, w, 3), dtype=np.uint8)
+    for i in range(n_frames):
+        dx = 20.0 + i * 0.85
+        dy = 20.0 + i * 0.55
+        zoom = 1.0 + 0.04 * (i / float(n_frames - 1))
+        mat = np.array(
+            [[zoom, 0.0, -dx], [0.0, zoom, -dy]],
+            dtype=np.float32,
+        )
+        frames[i] = cv2.warpAffine(
+            still_rgb, mat, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT
+        )
+
+    kb_mp4 = _encode_rgb_frames_mp4(frames, tmp_path / "adv_ken_burns.mp4", fps=30)
+
+    # Raw base must fail verify_motion specifically for KEN_BURNS_STILL_PAN_ZOOM
+    raw_res = verify_motion(kb_mp4, exclude_boxes=())
+    assert raw_res["passed"] is False
+    assert any("KEN_BURNS_STILL_PAN_ZOOM" in e for e in raw_res["errors"]), raw_res["errors"]
+
+    # composite_hybrid_overlay must fail loud BEFORE compositing (never launder past gate)
+    out_dir = tmp_path / "kb_out"
+    with pytest.raises(
+        HybridOverlayError, match=r"MOTION_GATE_FAIL.*KEN_BURNS_STILL_PAN_ZOOM"
+    ):
+        composite_hybrid_overlay(
+            kb_mp4,
+            out_dir,
+            target_width=w,
+            target_height=h,
+            expected_fps=30.0,
+            expected_frames=n_frames,
+            run_motion_gate=True,
+        )
+    assert not (out_dir / "hybrid_overlay_report.json").exists()

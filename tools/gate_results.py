@@ -278,6 +278,9 @@ def validate_hybrid_overlay_report(payload, *, slug, spec_sha256, master_sha256)
                         "current out/master.mp4 (stale or forged)")
     if payload.get("passed") is not True:
         blockers.append("hybrid_overlay_report passed is not true")
+    mg_base = payload.get("motion_gate_base")
+    if not isinstance(mg_base, dict) or mg_base.get("passed") is not True:
+        blockers.append("hybrid_overlay_report motion_gate_base did not pass")
     mg = payload.get("motion_gate_master")
     if not isinstance(mg, dict) or mg.get("passed") is not True:
         blockers.append("hybrid_overlay_report motion_gate_master did not pass")

@@ -944,6 +944,44 @@ def _encode_ig_video_only(
     return out_ig_mp4
 
 
+def _build_split_motion_exclude_boxes(
+    width: int,
+    height: int,
+    div_box: tuple[int, int, int, int],
+    clock_boxes: Sequence[tuple[str, tuple[float, float, float, float]]],
+) -> list[tuple[float, float, float, float]]:
+    """Build explicit motion-gate exclude_boxes: default HUD bands + divider + padded clocks."""
+    from verify.verify_motion import DEFAULT_HUD_EXCLUDE_FRACS
+
+    w, h = float(width), float(height)
+    boxes: list[tuple[float, float, float, float]] = [
+        (fx0 * w, fy0 * h, fx1 * w, fy1 * h)
+        for fx0, fy0, fx1, fy1 in DEFAULT_HUD_EXCLUDE_FRACS
+    ]
+    pad_x = max(6.0, 18.0 * (w / 1080.0))
+    pad_y = max(6.0, 18.0 * (h / 1920.0))
+    dx0, dy0, dx1, dy1 = div_box
+    if dx1 > dx0 and dy1 > dy0:
+        div_pad_x = pad_x if (dx1 - dx0) < (dy1 - dy0) else 0.0
+        div_pad_y = pad_y if (dy1 - dy0) < (dx1 - dx0) else 0.0
+        boxes.append(
+            (
+                max(0.0, float(dx0) - div_pad_x),
+                max(0.0, float(dy0) - div_pad_y),
+                min(w, float(dx1) + div_pad_x),
+                min(h, float(dy1) + div_pad_y),
+            )
+        )
+    for _name, (x0, y0, x1, y1) in clock_boxes:
+        bx0 = max(0.0, float(x0) - pad_x)
+        by0 = max(0.0, float(y0) - pad_y)
+        bx1 = min(w, float(x1) + pad_x)
+        by1 = min(h, float(y1) + pad_y)
+        if bx1 > bx0 and by1 > by0:
+            boxes.append((bx0, by0, bx1, by1))
+    return boxes
+
+
 def compose_dual_frame_dirs(
     dir_a: Path,
     dir_b: Path,
@@ -957,7 +995,7 @@ def compose_dual_frame_dirs(
 ) -> dict[str, Any]:
     """Composite two synchronized frame_* PNG directories into a split-screen MP4."""
     cfg = config or SplitViewConfig()
-    pane_a, pane_b, _ = pane_geometry(cfg.width, cfg.height, cfg.layout, cfg.divider_px)
+    pane_a, pane_b, div_box = pane_geometry(cfg.width, cfg.height, cfg.layout, cfg.divider_px)
     paths_a = sorted(Path(dir_a).glob("frame_*.png"))
     paths_b = sorted(Path(dir_b).glob("frame_*.png"))
     sync_info = validate_dual_streams(
@@ -972,16 +1010,31 @@ def compose_dual_frame_dirs(
     out_dir.mkdir(parents=True, exist_ok=True)
     master_mp4 = out_dir / master_name
     ig_mp4 = out_dir / ig_name
+    clock_box_extents: dict[str, list[float]] = {}
 
     def _gen():
         for i, (pa, pb) in enumerate(zip(paths_a, paths_b)):
             with Image.open(pa) as ia, Image.open(pb) as ib:
-                comp, _ = compose_split_frame(
+                comp, cboxes = compose_split_frame(
                     ia,
                     ib,
                     config=cfg,
                     clock_state=clocks[i] if clocks is not None else None,
                 )
+            for name, box in cboxes:
+                cur = clock_box_extents.get(name)
+                if cur is None:
+                    clock_box_extents[name] = [
+                        float(box[0]),
+                        float(box[1]),
+                        float(box[2]),
+                        float(box[3]),
+                    ]
+                else:
+                    cur[0] = min(cur[0], float(box[0]))
+                    cur[1] = min(cur[1], float(box[1]))
+                    cur[2] = max(cur[2], float(box[2]))
+                    cur[3] = max(cur[3], float(box[3]))
             yield tpdf_dither_rgb24(comp, seed=1000 + i, amplitude_lsb=cfg.dither_amplitude_lsb)
 
     _encode_frames_10bit_master(
@@ -993,7 +1046,13 @@ def compose_dual_frame_dirs(
     if run_motion_gate:
         from verify.verify_motion import verify_motion
 
-        motion_res = verify_motion(master_mp4)
+        union_boxes = [
+            (name, (b[0], b[1], b[2], b[3])) for name, b in clock_box_extents.items()
+        ]
+        ex_boxes = _build_split_motion_exclude_boxes(
+            cfg.width, cfg.height, div_box, union_boxes
+        )
+        motion_res = verify_motion(master_mp4, exclude_boxes=ex_boxes)
         if not motion_res["passed"]:
             raise SplitViewError(
                 f"MOTION_GATE_FAIL on {master_mp4}: {'; '.join(motion_res['errors'])}"
@@ -1062,6 +1121,7 @@ def render_spacetime_dilation_proof(
     safe_zone_violations: list[str] = []
     pane_diff_mads: list[float] = []
     saved_keyframes: list[str] = []
+    clock_box_extents: dict[str, list[float]] = {}
 
     def _frame_gen():
         for i, clk in enumerate(clocks):
@@ -1086,6 +1146,20 @@ def render_spacetime_dilation_proof(
             comp_f32, clock_boxes = compose_split_frame(
                 top_f32, bot_f32, config=cfg, clock_state=clk
             )
+            for name, box in clock_boxes:
+                cur = clock_box_extents.get(name)
+                if cur is None:
+                    clock_box_extents[name] = [
+                        float(box[0]),
+                        float(box[1]),
+                        float(box[2]),
+                        float(box[3]),
+                    ]
+                else:
+                    cur[0] = min(cur[0], float(box[0]))
+                    cur[1] = min(cur[1], float(box[1]))
+                    cur[2] = max(cur[2], float(box[2]))
+                    cur[3] = max(cur[3], float(box[3]))
             if i == 0:
                 from hud_overlay.safe_zones import BBox, is_box_in_safe_zone
 
@@ -1121,8 +1195,14 @@ def render_spacetime_dilation_proof(
     if run_motion_gate:
         from verify.verify_motion import verify_motion
 
-        motion_master = verify_motion(master_mp4)
-        motion_ig = verify_motion(ig_mp4)
+        union_boxes = [
+            (name, (b[0], b[1], b[2], b[3])) for name, b in clock_box_extents.items()
+        ]
+        split_exclude_boxes = _build_split_motion_exclude_boxes(
+            cfg.width, cfg.height, div_box, union_boxes
+        )
+        motion_master = verify_motion(master_mp4, exclude_boxes=split_exclude_boxes)
+        motion_ig = verify_motion(ig_mp4, exclude_boxes=split_exclude_boxes)
 
     report = {
         "schema": SPLIT_SYNC_SCHEMA,

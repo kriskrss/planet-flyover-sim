@@ -750,6 +750,31 @@ def _encode_ig_8bit(
     return out_ig_mp4
 
 
+def _build_motion_exclude_boxes(
+    width: int,
+    height: int,
+    overlay_boxes: Sequence[tuple[str, tuple[float, float, float, float]]],
+) -> list[tuple[float, float, float, float]]:
+    """Build explicit motion-gate exclude_boxes: default HUD bands + padded overlay boxes."""
+    from verify.verify_motion import DEFAULT_HUD_EXCLUDE_FRACS
+
+    w, h = float(width), float(height)
+    boxes: list[tuple[float, float, float, float]] = [
+        (fx0 * w, fy0 * h, fx1 * w, fy1 * h)
+        for fx0, fy0, fx1, fy1 in DEFAULT_HUD_EXCLUDE_FRACS
+    ]
+    pad_x = max(6.0, 18.0 * (w / 1080.0))
+    pad_y = max(6.0, 18.0 * (h / 1920.0))
+    for _name, (x0, y0, x1, y1) in overlay_boxes:
+        bx0 = max(0.0, float(x0) - pad_x)
+        by0 = max(0.0, float(y0) - pad_y)
+        bx1 = min(w, float(x1) + pad_x)
+        by1 = min(h, float(y1) + pad_y)
+        if bx1 > bx0 and by1 > by0:
+            boxes.append((bx0, by0, bx1, by1))
+    return boxes
+
+
 def composite_hybrid_overlay(
     base_mp4: Path | str,
     out_dir: Path | str,
@@ -823,6 +848,16 @@ def composite_hybrid_overlay(
             f"pairs at indices {clone_info['cloned_pairs'][:8]} (possible tpad or stalled gen)"
         )
 
+    motion_base = None
+    if run_motion_gate:
+        from verify.verify_motion import verify_motion
+
+        motion_base = verify_motion(base_path, exclude_boxes=())
+        if not motion_base["passed"]:
+            raise HybridOverlayError(
+                f"MOTION_GATE_FAIL on base {base_path}: {'; '.join(motion_base['errors'])}"
+            )
+
     if telemetry is None:
         if truth_npz is not None and Path(truth_npz).is_file():
             telemetry = _load_telemetry_from_truth(Path(truth_npz), n_out, out_fps, spec_dict)
@@ -834,6 +869,7 @@ def composite_hybrid_overlay(
     key_indices = {0, n_out // 2, n_out - 1}
     safe_zone_violations: list[str] = []
     saved_keyframes: list[str] = []
+    overlay_box_extents: dict[str, list[float]] = {}
 
     def _comp_gen():
         for i in range(n_out):
@@ -841,6 +877,20 @@ def composite_hybrid_overlay(
             ov_rgba, boxes = render_borderless_counter_overlay(
                 (target_width, target_height), i, n_out, out_fps, telemetry
             )
+            for name, box in boxes:
+                cur = overlay_box_extents.get(name)
+                if cur is None:
+                    overlay_box_extents[name] = [
+                        float(box[0]),
+                        float(box[1]),
+                        float(box[2]),
+                        float(box[3]),
+                    ]
+                else:
+                    cur[0] = min(cur[0], float(box[0]))
+                    cur[1] = min(cur[1], float(box[1]))
+                    cur[2] = max(cur[2], float(box[2]))
+                    cur[3] = max(cur[3], float(box[3]))
             if i == 0:
                 for name, box in boxes:
                     bb = BBox(box[0], box[1], box[2], box[3], kind="overlay", label_id=name)
@@ -867,14 +917,26 @@ def composite_hybrid_overlay(
 
     motion_master = None
     motion_ig = None
+    motion_exclude_boxes: list[tuple[float, float, float, float]] | None = None
     if run_motion_gate:
         from verify.verify_motion import verify_motion
 
-        motion_master = verify_motion(master_mp4)
-        motion_ig = verify_motion(ig_mp4)
+        union_boxes = [
+            (name, (b[0], b[1], b[2], b[3]))
+            for name, b in overlay_box_extents.items()
+        ]
+        motion_exclude_boxes = _build_motion_exclude_boxes(
+            target_width, target_height, union_boxes
+        )
+        motion_master = verify_motion(master_mp4, exclude_boxes=motion_exclude_boxes)
+        motion_ig = verify_motion(ig_mp4, exclude_boxes=motion_exclude_boxes)
         if not motion_master["passed"]:
             raise HybridOverlayError(
                 f"MOTION_GATE_FAIL on {master_mp4}: {'; '.join(motion_master['errors'])}"
+            )
+        if not motion_ig["passed"]:
+            raise HybridOverlayError(
+                f"MOTION_GATE_FAIL on {ig_mp4}: {'; '.join(motion_ig['errors'])}"
             )
 
     master_probe = probe_video_strict(master_mp4)
@@ -915,6 +977,12 @@ def composite_hybrid_overlay(
         "sync_drift_sec": round(float(sync_drift_sec), 6),
         "safe_zone_violations": safe_zone_violations,
         "keyframes": saved_keyframes,
+        "motion_exclude_boxes": (
+            [[round(v, 2) for v in b] for b in motion_exclude_boxes]
+            if motion_exclude_boxes is not None
+            else None
+        ),
+        "motion_gate_base": motion_base,
         "motion_gate_master": motion_master,
         "motion_gate_ig": motion_ig,
         "passed": (
@@ -922,6 +990,7 @@ def composite_hybrid_overlay(
             and clone_info["cloned_count"] == 0
             and val["aspect_drift_pct"] <= float(max_aspect_drift_pct)
             and sync_drift_frames == 0
+            and (motion_base is None or bool(motion_base["passed"]))
             and (motion_master is None or bool(motion_master["passed"]))
             and (motion_ig is None or bool(motion_ig["passed"]))
         ),

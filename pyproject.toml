@@ -21,6 +21,7 @@ dependencies = [
   "mlx>=0.30.0",
   "mlx-whisper",
   "opencv-python-headless",
+  "rebound>=5.2.5",
 ]
 
 [tool.uv]

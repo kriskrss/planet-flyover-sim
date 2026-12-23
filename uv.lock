@@ -1402,6 +1402,7 @@ dependencies = [
     { name = "pydantic" },
     { name = "pytest" },
     { name = "pyyaml" },
+    { name = "rebound" },
     { name = "scipy" },
     { name = "skyfield" },
     { name = "soundfile" },
@@ -1423,6 +1424,7 @@ requires-dist = [
     { name = "pydantic" },
     { name = "pytest" },
     { name = "pyyaml" },
+    { name = "rebound", specifier = ">=5.2.5" },
     { name = "scipy" },
     { name = "skyfield" },
     { name = "soundfile" },
@@ -1698,6 +1700,38 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/bb/85/62d54e223b4bc89ff85f087a5ce2648e5d929d3214d64613dbae17d5e045/pyyaml-6.0.4-cp315-cp315t-musllinux_1_2_x86_64.whl", hash = "sha256:a65339c24f2fb8d4419e06ceec1bda98bdcff727b3b533a81d5af6bb2dd34520", size = 845763, upload-time = "2026-11-20T23:37:01.331Z" },
     { url = "https://files.pythonhosted.org/packages/eb/40/6bd9090368664be984a83fd7fe64f8e044b067a52449679c309706e3199d/pyyaml-6.0.4-cp315-cp315t-win_amd64.whl", hash = "sha256:a3cc63af3d639d1609143711837b926183418260aae89ed95193c07b25b99d33", size = 163170, upload-time = "2026-11-20T23:37:02.3Z" },
     { url = "https://files.pythonhosted.org/packages/0d/22/468d36762a0c650cf2295052998eb1d419053335ea9ff48a043f5ae4d578/pyyaml-6.0.4-cp315-cp315t-win_arm64.whl", hash = "sha256:d276f23e2371deb5ee68dd252cc9c2402b806b54d8d2cc7efbb6c34c3a78d886", size = 156942, upload-time = "2026-11-20T23:37:03.209Z" },
+]
+
+[[package]]
+name = "rebound"
+version = "5.2.5"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/7e/2e/b5f811140d5df59e5d2b29bbe3ed9905974b22fbb95bf82d76ce7b9ac539/rebound-5.2.5.tar.gz", hash = "sha256:c98b5a4f359a4184a2039a5a5270db294cdd459cafa250a6e15832f47f955d59", size = 393734, upload-time = "2026-12-17T22:12:48.439Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/fe/5a/c2245c5bc4d56f356116c537bf0a0b9666b37a96a6f0f2f5ad9c698d8628/rebound-5.2.5-cp312-cp312-macosx_10_13_x86_64.whl", hash = "sha256:2f23661ff1f236026e9154535080e516d223ab71a405cda5c53710fc0cae7395", size = 436257, upload-time = "2026-12-17T22:12:07.621Z" },
+    { url = "https://files.pythonhosted.org/packages/9a/ae/6bb5a843c9c5ed685c26a2eed6cdd13d7d6734851c4f90fe62ab9d367be3/rebound-5.2.5-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:7d1fab3eaa255f2be4fbb41911d5e6813f838cee5502c6ba436d141adc24fdb9", size = 398992, upload-time = "2026-12-17T22:12:09.121Z" },
+    { url = "https://files.pythonhosted.org/packages/da/eb/4a2dab18296578f261b686aee7da708a5a2f2cd464b3c540107e90725b11/rebound-5.2.5-cp312-cp312-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:519fba760777acd3b45a2f84043e1e5f6a86fe7767ff8037c0abb4817ebf31ea", size = 927114, upload-time = "2026-12-17T22:12:10.455Z" },
+    { url = "https://files.pythonhosted.org/packages/1a/d8/7f77b18306f3932ba56124a2f5fdd0ab0520cc94009824401e0c4e9a3d4c/rebound-5.2.5-cp312-cp312-musllinux_1_2_x86_64.whl", hash = "sha256:4d6e05754979a879e4219e32350984325fff00dbffe9a2aceef72126bd6237a4", size = 930666, upload-time = "2026-12-17T22:12:11.837Z" },
+    { url = "https://files.pythonhosted.org/packages/ed/7b/203ee09f87f633be5990c611fdad0668f69009a9978c283ee6d312fdefde/rebound-5.2.5-cp312-cp312-win32.whl", hash = "sha256:d1c933194ff123c6b5c6950d63d8bb8cc36d128472675a4eebd596f8694a3cb8", size = 389896, upload-time = "2026-12-17T22:12:13.249Z" },
+    { url = "https://files.pythonhosted.org/packages/19/c7/ceb1e111b7144f42bcd86bcf745ee1d5301f5c57f38c06e43e466b31754a/rebound-5.2.5-cp312-cp312-win_amd64.whl", hash = "sha256:11c9a07eafd4c3d2793fb9916dbe83ddb3030d675f3cb1f4f3092f7a4e0feac1", size = 454155, upload-time = "2026-12-17T22:12:14.643Z" },
+    { url = "https://files.pythonhosted.org/packages/3a/cd/db61d86123470c2a2991d70b591bf2fc74ba2f891e782f62d465d2be4ebf/rebound-5.2.5-cp313-cp313-macosx_10_13_x86_64.whl", hash = "sha256:5b81a254c550d8a9aca57481a9528f183dfa028ffa62f6cf67fca77c1a7a0a42", size = 436257, upload-time = "2026-12-17T22:12:16.026Z" },
+    { url = "https://files.pythonhosted.org/packages/57/37/06d526d0b5b8c8c053326c12b353754fe2d50d9eb1031d4170a8278b9b00/rebound-5.2.5-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:b3cd897afa6d8d394f0224588e352b8bbb2095e82c45fbe39d90cc8e495ca9e4", size = 398996, upload-time = "2026-12-17T22:12:17.359Z" },
+    { url = "https://files.pythonhosted.org/packages/07/c8/0e9f6c107194d0ee57d2b2c144bfa95a9fcca0f8e8ce52f01ebb3dacee14/rebound-5.2.5-cp313-cp313-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:7dd914ec0e571b0ae4f9bee0f7f6275e4deb5587ff9f07423e2b81ff4d66b3ff", size = 927114, upload-time = "2026-12-17T22:12:18.726Z" },
+    { url = "https://files.pythonhosted.org/packages/93/2f/ac66544ba7e35f7cd31969916481102776d7ba2be0068b686c4bf70bdecc/rebound-5.2.5-cp313-cp313-musllinux_1_2_x86_64.whl", hash = "sha256:036d7eb12490ec965eb038f6ce21bc33f273807ab196787b36027571f1684256", size = 930666, upload-time = "2026-12-17T22:12:20.117Z" },
+    { url = "https://files.pythonhosted.org/packages/68/06/23472ce12ab5be48edfa2d199688af82bf8107868ef0649a7b72ad39fbdc/rebound-5.2.5-cp313-cp313-win32.whl", hash = "sha256:8f34c3c3a0ae2efa78d64b005f01c351909ed35135d5fdb32431afe8c1b44526", size = 389894, upload-time = "2026-12-17T22:12:21.356Z" },
+    { url = "https://files.pythonhosted.org/packages/8f/45/efd20f576c71d53682c493f03182238d99aaef8191f1d2dfedaa40faee13/rebound-5.2.5-cp313-cp313-win_amd64.whl", hash = "sha256:f1dbbbe0e3ab9e6b318aa40f974096065ae060f6d69dbf4baf799ee4d3a03284", size = 454155, upload-time = "2026-12-17T22:12:22.716Z" },
+    { url = "https://files.pythonhosted.org/packages/93/05/1920da55eeae0cecbbaf0b1abdd0f089fe31712374e02cbdd546766473d6/rebound-5.2.5-cp314-cp314-macosx_10_15_x86_64.whl", hash = "sha256:679b4f7af34ac1aa1cb2d5ab5450157d362482a0ce3b26efb62f40a7c3fc4633", size = 436347, upload-time = "2026-12-17T22:12:24.1Z" },
+    { url = "https://files.pythonhosted.org/packages/eb/87/0fc3fe62dee248d91dbe2e3e7c46da1e436dea10d85a82c1df51cc65b3fc/rebound-5.2.5-cp314-cp314-macosx_11_0_arm64.whl", hash = "sha256:e95c87c921839ecf1195fd3f4ba299bdbcb9ad939200c38c10d6fdbf39fc06b5", size = 399004, upload-time = "2026-12-17T22:12:25.395Z" },
+    { url = "https://files.pythonhosted.org/packages/97/f7/e6b3cb65342a6272fe43557165ce8ba694cfacca2b539519af9356fcf45b/rebound-5.2.5-cp314-cp314-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:ccaf672d423b613795764ccba723a4ae8f889542f2f579fb492b964f0306a4b3", size = 927117, upload-time = "2026-12-17T22:12:26.744Z" },
+    { url = "https://files.pythonhosted.org/packages/00/0c/dc5e45dca8afc1a0feafd3de757a35b30ba3e8b620b2cab1dc80dff409dd/rebound-5.2.5-cp314-cp314-musllinux_1_2_x86_64.whl", hash = "sha256:81cf76498acbade9519c664ab6670ac068c0f8fac51e9bf8cce8272fb8b500d1", size = 930667, upload-time = "2026-12-17T22:12:28.107Z" },
+    { url = "https://files.pythonhosted.org/packages/aa/ce/201e023db432526d32ba5fb890d25595c098917a668530c444afb2abde7e/rebound-5.2.5-cp314-cp314-win32.whl", hash = "sha256:7f8b8028617a3e9087372f134ebe795dbc2863a327fc4a6394242a5ee2193b90", size = 393448, upload-time = "2026-12-17T22:12:29.56Z" },
+    { url = "https://files.pythonhosted.org/packages/e3/3a/1364d52420741a7abfb08080a4c466a1d6b4fd683d0e53737259f9bf223f/rebound-5.2.5-cp314-cp314-win_amd64.whl", hash = "sha256:7d2b18c03893a29bcbe84e88f82051a86fef097e8ddad31f169f727f87832318", size = 459967, upload-time = "2026-12-17T22:12:30.898Z" },
+    { url = "https://files.pythonhosted.org/packages/0e/00/49b2e04cc31a4d23243441b876ec428100418380335aeb6367f7b8b9e8ed/rebound-5.2.5-cp314-cp314t-macosx_10_15_x86_64.whl", hash = "sha256:54e86d8391bc360911ee02a87c14cc48cc59078d4dba1a84b9431d819025f1ca", size = 436352, upload-time = "2026-12-17T22:12:32.154Z" },
+    { url = "https://files.pythonhosted.org/packages/fd/57/c15d50faf4a3de9d36faacd828834c395f9a9f3a3cc1b90bf479ba6a5ae5/rebound-5.2.5-cp314-cp314t-macosx_11_0_arm64.whl", hash = "sha256:b3842c5e9f123478121ab6bf967f60b135abacaf86fb4f93461edead8be6a0c3", size = 399004, upload-time = "2026-12-17T22:12:33.438Z" },
+    { url = "https://files.pythonhosted.org/packages/0f/8a/e6e8dad59cea614c732087f4ef8453073438fc8e1419270e400ea031a8ef/rebound-5.2.5-cp314-cp314t-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:09b40ff356667db68e39ffad5fab02fbc5cb10174b0497471c437fa9bf265f89", size = 927119, upload-time = "2026-12-17T22:12:34.789Z" },
+    { url = "https://files.pythonhosted.org/packages/be/1e/33a2f669125ba86ec3a832fb31cecc7e9c101973587a4cf42bc9cb5435e0/rebound-5.2.5-cp314-cp314t-musllinux_1_2_x86_64.whl", hash = "sha256:df1afbe26e7dd09cd1f2cbb94a352879cd6d33c9bdef0888ca519391dd233f90", size = 930671, upload-time = "2026-12-17T22:12:36.113Z" },
+    { url = "https://files.pythonhosted.org/packages/0b/7c/feaeea1bd1c217110e3f0ee0b5f47ada44fa28a4bea0e6377fb5aa682c6f/rebound-5.2.5-cp314-cp314t-win32.whl", hash = "sha256:8ea5f502659a413ecb850cefa3a49f08f2633eaf4f8df1c95efd561f272ee964", size = 393466, upload-time = "2026-12-17T22:12:37.492Z" },
+    { url = "https://files.pythonhosted.org/packages/f1/1c/6cc3ec779a956ba4a54a172aa09f6b6302543b43fd8905ef86a66f2e72e5/rebound-5.2.5-cp314-cp314t-win_amd64.whl", hash = "sha256:4de6f0b583026d4e29bbdf8473b3854e3d647a8aff23ed9540c04557499f5f81", size = 459970, upload-time = "2026-12-17T22:12:38.883Z" },
 ]
 
 [[package]]

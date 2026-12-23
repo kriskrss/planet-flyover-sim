@@ -7,12 +7,28 @@ dependency; callers pass baked positions.
 from __future__ import annotations
 
 import math
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import numpy as np
 
 OBLIQUITY_DEG = 23.439281
 FULL_MOON_DIAMETER_DEG = 0.52
+J2000_JD = 2451545.0
+_J2000_UTC = datetime(2000, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
+
+
+def jd_to_datetime_utc(jd: float) -> datetime:
+    """Convert Julian Date to timezone-aware UTC datetime without Unix-epoch limits."""
+    return _J2000_UTC + timedelta(days=float(jd) - J2000_JD)
+
+
+def datetime_utc_to_jd(when: datetime) -> float:
+    """Convert a UTC datetime to Julian Date."""
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    else:
+        when = when.astimezone(timezone.utc)
+    return J2000_JD + (when - _J2000_UTC).total_seconds() / 86400.0
 
 
 def ecliptic_to_equatorial(vec_au: np.ndarray) -> np.ndarray:
@@ -30,15 +46,18 @@ def ra_dec_deg(vec_equatorial: np.ndarray) -> tuple[float, float]:
     return ra, dec
 
 
-def gmst_deg(when: datetime) -> float:
-    """Greenwich mean sidereal time, degrees (IAU simplified formula)."""
-    if when.tzinfo is None:
-        when = when.replace(tzinfo=timezone.utc)
-    jd = when.timestamp() / 86400.0 + 2440587.5
-    t = (jd - 2451545.0) / 36525.0
-    gmst = (280.46061837 + 360.98564736629 * (jd - 2451545.0)
+def gmst_deg_jd(jd: float) -> float:
+    """Greenwich mean sidereal time, degrees, directly from Julian Date."""
+    d = float(jd) - J2000_JD
+    t = d / 36525.0
+    gmst = (280.46061837 + 360.98564736629 * d
             + 0.000387933 * t * t - t ** 3 / 38710000.0)
     return gmst % 360.0
+
+
+def gmst_deg(when: datetime) -> float:
+    """Greenwich mean sidereal time, degrees (IAU simplified formula)."""
+    return gmst_deg_jd(datetime_utc_to_jd(when))
 
 
 def alt_az_deg(ra_deg: float, dec_deg: float, lat_deg: float,

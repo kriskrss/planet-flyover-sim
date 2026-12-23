@@ -3093,7 +3093,16 @@ class NBodyGroupActorSpec(BaseModel):
     bodies: list[str] = Field(default_factory=list)
     kernel: Literal["de421", "de440s"] = "de440s"
     epoch_jd: float = 2451545.0
-    method: Literal["verlet", "yoshida4", "ias15", "dop853"] = "yoshida4"
+    method: Literal[
+        "verlet",
+        "yoshida4",
+        "ias15",
+        "dop853",
+        "rebound",
+        "rebound_ias15",
+        "mercurius",
+        "whfast",
+    ] = "yoshida4"
     max_dt_yr: float = Field(default=1.0 / 365.25, gt=0.0)
     rtol: float = Field(default=1e-12, gt=0.0)
     atol: float = Field(default=1e-14, gt=0.0)
@@ -3465,12 +3474,17 @@ class SkyDomeSpec(BaseModel):
     """Observer sky-dome readout (Rig v4 F5.1, wired in Rig v5).
 
     The bake converts the target's heliocentric position to observer
-    alt-az truth arrays that cards and claims read.
+    alt-az truth arrays that cards and claims read. ``epoch_jd`` or
+    ``start_utc`` may be provided when the timeline has no calendar UTC
+    window; otherwise the bake resolves the epoch from the baked ephemeris
+    / N-body actors and fails loud if no epoch exists.
     """
 
     target: str = Field(min_length=1)
     lat_deg: float = Field(ge=-90.0, le=90.0)
     lon_deg: float = Field(ge=-180.0, le=180.0)
+    epoch_jd: float | None = None
+    start_utc: str | None = None
 
 
 class MissionSegmentSpec(BaseModel):

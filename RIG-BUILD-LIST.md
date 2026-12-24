@@ -43,7 +43,26 @@ One gravity sheet with every body resting in its own well, in this order:
 | 2 | Saturn's backward moons (`saturns-backward-moons`): 292 real orbits, at least 210 of 293 go backward | Built, approved Dec 24, 2026 |
 | 3 | Rippling galaxy (`rippling-galaxy`): the measured bend and wave of the Milky Way | Built, approved Dec 24, 2026 |
 | 3b | Split view (`split:` and `trails_from:` in `VISUAL-KIT.md`) | Built, approved Dec 24, 2026 |
-| 4 | Voyager's escape (film G, `voyagers-escape`) from two viewpoints | Being built in its own session |
+| 4 | Voyager's escape (film G, `voyagers-escape`) from two viewpoints | Next. Prompt: `prompts/next-films/G-voyagers-escape.md` |
+
+## Plan from reels 14 to 23 (proposed Dec 24, 2026, waiting for approval)
+
+Rig work first, each piece proved by one film. One film at a time, after Voyager.
+
+| Order | Rig work | Proved by | Learned from |
+|---|---|---|---|
+| 5 | **Beauty pack.** Saturn close up: fine glowing ring lines, sparkle, the planet's shadow on the rings. Earth at night: city lights, thin blue edge, sunrise flare. A big body cropped by the edge of the frame. Coloured gas clouds behind, off unless asked for | "Saturn's rings are falling" (ring rain): close on the rings, then the rain | 14, 20, 21, 22 |
+| 6 | **Energy pack.** A repeating cycle (approach, tear, wrap, pull back), a countdown that can jump, a star that survives, and gas that sweeps right past the camera | The black hole that bites the same star about every 114 days (ASASSN-14ko) | 23 |
+| 7 | **Collision pack.** Ripples on the grid, a flash, a two-colour cloud of debris | Film E, two neutron stars collide | 18 |
+| 8 | **Asteroid clouds.** Thousands of real orbits, and a slow tilt from above to edge on | Jupiter's Trojans: start inside one cloud, end on both | 19 |
+
+Smaller additions, made with whichever film needs them first: a "width of the picture" counter (17), and tags that appear with a soft ring (17). Reels 15 and 16 add nothing new: `stars-around-our-black-hole` already covers 15, and 16 is a planet pass the kit can do.
+
+**Rules for this set**
+- Fast, but readable. Reel 23 changes almost the whole picture every half second. Get energy from the star, the gas and the pull backs, and keep the camera limits as they are (12 degrees a second).
+- Beauty may be enhanced, facts may not. No lightning striking the Sun and no crowded wrong-size planets. Say on screen when colours or brightness are enhanced.
+- ASASSN-14ko: the first study found 114.2 days and a shrinking gap; a later one averages 115.6 days. A star losing gas on each pass is the favoured explanation, not a certainty: say "about" and "may". Sources: arXiv 2009.03321 and 2309.15849. Its distance still needs a source.
+- Every other fact here still needs its source before a film is built.
 
 ## Film ideas (added Dec 23, 2026)
 

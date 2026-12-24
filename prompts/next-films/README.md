@@ -11,3 +11,4 @@ Paste one prompt into a new chat opened on `/Users/test/workspace/planet-flyover
 | C | [A Star Torn Apart by a Black Hole](C-star-torn-apart.md) |
 | D | [Birth of the Solar System](D-birth-of-the-solar-system.md) |
 | E | [Two Neutron Stars Collide](E-neutron-stars-collide.md) |
+| G | [Voyager's Escape](G-voyagers-escape.md) |

@@ -3593,6 +3593,29 @@ class SunVoyageActorSpec(BaseModel):
         return self
 
 
+class WellGridActorSpec(BaseModel):
+    """Planets, stars and black holes resting in one stretched grid.
+
+    The bodies, their order and their places are fixed in sim_core.well_grid.
+    Camera targets are body names, or ``Grid`` for the whole sheet.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["well_grid"]
+    id: str = Field(min_length=1)
+    spin_a_star: float = Field(ge=0.0, le=0.998)
+    spin_status: Literal["assumed_model", "measured"]
+    disk_exposure: float = Field(default=1.3, gt=0.0, le=10.0)
+    # Disc time in units of GM/c^3 per film second.
+    disk_m_per_sec: float = Field(default=8.0, ge=0.0, le=60.0)
+    spark_count: int = Field(default=60_000, ge=0, le=1_000_000)
+    exposure: float = Field(default=1.0, gt=0.0, le=10.0)
+    bloom: float = Field(default=0.2, ge=0.0, le=1.0)
+    samples: int = Field(default=6, ge=1, le=64)
+    shutter: float = Field(default=0.4, ge=0.0, le=1.0)
+
+
 class CosmicStructureActorSpec(BaseModel):
     """Heliosphere, galactic structure, Local Group, Cosmic Web (Phase 3)."""
 
@@ -3895,6 +3918,7 @@ ActorSpec = Annotated[
         KerrBlackHoleActorSpec,
         ZoomLadderActorSpec,
         SunVoyageActorSpec,
+        WellGridActorSpec,
         CosmicStructureActorSpec,
         ScaleJourneyActorSpec,
         InteriorActorSpec,
@@ -4405,6 +4429,12 @@ class FilmSpec(BaseModel):
             if self.look.kerr_raytracer != "mlx" or not self.camera.keyframes:
                 raise ValueError(
                     "sun_voyage needs look.kerr_raytracer: mlx and raw keyframes")
+        if any(a.kind == "well_grid" for a in self.actors):
+            if len(self.actors) != 1:
+                raise ValueError("a well_grid film takes no other actors")
+            if self.look.kerr_raytracer != "mlx" or not self.camera.keyframes:
+                raise ValueError(
+                    "well_grid needs look.kerr_raytracer: mlx and raw keyframes")
         ladder = [a for a in self.actors if a.kind == "zoom_ladder"]
         if ladder:
             if len(self.actors) != 1:

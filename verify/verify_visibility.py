@@ -1265,6 +1265,50 @@ def _check_sun_voyage(spec: Any, truth_path: Path, width: int, height: int
                     "close_frames": int(close.sum())}
 
 
+# A well_grid film ends on every body at once, for at least this long.
+WELL_GRID_FINAL_SEC = 3.0
+WELL_GRID_MIN_RADIUS_PX = 60.0
+
+
+def _check_well_grid(spec: Any, width: int, height: int) -> tuple[list[str], dict[str, Any]]:
+    """Each body gets a close look, and the ending shows all of them."""
+    from sim_core.well_grid import BODIES, NAMES, body_centres, drawn_radius, screen_track
+
+    x, y, depth, r_px = screen_track(spec, width, height)
+    inside = (depth > 0.5) & (x > 0) & (x < width) & (y > 0) & (y < height)
+    errors, best = [], {}
+    for i, name in enumerate(NAMES):
+        # A black hole reads as its shadow, about 2.6 horizon radii.
+        size = r_px[:, i] * (2.6 if BODIES[name].kind == "black_hole" else 1.0)
+        best[name] = round(float(np.where(inside[:, i], size, 0.0).max()), 1)
+        if best[name] < WELL_GRID_MIN_RADIUS_PX:
+            errors.append(f"{name} never gets a close look (largest radius {best[name]} px)")
+    tail = int(WELL_GRID_FINAL_SEC * float(spec.fps))
+    missing = [n for i, n in enumerate(NAMES) if not inside[-tail:, i].all()]
+    if missing:
+        errors.append("not in the final view: " + ", ".join(missing))
+    # The camera must stay out of the balls.
+    from blender_kit.camera_rigs import ContinuousOrbitRig
+    from sim_core.well_grid import camera_lookup
+
+    rig = ContinuousOrbitRig.from_spec_camera(spec.camera, width=width, height=height)
+    cams = np.array([rig.evaluate_full(i / float(spec.fps), camera_lookup)[0]
+                     for i in range(len(x))])
+    radii = np.array([drawn_radius(n) for n in NAMES])
+    clear = np.linalg.norm(cams[:, None] - body_centres()[None], axis=2) / radii
+    if clear.min() < 1.5:
+        errors.append(f"camera comes within {clear.min():.2f} radii of a body (need 1.5)")
+    # Skimming the grid smears its lines.
+    from sim_core.well_grid import sheet_height
+
+    height_over = cams[:, 2] - sheet_height(cams[:, 0], cams[:, 1])
+    low = float(height_over.min())
+    if low < 1.2:
+        errors.append(f"camera skims the grid at {int(height_over.argmin()) / float(spec.fps):.1f} s "
+                      f"(height {low:.2f}, need 1.2)")
+    return errors, {"lowest_height": round(low, 2), "largest_radius_px": best, "closest_pass_radii": round(float(clear.min()), 2)}
+
+
 def verify_visibility(
     out_dir: Path | str,
     spec_or_path: Any | Path | str,
@@ -1362,6 +1406,11 @@ def verify_visibility(
         errors.extend(v_errors)
         return GateB0Result(passed=not errors, errors=errors, warnings=warnings,
                             metrics={**shot_metrics_out, **v_metrics})
+    if any(getattr(a, "kind", "") == "well_grid" for a in spec.actors or []):
+        w_errors, w_metrics = _check_well_grid(spec, width, height)
+        errors.extend(w_errors)
+        return GateB0Result(passed=not errors, errors=errors, warnings=warnings,
+                            metrics={**shot_metrics_out, **w_metrics})
     if any(getattr(a, "kind", "") == "zoom_ladder" for a in spec.actors or []):
         ladder_errors, ladder_metrics = _check_zoom_ladder(truth_path, summary, width, fps)
         errors.extend(ladder_errors)

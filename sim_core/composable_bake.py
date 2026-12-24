@@ -3760,6 +3760,28 @@ def bake_composable_film(
                     "arms are an illustrative model.")})
             actors_meta.append({**actor.model_dump(), "prefix": prefix, "trails": False})
 
+        elif actor.kind == "well_grid":
+            from sim_core.well_grid import bake_wells, camera_lookup
+
+            w_track, w_truth = bake_wells(spec, actor)
+            npz_payload.update({f"wells_{k}": v for k, v in w_track.items()})
+            summary.update(w_truth)
+            for k, name in enumerate(w_track["names"]):
+                _register_body_anchor(anchor_map, vel_map, str(name),
+                                      w_track["positions"][:, k])
+            _register_body_anchor(anchor_map, vel_map, "Grid",
+                                  np.repeat(camera_lookup("Grid")[None], n_frames, axis=0))
+            summary.setdefault("disclosures", []).append({
+                "actor": aid, "structure": "well_grid", "text": (
+                    "Not to scale: sizes and distances are compressed so every body "
+                    "fits in one view. Wider bodies are always drawn wider. Well depth "
+                    "follows escape speed, also compressed. The grid is a picture of "
+                    "gravity, not a real surface. Black hole spin "
+                    f"{actor.spin_a_star:g} is "
+                    + ("an assumed model value" if actor.spin_status == "assumed_model"
+                       else "measured") + ". Circling dust is decorative.")})
+            actors_meta.append({**actor.model_dump(), "prefix": prefix, "trails": False})
+
         elif actor.kind == "zoom_ladder":
             from sim_core.zoom_ladder import bake_ladder
 

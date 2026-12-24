@@ -138,3 +138,35 @@ def test_voyage_frames_are_not_black_or_blown_out():
         f = r.frame(t, 1 / 60, 1, 0.0)
         assert f.shape == (320, 180, 3)
         assert 0.004 < float((f / 255.0).mean()) < 0.6
+
+
+def test_wells_follow_escape_speed_not_size():
+    from sim_core import well_grid as g
+
+    depth, size = g.drawn_depth, g.drawn_radius
+    assert g.escape_speed_kms("Earth") == pytest.approx(11.19, abs=0.02)
+    assert g.escape_speed_kms("Sagittarius A*") == pytest.approx(g.C_KMS)
+    # Same weight: the small one sinks deepest, the wide one least.
+    assert depth("Sirius B") > depth("Sun") > depth("Arcturus")
+    assert size("Sirius B") < size("Earth") < size("Sun") < size("Arcturus")
+
+
+def test_well_grid_balls_touch_their_dents():
+    from sim_core import well_grid as g
+
+    for c, row in zip(g.body_centres(), g.well_table()):
+        if row[6]:
+            continue
+        ring = c[2] - row[5] * np.sqrt(1.0 - g.CONTACT ** 2)
+        angles = np.linspace(0.0, 6.28, 9)
+        edge = g.sheet_height(c[0] + row[2] * np.cos(angles), c[1] + row[2] * np.sin(angles))
+        assert np.abs(edge - ring).max() < 0.2 * row[5]
+
+
+def test_well_grid_film_shows_every_body_and_catches_a_bad_ending():
+    from verify.verify_visibility import _check_well_grid
+
+    s = spec("weight-grid-ladder")
+    assert _check_well_grid(s, 1080, 1920)[0] == []
+    s.camera.keyframes[-1].dist = 20.0
+    assert any("final view" in e for e in _check_well_grid(s, 1080, 1920)[0])

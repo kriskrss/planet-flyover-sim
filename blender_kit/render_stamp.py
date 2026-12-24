@@ -51,7 +51,8 @@ def compute_render_stamp(
         kit_hash.update(bytes.fromhex(_sha256_file(src)))
     # The Kerr raytracer draws whole films outside blender_kit.
     for name in ("kerr_raytracer_mlx.py", "zoom_ladder.py", "zoom_ladder_render.py",
-                 "sun_voyage.py", "sun_voyage_render.py"):
+                 "sun_voyage.py", "sun_voyage_render.py",
+                 "well_grid.py", "well_grid_render.py"):
         src = kit.parent / "sim_core" / name
         if src.is_file():
             kit_hash.update(src.read_bytes())

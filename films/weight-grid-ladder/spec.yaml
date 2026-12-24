@@ -1,0 +1,85 @@
+# Planets, stars and black holes resting in one grid. One continuous shot.
+schema_version: 3
+slug: weight-grid-ladder
+template: composable
+mode: silent_sim
+duration_sec: 35.0
+fps: 30
+resolution: [1080, 1920]
+format_trial:
+  text_only: true
+packaging:
+  title: Which One Sinks Deepest in Space
+  topic_class: superlative_scale
+  is_news_peg: false
+  script_contract: v6
+  hero_object: Sagittarius A*
+  hero_number: 4.3
+  comparison: true
+  claims:
+  - {label: Weight of the white dwarf in Suns, truth_key: wells_dwarf_mass_suns, expected: 1.0, tol: 0.05}
+  - {label: Width of the white dwarf in Earths, truth_key: wells_dwarf_radius_earths, expected: 0.88, tol: 0.03}
+  - {label: Weight of the red giant in Suns, truth_key: wells_giant_mass_suns, expected: 1.08, tol: 0.05}
+  - {label: Width of the red giant in Suns, truth_key: wells_giant_radius_suns, expected: 25.4, tol: 0.5}
+  - {label: Weight of the last black hole in Suns, truth_key: wells_final_mass_suns, expected: 4300000, tol: 50000}
+hook_opening:
+  mode: unresolved_question
+  question: Which one sinks deepest in space?
+  answer: "4.3 million Suns, and no bottom"
+  reveal_u: 0.77
+timeline:
+  kind: static_comparison
+  start_yr: 0.0
+  label: NOT TO SCALE
+actors:
+- id: wells
+  kind: well_grid
+  spin_a_star: 0.6
+  spin_status: assumed_model
+  disk_exposure: 0.85
+  samples: 10
+  shutter: 0.3
+scale_map:
+  scheme: scale_journey_v1
+  inner_scale: 1.0
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  fov_x_deg: 40.0
+  keyframes:
+  - {t_sec: 0.0, target: Earth, dist: 5.5, elev_deg: 20.0, azim_deg: -114.0, screen_uv: [0.5, 0.5]}
+  - {t_sec: 2.8, target: Earth, dist: 7.0, elev_deg: 23.0, azim_deg: -104.0, screen_uv: [0.5, 0.5]}
+  - {t_sec: 5.8, target: Jupiter, dist: 14.0, elev_deg: 25.0, azim_deg: -96.0, screen_uv: [0.5, 0.5]}
+  - {t_sec: 9.3, target: Sun, dist: 30.0, elev_deg: 24.0, azim_deg: -82.0, screen_uv: [0.5, 0.5]}
+  - {t_sec: 10.8, target: Sun, dist: 32.0, elev_deg: 27.0, azim_deg: -76.0, screen_uv: [0.5, 0.5]}
+  - {t_sec: 14.2, target: Sirius B, dist: 22.0, elev_deg: 58.0, azim_deg: -92.0, screen_uv: [0.5, 0.5]}
+  - {t_sec: 16.7, target: Sirius B, dist: 25.0, elev_deg: 51.0, azim_deg: -80.0, screen_uv: [0.5, 0.5]}
+  - {t_sec: 20.0, target: Arcturus, dist: 74.0, elev_deg: 24.0, azim_deg: -54.0, screen_uv: [0.5, 0.5]}
+  - {t_sec: 21.5, target: Arcturus, dist: 68.0, elev_deg: 25.0, azim_deg: -48.0, screen_uv: [0.5, 0.5]}
+  - {t_sec: 24.4, target: Cygnus X-1, dist: 6.5, elev_deg: 34.0, azim_deg: -74.0, screen_uv: [0.5, 0.5]}
+  - {t_sec: 25.8, target: Cygnus X-1, dist: 8.0, elev_deg: 31.0, azim_deg: -84.0, screen_uv: [0.5, 0.5]}
+  - {t_sec: 30.2, target: Grid, dist: 165.0, elev_deg: 27.0, azim_deg: -90.0, screen_uv: [0.5, 0.45]}
+  - {t_sec: 35.0, target: Grid, dist: 145.0, elev_deg: 34.0, azim_deg: -112.0, screen_uv: [0.5, 0.45]}
+hud:
+  format: minimal_narrated_v1
+  max_callouts: 0
+  live_counter:
+    counter_key: wells_escape_kms
+    counter_label: SPEED TO ESCAPE
+    counter_unit: km/s
+    counter_fmt: '{:,.0f}'
+  minimal_beats:
+  - {id: b_jup, text: "Jupiter: bigger, and a deeper dent", u_start: 0.13, u_end: 0.215, position: top}
+  - {id: b_sun, text: "The Sun: as heavy as 333,000 Earths", u_start: 0.235, u_end: 0.335, position: top}
+  - {id: b_dwarf, text: "White dwarf: as heavy as the Sun, smaller than Earth", u_start: 0.365, u_end: 0.495, position: top}
+  - {id: b_giant, text: "Red giant: same weight, but 25 Suns wide", u_start: 0.53, u_end: 0.635, position: top}
+  - {id: b_hole, text: "Black hole: even light cannot climb out", u_start: 0.665, u_end: 0.735, position: top}
+  - {id: b_scale, text: "Not to scale: sizes and depths are squeezed", u_start: 0.745, u_end: 0.805, position: top}
+  - {id: b_reveal, text: "4.3 million Suns, and no bottom", u_start: 0.81, u_end: 1.0, is_reveal: true, position: top}
+score:
+  style: pedal_drone_swell
+look:
+  surface_style: observatory_physical
+  kerr_raytracer: mlx
+  bg_hex: '#05070B'
+  vignette_strength: 0.05

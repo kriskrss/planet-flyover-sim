@@ -1,6 +1,6 @@
 # Rig build list
 
-New here? Read `AGENTS.md` first.
+New here? Read `AGENTS.md` first. All open work, films or not, is in `BACKLOG.md`.
 
 Each quality-bar film is judged against the reference frames in `camera-reference-frames-dec23/`.
 
@@ -45,7 +45,7 @@ One gravity sheet with every body resting in its own well, in this order:
 | 3b | Split view (`split:` and `trails_from:` in `VISUAL-KIT.md`) | Built, approved Dec 24, 2026 |
 | 4 | Voyager's escape (film G, `voyagers-escape`) from two viewpoints | Built, approved Dec 24, 2026 |
 
-## Plan from reels 14 to 23 (proposed Dec 24, 2026, waiting for approval)
+## Plan from reels 14 to 23 (approved Dec 24, 2026)
 
 Rig work first, each piece proved by one film. One film at a time, after Voyager.
 

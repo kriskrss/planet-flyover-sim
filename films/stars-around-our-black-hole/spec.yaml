@@ -1,0 +1,91 @@
+# The measured stars around Sagittarius A*, then a ride on S2. One shot.
+schema_version: 3
+slug: stars-around-our-black-hole
+template: composable
+mode: silent_sim
+duration_sec: 35.0
+fps: 30
+resolution: [1080, 1920]
+format_trial:
+  text_only: true
+packaging:
+  title: What Are These Stars Circling So Fast
+  topic_class: orbital_oddity
+  is_news_peg: false
+  script_contract: v6
+  hero_object: S2
+  hero_number: 4.3
+  comparison: false
+  claims:
+  - {label: Stars with measured orbits, truth_key: orbits_star_count, expected: 39, tol: 0.1}
+  - {label: S2 lap time in years, truth_key: orbits_s2_lap_years, expected: 16, tol: 0.1}
+  - {label: S2 closest pass in Earth to Sun distances, truth_key: orbits_s2_closest_au, expected: 120, tol: 1}
+  - {label: S2 top speed in percent of light speed, truth_key: orbits_s2_top_speed_pct_light, expected: 2.6, tol: 0.05}
+  - {label: Black hole weight in million Suns, truth_key: orbits_mass_million_suns, expected: 4.3, tol: 0.05}
+hook_opening:
+  mode: unresolved_question
+  question: What are these stars circling?
+  answer: "A black hole as heavy as 4.3 million Suns"
+  reveal_u: 0.755
+timeline:
+  kind: static_comparison
+  start_yr: 0.0
+  label: NOT TO SCALE
+actors:
+- id: orbits
+  kind: star_orbits
+  rate_keys: [[0.0, 4.2], [6.5, 4.0], [9.5, 1.8], [12.5, 0.5], [15.0, 0.17], [17.6, 0.085], [20.0, 0.11], [22.0, 0.14], [27.0, 0.3], [30.5, 2.0], [32.5, 3.2], [35.0, 3.6]]
+  closest_sec: 17.7
+  trail_keys: [[0.0, 0.32], [3.5, 0.36], [8.0, 0.97], [35.0, 0.97]]
+  hero_trail_keys: [[0.0, 0.32], [3.5, 0.36], [8.0, 0.97], [35.0, 0.97]]
+  others_keys: [[0.0, 1.1], [8.0, 0.62], [9.8, 0.60], [12.3, 0.20], [22.0, 0.16], [27.0, 0.16], [30.5, 0.5], [35.0, 0.62]]
+  star_keys: [[0.0, 2.5], [3.5, 1.9], [6.5, 1.2], [9.8, 1.0], [12.3, 0.45], [27.0, 0.4], [30.5, 1.0]]
+  hero_keys: [[0.0, 0.9], [8.0, 0.7], [9.8, 1.0], [11.3, 1.15], [35.0, 1.1]]
+  hole_keys: [[0.0, 0.0], [20.0, 0.0], [21.0, 1.0]]
+  speck_keys: [[0.0, 0.0], [11.3, 0.0], [14.0, 1.0], [20.4, 1.0], [22.0, 0.0]]
+  samples: 12
+  shutter: 0.35
+scale_map:
+  scheme: scale_journey_v1
+  inner_scale: 1.0
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  fov_x_deg: 44.0
+  keyframes:
+  - {t_sec: 0.0, target: Centre, dist: 5000.0, elev_deg: 32.0, azim_deg: -212.0, screen_uv: [0.5, 0.48]}
+  - {t_sec: 3.5, target: Centre, dist: 6200.0, elev_deg: 36.0, azim_deg: -202.0, screen_uv: [0.5, 0.48]}
+  - {t_sec: 8.4, target: Centre, dist: 12000.0, elev_deg: 42.0, azim_deg: -180.0, screen_uv: [0.5, 0.48]}
+  - {t_sec: 13.4, target: S2, dist: 170.0, elev_deg: 40.0, azim_deg: -156.0, screen_uv: [0.5, 0.5]}
+  - {t_sec: 16.4, target: S2 pass, dist: 300.0, elev_deg: 38.0, azim_deg: -143.0, screen_uv: [0.5, 0.46]}
+  - {t_sec: 18.3, target: S2 pass, dist: 225.0, elev_deg: 36.0, azim_deg: -133.0, screen_uv: [0.5, 0.46]}
+  - {t_sec: 19.8, target: S2 pass, dist: 265.0, elev_deg: 34.0, azim_deg: -126.0, screen_uv: [0.5, 0.46]}
+  - {t_sec: 21.2, target: Centre, dist: 130.0, elev_deg: 30.0, azim_deg: -120.0, screen_uv: [0.5, 0.48]}
+  - {t_sec: 24.9, target: Centre, dist: 1.7, elev_deg: 17.0, azim_deg: -104.0, screen_uv: [0.5, 0.48]}
+  - {t_sec: 25.9, target: Centre, dist: 1.65, elev_deg: 17.0, azim_deg: -99.0, screen_uv: [0.5, 0.48]}
+  - {t_sec: 33.3, target: Centre, dist: 16000.0, elev_deg: 52.0, azim_deg: -66.0, screen_uv: [0.5, 0.46]}
+  - {t_sec: 35.0, target: Centre, dist: 19500.0, elev_deg: 56.0, azim_deg: -58.0, screen_uv: [0.5, 0.45]}
+hud:
+  format: minimal_narrated_v1
+  max_callouts: 0
+  live_counter:
+    counter_key: orbits_speed_kms
+    counter_label: SPEED OF THE STAR S2
+    counter_unit: km/s
+    counter_fmt: '{:,.0f}'
+    u_start: 0.315
+  minimal_beats:
+  - {id: b_real, text: "39 real stars on measured paths, drawn larger than life", u_start: 0.13, u_end: 0.232, position: top}
+  - {id: b_point, text: "Every path bends around one dark point", u_start: 0.246, u_end: 0.312, position: top}
+  - {id: b_s2, text: "This is S2. One lap takes 16 years", u_start: 0.323, u_end: 0.403, position: top}
+  - {id: b_pass, text: "Closest pass: 120 times the Earth-Sun distance", u_start: 0.414, u_end: 0.486, position: top}
+  - {id: b_speed, text: "Top speed: 2.6% the speed of light", u_start: 0.497, u_end: 0.577, position: top}
+  - {id: b_size, text: "True size: it would fit inside Mercury's orbit", u_start: 0.637, u_end: 0.738, position: top}
+  - {id: b_reveal, text: "A black hole as heavy as 4.3 million Suns", u_start: 0.755, u_end: 1.0, is_reveal: true, position: top}
+score:
+  style: pedal_drone_swell
+look:
+  surface_style: observatory_physical
+  kerr_raytracer: mlx
+  bg_hex: '#05070B'
+  vignette_strength: 0.05

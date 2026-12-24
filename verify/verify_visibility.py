@@ -1344,6 +1344,68 @@ def _check_galaxy_merger(spec: Any, truth_path: Path, summary: dict[str, Any],
                     "clock_end_gyr": round(float(clock[-1]), 2)}
 
 
+# S2 must stay in view on the ride, and the hole must fill this much of the frame.
+STAR_ORBITS_RIDE_SEC = (2.0, 1.2)  # before and after the closest pass
+STAR_ORBITS_HOLE_PX = 340.0
+STAR_ORBITS_FINAL_SEC = 1.5
+STAR_ORBITS_FINAL_STARS = 26
+# Caption and counter areas at 1080x1920 (x0, y0, x1, y1).
+STAR_ORBITS_TEXT = ((0.0, 190.0, 940.0, 330.0), (0.0, 1360.0, 420.0, 1480.0))
+
+
+def _check_star_orbits(spec: Any, truth_path: Path, width: int, height: int
+                       ) -> tuple[list[str], dict[str, Any]]:
+    """Bound orbits, a clear ride on S2, and a hole kept hidden until its moment."""
+    from sim_core import star_orbits as so
+
+    actor = next(a for a in spec.actors if a.kind == "star_orbits")
+    fps, errors = float(spec.fps), []
+    with np.load(truth_path) as z:
+        year = np.asarray(z["orbits_year"], dtype=np.float64)
+        baked = np.asarray(z["orbits_positions"], dtype=np.float64)
+        speed = np.asarray(z["orbits_speed_kms"], dtype=np.float64)
+    if np.any(np.diff(year) <= 0.0):
+        errors.append("the clock must always move forward")
+    off = float(np.abs(baked[:, :-1] - so.positions(year)).max())
+    if off > 1e-3:
+        errors.append(f"baked stars are {off:.3g} AU off their measured orbits")
+    peak = int(speed.argmax())
+    if abs(peak / fps - float(actor.closest_sec)) > 1.5 / fps:
+        errors.append("the counter does not peak at the closest pass")
+
+    tr = so.screen_track(spec, actor, width, height)
+    x, y, depth = tr["x"], tr["y"], tr["z"]
+    inside = (depth > 0.5) & (x > 0) & (x < width) & (y > 0) & (y < height)
+    t = np.arange(len(x)) / fps
+    before, after = STAR_ORBITS_RIDE_SEC
+    ride = (t >= actor.closest_sec - before) & (t <= actor.closest_sec + after)
+    lost = int((ride & ~inside[:, so.HERO]).sum())
+    if lost:
+        errors.append(f"S2 is out of frame for {lost} frames of the ride")
+    k = width / 1080.0
+    r = 1.6 * tr["f"] * 7.0 / np.maximum(depth[:, so.HERO], 1e-3)
+    hx, hy = x[:, so.HERO], y[:, so.HERO]
+    for name, (x0, y0, x1, y1) in zip(("caption", "counter"), STAR_ORBITS_TEXT):
+        hit = ride & (hx + r > x0 * k) & (hx - r < x1 * k) & (hy + r > y0 * k) & (hy - r < y1 * k)
+        if hit.any():
+            errors.append(f"S2 covers the {name} at {t[hit][0]:.1f} s ({int(hit.sum())} frames)")
+    # The hole: hidden before the reveal shot, then one honest close look.
+    shadow = tr["f"] * 2.0 * math.sqrt(27.0) * so.RG_AU / np.maximum(depth[:, -1], 1e-3)
+    level = np.array([so.curve(actor.hole_keys, v) for v in t])
+    if (level[t < actor.closest_sec + after] > 1e-3).any():
+        errors.append("the black hole shows before the ride ends")
+    best = float(np.where(inside[:, -1] & (level > 0.99), shadow, 0.0).max())
+    if best < STAR_ORBITS_HOLE_PX * k:
+        errors.append(f"the black hole never gets a close look (largest {best:.0f} px)")
+    tail = inside[-int(STAR_ORBITS_FINAL_SEC * fps):, :-1].sum(axis=1)
+    if tail.min() < STAR_ORBITS_FINAL_STARS:
+        errors.append(f"only {int(tail.min())} stars in the final view "
+                      f"(need {STAR_ORBITS_FINAL_STARS})")
+    return errors, {"largest_shadow_px": round(best, 1), "final_stars": int(tail.min()),
+                    "top_speed_kms": round(float(speed.max()), 1),
+                    "year_range": [round(float(year[0]), 1), round(float(year[-1]), 1)]}
+
+
 def verify_visibility(
     out_dir: Path | str,
     spec_or_path: Any | Path | str,
@@ -1451,6 +1513,11 @@ def verify_visibility(
         errors.extend(g_errors)
         return GateB0Result(passed=not errors, errors=errors, warnings=warnings,
                             metrics={**shot_metrics_out, **g_metrics})
+    if any(getattr(a, "kind", "") == "star_orbits" for a in spec.actors or []):
+        o_errors, o_metrics = _check_star_orbits(spec, truth_path, width, height)
+        errors.extend(o_errors)
+        return GateB0Result(passed=not errors, errors=errors, warnings=warnings,
+                            metrics={**shot_metrics_out, **o_metrics})
     if any(getattr(a, "kind", "") == "zoom_ladder" for a in spec.actors or []):
         ladder_errors, ladder_metrics = _check_zoom_ladder(truth_path, summary, width, fps)
         errors.extend(ladder_errors)

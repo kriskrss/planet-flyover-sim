@@ -3658,6 +3658,57 @@ class GalaxyMergerActorSpec(BaseModel):
         return self
 
 
+class StarOrbitsActorSpec(BaseModel):
+    """Stars on their measured orbits around Sagittarius A*, one unit per AU.
+
+    The orbits are fixed in sim_core.star_orbits. Camera targets are
+    ``Centre``, any star name such as ``S2``, and ``S2 pass``, a point
+    between S2 and the centre.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["star_orbits"]
+    id: str = Field(min_length=1)
+    # (film seconds, years per film second), and when S2's closest pass lands.
+    rate_keys: list[tuple[float, float]] = Field(min_length=2)
+    closest_sec: float = Field(gt=0.0)
+    # (film seconds, value): share of a lap each trail covers, then brightness
+    # of the other trails, the other stars, S2 with its trail, the black hole
+    # and the decorative specks.
+    trail_keys: list[tuple[float, float]] = Field(min_length=1)
+    hero_trail_keys: list[tuple[float, float]] = Field(min_length=1)
+    others_keys: list[tuple[float, float]] = Field(min_length=1)
+    star_keys: list[tuple[float, float]] = Field(min_length=1)
+    hero_keys: list[tuple[float, float]] = Field(min_length=1)
+    hole_keys: list[tuple[float, float]] = Field(min_length=1)
+    speck_keys: list[tuple[float, float]] = Field(min_length=1)
+    speck_count: int = Field(default=2600, ge=0, le=20_000)
+    spin_a_star: float = Field(default=0.6, ge=0.0, le=0.99)
+    spin_status: Literal["assumed_model", "measured"] = "assumed_model"
+    disk_exposure: float = Field(default=0.85, gt=0.0, le=5.0)
+    disk_m_per_sec: float = Field(default=6.0, ge=0.0, le=60.0)
+    exposure: float = Field(default=1.0, gt=0.0, le=10.0)
+    bloom: float = Field(default=0.2, ge=0.0, le=1.0)
+    samples: int = Field(default=6, ge=1, le=64)
+    shutter: float = Field(default=0.4, ge=0.0, le=1.0)
+
+    @model_validator(mode="after")
+    def _keys(self) -> "StarOrbitsActorSpec":
+        for name in ("rate_keys", "trail_keys", "hero_trail_keys", "others_keys",
+                     "star_keys", "hero_keys", "hole_keys", "speck_keys"):
+            keys = getattr(self, name)
+            if any(b[0] <= a[0] for a, b in zip(keys, keys[1:])):
+                raise ValueError(f"{name} times must ascend")
+            if any(k[1] < 0.0 for k in keys):
+                raise ValueError(f"{name} values cannot be negative")
+        if any(k[1] <= 0.0 for k in self.rate_keys):
+            raise ValueError("rate_keys must always move time forward")
+        if any(k[1] > 1.0 for k in (*self.trail_keys, *self.hero_trail_keys)):
+            raise ValueError("a trail covers at most one lap (1.0)")
+        return self
+
+
 class CosmicStructureActorSpec(BaseModel):
     """Heliosphere, galactic structure, Local Group, Cosmic Web (Phase 3)."""
 
@@ -3962,6 +4013,7 @@ ActorSpec = Annotated[
         SunVoyageActorSpec,
         WellGridActorSpec,
         GalaxyMergerActorSpec,
+        StarOrbitsActorSpec,
         CosmicStructureActorSpec,
         ScaleJourneyActorSpec,
         InteriorActorSpec,
@@ -4484,6 +4536,12 @@ class FilmSpec(BaseModel):
             if self.look.kerr_raytracer != "mlx" or not self.camera.keyframes:
                 raise ValueError(
                     "galaxy_merger needs look.kerr_raytracer: mlx and raw keyframes")
+        if any(a.kind == "star_orbits" for a in self.actors):
+            if len(self.actors) != 1:
+                raise ValueError("a star_orbits film takes no other actors")
+            if self.look.kerr_raytracer != "mlx" or not self.camera.keyframes:
+                raise ValueError(
+                    "star_orbits needs look.kerr_raytracer: mlx and raw keyframes")
         ladder = [a for a in self.actors if a.kind == "zoom_ladder"]
         if ladder:
             if len(self.actors) != 1:

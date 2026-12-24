@@ -3801,6 +3801,29 @@ def bake_composable_film(
                     "clock. Spiral arm patterns are illustrative.")})
             actors_meta.append({**actor.model_dump(), "prefix": prefix, "trails": False})
 
+        elif actor.kind == "star_orbits":
+            from sim_core.star_orbits import HERO, PASS_SHARE, bake_orbits
+
+            o_track, o_truth = bake_orbits(spec, actor)
+            npz_payload.update({f"orbits_{k}": v for k, v in o_track.items()})
+            summary.update(o_truth)
+            for k, name in enumerate(o_track["names"]):
+                _register_body_anchor(anchor_map, vel_map, str(name),
+                                      o_track["positions"][:, k])
+            _register_body_anchor(anchor_map, vel_map, "S2 pass",
+                                  PASS_SHARE * o_track["positions"][:, HERO])
+            summary.setdefault("disclosures", []).append({
+                "actor": aid, "structure": "star_orbits", "text": (
+                    "Every named star follows its measured orbit. Orbits and the "
+                    "black hole are to scale; stars are drawn hugely enlarged. The "
+                    "black hole's gas disc is illustrative and brighter than life, "
+                    f"and its spin {actor.spin_a_star:g} is "
+                    + ("an assumed model value" if actor.spin_status == "assumed_model"
+                       else "measured") + ". When too small to see, a small glow marks "
+                    "it. Trail colours, faint background stars and passing specks are "
+                    "decorative. Time runs slower during the close pass.")})
+            actors_meta.append({**actor.model_dump(), "prefix": prefix, "trails": False})
+
         elif actor.kind == "zoom_ladder":
             from sim_core.zoom_ladder import bake_ladder
 

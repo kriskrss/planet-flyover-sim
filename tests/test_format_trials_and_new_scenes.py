@@ -246,3 +246,71 @@ def test_merger_check_catches_a_lost_galaxy(tmp_path):
     pos[300:, 2] += 4000.0
     np.savez(path, merger_positions=pos, merger_clock_gyr=myr / 1000.0)
     assert any("Andromeda" in e for e in _check_galaxy_merger(s, path, done, 1080, 1920)[0])
+
+
+def test_star_orbits_match_the_published_laps_and_s2_pass():
+    from sim_core import star_orbits as so
+
+    assert len(so.NAMES) == 39
+    for i, name in enumerate(so.NAMES):
+        published = so.ORBITS[name][6]
+        if published:
+            assert so.EL["period"][i] == pytest.approx(published, rel=0.03), name
+    closest = so.EL["a"][so.HERO] * (1.0 - so.EL["e"][so.HERO])
+    assert closest == pytest.approx(120.0, abs=1.0)
+    assert float(so.speed_kms(closest, so.HERO)) == pytest.approx(7700.0, abs=100.0)
+    # Speed along our line of sight around the 2018 pass: about +4,000 km/s
+    # just before it and -2,000 after, as the telescopes saw.
+    yr = np.linspace(2017.5, 2019.0, 3001)
+    away = -np.gradient(so.positions(yr)[:, so.HERO, 2], yr) * so.KMS_PER_AU_YR
+    assert away.max() == pytest.approx(4000.0, abs=150.0)
+    assert away.min() == pytest.approx(-2000.0, abs=250.0)
+    assert yr[away.argmax()] < 2018.3789 < yr[away.argmin()]
+
+
+def test_star_orbits_kepler_solution_is_exact():
+    from sim_core import star_orbits as so
+
+    m = np.linspace(-9.0, 9.0, 4001)[:, None]
+    e = so.EL["e"]
+    ecc = so.eccentric_anomaly(m, e)
+    wrap = (m + np.pi) % (2.0 * np.pi) - np.pi
+    np.testing.assert_allclose(ecc - e * np.sin(ecc), np.broadcast_to(wrap, ecc.shape), atol=1e-12)
+    # Position and speed agree with each other along the way.
+    yr = np.array([2016.0, 2018.3, 2022.0])
+    step = 1e-5
+    v = (so.positions(yr + step) - so.positions(yr - step)) / (2.0 * step) * so.KMS_PER_AU_YR
+    r = np.linalg.norm(so.positions(yr), axis=2)
+    for i in range(len(so.NAMES)):
+        np.testing.assert_allclose(np.linalg.norm(v[:, i], axis=1), so.speed_kms(r[:, i], i),
+                                   rtol=1e-4)
+
+
+def test_star_orbits_film_rejects_backward_time_and_other_actors():
+    d = raw("stars-around-our-black-hole")
+    FilmSpec.model_validate(copy.deepcopy(d))
+    bad = copy.deepcopy(d)
+    bad["actors"][0]["rate_keys"][2][1] = 0.0
+    with pytest.raises(ValueError):
+        FilmSpec.model_validate(bad)
+    bad = copy.deepcopy(d)
+    bad["actors"][0]["trail_keys"][-1][1] = 1.5
+    with pytest.raises(ValueError):
+        FilmSpec.model_validate(bad)
+
+
+def test_star_orbits_check_catches_an_early_hole_and_a_lost_star(tmp_path):
+    from sim_core import star_orbits as so
+    from verify.verify_visibility import _check_star_orbits
+
+    s = spec("stars-around-our-black-hole")
+    track, _ = so.bake_orbits(s, s.actors[0])
+    path = tmp_path / "t.npz"
+    np.savez(path, **{f"orbits_{k}": v for k, v in track.items()})
+    assert _check_star_orbits(s, path, 1080, 1920)[0] == []
+    s.actors[0].hole_keys = [(0.0, 1.0)]
+    assert any("before the ride ends" in e for e in _check_star_orbits(s, path, 1080, 1920)[0])
+    track["positions"][:, so.HERO] += 5.0
+    np.savez(path, **{f"orbits_{k}": v for k, v in track.items()})
+    assert any("off their measured orbits" in e
+               for e in _check_star_orbits(s, path, 1080, 1920)[0])

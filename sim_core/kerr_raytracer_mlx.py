@@ -1429,6 +1429,13 @@ def render_spec_frames(
         return render_merger_film(spec, merger, frames, out, width=width,
                                   height=height, fps=fps, force=force)
 
+    orbits = next((x for x in spec.actors if x.kind == "star_orbits"), None)
+    if orbits is not None:
+        from sim_core.star_orbits_render import render_orbits_film
+
+        return render_orbits_film(spec, orbits, frames, out, raytracer or KerrRaytracerMLX(),
+                                  width=width, height=height, fps=fps, force=force)
+
     ladder = next((x for x in spec.actors if x.kind == "zoom_ladder"), None)
     if ladder is not None:
         from sim_core.zoom_ladder_render import render_ladder_film

@@ -31,8 +31,12 @@ One scene is two modules, one spec and one check. Copy `sun_voyage` (particles, 
 
 1. Check facts and sources. Say "may" or "about" where papers disagree.
 2. Render a few small stills from a scratch script while the scene takes shape, then some at 1080x1920, which show flaws small ones hide.
-3. Add the new scene to `open_scene` in `tools/preflight.py`.
-4. `make preflight SLUG=<slug>` until nothing fails, and look at `out/preflight/stills.png` each time. Lit picture limit is 4.5% to 58%, and camera swing limit is 12 degrees per second.
+3. Register the new scene everywhere it is needed. Search for `planet_birth` to see each place: the actor class, `ActorSpec` union and one-actor rule in `sim_core/spec_schema.py`; the bake branch in `sim_core/composable_bake.py`; `render_spec_frames` in `sim_core/kerr_raytracer_mlx.py`; the file list in `blender_kit/render_stamp.py`; `SCENES` and `open_scene` in `tools/preflight.py`; its own check in `verify/verify_visibility.py`; tests in `tests/test_format_trials_and_new_scenes.py`. Films with a black hole also need `tools/gate_results.py` and `verify/verify_bh_shadow.py`.
+   - `anchors(t)` must report whatever fills the first frame, even a cloud, or the first-frame check fails.
+   - Captions accept `\n` for a chosen line break.
+   - Keep dense gas underexposed, or it turns into one flat blob. Judge glow at full 1080 width.
+   - If a push-in and a shrinking subject cancel out, the picture stands still. Let the subject drift steadily across the frame as well.
+4. `make preflight SLUG=<slug>` until nothing fails, and look at `out/preflight/stills.png` each time. Lit picture limit is 4.5% to 58%, and camera swing limit is 12 degrees per second (height and sideways angle added together), and the camera can be at most 60 degrees above the scene.
 5. `make build SLUG=<slug>` in the background, 10 to 15 minutes. Exit 0 from `make` itself means every gate passed; confirm it in `GATE.md`.
 6. `make review SLUG=<slug>`, then fill in `out/review/SCORECARD.md` honestly.
 7. `make handoff SLUG=<slug>` for the silent and review copies, then write `out/MUSE-EDIT-NOTES.md` (copy the layout of an earlier film).

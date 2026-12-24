@@ -43,8 +43,8 @@ In the spirit of `sun-around-milky-way`: real motion, glowing trails, and an end
 |---|---|---|
 | A | Milky Way meets Andromeda | Two particle galaxies swing past each other, throw out long tails and merge. Say "may": studies put a merger within 10 billion years anywhere from about 50% (2025) to about 90% (2026). **Built, approved Dec 23, 2026** (`milky-way-meets-andromeda`) |
 | B | Stars racing around our galaxy's black hole | Real orbits as glowing loops, then a ride on the star S2 past Sagittarius A* at 2.6% of light speed. **Built, approved Dec 23, 2026** (`stars-around-our-black-hole`) |
-| C | A star torn apart by a black hole | It stretches into a glowing stream; half escapes, half forms a bright disc |
-| D | Birth of the solar system | A cloud collapses and spins flat, then planets carve dark rings in the dust |
+| C | A star torn apart by a black hole | It stretches into a glowing stream; half escapes, half forms a bright disc. **Built, approved Dec 24, 2026** (`star-torn-apart`) |
+| D | Birth of the solar system | A cloud collapses and spins flat, then planets carve dark rings in the dust. **Built, approved Dec 24, 2026** (`birth-of-the-solar-system`) |
 | E | Two neutron stars collide | They spiral in, ripple the grid, then flash and scatter new gold |
 | F | The Sun's death | It swells past Mercury and Venus, sheds a glowing nebula and leaves a white dwarf |
 | G | Voyager's escape | One thin trail past Jupiter and Saturn and out of the Sun's bubble, then a pull back to show how close to home it still is |

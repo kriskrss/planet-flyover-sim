@@ -1406,6 +1406,153 @@ def _check_star_orbits(spec: Any, truth_path: Path, width: int, height: int
                     "year_range": [round(float(year[0]), 1), round(float(year[-1]), 1)]}
 
 
+# The star opens the film in view; the last view holds the disc and the escaping gas.
+TORN_STAR_OPEN_SEC = 8.0
+TORN_STAR_HOLE_SEC = 4.0  # the dark hole is on screen from the first frame
+TORN_STAR_FINAL_SEC = 2.0
+TORN_STAR_DISC_PX = 260.0  # width of the disc in the last view, at 1080 wide
+TORN_STAR_FREE_IN_VIEW = 0.04  # share of the escaping gas still in the last view
+
+
+def _check_planet_birth(spec: Any, truth_path: Path, width: int, height: int
+                        ) -> tuple[list[str], dict[str, Any]]:
+    """Planets on their orbits, gaps where the giants are, and a full ending."""
+    from blender_kit.camera_rigs import ContinuousOrbitRig
+    from sim_core import planet_birth as pb
+
+    actor = next(a for a in spec.actors if a.kind == "planet_birth")
+    fps, end, errors = float(spec.fps), float(spec.duration_sec), []
+    with np.load(truth_path) as z:
+        myr = np.asarray(z["birth_myr"], dtype=np.float64)
+        names = [str(n) for n in z["birth_names"]]
+        baked = np.asarray(z["birth_positions"], dtype=np.float64)
+    t = np.arange(len(myr)) / fps
+    if np.any(np.diff(myr) < 0.0):
+        errors.append("the clock must never move backward")
+    for k, name in enumerate(names):
+        want = np.zeros(3) if name == "Sun" else pb.position(name, t, end)
+        if np.abs(baked[:, k] - want).max() > 1e-3:
+            errors.append(f"{name} is off its orbit")
+    # The gas must be going, not gone, at the measured date.
+    gone_sec = float(np.interp(pb.GAS_GONE_MYR, myr, t))
+    if not pb.CLEAR[0] <= gone_sec <= pb.CLEAR[1]:
+        errors.append(f"the clock passes {pb.GAS_GONE_MYR} million years at {gone_sec:.1f} s, "
+                      "not while the gas clears")
+    for name in pb.GIANTS:
+        left = float(pb.gap(np.array([pb.orbit_r(name)]), pb.CLEAR[0])[0])
+        if left > 0.2:
+            errors.append(f"{name} has not cleared its gap ({left:.0%} left)")
+
+    rig = ContinuousOrbitRig.from_spec_camera(spec.camera, width=width, height=height)
+    where, k = pb.camera_lookup(end), width / 1080.0
+
+    def seen(name: str, at: float) -> tuple[float, float, float, float]:
+        pos, _aim, right, up, back = rig.evaluate_full(at, where)
+        d = np.asarray(where(name, at)) - np.asarray(pos)
+        depth = -float(d @ back)
+        f = 0.5 * width / math.tan(math.radians(rig.evaluate_fov_x_deg(at)) * 0.5)
+        r = pb.SUN_R if name == "Sun" else pb.PLANETS[name][1]
+        safe = max(depth, 1e-3)
+        return (0.5 * width + f * float(d @ right) / safe,
+                0.5 * height - f * float(d @ up) / safe, depth, f * r / safe)
+
+    crossed = [at for at in np.arange(0.0, end, 0.25)
+               for name in ("Sun", *pb.GIANTS)
+               for x, y, depth, r in [seen(name, float(at))]
+               if (at > pb.IGNITE if name == "Sun" else at > pb.PLANETS[name][3][0] + 1.0)
+               and depth > 0 and -r < x < 940.0 * k and 180.0 * k - r < y < 330.0 * k + r]
+    if crossed:
+        errors.append(f"a body crosses the caption at {crossed[0]:.1f} s")
+    last = {n: seen(n, end - 1.0 / fps) for n in ("Sun", *pb.PLANETS)}
+    inside = [n for n, (x, y, d, _r) in last.items()
+              if d > 0 and 0 < x < width and 0 < y < height]
+    if "Sun" not in inside or "Jupiter" not in inside or len(inside) < 7:
+        errors.append(f"the last picture shows only {', '.join(inside)}")
+    if last["Jupiter"][3] < 60.0 * k:
+        errors.append(f"Jupiter is only {last['Jupiter'][3] / k:.0f} px at the end")
+    return errors, {"gas_gone_sec": round(gone_sec, 2), "last_frame": inside,
+                    "jupiter_end_px": round(last["Jupiter"][3], 1),
+                    "grains": int(actor.grain_count)}
+
+
+def _check_torn_star(spec: Any, truth_path: Path, width: int, height: int
+                     ) -> tuple[list[str], dict[str, Any]]:
+    """A clear opening star, an honest half-and-half split and a full ending."""
+    from blender_kit.camera_rigs import ContinuousOrbitRig
+    from sim_core import torn_star as ts
+
+    actor = next(a for a in spec.actors if a.kind == "torn_star")
+    fps, errors = float(spec.fps), []
+    with np.load(truth_path) as z:
+        tau = np.asarray(z["tde_tau"], dtype=np.float64)
+        baked = np.asarray(z["tde_positions"], dtype=np.float64)
+    if np.any(np.diff(tau) <= 0.0):
+        errors.append("the clock must always move forward")
+    off = float(np.abs(baked[:, 0] - ts.centre(tau)).max())
+    if off > 1e-3:
+        errors.append(f"the baked star is {off:.3g} units off its orbit")
+    if not ts.TIDAL_M > 2.0 * ts.RG_M or not ts.R_PERI > 4.0:
+        errors.append("the star must break, and pass, outside the horizon")
+
+    tr = ts.screen_track(spec, actor, width, height)
+    x, y, depth = tr["x"], tr["y"], tr["z"]
+    k = width / 1080.0
+    t = np.arange(len(x)) / fps
+    inside = (depth > 1.0) & (x > 0) & (x < width) & (y > 0) & (y < height)
+    opening = t <= TORN_STAR_OPEN_SEC
+    lost = int((opening & ~inside[:, 0]).sum())
+    if lost:
+        errors.append(f"the star is out of frame for {lost} opening frames")
+    r = tr["f"] * ts.STAR_R / np.maximum(depth[:, 0], 1e-3)
+    # Caption area at 1080x1920.
+    hit = opening & (y[:, 0] - r < 340.0 * k) & (x[:, 0] - r < 940.0 * k)
+    if hit.any():
+        errors.append(f"the star covers the caption at {t[hit][0]:.1f} s")
+    early = t <= TORN_STAR_HOLE_SEC
+    if (early & ~inside[:, 1]).any():
+        errors.append("the dark hole must be on screen from the first frame")
+
+    g = ts.gas(int(actor.particle_count))
+    escaping = 100.0 * float((~g["bound"]).mean())
+    if abs(escaping - 50.0) > 2.0:
+        errors.append(f"{escaping:.1f}% of the gas escapes, not about half")
+    hits = g["hit"][g["bound"]]
+    end_sec, end_tau = ts.film_clock(actor, float(spec.duration_sec))
+    arrived = float((hits < end_tau[-1]).mean())
+    if arrived < 0.1:
+        errors.append(f"only {arrived:.0%} of the returning gas arrives to make a disc")
+    first = float(np.interp(float(np.quantile(hits, 0.001)), end_tau, end_sec))
+
+    # The last view: disc wide enough, escaping gas still in frame.
+    rig = ContinuousOrbitRig.from_spec_camera(spec.camera, width=width, height=height)
+    some = slice(0, None, 997)
+    free_view, disc_px = 1.0, float("inf")
+    for at in np.linspace(float(spec.duration_sec) - TORN_STAR_FINAL_SEC,
+                          float(spec.duration_sec) - 1.0 / fps, 5):
+        now = float(np.interp(at, end_sec, end_tau))
+        pos, _aim, right, up, back = rig.evaluate_full(float(at), ts.camera_lookup(now))
+        f = 0.5 * width / math.tan(math.radians(rig.evaluate_fov_x_deg(float(at))) * 0.5)
+        pts, _ = ts.orbit_positions(g, now, some)
+        pts = pts[~g["bound"][some]]
+        q = (pts - np.asarray(pos)) @ np.stack([right, up, back]).T
+        z_cam = -q[:, 2]
+        safe = np.maximum(z_cam, 1e-3)
+        u, v = 0.5 * width + f * q[:, 0] / safe, 0.5 * height - f * q[:, 1] / safe
+        seen = (z_cam > 1.0) & (u > 0) & (u < width) & (v > 0) & (v < height)
+        free_view = min(free_view, float(seen.mean()))
+        hole = -float((-np.asarray(pos)) @ back)
+        disc_px = min(disc_px, f * 2.0 * 20.0 / max(hole, 1e-3))
+    if free_view < TORN_STAR_FREE_IN_VIEW:
+        errors.append(f"only {free_view:.0%} of the escaping gas is in the last view")
+    if disc_px < TORN_STAR_DISC_PX * k:
+        errors.append(f"the disc is only {disc_px:.0f} px wide in the last view")
+    if first > float(spec.duration_sec) - 8.0:
+        errors.append("the returning gas arrives too late for the disc to form")
+    return errors, {"escaping_percent": round(escaping, 1), "returned_share": round(arrived, 2),
+                    "first_return_sec": round(first, 1), "final_disc_px": round(disc_px),
+                    "final_escaping_in_view": round(free_view, 2)}
+
+
 def verify_visibility(
     out_dir: Path | str,
     spec_or_path: Any | Path | str,
@@ -1525,6 +1672,16 @@ def verify_visibility(
         errors.extend(o_errors)
         return GateB0Result(passed=not errors, errors=errors, warnings=warnings,
                             metrics={**shot_metrics_out, **o_metrics})
+    if any(getattr(a, "kind", "") == "planet_birth" for a in spec.actors or []):
+        b_errors, b_metrics = _check_planet_birth(spec, truth_path, width, height)
+        errors.extend(b_errors)
+        return GateB0Result(passed=not errors, errors=errors, warnings=warnings,
+                            metrics={**shot_metrics_out, **b_metrics})
+    if any(getattr(a, "kind", "") == "torn_star" for a in spec.actors or []):
+        s_errors, s_metrics = _check_torn_star(spec, truth_path, width, height)
+        errors.extend(s_errors)
+        return GateB0Result(passed=not errors, errors=errors, warnings=warnings,
+                            metrics={**shot_metrics_out, **s_metrics})
     if any(getattr(a, "kind", "") == "zoom_ladder" for a in spec.actors or []):
         ladder_errors, ladder_metrics = _check_zoom_ladder(truth_path, summary, width, fps)
         errors.extend(ladder_errors)

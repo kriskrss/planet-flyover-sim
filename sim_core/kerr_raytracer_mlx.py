@@ -1443,6 +1443,20 @@ def render_spec_frames(
         return render_orbits_film(spec, orbits, frames, out, raytracer or KerrRaytracerMLX(),
                                   width=width, height=height, fps=fps, force=force)
 
+    torn = next((x for x in spec.actors if x.kind == "torn_star"), None)
+    if torn is not None:
+        from sim_core.torn_star_render import render_torn_film
+
+        return render_torn_film(spec, torn, frames, out, raytracer or KerrRaytracerMLX(),
+                                width=width, height=height, fps=fps, force=force)
+
+    birth = next((x for x in spec.actors if x.kind == "planet_birth"), None)
+    if birth is not None:
+        from sim_core.planet_birth_render import render_birth_film
+
+        return render_birth_film(spec, birth, frames, out, width=width, height=height,
+                                 fps=fps, force=force)
+
     ladder = next((x for x in spec.actors if x.kind == "zoom_ladder"), None)
     if ladder is not None:
         from sim_core.zoom_ladder_render import render_ladder_film

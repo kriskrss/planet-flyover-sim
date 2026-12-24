@@ -314,3 +314,118 @@ def test_star_orbits_check_catches_an_early_hole_and_a_lost_star(tmp_path):
     np.savez(path, **{f"orbits_{k}": v for k, v in track.items()})
     assert any("off their measured orbits" in e
                for e in _check_star_orbits(s, path, 1080, 1920)[0])
+
+
+def test_torn_star_facts_and_half_the_gas_escapes():
+    from sim_core import torn_star as ts
+
+    assert ts.TIDAL_M / 1e9 == pytest.approx(69.6, abs=0.5)
+    assert ts.TIDAL_M > 2.0 * ts.RG_M
+    assert ts.real_return_days() == pytest.approx(41.0, abs=0.5)
+    g = ts.gas(200_000)
+    assert float((~g["bound"]).mean()) == pytest.approx(0.5, abs=0.02)
+
+
+def test_torn_star_gas_leaves_the_star_whole_and_keeps_its_energy():
+    from sim_core import torn_star as ts
+
+    g = ts.gas(20_000)
+    start, _ = ts.orbit_positions(g, ts.T_BREAK)
+    np.testing.assert_allclose(start, ts.centre(ts.T_BREAK) + g["offset"], atol=1e-2)
+    # Kepler's equation is solved closely, also next to a parabola.
+    from sim_core.torn_star_kepler import solve
+
+    mean = np.linspace(-3.1, 3.1, 2001)
+    for e in (0.962, 0.999999, 1.000001, 1.038):
+        x = solve(mean, np.full(len(mean), e))
+        back = x - e * np.sin(x) if e < 1 else e * np.sinh(x) - x
+        np.testing.assert_allclose(back, mean, atol=1e-9)
+
+
+def test_torn_star_film_rejects_backward_time_and_checks_its_ending(tmp_path):
+    from sim_core import torn_star as ts
+    from verify.verify_visibility import _check_torn_star
+
+    d = raw("star-torn-apart")
+    FilmSpec.model_validate(copy.deepcopy(d))
+    bad = copy.deepcopy(d)
+    bad["actors"][0]["clock_keys"][3][1] = -900.0
+    with pytest.raises(ValueError):
+        FilmSpec.model_validate(bad)
+    s = spec("star-torn-apart")
+    track, _ = ts.bake_torn(s, s.actors[0])
+    path = tmp_path / "t.npz"
+    np.savez(path, **{f"tde_{k}": v for k, v in track.items()})
+    assert _check_torn_star(s, path, 1080, 1920)[0] == []
+    s.camera.keyframes[-1].dist = 900.0
+    s.camera.keyframes[-2].dist = 900.0
+    assert any("disc is only" in e for e in _check_torn_star(s, path, 1080, 1920)[0])
+
+
+def test_torn_star_stream_narrows_only_after_it_is_long():
+    from sim_core import torn_star as ts
+
+    g = ts.gas(20_000)
+    free, _ = ts.orbit_positions(g, 100.0)
+    held, _ = ts.stream_positions(g, 100.0)
+    np.testing.assert_allclose(held, free)
+    free, _ = ts.orbit_positions(g, 12000.0)
+    held, _ = ts.stream_positions(g, 12000.0)
+    s = ts.spine()
+    line, _ = ts.orbit_positions(s, 12000.0)
+    mid = np.stack([np.interp(ts.orbit_energy(g), ts.orbit_energy(s), line[:, k])
+                    for k in range(3)], axis=1)
+    np.testing.assert_allclose(held - mid, ts.STREAM_WIDTH * (free - mid), atol=1e-6)
+
+
+def test_planet_birth_gaps_follow_the_giants_and_gas_clears_outward():
+    from sim_core import planet_birth as pb
+
+    for name in pb.GIANTS:
+        r = np.array([pb.orbit_r(name)])
+        assert pb.gap(r, 10.0)[0] > 0.99
+        assert pb.gap(r, 25.0)[0] < 0.1
+    near, far = pb.gas_left(np.array([5.0, 40.0]), 27.0)
+    assert near < 0.1 < 0.9 < far
+    # Kepler's third law in the drawn distances.
+    a, b = pb.orbit_r("Earth"), pb.orbit_r("Neptune")
+    assert pb.omega(a) / pb.omega(b) == pytest.approx((b / a) ** 1.5)
+    # A wake meets its planet and trails it outside the orbit.
+    r = np.array([0.8, 1.0, 1.25]) * pb.orbit_r("Jupiter")
+    inside, at, outside = pb.wake_angle("Jupiter", r)
+    assert at == pytest.approx(0.0, abs=1e-9)
+    assert inside > 0.0 > outside
+
+
+def test_planet_birth_film_checks_its_clock_and_its_ending(tmp_path):
+    from sim_core import planet_birth as pb
+    from verify.verify_visibility import _check_planet_birth
+
+    d = raw("birth-of-the-solar-system")
+    FilmSpec.model_validate(copy.deepcopy(d))
+    bad = copy.deepcopy(d)
+    bad["actors"][0]["clock_keys"][-1][1] = 0.0
+    with pytest.raises(ValueError):
+        FilmSpec.model_validate(bad)
+    s = spec("birth-of-the-solar-system")
+    track, _ = pb.bake_birth(s, s.actors[0])
+    path = tmp_path / "t.npz"
+    np.savez(path, **{f"birth_{k}": v for k, v in track.items()})
+    assert _check_planet_birth(s, path, 1080, 1920)[0] == []
+    s.camera.keyframes[-1].dist = 400.0
+    assert any("Jupiter is only" in e for e in _check_planet_birth(s, path, 1080, 1920)[0])
+
+
+def test_planet_birth_reports_the_cloud_first_and_the_planets_last():
+    pytest.importorskip("mlx.core")
+    from sim_core.planet_birth_render import PlanetBirthRenderer
+
+    s = spec("birth-of-the-solar-system")
+    s.actors[0].grain_count = 1_000_000
+    r = PlanetBirthRenderer(s, s.actors[0], 270, 480)
+    first, last = r.anchors(0.0), r.anchors(34.9)
+    assert set(first) == {"Cloud"} and first["Cloud"]["in_frame"]
+    assert "Cloud" not in last and len(last) == 9
+    for t in (3.0, 12.0, 18.0, 34.0):
+        img = r.frame(t, 0.01, 1, 0.0)
+        assert img.shape == (480, 270, 3) and img.max() > 120

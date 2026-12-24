@@ -1,0 +1,81 @@
+# A cloud falls into a disc, and the disc becomes our planets. One shot.
+schema_version: 3
+slug: birth-of-the-solar-system
+template: composable
+mode: silent_sim
+duration_sec: 35.0
+fps: 30
+resolution: [1080, 1920]
+format_trial:
+  text_only: true
+packaging:
+  title: Where Did the Planets Come From
+  topic_class: orbital_oddity
+  is_news_peg: false
+  script_contract: v6
+  hero_object: Sun
+  hero_number: 4.6
+  comparison: false
+  claims:
+  - {label: Age of the solar system in billion years, truth_key: birth_age_billion_years, expected: 4.6, tol: 0.05}
+  - {label: Million years until the gas is gone, truth_key: birth_gas_gone_million_years, expected: 4, tol: 0.3}
+  - {label: Planets left at the end, truth_key: birth_planets, expected: 8, tol: 0}
+hook_opening:
+  mode: unresolved_question
+  question: Where did the planets come from?
+  answer: "One cloud of gas and dust,\n4.6 billion years ago."
+  reveal_u: 0.79
+timeline:
+  kind: static_comparison
+  start_yr: 0.0
+  label: NOT TO SCALE
+actors:
+- id: birth
+  kind: planet_birth
+  clock_keys: [[0.0, 0.0], [4.0, 0.0], [7.0, 0.05], [10.0, 0.1], [12.5, 0.16], [16.0, 0.4], [21.0, 1.5], [25.5, 3.0], [27.5, 4.0], [31.0, 40.0], [35.0, 100.0]]
+  star_keys: [[0.0, 0.7], [12.0, 0.5], [27.0, 0.6], [31.0, 1.2]]
+  band_keys: [[0.0, 0.0], [25.0, 0.0], [30.0, 0.26]]
+  star_light: 1.35
+  haze: 0.088
+  samples: 5
+  shutter: 0.35
+scale_map:
+  scheme: scale_journey_v1
+  inner_scale: 1.0
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  fov_x_deg: 44.0
+  keyframes:
+  - {t_sec: 0.0, target: Sun, dist: 180.0, elev_deg: 4.0, azim_deg: -112.0, screen_uv: [0.30, 0.50], roll_deg: 14.0}
+  - {t_sec: 4.5, target: Sun, dist: 119.0, elev_deg: 17.0, azim_deg: -80.0, screen_uv: [0.46, 0.60], roll_deg: 4.0}
+  - {t_sec: 8.7, target: Sun, dist: 106.0, elev_deg: 33.0, azim_deg: -47.0, screen_uv: [0.59, 0.53], roll_deg: -5.0}
+  - {t_sec: 13.0, target: Sun, dist: 53.0, elev_deg: 25.0, azim_deg: -11.0, screen_uv: [0.73, 0.65], roll_deg: -12.0}
+  - {t_sec: 17.5, target: Jupiter, dist: 17.0, elev_deg: 11.0, azim_deg: 24.0, screen_uv: [0.4, 0.74], roll_deg: -8.0}
+  - {t_sec: 21.0, target: Jupiter, dist: 21.0, elev_deg: 21.0, azim_deg: 46.0, screen_uv: [0.36, 0.66], roll_deg: -4.0}
+  - {t_sec: 25.5, target: Sun, dist: 80.0, elev_deg: 48.0, azim_deg: 80.0, screen_uv: [0.5, 0.56]}
+  - {t_sec: 29.5, target: Sun, dist: 72.0, elev_deg: 34.0, azim_deg: 111.0, screen_uv: [0.5, 0.56], roll_deg: 6.0}
+  - {t_sec: 35.0, target: Sun, dist: 39.0, elev_deg: 21.0, azim_deg: 150.0, screen_uv: [0.58, 0.5], roll_deg: 14.0}
+hud:
+  format: minimal_narrated_v1
+  max_callouts: 0
+  live_counter:
+    counter_key: birth_myr
+    counter_label: MILLION YEARS
+    counter_fmt: '{:,.1f}'
+    u_start: 0.29
+  minimal_beats:
+  - {id: b_cloud, text: "Gravity pulls a cold cloud inward", u_start: 0.13, u_end: 0.225, position: top}
+  - {id: b_spin, text: "It spins faster and flattens into a disc", u_start: 0.24, u_end: 0.325, position: top}
+  - {id: b_sun, text: "The young Sun lights up", u_start: 0.34, u_end: 0.42, position: top}
+  - {id: b_dust, text: "Dust sticks together and grows into clumps", u_start: 0.44, u_end: 0.545, position: top}
+  - {id: b_gap, text: "Growing planets sweep dark gaps", u_start: 0.56, u_end: 0.665, position: top}
+  - {id: b_scale, text: "Not to scale: bigger planets, closer orbits", u_start: 0.68, u_end: 0.775, position: top}
+  - {id: b_reveal, text: "One cloud of gas and dust,\n4.6 billion years ago.", u_start: 0.79, u_end: 1.0, is_reveal: true, position: top}
+score:
+  style: pedal_drone_swell
+look:
+  surface_style: observatory_physical
+  kerr_raytracer: mlx
+  bg_hex: '#05070B'
+  vignette_strength: 0.05

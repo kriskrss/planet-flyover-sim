@@ -3791,6 +3791,85 @@ class StarOrbitsActorSpec(BaseModel):
         return self
 
 
+class TornStarActorSpec(BaseModel):
+    """A Sun-like star torn apart by a million-Sun black hole.
+
+    The orbits are fixed in sim_core.torn_star. Camera targets are ``Star``
+    (the middle of the star, or the path it would have flown), ``Stream`` (a
+    point a little toward the hole from there) and ``Hole``.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["torn_star"]
+    id: str = Field(min_length=1)
+    # (film seconds, scene time from closest pass)
+    clock_keys: list[tuple[float, float]] = Field(min_length=2)
+    particle_count: int = Field(default=1_600_000, ge=1_000_000, le=3_000_000)
+    gas_gain: float = Field(default=0.12, gt=0.0, le=5.0)
+    disc_turn: float = Field(default=2.0, ge=0.0, le=8.0)
+    # (film seconds, brightness) of the decorative dust that streaks past.
+    speck_keys: list[tuple[float, float]] = Field(default=[(0.0, 0.0)], min_length=1)
+    flare_keys: list[tuple[float, float]] = Field(default=[(0.0, 1.0)], min_length=1)
+    spin_a_star: float = Field(default=0.6, ge=0.0, le=0.99)
+    spin_status: Literal["assumed_model", "measured"] = "assumed_model"
+    disk_exposure: float = Field(default=0.85, ge=0.0, le=5.0)
+    disk_m_per_sec: float = Field(default=6.0, ge=0.0, le=60.0)
+    exposure: float = Field(default=1.0, gt=0.0, le=10.0)
+    bloom: float = Field(default=0.25, ge=0.0, le=1.0)
+    samples: int = Field(default=6, ge=1, le=64)
+    shutter: float = Field(default=0.35, ge=0.0, le=1.0)
+
+    @model_validator(mode="after")
+    def _keys(self) -> "TornStarActorSpec":
+        for name in ("clock_keys", "flare_keys", "speck_keys"):
+            keys = getattr(self, name)
+            if any(b[0] <= a[0] for a, b in zip(keys, keys[1:])):
+                raise ValueError(f"{name} times must ascend")
+        if any(b[1] <= a[1] for a, b in zip(self.clock_keys, self.clock_keys[1:])):
+            raise ValueError("clock_keys must always move time forward")
+        return self
+
+
+class PlanetBirthActorSpec(BaseModel):
+    """A cloud that becomes a disc and then eight planets.
+
+    The story is fixed in sim_core.planet_birth. Camera targets are ``Sun`` and
+    the planets by name.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["planet_birth"]
+    id: str = Field(min_length=1)
+    # (film seconds, millions of years since the cloud began to fall)
+    clock_keys: list[tuple[float, float]] = Field(min_length=2)
+    grain_count: int = Field(default=1_200_000, ge=1_000_000, le=3_000_000)
+    grain_gain: float = Field(default=0.10, gt=0.0, le=5.0)
+    star_light: float = Field(default=1.0, ge=0.0, le=20.0)
+    core_glow: float = Field(default=1.0, ge=0.0, le=20.0)
+    sky_light: float = Field(default=1.0, ge=0.0, le=20.0)
+    haze: float = Field(default=0.10, gt=0.0, le=5.0)
+    # (film seconds, brightness) of the Milky Way behind, then of all the sky.
+    band_keys: list[tuple[float, float]] = Field(default=[(0.0, 0.0)], min_length=1)
+    star_keys: list[tuple[float, float]] = Field(default=[(0.0, 1.0)], min_length=1)
+    exposure: float = Field(default=1.0, gt=0.0, le=10.0)
+    bloom: float = Field(default=0.22, ge=0.0, le=1.0)
+    samples: int = Field(default=5, ge=1, le=64)
+    shutter: float = Field(default=0.35, ge=0.0, le=1.0)
+
+    @model_validator(mode="after")
+    def _keys(self) -> "PlanetBirthActorSpec":
+        for name in ("clock_keys", "star_keys", "band_keys"):
+            keys = getattr(self, name)
+            if any(b[0] <= a[0] for a, b in zip(keys, keys[1:])):
+                raise ValueError(f"{name} times must ascend")
+        if self.clock_keys[0][1] < 0.0 or any(
+                b[1] < a[1] for a, b in zip(self.clock_keys, self.clock_keys[1:])):
+            raise ValueError("clock_keys must never move time backward")
+        return self
+
+
 class CosmicStructureActorSpec(BaseModel):
     """Heliosphere, galactic structure, Local Group, Cosmic Web (Phase 3)."""
 
@@ -4097,6 +4176,8 @@ ActorSpec = Annotated[
         KitSceneActorSpec,
         GalaxyMergerActorSpec,
         StarOrbitsActorSpec,
+        TornStarActorSpec,
+        PlanetBirthActorSpec,
         CosmicStructureActorSpec,
         ScaleJourneyActorSpec,
         InteriorActorSpec,
@@ -4631,6 +4712,18 @@ class FilmSpec(BaseModel):
             if self.look.kerr_raytracer != "mlx" or not self.camera.keyframes:
                 raise ValueError(
                     "star_orbits needs look.kerr_raytracer: mlx and raw keyframes")
+        if any(a.kind == "torn_star" for a in self.actors):
+            if len(self.actors) != 1:
+                raise ValueError("a torn_star film takes no other actors")
+            if self.look.kerr_raytracer != "mlx" or not self.camera.keyframes:
+                raise ValueError(
+                    "torn_star needs look.kerr_raytracer: mlx and raw keyframes")
+        if any(a.kind == "planet_birth" for a in self.actors):
+            if len(self.actors) != 1:
+                raise ValueError("a planet_birth film takes no other actors")
+            if self.look.kerr_raytracer != "mlx" or not self.camera.keyframes:
+                raise ValueError(
+                    "planet_birth needs look.kerr_raytracer: mlx and raw keyframes")
         ladder = [a for a in self.actors if a.kind == "zoom_ladder"]
         if ladder:
             if len(self.actors) != 1:

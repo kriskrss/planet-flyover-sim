@@ -18,7 +18,7 @@ Film ideas and their state are in `RIG-BUILD-LIST.md`. Prompts are in `prompts/n
 
 1. Check that nobody else is working: `git status`, and no `render_sharded` process running.
 2. Write the question, the answer and five to seven short text lines. Find a source for every number.
-3. Build the scene. Run `make preflight SLUG=<slug>` after every change (about a minute). Open `out/preflight/stills.png` and look at it every time.
+3. Build the scene. Run `make preflight SLUG=<slug>` after every change (one to four minutes). Open `out/preflight/stills.png` and look at it every time.
 4. Fix everything under "Fix before building". Look at each moment under "Check these by eye".
 5. `make build SLUG=<slug>` in the background (10 to 15 minutes). Only exit 0 from `make` itself means every check passed, so do not hide it behind another command. Confirm with "Publish approved: Yes" in `films/<slug>/GATE.md`. Change no rig file and no film settings while it runs.
 6. `make review SLUG=<slug>`. Compare with the approved films and fill in `out/review/SCORECARD.md`. Under 3 on any line means fix the shot and go back to step 3.

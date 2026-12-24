@@ -3840,6 +3840,56 @@ def bake_composable_film(
                     "decorative. Time runs slower during the close pass.")})
             actors_meta.append({**actor.model_dump(), "prefix": prefix, "trails": False})
 
+        elif actor.kind == "torn_star":
+            from sim_core.torn_star import STREAM_SHARE, bake_torn
+
+            s_track, s_truth = bake_torn(spec, actor)
+            npz_payload.update({f"tde_{k}": v for k, v in s_track.items()})
+            summary.update(s_truth)
+            for k, name in enumerate(s_track["names"]):
+                _register_body_anchor(anchor_map, vel_map, str(name),
+                                      s_track["positions"][:, k])
+            _register_body_anchor(anchor_map, vel_map, "Stream",
+                                  STREAM_SHARE * s_track["positions"][:, 0])
+            summary.setdefault("disclosures", []).append({
+                "actor": aid, "structure": "torn_star", "text": (
+                    "Each gas particle follows its own orbit from the moment the star "
+                    "crosses the tidal distance; gas pressure and self-gravity are not "
+                    "solved, and the stream is drawn narrow, as its own gravity would "
+                    "hold it. Its separate strands and the passing dust specks are "
+                    "decorative. Not to scale: the star is drawn several times too "
+                    "large, and the far hole larger than life. The bigger star "
+                    "shortens the orbits, and the clock is scaled so the first gas is "
+                    "back after the real estimate. The spiral into a disc is "
+                    f"illustrative. A faint rim, brighter than life, marks the hole before it "
+                    f"has a disc. Black hole spin {actor.spin_a_star:g} is "
+                    + ("an assumed model value" if actor.spin_status == "assumed_model"
+                       else "measured") + ". Colours and background stars are "
+                    "illustrative. Time runs unevenly.")})
+            actors_meta.append({**actor.model_dump(), "prefix": prefix, "trails": False})
+
+        elif actor.kind == "planet_birth":
+            from sim_core.planet_birth import bake_birth
+
+            b_track, b_truth = bake_birth(spec, actor)
+            npz_payload.update({f"birth_{k}": v for k, v in b_track.items()})
+            summary.update(b_truth)
+            for k, name in enumerate(b_track["names"]):
+                _register_body_anchor(anchor_map, vel_map, str(name),
+                                      b_track["positions"][:, k])
+            summary.setdefault("disclosures", []).append({
+                "actor": aid, "structure": "planet_birth", "text": (
+                    "The leading picture of how the solar system formed, not a recording. "
+                    "The cloud's fall, the swirls, rings, clumps and the clearing of the "
+                    "gas are illustrative. Gaps and spiral wakes sit on each planet's "
+                    "place in the picture. Not to scale: the Sun and planets are hugely "
+                    "enlarged and far orbits are drawn closer in. Turning speeds fall "
+                    "outward as Kepler's law asks, in the drawn distances, and are far "
+                    "slower than the clock. Today's planet surfaces, colours, orbit lines "
+                    "and background stars are illustrative. Planets are shown forming at "
+                    "today's distances; they may have moved. Time runs unevenly.")})
+            actors_meta.append({**actor.model_dump(), "prefix": prefix, "trails": False})
+
         elif actor.kind == "zoom_ladder":
             from sim_core.zoom_ladder import bake_ladder
 

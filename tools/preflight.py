@@ -26,10 +26,13 @@ from PIL import Image, ImageDraw
 from hud_overlay.composite import IG_CRF, MASTER_PRESET, X264_PARAMS
 from hud_overlay.minimal_narrated import minimal_frame_layout, render_minimal_frame
 from sim_core.spec_schema import load_spec
+from tools.hook_report import _span_frac
+from verify.verify_hook_and_loop import GROUP_SPAN_MIN_FRAC, HERO_MIN_PX
 from verify.verify_motion import FREEZE_FLOW_THRESHOLD, analyze_motion_frames
 from verify.verify_visual_craft import OCCUPANCY_MAX, OCCUPANCY_MIN, scene_occupancy
 
-SCENES = ("kit_scene", "well_grid", "sun_voyage", "galaxy_merger", "star_orbits", "zoom_ladder")
+SCENES = ("kit_scene", "well_grid", "sun_voyage", "galaxy_merger", "star_orbits", "zoom_ladder",
+          "torn_star", "planet_birth")
 SIZE_LIMIT_MB = 95.0
 # The encoder squeezes a big film up to twice, to about 0.6 of this estimate,
 # so only a film that would still be too big fails.
@@ -49,7 +52,7 @@ def open_scene(spec: Any, out: Path, width: int, height: int, samples: int, shar
                          + "). For Blender films use: make preview SLUG=<slug>")
     from sim_core.kerr_raytracer_mlx import KerrRaytracerMLX
 
-    if "rt" not in shared and actor.kind not in ("sun_voyage", "galaxy_merger"):
+    if "rt" not in shared and actor.kind not in ("sun_voyage", "galaxy_merger", "planet_birth"):
         big = {"sky_width": 8192, "sky_height": 4096} if actor.kind == "zoom_ladder" else {}
         shared["rt"] = KerrRaytracerMLX(**big)
     rt, fps = shared.get("rt"), float(spec.fps)
@@ -66,6 +69,12 @@ def open_scene(spec: Any, out: Path, width: int, height: int, samples: int, shar
     elif actor.kind == "star_orbits":
         from sim_core.star_orbits_render import StarOrbitRenderer
         r = StarOrbitRenderer(spec, actor, width, height, rt)
+    elif actor.kind == "torn_star":
+        from sim_core.torn_star_render import TornStarRenderer
+        r = TornStarRenderer(spec, actor, width, height, rt)
+    elif actor.kind == "planet_birth":
+        from sim_core.planet_birth_render import PlanetBirthRenderer
+        r = PlanetBirthRenderer(spec, actor, width, height)
     elif actor.kind == "sun_voyage":
         from sim_core.sun_voyage_render import VoyageRenderer
         r = VoyageRenderer(spec, actor, width, height)
@@ -257,6 +266,13 @@ def run(slug: str, out_dir: Path | None = None) -> int:
     # Full size: what the brightness gate reads, then the encoder.
     full, anchors = open_scene(spec, out, w, h, 8, shared)
     n = int(round(dur * fps))
+    first = [a for a in anchors(0.0).values()
+             if a.get("in_frame", True) and float(a.get("z_cam", 1.0)) > 0]
+    size = 2.0 * max((float(a.get("r_px") or 0.0) for a in first), default=0.0)
+    spread = _span_frac(np.array([[a["u"], a["v"]] for a in first]), w, h) if first else 0.0
+    if size < HERO_MIN_PX and spread < GROUP_SPAN_MIN_FRAC:
+        fail.append(f"The first frame has no clear subject ({size:.0f} pixels wide, need "
+                    f"{HERO_MIN_PX:g}). Show one, or have the scene report it in anchors().")
     for label, t in (("first frame", 0.0), ("middle frame", (n // 2) / fps)):
         v = scene_occupancy(with_text(full(t), spec, t, truth, summary))
         text = f"{label}: {v:.0%} of the picture is lit"

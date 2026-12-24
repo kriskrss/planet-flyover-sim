@@ -1,6 +1,8 @@
 # Adding a new scene film to the rig
 
-Read this first when building a film from the ideas in `RIG-BUILD-LIST.md`. Quality bars: `sun-around-milky-way` (approved) and `weight-grid-ladder`.
+Start with `AGENTS.md`. Use this guide only when a film needs a **new kind of scene**, such as a simulation or a new effect. If stars, planets, black holes, orbits, trails, the grid or a galaxy backdrop are enough, use `VISUAL-KIT.md` instead: it needs no new code.
+
+Quality bars: the approved films in `RIG-BUILD-LIST.md`, shown in `references/approved/`.
 
 ## Pattern to copy
 
@@ -28,12 +30,12 @@ One scene is two modules, one spec and one check. Copy `sun_voyage` (particles, 
 ## Order of work
 
 1. Check facts and sources. Say "may" or "about" where papers disagree.
-2. Render ten small stills from a scratch script and look at them. Then five at 1080x1920, which show flaws small ones hide.
-3. Measure before the full render: `scene_occupancy` at 0 s and mid film (limit 4.5% to 58%, aim under 54%), and `analyze_motion_frames` at 2 fps (no Ken Burns hits).
-4. `make bake SLUG=<slug>`. Stop if it fails. Camera swing limit is 12 degrees per second.
-5. `make build SLUG=<slug>` in the background, 10 to 15 minutes. Exit 0 means every gate passed.
-6. Look at a contact sheet. Check that no text or counter covers a body.
-7. Make a silent copy, a review copy under 30 MB, and `out/MUSE-EDIT-NOTES.md` (copy the layout of an earlier film).
+2. Render a few small stills from a scratch script while the scene takes shape, then some at 1080x1920, which show flaws small ones hide.
+3. Add the new scene to `open_scene` in `tools/preflight.py`.
+4. `make preflight SLUG=<slug>` until nothing fails, and look at `out/preflight/stills.png` each time. Lit picture limit is 4.5% to 58%, and camera swing limit is 12 degrees per second.
+5. `make build SLUG=<slug>` in the background, 10 to 15 minutes. Exit 0 from `make` itself means every gate passed; confirm it in `GATE.md`.
+6. `make review SLUG=<slug>`, then fill in `out/review/SCORECARD.md` honestly.
+7. `make handoff SLUG=<slug>` for the silent and review copies, then write `out/MUSE-EDIT-NOTES.md` (copy the layout of an earlier film).
 
 ## Rules learned the hard way
 

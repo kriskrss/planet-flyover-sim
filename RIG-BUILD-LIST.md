@@ -1,5 +1,7 @@
 # Rig build list
 
+New here? Read `AGENTS.md` first.
+
 Each quality-bar film is judged against the reference frames in `camera-reference-frames-dec23/`.
 
 | # | Film or feature | Purpose | State |
@@ -10,6 +12,10 @@ Each quality-bar film is judged against the reference frames in `camera-referenc
 | 4 | Jupiter flyby re-render: glowing Sun, tapered trails, borderless text | Shared look for the Blender films | To build |
 | 5 | Split view: three stars, one escapes, with a gravity sheet | Two linked views | To build |
 | 6 | Giant impact that made the Moon | Particle collision, try SWIFT first | To build |
+
+## Quality tools (added Dec 23, 2026)
+
+So that any model can reach the same standard: `AGENTS.md` (start here), `make preflight`, `VISUAL-KIT.md` with `films/starter-kit-scene`, and `make review`. The starter is a template, not a film to publish.
 
 ## 3. Weight grid scale ladder
 

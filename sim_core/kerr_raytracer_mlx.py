@@ -1422,6 +1422,13 @@ def render_spec_frames(
         return render_well_film(spec, wells, frames, out, raytracer or KerrRaytracerMLX(),
                                 width=width, height=height, fps=fps, force=force)
 
+    kit = next((x for x in spec.actors if x.kind == "kit_scene"), None)
+    if kit is not None:
+        from sim_core.kit_scene_render import render_kit_film
+
+        return render_kit_film(spec, kit, frames, out, raytracer or KerrRaytracerMLX(),
+                               width=width, height=height, fps=fps, force=force)
+
     merger = next((x for x in spec.actors if x.kind == "galaxy_merger"), None)
     if merger is not None:
         from sim_core.galaxy_merger_render import render_merger_film

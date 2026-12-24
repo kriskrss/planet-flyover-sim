@@ -3616,6 +3616,88 @@ class WellGridActorSpec(BaseModel):
     shutter: float = Field(default=0.4, ge=0.0, le=1.0)
 
 
+class KitOrbit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    around: str = Field(min_length=1)
+    radius: float = Field(gt=0.0)
+    period_sec: float = Field(gt=0.5)  # film seconds for one lap
+    phase_deg: float = 0.0
+    tilt_deg: float = 0.0
+
+
+class KitBody(BaseModel):
+    """One ready-made body. Real values need a source."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1)
+    look: Literal["sun", "white_dwarf", "red_giant", "black_hole", "mercury", "venus",
+                  "earth", "mars", "jupiter", "saturn", "uranus", "neptune"]
+    radius: float = Field(gt=0.0)  # scene units; the horizon for a black hole
+    at: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    drift: tuple[float, float, float] = (0.0, 0.0, 0.0)  # scene units per second
+    orbit: KitOrbit | None = None
+    trail_sec: float = Field(default=0.0, ge=0.0, le=60.0)
+    well_depth: float = Field(default=1.0, ge=0.0, le=30.0)
+    minor: bool = False  # allowed to stay small on screen
+    real_radius_km: float | None = Field(default=None, gt=0.0)
+    real_mass_suns: float | None = Field(default=None, gt=0.0)
+    source: str = ""
+
+    @model_validator(mode="after")
+    def _sourced(self) -> "KitBody":
+        if (self.real_radius_km or self.real_mass_suns) and not self.source.strip():
+            raise ValueError(f"{self.name}: real values need a source")
+        return self
+
+
+class KitSceneActorSpec(BaseModel):
+    """A scene built from ready-made parts. See VISUAL-KIT.md.
+
+    Camera targets are body names or keys of ``points``.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["kit_scene"]
+    id: str = Field(min_length=1)
+    bodies: list[KitBody] = Field(min_length=1, max_length=16)
+    points: dict[str, tuple[float, float, float]] = Field(default_factory=dict)
+    grid: bool = False
+    backdrop: Literal["stars", "galaxy"] = "stars"
+    studio_light: bool = False  # light planets from the upper left, not from a star
+    spin_a_star: float = Field(default=0.6, ge=0.0, le=0.998)
+    spin_status: Literal["assumed_model"] = "assumed_model"
+    disk_exposure: float = Field(default=0.85, gt=0.0, le=10.0)
+    disk_m_per_sec: float = Field(default=8.0, ge=0.0, le=60.0)
+    exposure: float = Field(default=1.0, gt=0.0, le=10.0)
+    bloom: float = Field(default=0.2, ge=0.0, le=1.0)
+    samples: int = Field(default=8, ge=1, le=64)
+    shutter: float = Field(default=0.4, ge=0.0, le=1.0)
+
+    @model_validator(mode="after")
+    def _links(self) -> "KitSceneActorSpec":
+        names = [b.name.lower() for b in self.bodies]
+        if len(set(names)) != len(names):
+            raise ValueError("body names must be different")
+        orbits = {b.name.lower(): b.orbit.around.lower() for b in self.bodies if b.orbit}
+        for start, at in orbits.items():
+            seen = {start}
+            while True:
+                if at not in names:
+                    raise ValueError(f"{start} orbits {at}, which is not a body")
+                if at in seen:
+                    raise ValueError(f"{start} ends up orbiting itself")
+                seen.add(at)
+                if at not in orbits:
+                    break
+                at = orbits[at]
+        if self.grid and any(b.orbit and b.orbit.tilt_deg for b in self.bodies):
+            raise ValueError("orbits on the grid must be flat (tilt_deg: 0)")
+        return self
+
+
 class GalaxyMergerActorSpec(BaseModel):
     """The Milky Way and Andromeda falling together, as simulated test stars.
 
@@ -4012,6 +4094,7 @@ ActorSpec = Annotated[
         ZoomLadderActorSpec,
         SunVoyageActorSpec,
         WellGridActorSpec,
+        KitSceneActorSpec,
         GalaxyMergerActorSpec,
         StarOrbitsActorSpec,
         CosmicStructureActorSpec,
@@ -4530,6 +4613,12 @@ class FilmSpec(BaseModel):
             if self.look.kerr_raytracer != "mlx" or not self.camera.keyframes:
                 raise ValueError(
                     "well_grid needs look.kerr_raytracer: mlx and raw keyframes")
+        if any(a.kind == "kit_scene" for a in self.actors):
+            if len(self.actors) != 1:
+                raise ValueError("a kit_scene film takes no other actors")
+            if self.look.kerr_raytracer != "mlx" or not self.camera.keyframes:
+                raise ValueError(
+                    "kit_scene needs look.kerr_raytracer: mlx and raw keyframes")
         if any(a.kind == "galaxy_merger" for a in self.actors):
             if len(self.actors) != 1:
                 raise ValueError("a galaxy_merger film takes no other actors")

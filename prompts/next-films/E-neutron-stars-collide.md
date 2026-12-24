@@ -1,6 +1,6 @@
 Build the film "Two Neutron Stars Collide" (slug `neutron-stars-collide`) in `/Users/test/workspace/planet-flyover-sim-zoom`.
 
-Read `RIG-SCENE-GUIDE.md` first and follow it, including its working rules. Then look at the closest finished film, `films/weight-grid-ladder`, for the quality to match or beat. Go ahead without a plan review; ask me only if a choice changes the story.
+Read `AGENTS.md` first, then `RIG-SCENE-GUIDE.md`, and follow both. This film needs new scene code. Run `make preflight` before every full build and `make review` after it. Then look at the closest finished film, `films/weight-grid-ladder`, for the quality to match or beat. Go ahead without a plan review; ask me only if a choice changes the story.
 
 **Question:** Where does gold come from?
 **Answer at the end:** Some of it came from crashes like this.

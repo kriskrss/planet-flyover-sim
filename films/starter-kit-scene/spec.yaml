@@ -1,0 +1,95 @@
+# STARTER FILM. Copy this folder, rename the slug, then change bodies, camera and text.
+# Every part is explained in VISUAL-KIT.md. Run `make preflight SLUG=<slug>` often.
+schema_version: 3
+slug: starter-kit-scene
+template: composable
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+format_trial:
+  text_only: true
+packaging:
+  title: How Big Is the Sun Next to Jupiter
+  topic_class: superlative_scale
+  is_news_peg: false
+  script_contract: v6
+  hero_object: Sun
+  hero_number: 109
+  comparison: true
+  claims:
+  - {label: Jupiter widths in Earths, truth_key: kit_jupiter_width_earths, expected: 11.0, tol: 0.1}
+  - {label: Sun width in Jupiters, truth_key: kit_sun_per_jupiter_width, expected: 10.0, tol: 0.1}
+  - {label: Sun width in Earths, truth_key: kit_sun_width_earths, expected: 109, tol: 0.5}
+hook_opening:
+  mode: unresolved_question
+  question: How big is the Sun, really?
+  answer: "The Sun: 109 Earths wide"
+  reveal_u: 0.72
+timeline:
+  kind: static_comparison
+  start_yr: 0.0
+  label: SIZES TO SCALE
+actors:
+- id: kit
+  kind: kit_scene
+  samples: 8
+  bodies:
+  # True sizes: 1 unit is one Jupiter radius (69,911 km).
+  - name: Earth
+    look: earth
+    radius: 0.09113
+    real_radius_km: 6371.0
+    source: NASA/JPL planetary physical parameters
+    orbit: {around: Jupiter, radius: 2.6, period_sec: 60.0, phase_deg: 150.0, tilt_deg: 12.0}
+    trail_sec: 9.0
+  - name: Jupiter
+    look: jupiter
+    radius: 1.0
+    real_radius_km: 69911.0
+    source: NASA/JPL planetary physical parameters
+    orbit: {around: Sun, radius: 24.0, period_sec: 150.0, phase_deg: 250.0, tilt_deg: 6.0}
+    trail_sec: 14.0
+  - name: Sun
+    look: sun
+    radius: 9.951
+    at: [0.0, 0.0, 0.0]
+    real_radius_km: 695700.0
+    source: IAU 2015 Resolution B3 nominal solar radius
+scale_map:
+  scheme: scale_journey_v1
+  inner_scale: 1.0
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  fov_x_deg: 40.0
+  keyframes:
+  - {t_sec: 0.0, target: Earth, dist: 0.62, elev_deg: 14.0, azim_deg: 95.0, screen_uv: [0.5, 0.5]}
+  - {t_sec: 5.0, target: Earth, dist: 0.85, elev_deg: 17.0, azim_deg: 134.0, screen_uv: [0.5, 0.5]}
+  # Widen on the old body first, then move: the next one is in view before you travel.
+  - {t_sec: 8.0, target: Earth, dist: 2.6, elev_deg: 19.0, azim_deg: 160.0, screen_uv: [0.5, 0.5]}
+  - {t_sec: 11.0, target: Jupiter, dist: 6.6, elev_deg: 20.0, azim_deg: 170.0, screen_uv: [0.5, 0.5]}
+  - {t_sec: 15.5, target: Jupiter, dist: 9.0, elev_deg: 18.0, azim_deg: 186.0, screen_uv: [0.5, 0.5]}
+  - {t_sec: 19.0, target: Jupiter, dist: 26.0, elev_deg: 19.0, azim_deg: 208.0, screen_uv: [0.5, 0.5]}
+  - {t_sec: 21.5, target: Sun, dist: 38.0, elev_deg: 22.0, azim_deg: 230.0, screen_uv: [0.5, 0.5]}
+  - {t_sec: 30.0, target: Sun, dist: 124.0, elev_deg: 32.0, azim_deg: 300.0, screen_uv: [0.5, 0.5]}
+hud:
+  format: minimal_narrated_v1
+  max_callouts: 0
+  live_counter:
+    counter_key: kit_width_km
+    counter_label: WIDTH
+    counter_unit: km
+    counter_fmt: '{:,.0f}'
+  minimal_beats:
+  - {id: b_earth, text: "Start with Earth", u_start: 0.13, u_end: 0.19, position: top}
+  - {id: b_jup, text: "Jupiter: 11 Earths wide", u_start: 0.34, u_end: 0.47, position: top}
+  - {id: b_scale, text: "Sizes to scale, distances not to scale", u_start: 0.50, u_end: 0.62, position: top}
+  - {id: b_reveal, text: "The Sun: 109 Earths wide", u_start: 0.72, u_end: 1.0, is_reveal: true, position: top}
+score:
+  style: pedal_drone_swell
+look:
+  surface_style: observatory_physical
+  kerr_raytracer: mlx
+  bg_hex: '#05070B'
+  vignette_strength: 0.05

@@ -1,5 +1,7 @@
 # Prompts for the next films
 
+Every chat should read `AGENTS.md` first, whichever model runs it.
+
 Paste one prompt into a new chat opened on `/Users/test/workspace/planet-flyover-sim-zoom`. Run one film at a time, in order: they share the graphics chip and some rig files. Commit each film before starting the next.
 
 | Film | Prompt |

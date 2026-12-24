@@ -3782,6 +3782,22 @@ def bake_composable_film(
                        else "measured") + ". Circling dust is decorative.")})
             actors_meta.append({**actor.model_dump(), "prefix": prefix, "trails": False})
 
+        elif actor.kind == "kit_scene":
+            from sim_core.kit_scene import bake_kit, disclosure
+
+            t_track, t_truth = bake_kit(spec, actor)
+            npz_payload.update({f"kit_{k}": v for k, v in t_track.items()})
+            summary.update(t_truth)
+            for k, name in enumerate(t_track["names"]):
+                _register_body_anchor(anchor_map, vel_map, str(name),
+                                      t_track["positions"][:, k])
+            for name, point in actor.points.items():
+                _register_body_anchor(anchor_map, vel_map, name, np.repeat(
+                    np.asarray(point, dtype=np.float64)[None], n_frames, axis=0))
+            summary.setdefault("disclosures", []).append({
+                "actor": aid, "structure": "kit_scene", "text": disclosure(actor)})
+            actors_meta.append({**actor.model_dump(), "prefix": prefix, "trails": False})
+
         elif actor.kind == "galaxy_merger":
             from sim_core.galaxy_merger import bake_merger
 

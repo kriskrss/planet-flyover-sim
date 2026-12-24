@@ -22,7 +22,7 @@ OUT_DIR := $(FILM_DIR)/out
 SPEC := $(FILM_DIR)/spec.yaml
 endif
 
-.PHONY: help test verify-spec verify-visibility bake score preview build verify sync clean verify-hook verify-bh
+.PHONY: help test verify-spec verify-visibility bake score preview build verify sync clean verify-hook verify-bh preflight review handoff
 
 help:
 	@echo "Planet Flyover simulation base targets:"
@@ -32,6 +32,9 @@ help:
 	@echo "  make bake SLUG=<slug>         Run Pass 1 physics truth bake + Gates B1/B0"
 	@echo "  make score SLUG=<slug>        Generate and loudness-normalize original score"
 	@echo "  make preview SLUG=<slug>      Run Gates A/B, keyframe-smart look preview, visual craft gate"
+	@echo "  make preflight SLUG=<slug>    Bake, ten stills and quick checks in about a minute (GPU scenes)"
+	@echo "  make review SLUG=<slug>       Finished film next to the approved ones, plus a scorecard"
+	@echo "  make handoff SLUG=<slug>      Silent, small silent and review copies of a finished film"
 	@echo "  make build SLUG=<slug> [JOBS=1] [VARIANT=<sec>]  Render 3D, HUD, audio, MP4 (VARIANT builds that cut into out/<sec>s/)"
 	@echo "  make verify SLUG=<slug>       Run Gate C/D + B3 + visual craft verification on out/master.mp4"
 	@echo "  make verify-hook SLUG=<slug>  Gate B3 hook/loop (v3 hook films; legacy skips)"
@@ -64,6 +67,19 @@ bake: $(if $(VARIANT),$(SPEC))
 	$(UV) run python -m tools.hook_report --spec $(SPEC) --out-dir $(OUT_DIR); fi
 	@$(MAKE) --no-print-directory verify-bh SLUG=$(SLUG) $(if $(VARIANT),VARIANT=$(VARIANT),)
 	$(UV) run python -m audio_kit.narrate --spec $(SPEC) --out-dir $(OUT_DIR) --align-only
+
+preflight: verify-spec bake
+	$(UV) run python -m tools.preflight $(SLUG)
+
+review:
+	$(UV) run python -m tools.review_sheet $(SLUG)
+
+handoff:
+	ffmpeg -v error -y -i $(OUT_DIR)/master.mp4 -c:v copy -an $(OUT_DIR)/$(SLUG)-silent.mp4
+	ffmpeg -v error -y -i $(OUT_DIR)/master.mp4 -c:v libx264 -preset fast -b:v 6000k -maxrate 8500k -bufsize 12000k -pix_fmt yuv420p -c:a aac -b:a 160k -movflags +faststart $(OUT_DIR)/$(SLUG)-review.mp4
+	ffmpeg -v error -y -i $(OUT_DIR)/$(SLUG)-review.mp4 -c:v copy -an -movflags +faststart $(OUT_DIR)/$(SLUG)-for-muse.mp4
+	@ls -la $(OUT_DIR)/$(SLUG)-*.mp4
+	@test -f $(OUT_DIR)/MUSE-EDIT-NOTES.md || echo "STILL TO WRITE: $(OUT_DIR)/MUSE-EDIT-NOTES.md (copy the layout of an earlier film)"
 
 score:
 	$(UV) run python -m audio_kit.score_gen --spec $(SPEC) --out $(OUT_DIR)/score_raw.wav --truth $(OUT_DIR)/truth_frames.npz --summary $(OUT_DIR)/truth_summary.json --out-dir $(OUT_DIR)

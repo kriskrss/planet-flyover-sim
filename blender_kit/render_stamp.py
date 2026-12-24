@@ -54,7 +54,8 @@ def compute_render_stamp(
                  "sun_voyage.py", "sun_voyage_render.py",
                  "well_grid.py", "well_grid_render.py",
                  "galaxy_merger.py", "galaxy_merger_render.py",
-                 "star_orbits.py", "star_orbits_render.py"):
+                 "star_orbits.py", "star_orbits_render.py",
+                 "kit_scene.py", "kit_scene_render.py"):
         src = kit.parent / "sim_core" / name
         if src.is_file():
             kit_hash.update(src.read_bytes())

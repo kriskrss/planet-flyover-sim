@@ -1,6 +1,6 @@
 Build the film "Birth of the Solar System" (slug `birth-of-the-solar-system`) in `/Users/test/workspace/planet-flyover-sim-zoom`.
 
-Read `RIG-SCENE-GUIDE.md` first and follow it, including its working rules. Then look at the closest finished film, `films/sun-around-milky-way`, for the quality to match or beat. Go ahead without a plan review; ask me only if a choice changes the story.
+Read `AGENTS.md` first, then `RIG-SCENE-GUIDE.md`, and follow both. This film needs new scene code. Run `make preflight` before every full build and `make review` after it. Then look at the closest finished film, `films/sun-around-milky-way`, for the quality to match or beat. Go ahead without a plan review; ask me only if a choice changes the story.
 
 **Question:** Where did all this come from?
 **Answer at the end:** One cloud of gas and dust, 4.6 billion years ago.

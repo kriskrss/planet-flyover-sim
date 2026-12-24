@@ -1,0 +1,48 @@
+# Start here
+
+This project makes short vertical space films (1080x1920, 30 fps, 30 to 35 seconds). Every model and person working here follows this page.
+
+The bar: a film must look at least as good as the approved ones. Look at `references/approved/*.jpg` before you design anything.
+
+## Which path
+
+| The film needs | Read | Who |
+|---|---|---|
+| Stars, planets, black holes, orbits, trails, the grid, a galaxy behind | `VISUAL-KIT.md`. Copy `films/starter-kit-scene` and edit its settings. No new code | Any model |
+| A simulation or a new visual effect | `RIG-SCENE-GUIDE.md` | A strong model |
+| Voice, music, final edit | The film's `out/MUSE-EDIT-NOTES.md` and silent video | Muse |
+
+Film ideas and their state are in `RIG-BUILD-LIST.md`. Prompts are in `prompts/next-films/`. The `PHASE*`, `RIG-V*` and `HYBRID` files are history: skip them.
+
+## Steps
+
+1. Check that nobody else is working: `git status`, and no `render_sharded` process running.
+2. Write the question, the answer and five to seven short text lines. Find a source for every number.
+3. Build the scene. Run `make preflight SLUG=<slug>` after every change (about a minute). Open `out/preflight/stills.png` and look at it every time.
+4. Fix everything under "Fix before building". Look at each moment under "Check these by eye".
+5. `make build SLUG=<slug>` in the background (10 to 15 minutes). Only exit 0 from `make` itself means every check passed, so do not hide it behind another command. Confirm with "Publish approved: Yes" in `films/<slug>/GATE.md`. Change no rig file and no film settings while it runs.
+6. `make review SLUG=<slug>`. Compare with the approved films and fill in `out/review/SCORECARD.md`. Under 3 on any line means fix the shot and go back to step 3.
+7. Run the tests, then `make handoff SLUG=<slug>`, and write `out/MUSE-EDIT-NOTES.md`.
+8. Send the user the review video, and the full paths of the silent video and the notes. Show your scorecard, weakest moment included.
+
+## What makes these films good
+
+- One question in the first frame. The answer comes in the last quarter, with the best picture.
+- One continuous camera move. Something real is always moving.
+- Hide each new thing until its moment, then show it large.
+- Real black around glowing things. No grey haze.
+- Few words: at most about eight per line, never on top of a body.
+- Truth first. Use real values with sources, "about" or "may" where experts disagree, and say on screen when sizes or speeds are changed.
+
+## Never
+
+- Weaken a check, or set a waiver, to make a film pass. Fix the shot.
+- Commit, push, publish or send anything outside this computer unless the user asks.
+- Run two renders at once.
+- Use bare `git stash`: other chats share it.
+- Copy another creator's branding, words or claims.
+- Say a film is finished without having looked at the finished video.
+
+## When stuck
+
+After three tries at the same flaw, stop. Tell the user what you tried, show the still, and suggest handing that part to a stronger model.

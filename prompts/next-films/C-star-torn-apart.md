@@ -1,6 +1,6 @@
 Build the film "A Star Torn Apart by a Black Hole" (slug `star-torn-apart`) in `/Users/test/workspace/planet-flyover-sim-zoom`.
 
-Read `RIG-SCENE-GUIDE.md` first and follow it, including its working rules. Then look at the closest finished film, `films/weight-grid-ladder`, for the quality to match or beat. Go ahead without a plan review; ask me only if a choice changes the story.
+Read `AGENTS.md` first, then `RIG-SCENE-GUIDE.md`, and follow both. This film needs new scene code. Run `make preflight` before every full build and `make review` after it. Then look at the closest finished film, `films/weight-grid-ladder`, for the quality to match or beat. Go ahead without a plan review; ask me only if a choice changes the story.
 
 **Question:** What happens when a star gets too close?
 **Answer at the end:** Half of it escapes. Half feeds the black hole.

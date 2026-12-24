@@ -1508,6 +1508,13 @@ def verify_visibility(
         errors.extend(w_errors)
         return GateB0Result(passed=not errors, errors=errors, warnings=warnings,
                             metrics={**shot_metrics_out, **w_metrics})
+    if any(getattr(a, "kind", "") == "kit_scene" for a in spec.actors or []):
+        from sim_core.kit_scene import check_scene
+
+        k_errors, k_metrics = check_scene(spec, width, height)
+        errors.extend(k_errors)
+        return GateB0Result(passed=not errors, errors=errors, warnings=warnings,
+                            metrics={**shot_metrics_out, **k_metrics})
     if any(getattr(a, "kind", "") == "galaxy_merger" for a in spec.actors or []):
         g_errors, g_metrics = _check_galaxy_merger(spec, truth_path, summary, width, height)
         errors.extend(g_errors)

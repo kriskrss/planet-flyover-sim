@@ -112,6 +112,9 @@ def _raw_has_black_hole(spec_raw: dict) -> bool:
         if actor.get("kind") in ("kerr_black_hole", "zoom_ladder", "well_grid",
                                   "star_orbits"):
             return True
+        if any(isinstance(b, dict) and b.get("look") == "black_hole"
+               for b in actor.get("bodies") or []):
+            return True
         if actor.get("kind") == "scale_journey" \
                 and actor.get("ladder") == "black_holes":
             return True

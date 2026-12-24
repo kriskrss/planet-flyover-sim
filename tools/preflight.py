@@ -1,0 +1,318 @@
+"""Look at a film before the long render: about a minute instead of fifteen.
+
+    make preflight SLUG=<slug>
+
+Renders ten stills with their text, then measures the things that have failed
+full renders before: brightness, slideshow-like motion, file size and text
+sitting on a body. Writes out/preflight/stills.png and report.md.
+
+FAIL means the full build would fail too, so fix the shot first. LOOK means a
+person or a strong model should check that moment on the stills.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+from typing import Any, Callable
+
+import numpy as np
+from PIL import Image, ImageDraw
+
+from hud_overlay.composite import IG_CRF, MASTER_PRESET, X264_PARAMS
+from hud_overlay.minimal_narrated import minimal_frame_layout, render_minimal_frame
+from sim_core.spec_schema import load_spec
+from verify.verify_motion import FREEZE_FLOW_THRESHOLD, analyze_motion_frames
+from verify.verify_visual_craft import OCCUPANCY_MAX, OCCUPANCY_MIN, scene_occupancy
+
+SCENES = ("kit_scene", "well_grid", "sun_voyage", "galaxy_merger", "star_orbits", "zoom_ladder")
+SIZE_LIMIT_MB = 95.0
+# The encoder squeezes a big film up to twice, to about 0.6 of this estimate,
+# so only a film that would still be too big fails.
+SIZE_FAIL_MB = 155.0
+SIZE_LOOK_MB = 95.0
+CROWDED = 0.70
+EMPTY = 0.012  # less lit than this reads as a blank screen
+BODY_PX = (12.0, 330.0)  # smaller is a speck, larger is a backdrop
+
+
+def open_scene(spec: Any, out: Path, width: int, height: int, samples: int, shared: dict
+               ) -> tuple[Callable[[float], np.ndarray], Callable[[float], dict]]:
+    """(frame at a time, anchors at a time) for any scene drawn by the GPU rig."""
+    actor = next((a for a in spec.actors if a.kind in SCENES), None)
+    if actor is None:
+        raise SystemExit("preflight covers GPU scenes only (" + ", ".join(SCENES)
+                         + "). For Blender films use: make preview SLUG=<slug>")
+    from sim_core.kerr_raytracer_mlx import KerrRaytracerMLX
+
+    if "rt" not in shared and actor.kind not in ("sun_voyage", "galaxy_merger"):
+        big = {"sky_width": 8192, "sky_height": 4096} if actor.kind == "zoom_ladder" else {}
+        shared["rt"] = KerrRaytracerMLX(**big)
+    rt, fps = shared.get("rt"), float(spec.fps)
+    actor = actor.model_copy(update={"samples": min(samples, int(actor.samples))})
+    dither = min(float(spec.look.dither_amplitude_lsb), 1.5)
+    if actor.kind == "zoom_ladder":
+        return _open_ladder(spec, actor, out, width, height, rt, dither)
+    if actor.kind == "kit_scene":
+        from sim_core.kit_scene_render import KitRenderer
+        r = KitRenderer(spec, actor, width, height, rt)
+    elif actor.kind == "well_grid":
+        from sim_core.well_grid_render import WellGridRenderer
+        r = WellGridRenderer(spec, actor, width, height, rt)
+    elif actor.kind == "star_orbits":
+        from sim_core.star_orbits_render import StarOrbitRenderer
+        r = StarOrbitRenderer(spec, actor, width, height, rt)
+    elif actor.kind == "sun_voyage":
+        from sim_core.sun_voyage_render import VoyageRenderer
+        r = VoyageRenderer(spec, actor, width, height)
+    else:
+        from sim_core.galaxy_merger_render import MergerRenderer
+        r = MergerRenderer(spec, actor, width, height, out / "galaxy_sim")
+    return (lambda t: np.array(r.frame(t, float(actor.shutter) / fps, int(t * fps) + 1, dither)),
+            r.anchors)
+
+
+def _open_ladder(spec, actor, out, width, height, rt, dither):
+    from sim_core.kerr_raytracer_mlx import iris_exposure
+    from sim_core.zoom_ladder_render import LadderRenderer
+
+    truth, fps = np.load(out / "truth_frames.npz"), float(spec.fps)
+    keys = ("screen_width_km", "elev_deg", "azim_deg", "uv_x", "uv_y")
+    track = {k: np.asarray(truth[f"zoom_{k}"], dtype=np.float64) for k in keys}
+    n = len(track["uv_x"])
+    lr = LadderRenderer(actor, float(truth["zoom_rg_km"]), width, height, rt)
+
+    def state(x: float):
+        x = min(max(x, 0.0), n - 1.0)
+        s = {k: float(np.interp(x, np.arange(n), np.log(a) if k == keys[0] else a))
+             for k, a in track.items()}
+        s[keys[0]] = math.exp(s[keys[0]])
+        return s, float(actor.disk_m_per_sec) * x / fps
+
+    at = np.arange(0, n, 6)
+    some = np.array([rt.meter(lr.kerr_config(*state(i))) if lr.needs_kerr(state(i)[0]) else 0.0
+                     for i in at])
+    lit = some > 0.05
+    if lit.any():
+        some[: int(np.argmax(lit))] = some[int(np.argmax(lit))]
+    exposure = iris_exposure(np.interp(np.arange(n), at, some), fps)
+
+    def frame(t: float) -> np.ndarray:
+        i = min(int(round(t * fps)), n - 1)
+        return np.array(lr.frame(lambda f: state(i + f * float(actor.shutter)),
+                                 float(exposure[i]), i + 1, dither))
+    return frame, lambda t: lr.anchors(state(t * fps)[0])
+
+
+def spans(times: list[float], step: float) -> list[tuple[float, float]]:
+    out: list[list[float]] = []
+    for t in times:
+        if out and t - out[-1][1] <= step * 1.5:
+            out[-1][1] = t
+        else:
+            out.append([t, t])
+    return [(a, b + step) for a, b in out]
+
+
+def text_hits(spec, truth, summary, anchors, grey, step: float = 0.25) -> list[str]:
+    """Moments when a caption or the counter sits on a body."""
+    if str(getattr(spec.hud, "format", "")) != "minimal_narrated_v1":
+        return ["Text positions are only checked for minimal_narrated_v1 films."]
+    hits: dict[tuple[str, str], list[float]] = {}
+    # A body still hidden in the dark cannot clash with the text.
+    gy, gx = np.mgrid[0:grey.shape[1], 0:grey.shape[2]]
+    k = float(spec.resolution[0]) / grey.shape[2]
+
+    def shows(a: dict, t: float) -> bool:
+        disc = np.hypot((gx + 0.5) * k - a["u"], (gy + 0.5) * k - a["v"]) < 0.8 * a["r_px"]
+        now = grey[min(int(round(t * 2)), len(grey) - 1)]
+        return bool(disc.any() and now[disc].mean() > 40.0)
+
+    size, fps = (int(spec.resolution[0]), int(spec.resolution[1])), float(spec.fps)
+    for t in np.arange(0.0, float(spec.duration_sec), step):
+        layout = minimal_frame_layout(spec, float(t), int(t * fps), truth_summary=summary,
+                                      truth_arrays=truth, size=size)
+        now = grey[min(int(round(t * 2)), len(grey) - 1)]
+        for label, (x0, y0, x1, y1) in layout["boxes"]:
+            under = now[int(y0 / k):int(y1 / k) + 1, int(x0 / k):int(x1 / k) + 1]
+            if under.size and (under > 110).mean() > 0.12:
+                hits.setdefault((label.split(":")[0], "something bright"), []).append(float(t))
+            for name, a in anchors(float(t)).items():
+                r = float(a["r_px"])
+                if not a["in_frame"] or not BODY_PX[0] <= r <= BODY_PX[1]:
+                    continue
+                dx = max(x0 - a["u"], 0.0, a["u"] - x1)
+                dy = max(y0 - a["v"], 0.0, a["v"] - y1)
+                if math.hypot(dx, dy) < r and shows(a, float(t)):
+                    hits.setdefault((label.split(":")[0], name), []).append(float(t))
+    out = []
+    for (label, name), times in hits.items():
+        out += [f"{'The counter' if label == 'counter' else 'A caption'} sits on {name} "
+                f"from {a:.1f} to {b:.1f} s" for a, b in spans(times, step) if b - a >= 0.5]
+    return out
+
+
+def size_mb(frame, spec, clips: int = 9, count: int = 6) -> float:
+    """Expected ig.mp4 size, from a few short clips encoded the same way."""
+    fps, dur = float(spec.fps), float(spec.duration_sec)
+    first, later = [], []
+    with tempfile.TemporaryDirectory() as tmp:
+        for c in range(clips):
+            t0 = (c + 0.5) / clips * dur
+            raw = b"".join(frame(t0 + i / fps).tobytes() for i in range(count))
+            path = f"{tmp}/{c}.mp4"
+            subprocess.run([
+                "ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s",
+                f"{spec.resolution[0]}x{spec.resolution[1]}", "-r", str(fps), "-i", "-",
+                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", str(IG_CRF), "-preset",
+                MASTER_PRESET, "-x264-params", X264_PARAMS, path], input=raw, check=True)
+            sizes = [int(v) for v in subprocess.run([
+                "ffprobe", "-v", "error", "-show_entries", "packet=size", "-of", "csv=p=0",
+                path], capture_output=True, text=True, check=True).stdout.replace(",", "").split()]
+            first.append(max(sizes))
+            later.append((sum(sizes) - max(sizes)) / (len(sizes) - 1))
+    n = fps * dur
+    return (np.mean(later) * n + np.mean(first) * n / 250.0) / 1024 ** 2
+
+
+def to_grey(frames: list[np.ndarray]) -> np.ndarray:
+    return np.stack([np.asarray(Image.fromarray(f).convert("L").resize(
+        (360, 640), Image.Resampling.BOX)) for f in frames])
+
+
+def still_moments(small, spec, w: int, h: int) -> dict[float, float]:
+    """Movement once a second, in the freeze gate's own unit (pixels a frame)."""
+    fps, out = float(spec.fps), {}
+    for t in np.arange(0.25, float(spec.duration_sec) - 2.0 / fps, 1.0):
+        pair = to_grey([small(float(t)), small(float(t) + 2.0 / fps)])
+        m = analyze_motion_frames(pair, fps=fps / 2, stride=1, src_width=w, src_height=h,
+                                  freeze_window_sec=2.0 / fps)["metrics"]
+        out[float(t)] = float(m["min_window_active_fg_flow"]) / 2.0
+    return out
+
+
+def with_text(img: np.ndarray, spec, t: float, truth, summary) -> np.ndarray:
+    if str(getattr(spec.hud, "format", "")) != "minimal_narrated_v1":
+        return img
+    base = Image.fromarray(img).convert("RGBA")
+    base.alpha_composite(render_minimal_frame(
+        spec, t, int(t * float(spec.fps)), truth_summary=summary, truth_arrays=truth,
+        size=base.size))
+    return np.asarray(base.convert("RGB"))
+
+
+def run(slug: str, out_dir: Path | None = None) -> int:
+    t0 = time.perf_counter()
+    film = Path("films") / slug
+    out = out_dir or film / "out"
+    spec = load_spec(film / "spec.yaml")
+    if not (out / "truth_frames.npz").exists():
+        raise SystemExit(f"bake first: make bake SLUG={slug}")
+    with np.load(out / "truth_frames.npz") as z:
+        truth = {k: z[k] for k in z.files}
+    summary = json.loads((out / "truth_summary.json").read_text(encoding="utf-8"))
+    dest = out / "preflight"
+    dest.mkdir(parents=True, exist_ok=True)
+    dur, fps, shared = float(spec.duration_sec), float(spec.fps), {}
+    w, h = int(spec.resolution[0]), int(spec.resolution[1])
+    fail, look, good = [], [], []
+
+    # Half size, twice a second: motion, empty moments and the stills.
+    small, _ = open_scene(spec, out, w // 2, h // 2, 3, shared)
+    times = np.arange(0.0, dur, 0.5)
+    frames = [small(float(t)) for t in times]
+    grey = to_grey(frames)
+    motion = analyze_motion_frames(grey, fps=2.0, stride=1, src_width=w, src_height=h)
+    trial = getattr(spec, "format_trial", None)
+    slides = [e for e in motion.get("errors", []) if e.startswith("KEN_BURNS")]
+    if slides and not getattr(trial, "near_still", False):
+        fail.append("The picture moves like a photo being panned: "
+                    + slides[0].split(" explained")[0].split(" ", 1)[1]
+                    + ". Swing the camera more there, or let something move.")
+    else:
+        good.append("Motion: no slideshow-like moments")
+    flow = still_moments(small, spec, w, h)
+    if getattr(trial, "near_still", False):
+        good.append("Movement: a near-still film, not checked for stillness")
+    else:
+        frozen = spans([t for t, v in flow.items() if v < FREEZE_FLOW_THRESHOLD], 1.0)
+        for a, b in frozen:
+            low = min(v for t, v in flow.items() if a <= t < b)
+            fail.append(f"Almost nothing moves from {a - 0.25:.0f} to {b - 0.25:.0f} s ({low:.2f} "
+                        f"pixels a frame, need {FREEZE_FLOW_THRESHOLD:g}). Swing or pull the "
+                        "camera faster there, or keep the hero off centre.")
+        if not frozen:
+            good.append(f"Movement: at least {min(flow.values()):.2f} pixels a frame "
+                        f"(need {FREEZE_FLOW_THRESHOLD:g})")
+    lit = np.array([scene_occupancy(f) for f in frames])
+    for a, b in spans([float(t) for t in times[lit < EMPTY]], 0.5):
+        look.append(f"The screen is nearly empty from {a:.1f} to {b:.1f} s")
+    for a, b in spans([float(t) for t in times[lit > CROWDED]], 0.5):
+        look.append(f"Very little black is left from {a:.1f} to {b:.1f} s")
+
+    # Full size: what the brightness gate reads, then the encoder.
+    full, anchors = open_scene(spec, out, w, h, 8, shared)
+    n = int(round(dur * fps))
+    for label, t in (("first frame", 0.0), ("middle frame", (n // 2) / fps)):
+        v = scene_occupancy(with_text(full(t), spec, t, truth, summary))
+        text = f"{label}: {v:.0%} of the picture is lit"
+        if not OCCUPANCY_MIN <= v <= OCCUPANCY_MAX:
+            fail.append(f"{text} (must be {OCCUPANCY_MIN:.1%} to {OCCUPANCY_MAX:.0%})")
+        elif v > OCCUPANCY_MAX - 0.04 or v < OCCUPANCY_MIN + 0.01:
+            look.append(f"{text}, close to the limit")
+        else:
+            good.append(text.capitalize())
+    mb = size_mb(full, spec)
+    text = f"Instagram copy: roughly {mb:.0f} MB before any extra squeezing"
+    if mb > SIZE_FAIL_MB:
+        fail.append(f"{text}, too big for the {SIZE_LIMIT_MB:.0f} MB limit. "
+                    "Use fewer or softer small stars.")
+    else:
+        (look if mb > SIZE_LOOK_MB else good).append(
+            text + (", so fine detail will soften" if mb > SIZE_LOOK_MB else ""))
+    hits = text_hits(spec, truth, summary, anchors, grey)
+    look += hits
+    if not hits:
+        good.append("Text never sits on a body for long")
+
+    # Ten stills with their text, in reading order.
+    tiles = []
+    for t in np.linspace(0.0, dur - 0.5, 10):
+        i = int(round(float(t) * 2))
+        img = Image.fromarray(with_text(frames[i], spec, i / 2.0, truth, summary)).resize(
+            (360, 640), Image.Resampling.LANCZOS)
+        ImageDraw.Draw(img).text((8, 618), f"{i / 2.0:.1f} s", fill=(255, 220, 90))
+        tiles.append(np.asarray(img))
+    Image.fromarray(np.vstack([np.hstack(tiles[:5]), np.hstack(tiles[5:])])).save(
+        dest / "stills.png")
+    verdict = "FAIL" if fail else "LOOK" if look else "READY"
+    lines = [f"# Preflight: {slug}", "", f"**{verdict}**", ""]
+    for title, items in (("Fix before building", fail), ("Check these by eye", look),
+                         ("Fine", good)):
+        if items:
+            lines += [f"## {title}", "", *[f"- {x}" for x in items], ""]
+    lines += ["Now open `stills.png` and compare it with an approved film. "
+              "Passing here does not mean it looks good."]
+    (dest / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (dest / "report.json").write_text(json.dumps({
+        "verdict": verdict, "fail": fail, "look": look, "ig_mb": round(float(mb), 1),
+        "sec": round(time.perf_counter() - t0, 1)}, indent=2) + "\n", encoding="utf-8")
+    print("\n".join(lines))
+    print(f"\n{dest / 'stills.png'}  ({time.perf_counter() - t0:.0f} s)")
+    return 1 if fail else 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("slug")
+    ap.add_argument("--out-dir", type=Path, default=None)
+    a = ap.parse_args()
+    return run(a.slug, a.out_dir)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

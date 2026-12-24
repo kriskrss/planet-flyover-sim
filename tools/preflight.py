@@ -29,7 +29,13 @@ from sim_core.spec_schema import load_spec
 from tools.hook_report import _span_frac
 from verify.verify_hook_and_loop import GROUP_SPAN_MIN_FRAC, HERO_MIN_PX
 from verify.verify_motion import FREEZE_FLOW_THRESHOLD, analyze_motion_frames
-from verify.verify_visual_craft import OCCUPANCY_MAX, OCCUPANCY_MIN, scene_occupancy
+from verify.verify_visual_craft import (
+    OCCUPANCY_MAX,
+    OCCUPANCY_MIN,
+    THUMBNAIL_CONTRAST_MIN,
+    scene_occupancy,
+    thumbnail_metrics,
+)
 
 SCENES = ("kit_scene", "well_grid", "sun_voyage", "galaxy_merger", "star_orbits", "zoom_ladder",
           "torn_star", "planet_birth")
@@ -273,8 +279,14 @@ def run(slug: str, out_dir: Path | None = None) -> int:
     if size < HERO_MIN_PX and spread < GROUP_SPAN_MIN_FRAC:
         fail.append(f"The first frame has no clear subject ({size:.0f} pixels wide, need "
                     f"{HERO_MIN_PX:g}). Show one, or have the scene report it in anchors().")
-    for label, t in (("first frame", 0.0), ("middle frame", (n // 2) / fps)):
-        v = scene_occupancy(with_text(full(t), spec, t, truth, summary, anchors(t)))
+    still = {t: with_text(full(t), spec, t, truth, summary, anchors(t))
+             for t in (0.0, (n // 2) / fps)}
+    thumb = thumbnail_metrics(still[0.0])
+    if thumb["contrast_p98_p50"] < THUMBNAIL_CONTRAST_MIN:
+        fail.append("The first frame looks flat at feed size: make its subject brighter")
+    for label, v in (("first frame", scene_occupancy(still[0.0])),
+                     ("first frame at feed size", thumb["occupancy"]),
+                     ("middle frame", scene_occupancy(still[(n // 2) / fps]))):
         text = f"{label}: {v:.0%} of the picture is lit"
         if not OCCUPANCY_MIN <= v <= OCCUPANCY_MAX:
             fail.append(f"{text} (must be {OCCUPANCY_MIN:.1%} to {OCCUPANCY_MAX:.0%})")

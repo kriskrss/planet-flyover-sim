@@ -272,3 +272,52 @@ def test_clock_speeds_up_smoothly_and_quick_moons_become_rings():
 def test_real_moon_mistakes_are_named_in_plain_words(changes, words):
     with pytest.raises(ValueError, match=words):
         saturn_film(**changes)
+
+
+def galaxy_film(**galaxy) -> FilmSpec:
+    d = yaml.safe_load((ROOT / "films/rippling-galaxy/spec.yaml").read_text())
+    d["actors"][0]["galaxy"].update(galaxy)
+    return FilmSpec.model_validate(d)
+
+
+def test_galaxy_bends_as_measured():
+    from sim_core import rippling_galaxy as rg
+
+    phi = np.linspace(0.0, 2.0 * np.pi, 721)
+    warp = rg.warp_kpc(np.full(721, 14.0), phi, 0.0)
+    assert warp.max() == pytest.approx(0.64, abs=0.01)
+    # Up on the side the Sun is moving toward, down on the other.
+    assert 90.0 < np.degrees(phi[warp.argmax()]) < 110.0
+    r = np.linspace(10.5, 14.5, 401)
+    crest = [r[rg.wave_kpc(r, 0.0 * r, myr).argmax()] for myr in (0.0, 100.0)]
+    assert crest[0] == pytest.approx(12.3, abs=0.02)
+    assert crest[1] - crest[0] == pytest.approx(1.02, abs=0.03)  # 10 km/s outward
+    assert abs(rg.wave_kpc(np.array([7.9]), 0.0, 0.0)).max() == 0.0
+
+
+def test_the_sun_rides_the_disc_and_heights_stretch_on_cue():
+    from sim_core import rippling_galaxy as rg
+
+    s = galaxy_film()
+    a = s.actors[0]
+    p = ks.positions(a, np.array([0.0, 0.1, 5.9, 12.0]))[0]
+    assert p[0, 0] == pytest.approx(-8.277 * rg.UNITS_PER_KPC, rel=1e-6)
+    assert p[1, 1] > p[0, 1]  # clockwise seen from the north
+    assert rg.gain(a.galaxy, 5.9) == 1.0 and rg.gain(a.galaxy, 12.0) == 5.0
+    for t, at in ((5.9, p[2]), (12.0, p[3])):
+        phi = np.pi - np.arctan2(at[1], at[0])
+        assert rg.surface(a.galaxy, 8.277, phi, t) == pytest.approx(at, abs=1e-6)
+    assert "exaggerated 5 times" in ks.disclosure(a)
+
+
+def test_galaxy_film_must_say_height_exaggerated():
+    s = galaxy_film()
+    assert ks.check_scene(s, 1080, 1920)[0] == []
+    s.hud.minimal_beats = [b for b in s.hud.minimal_beats if "exaggerated" not in b.text]
+    assert any("Height exaggerated" in e for e in ks.check_scene(s, 1080, 1920)[0])
+    s = galaxy_film()
+    s.camera.keyframes[-1].target = "Edge"
+    s.camera.keyframes[-1].dist = 60.0
+    assert any("milky way must stay" in e for e in ks.check_scene(s, 1080, 1920)[0])
+    with pytest.raises(ValueError, match="later end"):
+        galaxy_film(stretch_sec=[9.0, 6.0])

@@ -3732,6 +3732,8 @@ class KitBody(BaseModel):
     at: tuple[float, float, float] = (0.0, 0.0, 0.0)
     drift: tuple[float, float, float] = (0.0, 0.0, 0.0)  # scene units per second
     orbit: KitOrbit | None = None
+    # With a galaxy: [kpc from its centre, degrees ahead of today's Sun]. The Sun is [8.277, 0].
+    rides: tuple[float, float] | None = None
     trail_sec: float = Field(default=0.0, ge=0.0, le=60.0)
     ahead_sec: float = Field(default=0.0, ge=0.0, le=60.0)  # dashed path still to come
     trail_laps: float = Field(default=0.0, ge=0.0, le=1.0)  # the same two for real orbits
@@ -3758,6 +3760,28 @@ class KitBody(BaseModel):
         return self
 
 
+class KitGalaxy(BaseModel):
+    """The Milky Way as a real object to fly around, with its measured warp and wave.
+
+    One unit is 15 parsecs. Bodies take part with ``rides``.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    warp: bool = True
+    wave: bool = True
+    height_gain: float = Field(default=5.0, ge=1.0, le=10.0)  # heights drawn this much taller
+    # [start, end] seconds: open at true height, then stretch to height_gain. Guide lines
+    # appear with the stretch.
+    stretch_sec: tuple[float, float] | None = None
+    tint_sec: tuple[float, float] | None = None  # crests and dips take their colours here
+    myr_per_sec: float = Field(default=12.0, ge=0.0, le=100.0)  # million years a second
+    lines: float = Field(default=0.5, ge=0.0, le=1.0)  # rings and spokes that show the shape
+    tint: float = Field(default=0.6, ge=0.0, le=1.0)  # crests warm and bright, dips blue and dim
+    star_count: int = Field(default=1_200_000, ge=100_000, le=3_000_000)
+    brightness: float = Field(default=1.0, gt=0.0, le=5.0)
+
+
 class KitSceneActorSpec(BaseModel):
     """A scene built from ready-made parts. See VISUAL-KIT.md.
 
@@ -3772,6 +3796,7 @@ class KitSceneActorSpec(BaseModel):
     points: dict[str, tuple[float, float, float]] = Field(default_factory=dict)
     swarms: list[KitSwarm] = Field(default_factory=list, max_length=6)
     belts: list[KitBelt] = Field(default_factory=list, max_length=4)
+    galaxy: KitGalaxy | None = None
     # Real orbits only: [film second, days that pass per second]. Smooth in between.
     clock: list[tuple[float, float]] = Field(default_factory=list)
     grid: bool = False
@@ -3816,6 +3841,16 @@ class KitSceneActorSpec(BaseModel):
             raise ValueError("swarms and belts cannot be used on the grid")
         if self.grid and any(b.orbit and b.orbit.tilt_deg for b in self.bodies):
             raise ValueError("orbits on the grid must be flat (tilt_deg: 0)")
+        if self.galaxy and (self.grid or self.backdrop == "galaxy"):
+            raise ValueError("a galaxy to fly around cannot be used with grid or backdrop: galaxy")
+        for b in self.bodies:
+            if b.rides and (not self.galaxy or b.orbit or any(b.drift)):
+                raise ValueError(f"{b.name}: rides needs a galaxy, and no orbit or drift")
+            if b.rides and not 0.5 <= b.rides[0] <= 16.0:
+                raise ValueError(f"{b.name}: rides must be 0.5 to 16 kpc from the centre")
+        for span in (self.galaxy.stretch_sec, self.galaxy.tint_sec) if self.galaxy else ():
+            if span and not 0.0 <= span[0] < span[1]:
+                raise ValueError("galaxy: stretch_sec and tint_sec must be [start, later end]")
         homes = {s.around.lower() for s in self.swarms if s.real} | {
             b.orbit.around.lower() for b in self.bodies if b.orbit and b.orbit.real}
         if homes:

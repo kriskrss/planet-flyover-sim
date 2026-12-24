@@ -15,6 +15,7 @@ from typing import Any
 
 import numpy as np
 
+from sim_core import rippling_galaxy as rg
 from sim_core.zoom_ladder import EARTH_RADIUS_KM
 
 STARS = {"sun": "Sun", "white_dwarf": "Sirius B", "red_giant": "Arcturus"}
@@ -163,6 +164,8 @@ def flat_position(actor: Any, body: Any, t) -> np.ndarray:
     """Place at film second ``t`` before the grid lowers it. Shape (..., 3)."""
     t = np.asarray(t, dtype=np.float64)
     o = body.orbit
+    if body.rides:
+        return rg.ride(actor.galaxy, *body.rides, t)
     if o is None:
         return np.asarray(body.at) + t[..., None] * np.asarray(body.drift)
     if o.real:
@@ -267,6 +270,10 @@ def bake_kit(spec: Any, actor: Any) -> tuple[dict[str, np.ndarray], dict[str, An
             if a is not b and a.real_radius_km and b.real_radius_km:
                 truth[f"kit_{key(a.name)}_per_{key(b.name)}_width"] = (
                     a.real_radius_km / b.real_radius_km)
+    if actor.galaxy:
+        track["elapsed_myr"] = np.arange(n) / fps * actor.galaxy.myr_per_sec
+        truth.update(rg.truth(actor.galaxy))
+        truth["kit_sources"].update(rg.SOURCES)
     if actor.clock:
         track["elapsed_days"] = days(actor, np.arange(n) / fps)
         track["day"] = np.floor(track["elapsed_days"]) + 1.0  # the first day is day 1
@@ -306,6 +313,15 @@ def disclosure(actor: Any) -> str:
                "this is not a sky map for a date; slow changes are left out. Time speeds up "
                "during the film, and moons too quick to follow are drawn as rings. The planet's "
                "spin and the brightness of the lines are not real."]
+    if actor.galaxy:
+        g = actor.galaxy
+        out = ["The Sun and other bodies are hugely enlarged; the galaxy's width is to scale."]
+        if g.height_gain > 1.0:
+            out.append(f"Heights in the galaxy are exaggerated {g.height_gain:g} times.")
+        out.append("The warp follows a fit to measured stars. The wave is measured only on our "
+                   "side of the galaxy; its length, speed and the rest of its path are assumed. "
+                   "Spiral arms, colours and guide lines are illustrative, and the arms turn as "
+                   "one piece.")
     for s in actor.swarms:
         if s.real:
             continue
@@ -329,6 +345,12 @@ def disclosure(actor: Any) -> str:
     return " ".join(out)
 
 
+def core_seen(q, f: float, width: int, height: int) -> bool:
+    """Whether the scene's middle, the centre of a galaxy, is in the picture."""
+    return bool(q[2] < -0.3 and abs(f * q[0] / q[2]) < width / 2
+                and abs(f * q[1] / q[2]) < height / 2)
+
+
 def screen_track(spec: Any, actor: Any, width: int, height: int) -> dict[str, np.ndarray]:
     """Pixel x, y, depth, radius of every body, and the camera, in every frame."""
     rig, where, fps = rig_for(spec, width, height), camera_lookup(actor), float(spec.fps)
@@ -345,8 +367,9 @@ def screen_track(spec: Any, actor: Any, width: int, height: int) -> dict[str, np
         rows.append((0.5 * width + f * q[:, 0] / safe, 0.5 * height - f * q[:, 1] / safe, z,
                      np.array([drawn_px(b, r, width) for b, r in
                                zip(actor.bodies, f * radii / safe)]), np.linalg.norm(p - np.asarray(pos), axis=1) / radii,
-                     np.asarray(pos)))
-    return dict(zip(("x", "y", "z", "r_px", "clear", "cam"), map(np.stack, zip(*rows))))
+                     np.asarray(pos), core_seen(-np.asarray(pos) @ np.stack([right, up, back]).T,
+                                                f, width, height)))
+    return dict(zip(("x", "y", "z", "r_px", "clear", "cam", "core"), map(np.stack, zip(*rows))))
 
 
 def check_scene(spec: Any, width: int, height: int) -> tuple[list[str], dict[str, Any]]:
@@ -367,10 +390,11 @@ def check_scene(spec: Any, width: int, height: int) -> tuple[list[str], dict[str
             errors.append(f"camera comes within {near.min():.2f} radii of {b.name} at "
                           f"{near.argmin() / fps:.1f} s (need 1.5): raise dist there")
     hero = str(getattr(spec.packaging, "hero_object", "") or "").lower()
-    names = [b.name.lower() for b in actor.bodies]
+    names = [b.name.lower() for b in actor.bodies] + ["milky way"] * bool(actor.galaxy)
     if hero not in names:
         errors.append(f"packaging.hero_object must be one of the bodies: {', '.join(names)}")
-    elif not inside[-int(FAR_FINAL_SEC * fps):, names.index(hero)].all():
+    elif not (inside[:, names.index(hero)] if names.index(hero) < len(actor.bodies)
+              else tr["core"])[-int(FAR_FINAL_SEC * fps):].all():
         errors.append(f"{hero} must stay in frame for the last {FAR_FINAL_SEC:g} s")
     real = [b for b in actor.bodies if b.real_radius_km]
     for a in real:
@@ -382,6 +406,12 @@ def check_scene(spec: Any, width: int, height: int) -> tuple[list[str], dict[str
                          for i, c in enumerate(tr["cam"])])
         if over.min() < 1.2:
             errors.append(f"camera skims the grid at {over.argmin() / fps:.1f} s: raise elev_deg")
+    if actor.galaxy and actor.galaxy.height_gain > 1.0:
+        shown = " ".join([str(getattr(spec.hook_opening, "question", "")), *(
+            str(b.text) for b in (spec.hud.minimal_beats or []))]).lower()
+        if "exaggerated" not in shown:
+            errors.append("the galaxy's heights are drawn taller than life: add a caption that "
+                          "says \"Height exaggerated\"")
     from sim_core.kit_tags import plan, problems
 
     tags = plan(spec, actor, tr, width, height)

@@ -17,6 +17,7 @@ from scipy import ndimage
 
 from sim_core import kit_scene as ks
 from sim_core import kit_tags
+from sim_core import rippling_galaxy as rg
 from sim_core.kerr_raytracer_mlx import (
     _METAL_HEADER,
     KerrRaytracerMLX,
@@ -108,6 +109,15 @@ class KitRenderer(WellGridRenderer):
             self.band = make_band(np.random.default_rng(19), band_axes(*actor.milky_way_deg))
         self.belts = [(s, self._make_belt(s, i)) for i, s in enumerate(actor.belts)]
         self.lean = None
+        if actor.galaxy:
+            self.per_point = 1.5e6 / actor.galaxy.star_count
+            self.flat = {k: m.array(v) for k, v in rg.make_points(
+                actor.galaxy.star_count).items()}
+            self.polar = {}
+            for k in ("stars", "gas", "dust"):
+                p = self.flat[k] / rg.UNITS_PER_KPC
+                self.polar[k] = (m.sqrt(p[:, 0] ** 2 + p[:, 1] ** 2),
+                                 math.pi - m.arctan2(p[:, 1], p[:, 0]), p[:, 2])
         if actor.backdrop == "galaxy":
             self.per_point = 1.5e6 / GALAXY_STARS
             self.g = {k: m.array(v) for k, v in make_galaxy(GALAXY_STARS).items()}
@@ -197,6 +207,60 @@ class KitRenderer(WellGridRenderer):
         img = (self.points(far, *self.visible_stars(far)) + gas) * m.exp(
             -tau * m.array([0.80, 1.05, 1.35]))
         return 0.8 * img / (1.0 + img.max(axis=-1, keepdims=True) / 0.85)
+
+    def bend_galaxy(self, t: float, cam) -> None:
+        """Turn the disc, lift every star with the warp and wave, and draw its gas."""
+        m, g = self.m, self.actor.galaxy
+        myr = t * g.myr_per_sec
+        turn = 2.0 * math.pi * myr / rg.LAP_MYR
+        self.g = dict(self.flat)
+        tint = g.tint * float(rg.grown(g.tint_sec, t))
+        lines = g.lines * float(rg.grown(g.stretch_sec, t))
+        for k, (r, phi0, z0) in self.polar.items():
+            phi = phi0 + turn
+            lift = rg.height_kpc(g, r, phi, myr, m)
+            ang = math.pi - phi
+            self.g[k] = m.stack([r * m.cos(ang), r * m.sin(ang),
+                                 z0 + float(rg.gain(g, t)) * lift], axis=1) * rg.UNITS_PER_KPC
+            if k != "dust" and tint > 0.0:
+                q = (m.clip(rg.wave_kpc(r, phi, myr, m) / rg.WAVE_KPC, -1.0, 1.0)
+                     if g.wave else m.tanh(lift / 0.4))[:, None]
+                rgb = self.flat[k + "_rgb"]
+                level = rgb.mean(axis=1, keepdims=True)
+                up = tint * m.maximum(q, 0.0) ** 1.5
+                rgb = rgb * m.exp(-1.3 * tint * m.maximum(-q, 0.0))
+                self.g[k + "_rgb"] = rgb * (1.0 - up) + up * level * m.array(
+                    [1.0, 0.56, 0.16]) * (4.5 + 3.5 * m.clip((r - 9.0) / 2.0, 0.0, 1.0)[:, None])
+        m.eval(self.g)
+        self.gas, self.tau = self.smooth_layers(cam)
+        self.near_stars = self.visible_stars(cam)
+        m.eval(self.gas, self.tau, *self.near_stars)
+        self.guides = m.zeros((self.h, self.w, 3))
+        if lines > 0.0:
+            xs, ys, cols = [], [], []
+            phi = np.linspace(0.0, 2.0 * math.pi, 361)
+            rings = [(np.full(361, float(r)), phi) for r in range(5, 17)]
+            out = np.linspace(4.5, 16.0, 90)
+            rings += [(out, np.full(90, a)) for a in np.arange(24) * math.pi / 12.0 + turn]
+            for r, a in rings:
+                x, y, z = self.project(cam, rg.surface(g, r, a, t))
+                high = np.tanh(rg.height_kpc(g, r, a, myr) / 0.35)
+                if g.wave and tint > 0.0:
+                    high += tint * (rg.wave_kpc(r, a, myr) / rg.WAVE_KPC - high)
+                fade = np.clip((r - 4.5) / 3.0, 0.0, 1.0) * np.clip((16.6 - r) / 2.0, 0.15, 1.0)
+                for sign, rgb in ((1.0, (1.0, 0.62, 0.22)), (-1.0, (0.24, 0.46, 1.0))):
+                    level = 0.26 * lines * fade * np.clip(0.5 + sign * high, 0.0, 1.0)
+                    self._line(x, y, z, np.full(len(r), self.sc), level, rgb, [], None,
+                               xs, ys, cols)
+            if xs:
+                self.guides = self._draw_lines(xs, ys, cols)
+        m.eval(self.guides)
+
+    def disc(self, cam):
+        m = self.m
+        img = (self.points(cam, *self.near_stars) + self.gas) * m.exp(
+            -self.tau * m.array([0.80, 1.05, 1.35])) * self.actor.galaxy.brightness
+        return img + self.guides
 
     def trails(self, t: float, cam, bodies):
         m = self.m
@@ -337,6 +401,8 @@ class KitRenderer(WellGridRenderer):
         img = self.sky if self.actor.backdrop == "galaxy" else self.backdrop(cam)
         if self.actor.backdrop == "milky_way":
             img = img + self.sky
+        if self.actor.galaxy:
+            img = img + self.disc(cam)
         near, near_clear = 0.0, 1.0
         if self.actor.grid:
             (near, near_clear), (far, far_clear) = self.grid_sheet(t, cam, bodies)
@@ -393,6 +459,8 @@ class KitRenderer(WellGridRenderer):
         return img * near_clear + near
 
     def frame(self, t: float, shutter_sec: float, seed: int, dither: float) -> np.ndarray:
+        if self.actor.galaxy:
+            self.bend_galaxy(t, self.camera(t))
         if self.actor.backdrop == "galaxy":
             self.sky = self.galaxy(self.camera(t))
         elif self.actor.backdrop == "milky_way":
@@ -411,6 +479,14 @@ class KitRenderer(WellGridRenderer):
             "r_px": round(b["r_px"], 4),
             "in_frame": bool(0 <= b["x"] <= self.w and 0 <= b["y"] <= self.h),
             "label_alpha": 0.0} for b in self.bodies_at(t, self.camera(t)) if b["z"] > b["r"]}
+        if self.actor.galaxy:  # its bright core, the part with a clear outline
+            cam = self.camera(t)
+            x, y, z = (float(v) for v in self.project(cam, np.zeros(3)))
+            if z > 1.0:
+                out["Milky Way"] = {
+                    "u": round(x, 3), "v": round(y, 3), "z_cam": round(z, 4),
+                    "r_px": round(cam["f"] * rg.CORE_UNITS / z, 4),
+                    "in_frame": bool(0 <= x <= self.w and 0 <= y <= self.h), "label_alpha": 0.0}
         for name, tag in self.tags.items():
             i = min(int(round(t * self.fps)), len(tag["alpha"]) - 1)
             if name in out and tag["alpha"][i] > 0.0:

@@ -41,7 +41,8 @@ One gravity sheet with every body resting in its own well, in this order:
 |---|---|---|
 | 1 | Name tags and better trails | Built, approved Dec 24, 2026 |
 | 2 | Saturn's backward moons (`saturns-backward-moons`): 292 real orbits, at least 210 of 293 go backward | Built, approved Dec 24, 2026 |
-| 3 | Rippling galaxy, then split view | To build |
+| 3 | Rippling galaxy (`rippling-galaxy`): the measured bend and wave of the Milky Way | Built, approved Dec 24, 2026 |
+| 3b | Split view | To build |
 | 4 | Voyager's escape (film G) from two viewpoints | To build |
 
 ## Film ideas (added Dec 23, 2026)

@@ -53,6 +53,21 @@ If every body has `radius` in the same proportion as `real_radius_km`, the film 
 - Counters: `kit_day` (starts at 1), `kit_elapsed_days`, `kit_elapsed_years`. Claims: `kit_moons_confirmed`, `kit_moons_backward`, `kit_moons_forward`, `kit_moons_inner`.
 - Say on screen that the dots are enlarged. One moon has no published orbit yet, so say "at least" with counts.
 
+## The Milky Way, bent and rippling
+
+Copy `films/rippling-galaxy`. `galaxy:` makes the whole galaxy an object you can fly around, with its measured bend (warp) and wave. It can't be used with `grid` or `backdrop: galaxy`.
+
+- One unit is 15 parsecs, so the visible disc is about 1,100 units in radius. Aim at a named point such as `Centre: [0, 0, 0]`; good distances are 700 to 2,400.
+- `height_gain`: how much taller heights are drawn. Above 1, a caption must say "Height exaggerated"; the check refuses the film without it.
+- `stretch_sec: [6, 9.5]`: open at true height, then stretch. The guide lines appear with it.
+- `tint_sec: [14.5, 17.5]`: crests turn gold and dips dim here. `tint`: how strongly.
+- `myr_per_sec`: million years a second. Counter: `kit_elapsed_myr`.
+- `lines`, `brightness`, `star_count`: how the disc looks.
+- A body joins in with `rides: [kpc from the centre, degrees ahead of the Sun]`. The Sun is `[8.277, 0]`.
+- `hero_object` may be `Milky Way`.
+
+Say it carefully: the wave is measured only on our side of the galaxy, its speed is assumed, and its cause is unknown.
+
 ## Name tags
 
 `tag: {}` shows the body's name. Optional: `text`, `note` (a small second line; a number in it needs the body's `source`), `start_sec`, `end_sec`. Set `hud.max_callouts: 3`.

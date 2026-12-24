@@ -1,0 +1,84 @@
+schema_version: 3
+slug: rippling-galaxy
+template: composable
+mode: silent_sim
+duration_sec: 32.0
+fps: 30
+resolution: [1080, 1920]
+format_trial:
+  text_only: true
+packaging:
+  title: Is Our Galaxy Flat? A Giant Wave Says No
+  topic_class: paradox
+  is_news_peg: false
+  script_contract: v6
+  hero_object: Milky Way
+  hero_number: 5
+  comparison: false
+  claims:
+  - {label: Times the heights are exaggerated, truth_key: kit_galaxy_height_gain, expected: 5.0, tol: 0.01}
+  - {label: Height of the wave in parsecs, truth_key: kit_galaxy_wave_pc, expected: 175.0, tol: 25.0}
+hook_opening:
+  mode: unresolved_question
+  question: Is our galaxy really flat?
+  answer: No. A giant wave is rippling through it
+  reveal_u: 0.75
+timeline:
+  kind: static_comparison
+  start_yr: 0.0
+  label: HEIGHT EXAGGERATED
+actors:
+- id: kit
+  kind: kit_scene
+  samples: 8
+  galaxy:
+    height_gain: 5.0
+    stretch_sec: [6.0, 9.5]
+    tint_sec: [14.5, 17.5]
+    tint: 0.9
+    myr_per_sec: 10.0
+    lines: 0.5
+    star_count: 1500000
+  points:
+    Centre: [0.0, 0.0, 0.0]
+    Edge: [0.0, -640.0, 0.0]
+  bodies:
+  - {name: Sun, look: sun, radius: 3.0, min_px: 7.0, minor: true, rides: [8.277, 0.0], trail_sec: 9.0,
+     tag: {text: Our Sun, start_sec: 1.0, end_sec: 5.6}}
+scale_map:
+  scheme: scale_journey_v1
+  inner_scale: 1.0
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  fov_x_deg: 40.0
+  keyframes:
+  - {t_sec: 0.0, target: Centre, dist: 1880.0, elev_deg: 56.0, azim_deg: 185.0, screen_uv: [0.5, 0.5]}
+  - {t_sec: 6.0, target: Centre, dist: 1650.0, elev_deg: 40.0, azim_deg: 200.0, screen_uv: [0.5, 0.5]}
+  - {t_sec: 11.5, target: Centre, dist: 1900.0, elev_deg: 10.0, azim_deg: 226.0, screen_uv: [0.5, 0.5]}
+  - {t_sec: 15.5, target: Centre, dist: 1900.0, elev_deg: 10.0, azim_deg: 246.0, screen_uv: [0.5, 0.5]}
+  - {t_sec: 20.0, target: Edge, dist: 800.0, elev_deg: 15.0, azim_deg: 268.0, screen_uv: [0.5, 0.56]}
+  - {t_sec: 24.0, target: Edge, dist: 900.0, elev_deg: 18.0, azim_deg: 288.0, screen_uv: [0.5, 0.56]}
+  - {t_sec: 28.5, target: Centre, dist: 1900.0, elev_deg: 29.0, azim_deg: 312.0, screen_uv: [0.5, 0.5]}
+  - {t_sec: 32.0, target: Centre, dist: 1950.0, elev_deg: 36.0, azim_deg: 330.0, screen_uv: [0.5, 0.5]}
+hud:
+  format: minimal_narrated_v1
+  max_callouts: 1
+  live_counter:
+    counter_key: kit_elapsed_myr
+    counter_label: MILLION YEARS
+    counter_unit: ''
+    counter_fmt: '{:,.0f}'
+  minimal_beats:
+  - {id: b_bend, text: "Its edges bend up and down", u_start: 0.200, u_end: 0.305, position: top}
+  - {id: b_scale, text: "Height exaggerated 5 times", u_start: 0.325, u_end: 0.450, position: top}
+  - {id: b_wave, text: "Gold marks a giant wave", u_start: 0.490, u_end: 0.600, position: top}
+  - {id: b_guess, text: "Its far side is our best guess", u_start: 0.620, u_end: 0.725, position: top}
+  - {id: b_reveal, text: "No. A giant wave is rippling through it", u_start: 0.75, u_end: 1.0, is_reveal: true, position: top}
+score:
+  style: pedal_drone_swell
+look:
+  surface_style: observatory_physical
+  kerr_raytracer: mlx
+  bg_hex: '#05070B'
+  vignette_strength: 0.05

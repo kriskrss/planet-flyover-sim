@@ -2205,6 +2205,9 @@ class CameraKeyframe(BaseModel):
     # roll, so legacy specs compile and render unchanged.
     fov_x_deg: float | None = Field(default=None, gt=5.0, lt=140.0)
     roll_deg: float = Field(default=0.0, ge=-45.0, le=45.0)
+    # Hard cut: this keyframe opens a new shot at the same t_sec as the
+    # keyframe before it. Needs format_trial.planned_cuts.
+    cut: bool = False
 
     @field_validator("screen_uv")
     @classmethod
@@ -3522,6 +3525,74 @@ class KerrBlackHoleActorSpec(BaseModel):
     fall: KerrFallSpec | None = None
 
 
+class ZoomLadderActorSpec(BaseModel):
+    """One zoom from Earth out to a black hole, all at one true scale.
+
+    Camera keyframe ``dist`` is the width of the screen in kilometres,
+    measured through the centre of the picture. Every object is drawn from
+    that one number, so sizes and the on-screen counter cannot disagree.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["zoom_ladder"]
+    id: str = Field(min_length=1)
+    black_hole: str = "TON 618"
+    spin_a_star: float = Field(ge=0.0, le=0.998)
+    spin_status: Literal["assumed_model", "measured"]
+    # Date of the planet positions.
+    epoch_jd: float = 2461397.5
+    # The view re-centres from Earth to the Sun between these screen widths.
+    recentre_km: tuple[float, float] = (2.0e7, 2.0e9)
+    # Decorative stars thin out as the screen passes this width.
+    stars_end_km: float = Field(default=6.0e10, gt=0.0)
+    star_streaks: bool = True
+    disk_outer_rg: float = Field(default=18.0, gt=6.0, le=60.0)
+    disk_exposure: float = Field(default=1.3, gt=0.0, le=10.0)
+    star_exposure: float = Field(default=2.5, ge=0.0, le=20.0)
+    disk_coherence_m: float = Field(default=60.0, ge=10.0, le=500.0)
+    # Disc time in units of GM/c^3 per film second.
+    disk_m_per_sec: float = Field(default=6.0, ge=0.0, le=60.0)
+    bloom: float = Field(default=0.16, ge=0.0, le=1.0)
+    samples: int = Field(default=8, ge=1, le=64)
+    shutter: float = Field(default=0.5, ge=0.0, le=1.0)
+
+
+class SunVoyageActorSpec(BaseModel):
+    """The Sun and its planets travelling around a particle Milky Way.
+
+    The lap time, direction, wave period and planet plane are real. Sizes,
+    planet orbits and wave height are enlarged, and the bake discloses that.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["sun_voyage"]
+    id: str = Field(min_length=1)
+    # (seconds, scene units per second) of the Sun along its path.
+    speed_keys: list[tuple[float, float]] = Field(min_length=2)
+    # How many times taller than life the Sun's rise and fall is drawn.
+    wave_gain: float = Field(default=9.0, ge=1.0, le=20.0)
+    star_count: int = Field(default=1_500_000, ge=10_000, le=6_000_000)
+    # Length of trail that already exists at the first frame, scene units.
+    preroll: float = Field(default=420.0, ge=0.0, le=3000.0)
+    curtain: float = Field(default=1.0, ge=0.0, le=2.0)
+    label_max_dist: float = Field(default=60.0, gt=0.0)
+    exposure: float = Field(default=1.0, gt=0.0, le=10.0)
+    bloom: float = Field(default=0.2, ge=0.0, le=1.0)
+    samples: int = Field(default=8, ge=1, le=64)
+    shutter: float = Field(default=0.5, ge=0.0, le=1.0)
+
+    @model_validator(mode="after")
+    def _speeds(self) -> "SunVoyageActorSpec":
+        times = [k[0] for k in self.speed_keys]
+        if any(b <= a for a, b in zip(times, times[1:])):
+            raise ValueError("speed_keys times must ascend")
+        if any(k[1] <= 0.0 for k in self.speed_keys):
+            raise ValueError("speed_keys speeds must be positive")
+        return self
+
+
 class CosmicStructureActorSpec(BaseModel):
     """Heliosphere, galactic structure, Local Group, Cosmic Web (Phase 3)."""
 
@@ -3822,6 +3893,8 @@ ActorSpec = Annotated[
         FovFrameActorSpec,
         ElectronOrbitalActorSpec,
         KerrBlackHoleActorSpec,
+        ZoomLadderActorSpec,
+        SunVoyageActorSpec,
         CosmicStructureActorSpec,
         ScaleJourneyActorSpec,
         InteriorActorSpec,
@@ -3859,6 +3932,31 @@ class HybridSpec(BaseModel):
         return data
 
 
+class FormatTrialSpec(BaseModel):
+    """Optional formats a film must switch on, approved Dec 23, 2026.
+
+    They began as trials, so the spec key is still ``format_trial``. Limits
+    are in SIMULATION-RUBRIC.md, "Approved optional formats".
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    # Borderless text and a counter with no spoken narration.
+    text_only: bool = False
+    # The camera barely moves; the subject carries the motion.
+    near_still: bool = False
+    # Hard cuts between shots, marked with ``cut: true`` on keyframes.
+    planned_cuts: bool = False
+
+    def active(self) -> list[str]:
+        return [name for name in ("text_only", "near_still", "planned_cuts")
+                if getattr(self, name)]
+
+
+# Shortest shot either side of a planned cut.
+MIN_SHOT_SEC = 3.0
+
+
 class FilmSpec(BaseModel):
     """Top-level declarative specification for a simulation short (v1, v2, v3)."""
 
@@ -3889,6 +3987,7 @@ class FilmSpec(BaseModel):
     hook_opening: HookOpeningSpec = Field(default_factory=HookOpeningSpec)
     loop: LoopSpec = Field(default_factory=LoopSpec)
     narration: NarrationSpec | None = None
+    format_trial: FormatTrialSpec = Field(default_factory=FormatTrialSpec)
     series_id: str = ''
     # Rig v7 Phase 1 visual quality bar. ``v7`` opts the film into
     # hard V1-V7 checks in preview (verify_visual_craft), build and
@@ -4227,6 +4326,32 @@ class FilmSpec(BaseModel):
                 "why the plane view opens the film")
         return self
 
+    def _check_cuts(self) -> None:
+        keys = self.camera.keyframes
+        cuts = [i for i, k in enumerate(keys) if k.cut]
+        if not cuts:
+            if self.format_trial.planned_cuts:
+                raise ValueError(
+                    "format_trial.planned_cuts needs a camera keyframe with cut: true")
+            return
+        if not self.format_trial.planned_cuts:
+            raise ValueError(
+                "camera keyframe cut: true needs format_trial.planned_cuts: true")
+        # Only the ray-traced black hole renderer keeps blur inside a shot.
+        if [a.kind for a in self.actors] != ["kerr_black_hole"]:
+            raise ValueError("planned cuts are supported on kerr_black_hole films")
+        if self.actors[0].fall is not None:
+            raise ValueError("planned cuts cannot be combined with a free fall")
+        for i in cuts:
+            if i == 0 or keys[i].t_sec != keys[i - 1].t_sec:
+                raise ValueError(
+                    "a cut keyframe must share t_sec with the keyframe before it")
+        edges = [0.0, *(keys[i].t_sec for i in cuts), float(self.duration_sec)]
+        for a, b in zip(edges, edges[1:]):
+            if b - a < MIN_SHOT_SEC - 1e-9:
+                raise ValueError(
+                    f"shot from {a:g} s to {b:g} s is shorter than {MIN_SHOT_SEC:g} s")
+
     @model_validator(mode="after")
     def check_timeline_coverage(self) -> FilmSpec:
         if self.camera.shot is not None:
@@ -4273,6 +4398,22 @@ class FilmSpec(BaseModel):
                     ]
                 self.epoch = EpochSpec(start_yr=float(self.timeline.start_yr), clock_schedule=sched)
 
+        self._check_cuts()
+        if any(a.kind == "sun_voyage" for a in self.actors):
+            if len(self.actors) != 1:
+                raise ValueError("a sun_voyage film takes no other actors")
+            if self.look.kerr_raytracer != "mlx" or not self.camera.keyframes:
+                raise ValueError(
+                    "sun_voyage needs look.kerr_raytracer: mlx and raw keyframes")
+        ladder = [a for a in self.actors if a.kind == "zoom_ladder"]
+        if ladder:
+            if len(self.actors) != 1:
+                raise ValueError("a zoom_ladder film takes no other actors")
+            if self.look.kerr_raytracer != "mlx":
+                raise ValueError("zoom_ladder needs look.kerr_raytracer: mlx")
+            if self.camera.shot is not None or self.camera.dist_interp != "log":
+                raise ValueError(
+                    "zoom_ladder needs raw keyframes and camera.dist_interp: log")
         kerr = [a for a in self.actors if a.kind == "kerr_black_hole"]
         if kerr:
             from sim_core.kerr_camera import resolve_fall_keyframes
@@ -4351,7 +4492,11 @@ class FilmSpec(BaseModel):
             if self.hud.stacked_rows:
                 raise ValueError(
                     "minimal_narrated_v1 does not accept hud.stacked_rows")
-            if self.mode != "narrated_sim" and self.narration is None:
+            if self.format_trial.text_only:
+                if self.mode == "narrated_sim" or self.narration is not None:
+                    raise ValueError(
+                        "format_trial.text_only films carry no narration")
+            elif self.mode != "narrated_sim" and self.narration is None:
                 raise ValueError(
                     "minimal_narrated_v1 requires mode: narrated_sim "
                     "or a narration declaration")

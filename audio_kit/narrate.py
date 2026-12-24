@@ -40,7 +40,8 @@ def ensure_beats(spec: FilmSpec, spec_path: Path, out_dir: Path,
 def build(spec_path: Path, out_dir: Path, align_only: bool = False) -> dict | None:
     spec = load_spec(spec_path)
     if spec.narration is None or not spec.narration.audio_path:
-        if spec.hud.format == "minimal_narrated_v1":
+        trial = getattr(spec, "format_trial", None)
+        if spec.hud.format == "minimal_narrated_v1" and not getattr(trial, "text_only", False):
             raise ValueError(
                 f"{spec_path}: hud.format minimal_narrated_v1 needs "
                 "narration.audio_path; the film would ship without a voice")

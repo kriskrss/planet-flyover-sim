@@ -43,6 +43,11 @@ RAW_KEYFRAME_ZOOM_FLOOR = 2.0
 RAW_KEYFRAME_ELEV_MAX_DEG = 60.0
 RAW_KEYFRAME_DEX_CAP = CRUISE_DEX_CAP
 RAW_KEYFRAME_ANGULAR_CAP_DEG_S = ANGULAR_CAP_DEG_S
+# A zoom ladder crosses eight powers of ten, so it may move faster.
+ZOOM_LADDER_DEX_CAP = 1.3
+# format_trial.near_still: the camera only drifts.
+NEAR_STILL_ZOOM_MAX = 1.35
+NEAR_STILL_ANGULAR_CAP_DEG_S = 2.0
 
 
 @dataclass
@@ -919,8 +924,17 @@ def _check_raw_keyframe_spec(spec: Any, cam: Any) -> tuple[list[str], dict[str, 
     max_dex = 0.0
     max_ang = 0.0
     max_roll_rate = 0.0
+    is_ladder = any(getattr(a, "kind", "") == "zoom_ladder"
+                    for a in getattr(spec, "actors", None) or [])
+    dex_cap = ZOOM_LADDER_DEX_CAP if is_ladder else RAW_KEYFRAME_DEX_CAP
+    trial = getattr(spec, "format_trial", None)
+    near_still = bool(getattr(trial, "near_still", False))
+    ang_cap = NEAR_STILL_ANGULAR_CAP_DEG_S if near_still \
+        else RAW_KEYFRAME_ANGULAR_CAP_DEG_S
     for idx, (a, b) in enumerate(zip(keyframes, keyframes[1:])):
         dt = float(b.t_sec) - float(a.t_sec)
+        if dt == 0.0 and getattr(b, "cut", False):
+            continue
         if dt <= 0.0:
             # Structural, not a floor: a waiver does not cover it.
             errors.append(f"raw keyframe times not strictly ascending at index {idx}")
@@ -934,22 +948,27 @@ def _check_raw_keyframe_spec(spec: Any, cam: Any) -> tuple[list[str], dict[str, 
         max_dex = max(max_dex, dex)
         max_ang = max(max_ang, ang)
         max_roll_rate = max(max_roll_rate, roll_rate)
-        if not waiver and dex > RAW_KEYFRAME_DEX_CAP:
+        if not waiver and dex > dex_cap:
             errors.append(
                 f"raw keyframe zoom rate {dex:.3f} dex/s (apparent) in segment {idx} "
-                f"over cap {RAW_KEYFRAME_DEX_CAP} dex/s"
+                f"over cap {dex_cap} dex/s"
             )
         if not waiver and roll_rate > RAW_KEYFRAME_ANGULAR_CAP_DEG_S:
             errors.append(
                 f"raw keyframe roll rate {roll_rate:.1f} deg/s in segment {idx} "
                 f"over cap {RAW_KEYFRAME_ANGULAR_CAP_DEG_S} deg/s"
             )
-        if not waiver and ang > RAW_KEYFRAME_ANGULAR_CAP_DEG_S:
+        if not waiver and ang > ang_cap:
             errors.append(
                 f"raw keyframe angular rate {ang:.1f} deg/s in segment {idx} "
-                f"over cap {RAW_KEYFRAME_ANGULAR_CAP_DEG_S} deg/s"
+                f"over cap {ang_cap} deg/s"
             )
-    if not waiver and zoom < RAW_KEYFRAME_ZOOM_FLOOR - 1e-9:
+    has_cuts = any(getattr(k, "cut", False) for k in keyframes)
+    if near_still:
+        if not waiver and zoom > NEAR_STILL_ZOOM_MAX:
+            errors.append(
+                f"near_still camera zooms {zoom:.2f}x, over {NEAR_STILL_ZOOM_MAX}x")
+    elif not waiver and not has_cuts and zoom < RAW_KEYFRAME_ZOOM_FLOOR - 1e-9:
         errors.append(
             f"raw keyframe zoom {zoom:.2f}x under floor {RAW_KEYFRAME_ZOOM_FLOOR:.2f}x (apparent) "
             "(dist * tan(fov/2); name a shot, or declare "
@@ -1189,6 +1208,63 @@ def check_shot_spec(spec: Any) -> tuple[list[str], dict[str, Any]]:
     return errors, metrics
 
 
+# Longest stretch a zoom ladder may show nothing of readable size.
+ZOOM_LADDER_EMPTY_MAX_SEC = 3.5
+
+
+def _check_zoom_ladder(truth_path: Path, summary: dict[str, Any], width: int,
+                       fps: float) -> tuple[list[str], dict[str, Any]]:
+    """A zoom ladder must almost always show something of readable size."""
+    with np.load(truth_path) as z:
+        screen = np.asarray(z["zoom_screen_width_km"], dtype=np.float64)
+    sizes = [float(summary[f"zoom_{k}_width_km"]) for k in (
+        "moon_orbit", "earth_orbit", "neptune_orbit", "shadow")]
+    sizes.append(float(summary["zoom_earth_diameter_km"]))
+    frac = np.array(sizes)[:, None] / screen
+    seen = ((frac * width >= 40.0) & (frac <= 2.2)).any(axis=0)
+    run = longest = 0
+    for ok in seen:
+        run = 0 if ok else run + 1
+        longest = max(longest, run)
+    errors = []
+    if longest / fps > ZOOM_LADDER_EMPTY_MAX_SEC:
+        errors.append(
+            f"zoom ladder shows nothing of readable size for {longest / fps:.1f} s "
+            f"(limit {ZOOM_LADDER_EMPTY_MAX_SEC:g} s)")
+    if np.any(np.diff(screen) < -1e-9 * screen[:-1]):
+        errors.append("zoom ladder screen width must never shrink")
+    return errors, {"zoom_ladder_empty_sec": round(longest / fps, 3),
+                    "zoom_ladder_decades": round(float(np.log10(screen[-1] / screen[0])), 3)}
+
+
+# While the camera is this close, the planets are the subject too.
+SUN_VOYAGE_CLOSE_UNITS = 60.0
+SUN_VOYAGE_MIN_PLANETS = 4
+
+
+def _check_sun_voyage(spec: Any, truth_path: Path, width: int, height: int
+                      ) -> tuple[list[str], dict[str, Any]]:
+    """The Sun must stay in frame, with several planets while it is close."""
+    from sim_core.sun_voyage import screen_track
+
+    with np.load(truth_path) as z:
+        positions = np.asarray(z["voyage_positions"], dtype=np.float64)
+    x, y, depth = screen_track(spec, positions, width, height)
+    inside = (depth > 0.5) & (x > 0) & (x < width) & (y > 0) & (y < height)
+    lost = int((~inside[:, 0]).sum())
+    close = depth[:, 0] < SUN_VOYAGE_CLOSE_UNITS
+    planets = inside[:, 1:].sum(axis=1)
+    fewest = int(planets[close].min()) if close.any() else 0
+    errors = []
+    if lost:
+        errors.append(f"the Sun is out of frame for {lost} frames")
+    if fewest < SUN_VOYAGE_MIN_PLANETS:
+        errors.append(f"only {fewest} planets in frame while the camera is close "
+                      f"(need {SUN_VOYAGE_MIN_PLANETS})")
+    return errors, {"sun_out_of_frame": lost, "fewest_planets_close": fewest,
+                    "close_frames": int(close.sum())}
+
+
 def verify_visibility(
     out_dir: Path | str,
     spec_or_path: Any | Path | str,
@@ -1281,6 +1357,16 @@ def verify_visibility(
     # legitimately starts them off frame.
     shot_errors, shot_metrics_out = check_shot_spec(spec)
     errors.extend(shot_errors)
+    if any(getattr(a, "kind", "") == "sun_voyage" for a in spec.actors or []):
+        v_errors, v_metrics = _check_sun_voyage(spec, truth_path, width, height)
+        errors.extend(v_errors)
+        return GateB0Result(passed=not errors, errors=errors, warnings=warnings,
+                            metrics={**shot_metrics_out, **v_metrics})
+    if any(getattr(a, "kind", "") == "zoom_ladder" for a in spec.actors or []):
+        ladder_errors, ladder_metrics = _check_zoom_ladder(truth_path, summary, width, fps)
+        errors.extend(ladder_errors)
+        return GateB0Result(passed=not errors, errors=errors, warnings=warnings,
+                            metrics={**shot_metrics_out, **ladder_metrics})
     shot = getattr(cam_spec, "shot", None)
     shot_featured: set[str] | None = None
     if shot is not None:

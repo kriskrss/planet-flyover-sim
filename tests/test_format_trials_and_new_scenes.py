@@ -1,0 +1,140 @@
+"""Format trials, planned cuts, the zoom ladder and the Sun's voyage."""
+from __future__ import annotations
+
+import copy
+from pathlib import Path
+
+import numpy as np
+import pytest
+import yaml
+
+from sim_core.spec_schema import FilmSpec
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def raw(slug: str) -> dict:
+    return yaml.safe_load((ROOT / "films" / slug / "spec.yaml").read_text())
+
+
+def spec(slug: str) -> FilmSpec:
+    return FilmSpec.model_validate(raw(slug))
+
+
+def test_silent_minimal_film_still_needs_the_trial_flag():
+    d = raw("sun-around-milky-way")
+    d.pop("format_trial")
+    with pytest.raises(ValueError):
+        FilmSpec.model_validate(d)
+
+
+def test_approved_formats_are_recorded_and_do_not_block_publishing():
+    from tools.gate_record import compile_pack
+
+    pack = compile_pack(ROOT / "films" / "trial-cuts-halo-three-angles")
+    assert pack["optional_formats"] == ["text_only", "planned_cuts"]
+    assert not [b for b in pack["publish_blockers"] if "format" in b]
+
+
+def test_cut_needs_the_trial_flag_and_long_enough_shots():
+    d = raw("trial-cuts-halo-three-angles")
+    FilmSpec.model_validate(copy.deepcopy(d))
+    no_flag = copy.deepcopy(d)
+    no_flag["format_trial"].pop("planned_cuts")
+    with pytest.raises(ValueError):
+        FilmSpec.model_validate(no_flag)
+    short = copy.deepcopy(d)
+    for k in short["camera"]["keyframes"][3:5]:
+        k["t_sec"] = 8.0
+    with pytest.raises(ValueError):
+        FilmSpec.model_validate(short)
+
+
+def test_cut_jumps_at_once_and_never_blends():
+    from blender_kit.camera_rigs import ContinuousOrbitRig
+
+    s = spec("trial-cuts-halo-three-angles")
+    rig = ContinuousOrbitRig.from_spec_camera(s.camera, width=1080, height=1920)
+    before, after = rig.evaluate_spherical(7.0 - 1e-6), rig.evaluate_spherical(7.0)
+    assert before[1] == pytest.approx(42.0, abs=1e-3)
+    assert after[1] == pytest.approx(22.0, abs=1e-3)
+
+
+def test_ladder_sizes_match_the_counter():
+    from sim_core.zoom_ladder import bake_ladder
+
+    s = spec("zoom-earth-to-ton618")
+    arrays, truth = bake_ladder(s, s.actors[0])
+    width = arrays["screen_width_km"]
+    assert np.all(np.diff(width) > 0)
+    assert width[0] == pytest.approx(s.camera.keyframes[0].dist, rel=1e-9)
+    assert truth["zoom_neptune_orbit_width_km"] == pytest.approx(9.0e9, rel=0.01)
+    assert 88 < truth["zoom_shadow_to_neptune_orbit"] < 92
+
+
+def test_sun_path_is_real_where_it_claims_to_be():
+    from sim_core import sun_voyage as v
+
+    assert v.LAP_MYR == pytest.approx(217.0, abs=1.5)
+    lap = 2 * np.pi * v.R0_UNITS
+    a, b = v.sun_position(0.0, 9.0), v.sun_position(lap, 9.0)
+    np.testing.assert_allclose(a[:2], b[:2], atol=1e-9)
+    # Today: Sun on the -x side, moving toward +y, just above the disc.
+    step = v.sun_position(0.01, 1.0) - v.sun_position(0.0, 1.0)
+    assert a[0] < 0 and step[1] > 0 and a[2] > 0 and step[2] > 0
+    tilt = np.degrees(np.arccos(v.ecliptic_axes()[2, 2]))
+    assert tilt == pytest.approx(60.2, abs=0.2)
+
+
+def test_planets_keep_order_and_plane():
+    from sim_core import sun_voyage as v
+
+    s = np.linspace(0.0, 300.0, 400)
+    sun = v.sun_position(s, 9.0)
+    last = v.SUN_RADIUS
+    for name, (radius, _loop, body) in v.PLANETS.items():
+        d = v.planet_position(name, s, 9.0) - sun
+        np.testing.assert_allclose(np.linalg.norm(d, axis=1), radius, rtol=1e-9)
+        np.testing.assert_allclose(d @ v.ecliptic_axes()[2], 0.0, atol=1e-9)
+        assert radius - body > last
+        last = radius + body
+
+
+def test_voyage_check_catches_a_lost_sun(tmp_path):
+    from sim_core.sun_voyage import bake_voyage
+    from verify.verify_visibility import _check_sun_voyage
+
+    s = spec("sun-around-milky-way")
+    track, _ = bake_voyage(s, s.actors[0])
+    good = tmp_path / "good.npz"
+    np.savez(good, voyage_positions=track["positions"])
+    assert _check_sun_voyage(s, good, 1080, 1920)[0] == []
+    moved = track["positions"].copy()
+    moved[600:, 0] += 1e5
+    bad = tmp_path / "bad.npz"
+    np.savez(bad, voyage_positions=moved)
+    assert _check_sun_voyage(s, bad, 1080, 1920)[0]
+
+
+def test_galaxy_is_repeatable_and_finite():
+    from sim_core.sun_voyage_render import make_galaxy
+
+    a, b = make_galaxy(20000), make_galaxy(20000)
+    for k in a:
+        assert np.isfinite(a[k]).all()
+        np.testing.assert_array_equal(a[k], b[k])
+
+
+def test_voyage_frames_are_not_black_or_blown_out():
+    mlx = pytest.importorskip("mlx.core")
+    if not mlx.metal.is_available():
+        pytest.skip("needs a Metal GPU")
+    from sim_core.sun_voyage_render import VoyageRenderer
+
+    s = spec("sun-around-milky-way")
+    actor = s.actors[0].model_copy(update={"star_count": 60000, "samples": 2})
+    r = VoyageRenderer(s, actor, 180, 320)
+    for t in (0.0, 12.0, 29.0):
+        f = r.frame(t, 1 / 60, 1, 0.0)
+        assert f.shape == (320, 180, 3)
+        assert 0.004 < float((f / 255.0).mean()) < 0.6

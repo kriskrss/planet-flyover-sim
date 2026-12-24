@@ -1,0 +1,71 @@
+# The Sun carries its planets around the Milky Way. One continuous shot.
+schema_version: 3
+slug: sun-around-milky-way
+template: composable
+mode: silent_sim
+duration_sec: 30.0
+fps: 30
+resolution: [1080, 1920]
+format_trial:
+  text_only: true
+packaging:
+  title: Where Is Our Sun Going in the Milky Way
+  topic_class: orbital_oddity
+  is_news_peg: false
+  script_contract: v6
+  hero_object: Sun
+  hero_number: 217
+  comparison: false
+  claims:
+  - {label: One lap of the galaxy in million years, truth_key: voyage_lap_myr, expected: 217, tol: 2}
+  - {label: Speed of the Sun in km per second, truth_key: voyage_speed_kms, expected: 232, tol: 3}
+  - {label: Tilt of the planet orbits to the galaxy in degrees, truth_key: voyage_planet_plane_tilt_deg, expected: 60, tol: 1}
+hook_opening:
+  mode: unresolved_question
+  question: Where is our Sun going?
+  answer: Around the Milky Way, once every 217 million years
+  reveal_u: 0.78
+timeline:
+  kind: static_comparison
+  start_yr: 0.0
+  label: NOT TO SCALE
+actors:
+- id: voyage
+  kind: sun_voyage
+  wave_gain: 9.0
+  samples: 6
+  shutter: 0.2
+  star_count: 3000000
+  speed_keys: [[0.0, 9.0], [10.5, 11.0], [17.0, 150.0], [30.0, 175.0]]
+scale_map:
+  scheme: scale_journey_v1
+  inner_scale: 1.0
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  fov_x_deg: 50.0
+  keyframes:
+  - {t_sec: 0.0,  target: Sun, dist: 10.0,   elev_deg: 10.0, azim_deg: 152.0, screen_uv: [0.5, 0.52]}
+  - {t_sec: 5.0,  target: Sun, dist: 22.0,   elev_deg: 14.0, azim_deg: 165.0, screen_uv: [0.5, 0.52]}
+  - {t_sec: 11.0, target: Sun, dist: 48.0,   elev_deg: 18.0, azim_deg: 196.0, screen_uv: [0.5, 0.52]}
+  - {t_sec: 15.0, target: Sun, dist: 210.0,  elev_deg: 24.0, azim_deg: 212.0, screen_uv: [0.5, 0.5]}
+  - {t_sec: 19.5, target: Sun, dist: 900.0,  elev_deg: 33.0, azim_deg: 226.0, screen_uv: [0.5, 0.5]}
+  - {t_sec: 22.3, target: Galactic centre, dist: 1350.0, elev_deg: 40.0, azim_deg: 250.0, screen_uv: [0.5, 0.5]}
+  - {t_sec: 25.5, target: Galactic centre, dist: 1600.0, elev_deg: 31.0, azim_deg: 280.0, screen_uv: [0.5, 0.5]}
+  - {t_sec: 30.0, target: Galactic centre, dist: 1350.0, elev_deg: 17.0, azim_deg: 316.0, screen_uv: [0.5, 0.5]}
+hud:
+  format: minimal_narrated_v1
+  max_callouts: 0
+  minimal_beats:
+  - {id: b_speed, text: It moves at about 230 km every second, u_start: 0.15, u_end: 0.26, position: top}
+  - {id: b_ride, text: The planets ride along and trace spirals, u_start: 0.29, u_end: 0.41, position: top}
+  - {id: b_scale, text: "Not to scale: sizes and waves are enlarged", u_start: 0.44, u_end: 0.54, position: top}
+  - {id: b_wave, text: The Sun rises and dips as it goes, u_start: 0.58, u_end: 0.70, position: top}
+  - {id: b_reveal, text: "Around the Milky Way, once every 217 million years", u_start: 0.78, u_end: 1.0, is_reveal: true, position: top}
+score:
+  style: pedal_drone_swell
+look:
+  surface_style: observatory_physical
+  kerr_raytracer: mlx
+  bg_hex: '#05070B'
+  vignette_strength: 0.05

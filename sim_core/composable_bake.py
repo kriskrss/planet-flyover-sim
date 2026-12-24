@@ -3740,6 +3740,47 @@ def bake_composable_film(
                 "names_key": f"{prefix}_names", "pos_key": f"{prefix}_scene_xyz",
                 "radii_units": {actor.name: k_truth["kerr_horizon_rg"]}, "trails": False})
 
+        elif actor.kind == "sun_voyage":
+            from sim_core.sun_voyage import bake_voyage
+
+            v_track, v_truth = bake_voyage(spec, actor)
+            npz_payload.update({f"voyage_{k}": v for k, v in v_track.items()})
+            summary.update(v_truth)
+            for k, name in enumerate(v_track["names"]):
+                _register_body_anchor(anchor_map, vel_map, str(name),
+                                      v_track["positions"][:, k])
+            _register_body_anchor(anchor_map, vel_map, "Galactic centre",
+                                  np.zeros((n_frames, 3), dtype=np.float64))
+            summary.setdefault("disclosures", []).append({
+                "actor": aid, "structure": "sun_voyage", "text": (
+                    "Not to scale: the Sun, planets and their orbits are hugely "
+                    "enlarged, planet loops are stretched along the path, and the "
+                    f"Sun's rise and fall is drawn {actor.wave_gain:g} times taller. "
+                    "The galaxy is held still so the Sun's path shows. The spiral "
+                    "arms are an illustrative model.")})
+            actors_meta.append({**actor.model_dump(), "prefix": prefix, "trails": False})
+
+        elif actor.kind == "zoom_ladder":
+            from sim_core.zoom_ladder import bake_ladder
+
+            z_track, z_truth = bake_ladder(spec, actor)
+            npz_payload.update({f"zoom_{k}": v for k, v in z_track.items()})
+            npz_payload["zoom_rg_km"] = np.float64(z_truth["zoom_rg_km"])
+            summary.update(z_truth)
+            origin = np.zeros((n_frames, 3), dtype=np.float64)
+            for name in ("Earth", actor.black_hole):
+                _register_body_anchor(anchor_map, vel_map, name, origin)
+            summary.setdefault("disclosures", []).append({
+                "actor": aid, "structure": "zoom_ladder", "text": (
+                    f"Size comparison: {actor.black_hole} is drawn around the "
+                    "solar system at true relative scale, it is not there. "
+                    f"Spin a* = {actor.spin_a_star:g} is "
+                    + ("an assumed model value" if actor.spin_status == "assumed_model"
+                       else "measured")
+                    + ". Star streaks and gas texture are illustrative. Planets "
+                    "too small to see are drawn as dots.")})
+            actors_meta.append({**actor.model_dump(), "prefix": prefix, "trails": False})
+
         elif actor.kind == "cosmic_structure":
             from sim_core.cosmic_structures import disclosure_text, load_cosmic_structures
 

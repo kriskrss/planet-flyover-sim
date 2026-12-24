@@ -1,0 +1,62 @@
+# Format trial (near_still): built so the rubric rule can be judged.
+schema_version: 3
+slug: trial-still-brighter-side
+template: composable
+mode: silent_sim
+duration_sec: 18.0
+fps: 30
+resolution: [1080, 1920]
+format_trial:
+  text_only: true
+  near_still: true
+packaging:
+  title: Why Is One Side of This Black Hole Brighter
+  topic_class: superlative_scale
+  is_news_peg: false
+  script_contract: v6
+  hero_object: TON 618
+  hero_number: 942
+  comparison: false
+  claims:
+  - {label: Horizon radius in AU at assumed spin, truth_key: kerr_horizon_radius_au, expected: 942, tol: 3}
+  - {label: "TON 618 mass, midpoint of about 40 to 66 billion Suns", truth_key: kerr_mass_msun, expected: 53000000000.0, tol: 1000000000.0}
+hook_opening:
+  mode: unresolved_question
+  question: Why is one side brighter?
+  answer: The bright side is racing toward us
+  reveal_u: 0.62
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+  - {t_sec: 0.0, rate_yr_per_sec: 0.09, label: DISC CLOCK}
+  - {t_sec: 18.0, rate_yr_per_sec: 0.09, label: DISC CLOCK}
+actors:
+- id: hole
+  kind: kerr_black_hole
+  name: TON 618
+  spin_a_star: 0.6
+  spin_status: assumed_model
+scale_map:
+  scheme: scale_journey_v1
+  inner_scale: 1.0
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  keyframes:
+  - {t_sec: 0.0, target: TON 618, dist: 30.0, elev_deg: 7.0, azim_deg: 0.0, fov_x_deg: 50.0, screen_uv: [0.5, 0.52]}
+  - {t_sec: 18.0, target: TON 618, dist: 27.0, elev_deg: 8.5, azim_deg: 12.0, fov_x_deg: 50.0, screen_uv: [0.5, 0.52]}
+hud:
+  format: minimal_narrated_v1
+  max_callouts: 0
+  minimal_beats:
+  - {id: b_same, text: "The gas is the same all the way round", u_start: 0.25, u_end: 0.38, position: top}
+  - {id: b_turn, text: "But the whole disc is spinning", u_start: 0.42, u_end: 0.56, position: top}
+  - {id: b_reveal, text: "The bright side is racing toward us", u_start: 0.62, u_end: 1.0, position: top, is_reveal: true}
+score:
+  style: pedal_drone_swell
+look:
+  surface_style: observatory_physical
+  kerr_raytracer: mlx
+  bg_hex: '#05070B'
+  vignette_strength: 0.05

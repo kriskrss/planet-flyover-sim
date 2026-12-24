@@ -30,6 +30,7 @@ class CameraWaypoint:
     # Render polish: per-waypoint animated FOV / authored roll.
     fov_x_deg: float | None = None
     roll_deg: float = 0.0
+    cut: bool = False
 
 
 def _pchip_slopes(x: np.ndarray, y: np.ndarray) -> np.ndarray:
@@ -39,6 +40,11 @@ def _pchip_slopes(x: np.ndarray, y: np.ndarray) -> np.ndarray:
     if n < 2:
         return d
     h = np.diff(x)
+    # A repeated time is a hard cut: each shot is its own spline.
+    cuts = np.where(h == 0.0)[0] + 1
+    if len(cuts):
+        return np.concatenate([_pchip_slopes(xs, ys) for xs, ys in zip(
+            np.split(x, cuts), np.split(y, cuts))])
     delta = np.diff(y) / np.maximum(h, 1e-12)
     if n == 2:
         d[:] = delta[0]
@@ -305,10 +311,13 @@ class ContinuousOrbitRig:
                 screen_uv=tuple(float(c) for c in wp.get("screen_uv", (0.5, 0.5))),  # type: ignore[arg-type]
                 fov_x_deg=(float(wp["fov_x_deg"]) if wp.get("fov_x_deg") is not None else None),
                 roll_deg=float(wp.get("roll_deg") or 0.0),
+                cut=bool(wp.get("cut", False)),
             )
             for wp in waypoints
         ]
         for idx in range(len(parsed) - 1):
+            if parsed[idx + 1].t_sec == parsed[idx].t_sec and parsed[idx + 1].cut:
+                continue
             if parsed[idx + 1].t_sec <= parsed[idx].t_sec:
                 raise ValueError("Camera waypoints must have strictly ascending t_sec")
 
@@ -394,6 +403,7 @@ class ContinuousOrbitRig:
                         screen_uv=tuple(float(c) for c in getattr(kf, "screen_uv", (0.5, 0.5))),  # type: ignore[arg-type]
                         fov_x_deg=getattr(kf, "fov_x_deg", None),
                         roll_deg=float(getattr(kf, "roll_deg", 0.0) or 0.0),
+                        cut=bool(getattr(kf, "cut", False)),
                     )
                 )
         return cls(

@@ -103,6 +103,10 @@ def compile_pack(film_dir: Path) -> dict:
     if waivers:
         publish_blockers.append(
             "active waivers: " + ", ".join(waivers))
+    from sim_core.spec_schema import FormatTrialSpec
+
+    # Approved formats (rubric, Dec 23, 2026): recorded, no longer a blocker.
+    formats = FormatTrialSpec.model_validate(spec.get("format_trial") or {}).active()
     if not artefacts.get("master.mp4"):
         publish_blockers.append("out/master.mp4 missing")
     # Disclosure stays on unless a spec opts out in writing, and a film
@@ -127,6 +131,7 @@ def compile_pack(film_dir: Path) -> dict:
         "hybrid": hybrid if hybrid_enabled else None,
         "hybrid_verified": hybrid_verified if hybrid_enabled else None,
         "waivers": waivers,
+        "optional_formats": formats,
         # Publish approval needs the bound gate record on this exact
         # master and spec, zero waivers, and a bound hybrid report
         # when hybrid; compiling a pack alone never grants it.

@@ -477,6 +477,8 @@ def _place_minimal_callouts(
         v = float(rec.get("v", -1.0))
         if not (0.0 <= u <= width and 0.0 <= v <= height):
             continue
+        if float(rec.get("label_alpha", 1.0)) <= 0.004:
+            continue
         r_px = float(rec.get("r_px", 10.0) or 10.0)
         candidates.append((r_px, str(name), rec))
 
@@ -503,6 +505,8 @@ def _place_minimal_callouts(
             (u - tw * 0.5, v - tick - text_h, "above"),
             (u - tw * 0.5, v + tick, "below"),
         ]
+        want = rec.get("label_side")
+        slots.sort(key=lambda slot: slot[2] != want)
         for x0, y0, side in slots:
             box = (x0, y0, x0 + tw, y0 + text_h)
             bbox = BBox(box[0], box[1], box[2], box[3], kind="callout", label_id=name)
@@ -516,6 +520,7 @@ def _place_minimal_callouts(
                 "anchor": (u, v),
                 "box": box,
                 "side": side,
+                "alpha": float(rec.get("label_alpha", 1.0)),
             })
             occupied.append(box)
             break
@@ -791,7 +796,7 @@ def render_minimal_frame(
         ticks = Image.new("RGBA", (width, height), (0, 0, 0, 0))
         tdraw = ImageDraw.Draw(ticks)
         c_font = _load_font(max(10, int(round(24 * scale))), bold=True)
-        cmds = []
+        labels = []
         for c in lay["callouts"]:
             u, v = c["anchor"]
             x0, y0, x1, y1 = c["box"]
@@ -805,20 +810,21 @@ def render_minimal_frame(
                 lx, ly = (x0 + x1) * 0.5, y0 - 4.0 * scale
             tdraw.line(
                 [u, v, lx, ly],
-                fill=(76, 201, 240, 170),
+                fill=(76, 201, 240, int(round(170 * c["alpha"]))),
                 width=max(1, int(round(1.5 * scale))),
             )
             r_dot = 3.5 * scale
             tdraw.ellipse(
                 [u - r_dot, v - r_dot, u + r_dot, v + r_dot],
-                fill=_CYAN,
+                fill=(*_CYAN[:3], int(round(255 * c["alpha"]))),
             )
-            cmds.append({"xy": (x0, y0), "text": c["label"], "font": c_font, "fill": _MUTED})
+            labels.append((c["alpha"], {"xy": (x0, y0), "text": c["label"],
+                                        "font": c_font, "fill": _MUTED}))
         canvas = Image.alpha_composite(canvas, ticks)
-        canvas = Image.alpha_composite(
-            canvas,
-            _draw_feathered_text_layer(size, cmds, scale, alpha_mult=1.0),
-        )
+        for alpha in sorted({a for a, _ in labels}):
+            canvas = Image.alpha_composite(canvas, _draw_feathered_text_layer(
+                size, [cmd for a, cmd in labels if a == alpha], scale,
+                alpha_mult=alpha))
 
     return canvas
 

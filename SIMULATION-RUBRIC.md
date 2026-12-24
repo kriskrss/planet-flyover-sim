@@ -79,3 +79,15 @@ _Verbatim standing rules from Carbon rig review report (`2026-12-22`), Section 6
 3. **STOP masking bad 3D renders with HUD cards or occupancy hacks.** `ton618/spec.yaml:138-140` literally moved Card 2 earlier (`u=0.20`) *"so the card covers any remaining dark frames"*; `venus` dimmed its defining 5-petal chord web to `alpha: 0.02` (making it nearly invisible!) just to stay inside V4 halo bounds. Fix the 3D shot/shader, never game the gate.
 4. **STOP rendering photoreal black holes, nebulae, or planetary catastrophes with EEVEE translucent UV spheres, `POLY` sticks, and realized icosphere confetti.** Use either real ray-marched Kerr (`mlx`) / OpenVDB Volumes (Cycles Metal) OR let Muse video generation own organic/surface shots and composite rig counters on top.
 5. **STOP chasing 6-hour full-rebuild calibration loops on `fill_frac` / `zoom_ratio` without locking `camera_rigs.py` and fixing preview speed first.**
+
+## Approved optional formats (Dec 23, 2026)
+
+A film can use any of these by setting `format_trial` in its spec (the key keeps its
+name from the trial). Films that do not set one follow the default rules above. Every
+film still has to pass every gate.
+
+| Flag | What it allows | Limits |
+|---|---|---|
+| `text_only` | A minimal text film with no voice | No narration track in the same film |
+| `near_still` | A camera that barely moves | At most 1.35x zoom and 2 degrees per second |
+| `planned_cuts` | Hard cuts between set camera angles | Black hole films only, each shot at least 3 seconds |

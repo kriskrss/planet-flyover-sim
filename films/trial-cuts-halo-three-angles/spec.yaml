@@ -1,0 +1,66 @@
+# Format trial (planned_cuts): built so the rubric rule can be judged.
+schema_version: 3
+slug: trial-cuts-halo-three-angles
+template: composable
+mode: silent_sim
+duration_sec: 21.0
+fps: 30
+resolution: [1080, 1920]
+format_trial:
+  text_only: true
+  planned_cuts: true
+packaging:
+  title: Why Does This Black Hole Have a Halo
+  topic_class: superlative_scale
+  is_news_peg: false
+  script_contract: v6
+  hero_object: TON 618
+  hero_number: 942
+  comparison: false
+  claims:
+  - {label: Horizon radius in AU at assumed spin, truth_key: kerr_horizon_radius_au, expected: 942, tol: 3}
+  - {label: "TON 618 mass, midpoint of about 40 to 66 billion Suns", truth_key: kerr_mass_msun, expected: 53000000000.0, tol: 1000000000.0}
+hook_opening:
+  mode: unresolved_question
+  question: Why does this black hole have a halo?
+  answer: The halo is the far side of the disc
+  reveal_u: 0.72
+timeline:
+  kind: integrated_clock
+  start_yr: 0.0
+  clock_schedule:
+  - {t_sec: 0.0, rate_yr_per_sec: 0.1, label: DISC CLOCK}
+  - {t_sec: 21.0, rate_yr_per_sec: 0.1, label: DISC CLOCK}
+actors:
+- id: hole
+  kind: kerr_black_hole
+  name: TON 618
+  spin_a_star: 0.6
+  spin_status: assumed_model
+scale_map:
+  scheme: scale_journey_v1
+  inner_scale: 1.0
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  keyframes:
+  - {t_sec: 0.0, target: TON 618, dist: 46.0, elev_deg: 58.0, azim_deg: 0.0, fov_x_deg: 50.0, screen_uv: [0.5, 0.52]}
+  - {t_sec: 7.0, target: TON 618, dist: 34.0, elev_deg: 42.0, azim_deg: 16.0, fov_x_deg: 50.0, screen_uv: [0.5, 0.52]}
+  - {t_sec: 7.0, target: TON 618, dist: 36.0, elev_deg: 22.0, azim_deg: 20.0, fov_x_deg: 50.0, screen_uv: [0.5, 0.52], cut: true}
+  - {t_sec: 14.0, target: TON 618, dist: 32.0, elev_deg: 17.0, azim_deg: 34.0, fov_x_deg: 50.0, screen_uv: [0.5, 0.52]}
+  - {t_sec: 14.0, target: TON 618, dist: 30.0, elev_deg: 4.0, azim_deg: 40.0, fov_x_deg: 50.0, screen_uv: [0.5, 0.52], cut: true}
+  - {t_sec: 21.0, target: TON 618, dist: 24.0, elev_deg: 3.0, azim_deg: 54.0, fov_x_deg: 50.0, screen_uv: [0.5, 0.52]}
+hud:
+  format: minimal_narrated_v1
+  max_callouts: 0
+  minimal_beats:
+  - {id: b_above, text: "From above: one flat ring of gas", u_start: 0.2, u_end: 0.31, position: top}
+  - {id: b_tilt, text: "Tilt down: the far side starts to lift", u_start: 0.36, u_end: 0.62, position: top}
+  - {id: b_reveal, text: "The halo is the far side of the disc, bent over the top", u_start: 0.72, u_end: 1.0, position: top, is_reveal: true}
+score:
+  style: pedal_drone_swell
+look:
+  surface_style: observatory_physical
+  kerr_raytracer: mlx
+  bg_hex: '#05070B'
+  vignette_strength: 0.05

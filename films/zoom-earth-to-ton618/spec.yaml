@@ -1,0 +1,81 @@
+# One zoom from Earth to TON 618. Camera dist is the screen width in km.
+schema_version: 3
+slug: zoom-earth-to-ton618
+template: composable
+mode: silent_sim
+duration_sec: 28.0
+fps: 30
+resolution: [1080, 1920]
+format_trial:
+  text_only: true
+packaging:
+  title: How Small Is Our Solar System Next to TON 618
+  topic_class: superlative_scale
+  is_news_peg: false
+  script_contract: v6
+  hero_object: TON 618
+  hero_number: 90
+  comparison: true
+  claims:
+  - {label: Shadow width in Neptune orbits, truth_key: zoom_shadow_to_neptune_orbit, expected: 90, tol: 2}
+  - {label: Width of the Moon orbit in km, truth_key: zoom_moon_orbit_width_km, expected: 768800, tol: 2000}
+  - {label: Width of the Earth orbit in km, truth_key: zoom_earth_orbit_width_km, expected: 299200000, tol: 1500000}
+  - {label: Width of the Neptune orbit in km, truth_key: zoom_neptune_orbit_width_km, expected: 9000000000, tol: 50000000}
+  - {label: "TON 618 mass, midpoint of about 40 to 66 billion Suns", truth_key: zoom_mass_msun, expected: 53000000000.0, tol: 1000000000.0}
+hook_opening:
+  mode: unresolved_question
+  question: How small is our solar system next to TON 618?
+  answer: That dot is our whole solar system
+  reveal_u: 0.75
+timeline:
+  kind: static_comparison
+  start_yr: 0.0
+  label: SIZE COMPARISON
+actors:
+- id: ladder
+  kind: zoom_ladder
+  black_hole: TON 618
+  spin_a_star: 0.6
+  spin_status: assumed_model
+scale_map:
+  scheme: scale_journey_v1
+  inner_scale: 1.0
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  fov_x_deg: 30.0
+  keyframes:
+  - {t_sec: 0.0,  target: Earth,   dist: 2.1e+4,  elev_deg: 18.0, azim_deg: -150.0}
+  - {t_sec: 2.2,  target: Earth,   dist: 5.0e+4,  elev_deg: 19.0, azim_deg: -146.0}
+  - {t_sec: 5.2,  target: Earth,   dist: 1.25e+6, elev_deg: 24.0, azim_deg: -140.0}
+  - {t_sec: 9.2,  target: Earth,   dist: 4.2e+8,  elev_deg: 32.0, azim_deg: -130.0}
+  - {t_sec: 11.0, target: Earth,   dist: 1.0e+9,  elev_deg: 34.0, azim_deg: -126.0}
+  - {t_sec: 14.8, target: TON 618, dist: 1.2e+10, elev_deg: 35.0, azim_deg: -118.0}
+  - {t_sec: 16.4, target: TON 618, dist: 2.6e+10, elev_deg: 34.0, azim_deg: -113.0}
+  - {t_sec: 19.2, target: TON 618, dist: 1.5e+11, elev_deg: 29.0, azim_deg: -104.0}
+  - {t_sec: 21.8, target: TON 618, dist: 8.0e+11, elev_deg: 20.0, azim_deg: -96.0}
+  - {t_sec: 24.4, target: TON 618, dist: 2.45e+12, elev_deg: 13.0, azim_deg: -88.0}
+  - {t_sec: 28.0, target: TON 618, dist: 2.85e+12, elev_deg: 11.0, azim_deg: -80.0}
+hud:
+  format: minimal_narrated_v1
+  max_callouts: 3
+  live_counter:
+    counter_key: zoom_screen_width_km
+    counter_label: SCREEN WIDTH
+    counter_unit: km
+    counter_fmt: '{:,.0f}'
+  minimal_beats:
+  - {id: b_moon, text: "The Moon's orbit: 770,000 km across", u_start: 0.155, u_end: 0.24, position: top}
+  - {id: b_earth, text: "Earth's orbit: 300 million km across", u_start: 0.32, u_end: 0.41, position: top}
+  - {id: b_neptune, text: "Neptune's orbit: 9 billion km across", u_start: 0.495, u_end: 0.575, position: top}
+  - {id: b_stars, text: "Where did the stars go?", u_start: 0.605, u_end: 0.685, position: top}
+  - {id: b_shadow, text: "We are inside a black hole's shadow", u_start: 0.705, u_end: 0.78, position: top}
+  - {id: b_ton, text: "TON 618: a shadow about 90x wider than Neptune's orbit", u_start: 0.79, u_end: 0.88, position: top}
+  - {id: b_reveal, text: That dot is our whole solar system, u_start: 0.885, u_end: 1.0, is_reveal: true, position: top}
+score:
+  style: pedal_drone_swell
+look:
+  surface_style: observatory_physical
+  kerr_raytracer: mlx
+  bg_hex: '#05070B'
+  vignette_strength: 0.05

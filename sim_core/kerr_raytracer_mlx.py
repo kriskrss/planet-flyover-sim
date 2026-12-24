@@ -1408,6 +1408,22 @@ def render_spec_frames(
     height = int(manifest.get("height", spec.resolution[1]))
     fps = int(manifest.get("fps", spec.fps))
 
+    voyage = next((x for x in spec.actors if x.kind == "sun_voyage"), None)
+    if voyage is not None:
+        from sim_core.sun_voyage_render import render_voyage_film
+
+        return render_voyage_film(spec, voyage, frames, out, width=width,
+                                  height=height, fps=fps, force=force)
+
+    ladder = next((x for x in spec.actors if x.kind == "zoom_ladder"), None)
+    if ladder is not None:
+        from sim_core.zoom_ladder_render import render_ladder_film
+
+        return render_ladder_film(
+            spec, ladder, np.load(truth_path), frames, out,
+            raytracer or KerrRaytracerMLX(sky_width=8192, sky_height=4096),
+            width=width, height=height, fps=fps, force=force)
+
     actor = next((x for x in spec.actors if x.kind == "kerr_black_hole"), None)
     if actor is not None:
         return _render_film(
@@ -1538,7 +1554,13 @@ def _render_film(
             dither_seed=seed)
 
     metered = np.array([rt.meter(config(float(i), 0)) for i in range(n)])
-    exposure = iris_exposure(metered, fps)
+    # Each shot after a planned cut has its own exposure and motion blur.
+    starts = [0] + [int(math.ceil(float(k.t_sec) * fps - 1e-6))
+                    for k in spec.camera.keyframes if k.cut] + [n]
+    exposure = np.concatenate([
+        iris_exposure(metered[i:j], fps) for i, j in zip(starts, starts[1:])])
+    last = np.concatenate([
+        np.full(j - i, j - 1.0) for i, j in zip(starts, starts[1:])])
     fade = float(actor.fall.fade_out_sec) if actor.fall else 0.0
     left = (n - 1 - index) / fps
     # Ends dim, not black, so the loop back to the opening has no dead frame.
@@ -1551,7 +1573,7 @@ def _render_film(
     for i in range(n):
         path = frames_dir / f"frame_{i:04d}.png"
         if force or not path.exists():
-            shots = [config(min(i + float(actor.shutter) * (j + 0.5) / count, n - 1.0),
+            shots = [config(min(i + float(actor.shutter) * (j + 0.5) / count, last[i]),
                             i + 1) for j in range(count)]
             Image.fromarray(rt.render_film_frame(
                 shots, bloom=float(actor.bloom),

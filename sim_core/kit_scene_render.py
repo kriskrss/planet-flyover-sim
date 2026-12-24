@@ -61,8 +61,12 @@ def glow(look: str) -> tuple[tuple[float, float, float], float]:
 
 class KitRenderer(WellGridRenderer):
     def __init__(self, spec: Any, actor: Any, width: int, height: int,
-                 rt: KerrRaytracerMLX) -> None:
+                 rt: KerrRaytracerMLX, view: int = 0) -> None:
         m = self.m = require_mlx()
+        pictures = ks.views(spec, actor)
+        self.other = KitRenderer(spec, actor, width, height, rt, 1) \
+            if view == 0 and actor.split else None
+        whole, (spec, actor, self.edges) = spec, pictures[view]
         self.actor, self.w, self.h, self.rt = actor, width, height, rt
         self.sc = width / 1080.0
         self.duration = float(spec.duration_sec)
@@ -71,7 +75,8 @@ class KitRenderer(WellGridRenderer):
         self.fps = float(spec.fps)
         self.swarms = [(s, ks.swarm_orbits(s, actor)) for s in actor.swarms]
         self.swarm_light = 0.0
-        self.tags = kit_tags.plan(spec, actor, ks.screen_track(spec, actor, width, height),
+        self.tags = kit_tags.plan(whole, actor, ks.screen_track(
+            spec, actor, width, height, self.edges),
                                   width, height) if any(b.tag for b in actor.bodies) else {}
         self.px = m.arange(width, dtype=m.float32)[None, :] + 0.5
         self.py = m.arange(height, dtype=m.float32)[:, None] + 0.5
@@ -171,7 +176,7 @@ class KitRenderer(WellGridRenderer):
         reach = 42.0 + 1.9 * dist if self.actor.grid else 1e6
         return {"pos": np.asarray(pos), "axes": np.stack([right, up, back]), "f": f,
                 "reach": reach, "cx": 0.5 * self.w + jitter[0],
-                "cy": 0.5 * self.h + jitter[1], "dist": dist}
+                "cy": 0.5 * sum(self.edges(t)) * self.h + jitter[1], "dist": dist}
 
     def bodies_at(self, t: float, cam) -> list[dict[str, Any]]:
         out = []
@@ -274,7 +279,7 @@ class KitRenderer(WellGridRenderer):
             if b.trail_sec <= 0.0:
                 continue
             at = np.linspace(t, t - b.trail_sec, 700)
-            p = ks.flat_position(self.actor, b, at)
+            p = self.seen_from(ks.flat_position(self.actor, b, at), at)
             p = p + (d["p"] - p[0]) * [0.0, 0.0, 1.0]
             x, y, z = self.project(cam, p)
             back = np.linspace(0.0, 1.0, len(at))
@@ -310,10 +315,19 @@ class KitRenderer(WellGridRenderer):
                 1.0 - far) ** 0.7 * (1.0 - d["blur"]), 0.5 * shine(b) + 0.5, bodies, b.name,
                 xs, ys, cols)
 
+    def seen_from(self, p, at):
+        """Paths as someone riding on ``trails_from`` sees them."""
+        if not self.actor.trails_from:
+            return p
+        rider = next(b for b in self.actor.bodies
+                     if b.name.lower() == self.actor.trails_from.lower())
+        track = ks.flat_position(self.actor, rider, at)
+        return p - track + track[0]
+
     def _ahead(self, t: float, cam, b, d, bodies, xs, ys, cols) -> None:
         """The path still to come: dashes fixed in space, fading with distance."""
         at = np.linspace(t, t + b.ahead_sec, 1400)
-        p = ks.flat_position(self.actor, b, at)
+        p = self.seen_from(ks.flat_position(self.actor, b, at), at)
         p = p + (d["p"] - p[0]) * [0.0, 0.0, 1.0]
         x, y, z = self.project(cam, p)
         far = np.linspace(0.0, 1.0, len(at))
@@ -341,6 +355,8 @@ class KitRenderer(WellGridRenderer):
                 steps = int(np.clip(48 * s.trail_sec / orbits["period"].min(), 60, 420))
                 at = np.linspace(t, t - s.trail_sec, steps)
             p = ks.swarm_paths(self.actor, s, orbits, at)
+            if not s.real:
+                p = self.seen_from(p, at)
             x, y, z = self.project(cam, p.reshape(-1, 3))
             x, y, z = (a.reshape(count, steps) for a in (x, y, z))
             rgb, back = np.asarray(s.colour), np.linspace(0.0, 1.0, steps)
@@ -459,6 +475,24 @@ class KitRenderer(WellGridRenderer):
         return img * near_clear + near
 
     def frame(self, t: float, shutter_sec: float, seed: int, dither: float) -> np.ndarray:
+        if self.other is None:
+            return self.picture(t, shutter_sec, seed, dither)
+        out, line = None, None
+        for r in (self, self.other):
+            a, b = (int(round(v * self.h)) for v in r.edges(t))
+            if b <= a:
+                continue
+            img = r.picture(t, shutter_sec, seed, dither)
+            if out is None:
+                out = np.zeros_like(img)
+            out[a:b] = img[a:b]
+            line = next((v for v in (a, b) if 0 < v < self.h), line)
+        if line is not None:
+            half = max(1, int(round(1.5 * self.sc)))
+            out[max(line - half, 0):line + half] = (92, 104, 126)
+        return out
+
+    def picture(self, t: float, shutter_sec: float, seed: int, dither: float) -> np.ndarray:
         if self.actor.galaxy:
             self.bend_galaxy(t, self.camera(t))
         if self.actor.backdrop == "galaxy":
@@ -474,10 +508,20 @@ class KitRenderer(WellGridRenderer):
         return super().frame(t, shutter_sec, seed, dither)
 
     def anchors(self, t: float) -> dict[str, Any]:
+        out = self.placed_names(t)
+        if self.other is not None:
+            out.update({f"{k} (second picture)": v
+                        for k, v in self.other.placed_names(t).items()})
+        return out
+
+    def placed_names(self, t: float) -> dict[str, Any]:
+        top, bottom = (v * self.h for v in self.edges(t))
+        if bottom - top < 0.02 * self.h:
+            return {}
         out = {b["name"]: {
             "u": round(b["x"], 3), "v": round(b["y"], 3), "z_cam": round(b["z"], 4),
             "r_px": round(b["r_px"], 4),
-            "in_frame": bool(0 <= b["x"] <= self.w and 0 <= b["y"] <= self.h),
+            "in_frame": bool(0 <= b["x"] <= self.w and top <= b["y"] <= bottom),
             "label_alpha": 0.0} for b in self.bodies_at(t, self.camera(t)) if b["z"] > b["r"]}
         if self.actor.galaxy:  # its bright core, the part with a clear outline
             cam = self.camera(t)
@@ -486,7 +530,8 @@ class KitRenderer(WellGridRenderer):
                 out["Milky Way"] = {
                     "u": round(x, 3), "v": round(y, 3), "z_cam": round(z, 4),
                     "r_px": round(cam["f"] * rg.CORE_UNITS / z, 4),
-                    "in_frame": bool(0 <= x <= self.w and 0 <= y <= self.h), "label_alpha": 0.0}
+                    "in_frame": bool(0 <= x <= self.w and top <= y <= bottom),
+                    "label_alpha": 0.0}
         for name, tag in self.tags.items():
             i = min(int(round(t * self.fps)), len(tag["alpha"]) - 1)
             if name in out and tag["alpha"][i] > 0.0:

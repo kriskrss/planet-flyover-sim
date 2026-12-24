@@ -22,6 +22,7 @@ STARS = {"sun": "Sun", "white_dwarf": "Sirius B", "red_giant": "Arcturus"}
 PLANETS = ("mercury", "venus", "earth", "mars", "jupiter", "saturn", "uranus", "neptune")
 MOONS = ("moon", "io", "europa", "ganymede", "callisto", "enceladus", "titan")
 LOOKS = (*STARS, *PLANETS, *MOONS, "black_hole", "point")
+MAX_SWING_DEG_SEC, MAX_ELEV_DEG = 12.0, 60.0  # as for every film's camera
 CONTACT = 0.8  # a resting ball touches its dent at this share of its radius
 FAR_FINAL_SEC = 3.0
 MIN_LOOK_PX = 24.0
@@ -253,7 +254,47 @@ def key(name: str) -> str:
     return "".join(c if c.isalnum() else "_" for c in name.lower()).strip("_")
 
 
+def spans(split: Any, t: float) -> tuple[tuple[float, float], tuple[float, float]]:
+    """Top and bottom edge of the first and second picture, as shares of the height."""
+    def ease(a: float) -> float:
+        q = min(max((t - a) / split.slide_sec, 0.0), 1.0)
+        return q * q * (3.0 - 2.0 * q)
+
+    first = 1.0 - 0.5 * ease(split.start_sec)
+    if split.end_sec is not None:
+        back = 0.5 * ease(split.end_sec - split.slide_sec)
+        first += back if split.then == "first" else -back
+    if split.put == "bottom":
+        return (0.0, first), (first, 1.0)
+    return (1.0 - first, 1.0), (0.0, 1.0 - first)
+
+
+def views(spec: Any, actor: Any) -> list[tuple[Any, Any, Any]]:
+    """[(spec, actor, edges at a time)] for each picture in the film."""
+    s = actor.split
+    if s is None:
+        return [(spec, actor, lambda t: (0.0, 1.0))]
+    other = actor.second()
+    cam = spec.camera.model_copy(update={"keyframes": list(s.keyframes)})
+    return [(spec, actor, lambda t: spans(s, t)[0]),
+            (spec.model_copy(update={"camera": cam, "actors": [other]}), other,
+             lambda t: spans(s, t)[1])]
+
+
 def bake_kit(spec: Any, actor: Any) -> tuple[dict[str, np.ndarray], dict[str, Any]]:
+    """Tracks and facts of the film. A second picture only adds what the first lacks."""
+    track, truth = bake_view(spec, actor)
+    for s, a, _edges in views(spec, actor)[1:]:
+        more, facts = bake_view(s, a)
+        for k, v in more.items():
+            track.setdefault(k, v)
+        for k, v in facts.items():
+            truth.setdefault(k, v)
+        truth["kit_sources"] = {**facts["kit_sources"], **truth["kit_sources"]}
+    return track, truth
+
+
+def bake_view(spec: Any, actor: Any) -> tuple[dict[str, np.ndarray], dict[str, Any]]:
     fps = float(spec.fps)
     n = int(round(float(spec.duration_sec) * fps))
     track = {"names": np.asarray([b.name for b in actor.bodies]),
@@ -305,6 +346,12 @@ def true_sizes(actor: Any) -> bool:
 
 
 def disclosure(actor: Any) -> str:
+    if actor.split:
+        one, two = disclosure(actor.model_copy(update={"split": None})), disclosure(actor.second())
+        if one == two:
+            return one
+        names = [v or d for v, d in zip(actor.split.labels, ("First picture", "Second picture"))]
+        return f"{names[0]}: {one} {names[1]}: {two}"
     out = ["Sizes are to scale with each other; distances are not." if true_sizes(actor)
            else "Not to scale: sizes and distances are changed so everything can be seen."]
     if actor.clock:
@@ -351,7 +398,8 @@ def core_seen(q, f: float, width: int, height: int) -> bool:
                 and abs(f * q[1] / q[2]) < height / 2)
 
 
-def screen_track(spec: Any, actor: Any, width: int, height: int) -> dict[str, np.ndarray]:
+def screen_track(spec: Any, actor: Any, width: int, height: int,
+                 edges: Any = None) -> dict[str, np.ndarray]:
     """Pixel x, y, depth, radius of every body, and the camera, in every frame."""
     rig, where, fps = rig_for(spec, width, height), camera_lookup(actor), float(spec.fps)
     radii = np.array([b.radius for b in actor.bodies])
@@ -364,59 +412,100 @@ def screen_track(spec: Any, actor: Any, width: int, height: int) -> dict[str, np
         z = -q[:, 2]
         f = 0.5 * width / math.tan(math.radians(rig.evaluate_fov_x_deg(t)) * 0.5)
         safe = np.where(z > 1e-3, z, 1e-3)
-        rows.append((0.5 * width + f * q[:, 0] / safe, 0.5 * height - f * q[:, 1] / safe, z,
+        top, bottom = edges(t) if edges else (0.0, 1.0)
+        rows.append((0.5 * width + f * q[:, 0] / safe,
+                     0.5 * (top + bottom) * height - f * q[:, 1] / safe, z,
                      np.array([drawn_px(b, r, width) for b, r in
                                zip(actor.bodies, f * radii / safe)]), np.linalg.norm(p - np.asarray(pos), axis=1) / radii,
                      np.asarray(pos), core_seen(-np.asarray(pos) @ np.stack([right, up, back]).T,
-                                                f, width, height)))
-    return dict(zip(("x", "y", "z", "r_px", "clear", "cam", "core"), map(np.stack, zip(*rows))))
+                                                f, width, (bottom - top) * height),
+                     top * height, bottom * height))
+    return dict(zip(("x", "y", "z", "r_px", "clear", "cam", "core", "top", "bottom"), map(np.stack, zip(*rows))))
+
+
+def second_camera_problems(keys: Any) -> list[str]:
+    """The limits every film's camera keeps, measured the same way, for a second camera."""
+    out = []
+    for a, b in zip(keys, keys[1:]):
+        if b.t_sec <= a.t_sec:
+            out.append(f"the second camera's keyframes must rise in time ({b.t_sec:g} s)")
+            continue
+        swing = math.hypot(b.azim_deg - a.azim_deg, b.elev_deg - a.elev_deg,
+                           b.roll_deg - a.roll_deg) / (b.t_sec - a.t_sec)
+        if swing > MAX_SWING_DEG_SEC:
+            out.append(f"the second camera swings {swing:.0f} degrees a second from "
+                       f"{a.t_sec:g} s (limit {MAX_SWING_DEG_SEC:g}): slow it down")
+    high = max(k.elev_deg for k in keys)
+    if high > MAX_ELEV_DEG:
+        out.append(f"the second camera climbs to {high:.0f} degrees "
+                   f"(limit {MAX_ELEV_DEG:g}): lower elev_deg")
+    return out
 
 
 def check_scene(spec: Any, width: int, height: int) -> tuple[list[str], dict[str, Any]]:
     """Problems a viewer would notice, each with the fix in plain words."""
-    actor = next(a for a in spec.actors if a.kind == "kit_scene")
-    tr, fps, errors, best = screen_track(spec, actor, width, height), float(spec.fps), [], {}
-    x, y = tr["x"], tr["y"]
-    inside = (tr["z"] > 0.3) & (x > 0) & (x < width) & (y > 0) & (y < height)
-    need = MIN_LOOK_PX * width / 1080.0
-    for i, b in enumerate(actor.bodies):
-        size = tr["r_px"][:, i] * (2.6 if b.look == "black_hole" else 1.0)
-        best[b.name] = round(float(np.where(inside[:, i], size, 0.0).max()), 1)
-        if best[b.name] < need and not b.minor:
-            errors.append(f"{b.name} never gets a close look (largest radius {best[b.name]} px, "
-                          f"need {need:.0f}): aim a keyframe at it, or set minor: true")
-        near = tr["clear"][:, i]
-        if near.min() < 1.5:
-            errors.append(f"camera comes within {near.min():.2f} radii of {b.name} at "
-                          f"{near.argmin() / fps:.1f} s (need 1.5): raise dist there")
-    hero = str(getattr(spec.packaging, "hero_object", "") or "").lower()
-    names = [b.name.lower() for b in actor.bodies] + ["milky way"] * bool(actor.galaxy)
-    if hero not in names:
-        errors.append(f"packaging.hero_object must be one of the bodies: {', '.join(names)}")
-    elif not (inside[:, names.index(hero)] if names.index(hero) < len(actor.bodies)
-              else tr["core"])[-int(FAR_FINAL_SEC * fps):].all():
-        errors.append(f"{hero} must stay in frame for the last {FAR_FINAL_SEC:g} s")
-    real = [b for b in actor.bodies if b.real_radius_km]
-    for a in real:
-        for b in real:
-            if a.real_radius_km > b.real_radius_km and a.radius < b.radius:
-                errors.append(f"{a.name} is really wider than {b.name} but is drawn smaller")
-    if actor.grid:
-        over = np.array([c[2] - sheet_height(well_table(actor, i / fps), c[0], c[1])
-                         for i, c in enumerate(tr["cam"])])
-        if over.min() < 1.2:
-            errors.append(f"camera skims the grid at {over.argmin() / fps:.1f} s: raise elev_deg")
-    if actor.galaxy and actor.galaxy.height_gain > 1.0:
-        shown = " ".join([str(getattr(spec.hook_opening, "question", "")), *(
-            str(b.text) for b in (spec.hud.minimal_beats or []))]).lower()
-        if "exaggerated" not in shown:
-            errors.append("the galaxy's heights are drawn taller than life: add a caption that "
-                          "says \"Height exaggerated\"")
     from sim_core.kit_tags import plan, problems
 
-    tags = plan(spec, actor, tr, width, height)
-    errors += problems(actor, tags, fps, int(spec.hud.max_callouts))
-    return errors, {"largest_radius_px": best,
-                    "tags": {k: {"side": v["side"], "shown_sec": round(
-                        float((v["alpha"] > 0.5).sum() / fps), 1)} for k, v in tags.items()},
-                    "closest_pass_radii": round(float(tr["clear"].min()), 2)}
+    whole = next(a for a in spec.actors if a.kind == "kit_scene")
+    fps, last = float(spec.fps), int(FAR_FINAL_SEC * float(spec.fps))
+    errors, best, minor, tags, closest = [], {}, {}, {}, []
+    hero = str(getattr(spec.packaging, "hero_object", "") or "").lower()
+    known, kept = [], False
+    pictures = views(spec, whole)
+    for k, (vs, actor, edges) in enumerate(pictures):
+        where = "" if len(pictures) == 1 else (" in the first picture", " in the second picture")[k]
+        tr = screen_track(vs, actor, width, height, edges)
+        x, y = tr["x"], tr["y"]
+        top, bottom = tr["top"][:, None], tr["bottom"][:, None]
+        on = tr["bottom"] - tr["top"] > 0.02
+        inside = (tr["z"] > 0.3) & (x > 0) & (x < width) & (y > top) & (y < bottom) & on[:, None]
+        for i, b in enumerate(actor.bodies):
+            size = tr["r_px"][:, i] * (2.6 if b.look == "black_hole" else 1.0)
+            best[b.name] = max(best.get(b.name, 0.0), round(
+                float(np.where(inside[:, i], size, 0.0).max()), 1))
+            minor[b.name] = minor.get(b.name, False) or b.minor
+            near = np.where(on, tr["clear"][:, i], np.inf)
+            closest.append(float(near.min()))
+            if near.min() < 1.5:
+                errors.append(f"camera comes within {near.min():.2f} radii of {b.name} at "
+                              f"{near.argmin() / fps:.1f} s{where} (need 1.5): raise dist there")
+        names = [b.name.lower() for b in actor.bodies] + ["milky way"] * bool(actor.galaxy)
+        known += [n for n in names if n not in known]
+        if hero in names:
+            i = names.index(hero)
+            kept |= bool((inside[:, i] if i < len(actor.bodies) else tr["core"] & on)[-last:].all())
+        real = [b for b in actor.bodies if b.real_radius_km]
+        for a in real:
+            for b in real:
+                if a.real_radius_km > b.real_radius_km and a.radius < b.radius:
+                    errors.append(f"{a.name} is really wider than {b.name} but is drawn smaller")
+        if actor.grid:
+            over = np.array([c[2] - sheet_height(well_table(actor, i / fps), c[0], c[1])
+                             if on[i] else np.inf for i, c in enumerate(tr["cam"])])
+            if over.min() < 1.2:
+                errors.append(f"camera skims the grid at {over.argmin() / fps:.1f} s{where}: "
+                              "raise elev_deg")
+        if actor.galaxy and actor.galaxy.height_gain > 1.0:
+            shown = " ".join([str(getattr(spec.hook_opening, "question", "")), *(
+                str(b.text) for b in (spec.hud.minimal_beats or []))]).lower()
+            if "exaggerated" not in shown:
+                errors.append("the galaxy's heights are drawn taller than life: add a caption "
+                              "that says \"Height exaggerated\"")
+        tags.update({n + where: v for n, v in plan(spec, actor, tr, width, height).items()})
+    if whole.split:
+        errors += second_camera_problems(whole.split.keyframes)
+    need = MIN_LOOK_PX * width / 1080.0
+    for name, size in best.items():
+        if size < need and not minor[name]:
+            errors.append(f"{name} never gets a close look (largest radius {size} px, "
+                          f"need {need:.0f}): aim a keyframe at it, or set minor: true")
+    if hero not in known:
+        errors.append(f"packaging.hero_object must be one of the bodies: {', '.join(known)}")
+    elif not kept:
+        errors.append(f"{hero} must stay in frame for the last {FAR_FINAL_SEC:g} s")
+    errors += problems(whole, tags, fps, int(spec.hud.max_callouts))
+    return list(dict.fromkeys(errors)), {
+        "largest_radius_px": best,
+        "tags": {k: {"side": v["side"], "shown_sec": round(
+            float((v["alpha"] > 0.5).sum() / fps), 1)} for k, v in tags.items()},
+        "closest_pass_radii": round(min(closest), 2)}

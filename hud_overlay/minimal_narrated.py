@@ -715,6 +715,26 @@ def minimal_frame_layout(
                 elements["boxes"].append(("counter", box))
                 elements["text_boxes"].append(box)
 
+    # Split screen: a small name for each picture, on its side of the dividing line.
+    split = next((s for a in (_get_attr(spec, "actors", None) or [])
+                  if (s := _get_attr(a, "split", None)) is not None), None)
+    elements["split"] = []
+    if split is not None:
+        t0 = split.start_sec + split.slide_sec
+        t1 = split.end_sec - split.slide_sec if split.end_sec is not None else dur + 1.0
+        s_alpha = _window_alpha(t_sec, t0, t1)
+        s_font = _load_font(max(10, int(round(34 * scale))), bold=True)
+        for text, upper in zip(split.labels, (split.put == "bottom", split.put == "top")):
+            if not text or s_alpha <= 0.004:
+                continue
+            y0 = 0.5 * height + (-64.0 if upper else 18.0) * scale
+            box = (margin_x, y0, margin_x + scratch.textlength(text, font=s_font),
+                   y0 + 44.0 * scale)
+            elements["split"].append({"text": text, "alpha": s_alpha, "box": box})
+            avoid.append(box)
+            elements["boxes"].append((f"split:{text}", box))
+            elements["text_boxes"].append(box)
+
     # 4. Minimal object callouts (at most 3 named anchors)
     show_labels = bool(_get_attr(hud, "show_labels", True))
     max_callouts = int(_get_attr(hud, "max_callouts", MAX_MINIMAL_CALLOUTS))
@@ -820,6 +840,12 @@ def render_minimal_frame(
             canvas,
             _draw_feathered_text_layer(size, cmds, scale, alpha_mult=counter["alpha"]),
         )
+
+    if lay["split"]:
+        s_font = _load_font(max(10, int(round(34 * scale))), bold=True)
+        canvas = Image.alpha_composite(canvas, _draw_feathered_text_layer(size, [
+            {"xy": s["box"][:2], "text": s["text"], "font": s_font, "fill": _MINT}
+            for s in lay["split"]], scale, alpha_mult=lay["split"][0]["alpha"]))
 
     # 4. Minimal object callouts (thin leader tick + borderless label)
     if lay["callouts"]:

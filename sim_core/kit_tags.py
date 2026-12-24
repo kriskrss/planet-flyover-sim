@@ -70,6 +70,8 @@ def plan(spec: Any, actor: Any, track: dict[str, np.ndarray], width: int, height
         for boxes in text:
             boxes.append(tuple(v * k for v in COUNTER_BOX))
 
+    # The edges of this picture; a split screen gives it only a part of the frame.
+    top, bottom = track["top"], track["bottom"]
     out: dict[str, dict[str, Any]] = {}
     taken: list[list[tuple]] = [[] for _ in range(n)]
     for i, b in tagged:
@@ -77,7 +79,7 @@ def plan(spec: Any, actor: Any, track: dict[str, np.ndarray], width: int, height
         end = b.tag.end_sec if b.tag.end_sec is not None else n / fps
         t = np.arange(n) / fps
         want = (t >= b.tag.start_sec) & (t <= end) & (z[:, i] > 0.05)
-        want &= (x[:, i] > 0) & (x[:, i] < width) & (y[:, i] > 0) & (y[:, i] < height)
+        want &= (x[:, i] > 0) & (x[:, i] < width) & (y[:, i] > top) & (y[:, i] < bottom)
         # Hidden behind a nearer body: no tag.
         for j in range(x.shape[1]):
             if j != i:
@@ -88,7 +90,7 @@ def plan(spec: Any, actor: Any, track: dict[str, np.ndarray], width: int, height
             ok, boxes = want.copy(), [None] * n
             for f in np.flatnonzero(want):
                 box = boxes[f] = tag_box(name, note, side, x[f, i], y[f, i], wide[f, i], k)
-                ok[f] = (is_box_in_safe_zone(BBox(*box), width=width, height=height)[0]
+                ok[f] = (box[1] >= top[f] and box[3] <= bottom[f] and is_box_in_safe_zone(BBox(*box), width=width, height=height)[0]
                          and not any(_clash(box, o, 14.0 * k)
                                      for o in (*text[min(f // step, len(text) - 1)],
                                                *text[min(f // step + 1, len(text) - 1)],

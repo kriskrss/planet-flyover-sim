@@ -3782,6 +3782,33 @@ class KitGalaxy(BaseModel):
     brightness: float = Field(default=1.0, gt=0.0, le=5.0)
 
 
+class KitSplit(BaseModel):
+    """A second picture that slides in and shares the frame with the first."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    start_sec: float = Field(ge=0.0)
+    end_sec: float | None = Field(default=None, gt=0.0)  # to the end of the film when empty
+    slide_sec: float = Field(default=1.2, ge=0.4, le=4.0)
+    put: Literal["top", "bottom"] = "bottom"  # where the second picture goes
+    then: Literal["first", "second"] = "first"  # which one fills the frame after end_sec
+    labels: tuple[str, str] = ("", "")  # first picture, second picture
+    keyframes: list[CameraKeyframe] = Field(min_length=2)  # the second picture's camera
+    scene: dict[str, Any] = Field(default_factory=dict)  # what differs in the second picture
+
+    @model_validator(mode="after")
+    def _times(self) -> "KitSplit":
+        if self.end_sec is not None and self.end_sec < self.start_sec + 2.0 * self.slide_sec + 1.5:
+            raise ValueError("split: end_sec is too soon to see both pictures")
+        if self.then == "second" and self.end_sec is None:
+            raise ValueError("split: then: second needs an end_sec")
+        if any(len(v) > 28 for v in self.labels):
+            raise ValueError("split: labels must be 28 letters or fewer")
+        if "split" in self.scene or "kind" in self.scene:
+            raise ValueError("split: scene cannot hold another split or a kind")
+        return self
+
+
 class KitSceneActorSpec(BaseModel):
     """A scene built from ready-made parts. See VISUAL-KIT.md.
 
@@ -3800,6 +3827,9 @@ class KitSceneActorSpec(BaseModel):
     # Real orbits only: [film second, days that pass per second]. Smooth in between.
     clock: list[tuple[float, float]] = Field(default_factory=list)
     grid: bool = False
+    # Draw trails as someone riding on this body would see them.
+    trails_from: str = ""
+    split: KitSplit | None = None
     backdrop: Literal["stars", "galaxy", "milky_way"] = "stars"
     # Direction of the band's bright centre around the scene, and its slant.
     milky_way_deg: tuple[float, float] = (330.0, 58.0)
@@ -3831,6 +3861,10 @@ class KitSceneActorSpec(BaseModel):
                 if at not in orbits:
                     break
                 at = orbits[at]
+        if self.trails_from and (self.trails_from.lower() not in names or self.grid or self.clock):
+            raise ValueError("trails_from must name a body, without grid or clock")
+        if self.split:
+            self.second()  # its mistakes should show up now, not while drawing
         for s in self.swarms:
             if s.around.lower() not in names:
                 raise ValueError(f"{s.name} circles {s.around}, which is not a body")
@@ -3870,6 +3904,11 @@ class KitSceneActorSpec(BaseModel):
             if (b.trail_sec or b.ahead_sec) and b.orbit and b.orbit.real:
                 raise ValueError(f"{b.name}: use trail_laps and ahead_laps with a real orbit")
         return self
+
+    def second(self) -> "KitSceneActorSpec":
+        """The scene of the second picture: this one, with its own changes."""
+        d = self.model_dump(mode="json", exclude={"split", "trails_from"})
+        return KitSceneActorSpec.model_validate({**d, **self.split.scene})
 
 
 class GalaxyMergerActorSpec(BaseModel):

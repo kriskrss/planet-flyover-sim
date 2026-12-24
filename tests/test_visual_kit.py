@@ -321,3 +321,83 @@ def test_galaxy_film_must_say_height_exaggerated():
     assert any("milky way must stay" in e for e in ks.check_scene(s, 1080, 1920)[0])
     with pytest.raises(ValueError, match="later end"):
         galaxy_film(stretch_sec=[9.0, 6.0])
+
+
+def split_film(**changes) -> FilmSpec:
+    d = yaml.safe_load((ROOT / "films/starter-kit-scene/spec.yaml").read_text())
+    keys = [{"t_sec": t, "target": "Sun", "dist": 46.0, "elev_deg": 22.0, "azim_deg": a}
+            for t, a in ((0.0, -60.0), (30.0, -85.0))]
+    d["actors"][0] = {
+        "id": "kit", "kind": "kit_scene", "samples": 1, "trails_from": "Sun",
+        "bodies": [
+            {"name": "Sun", "look": "sun", "radius": 2.0, "drift": [3.0, 0.0, 0.0]},
+            {"name": "Earth", "look": "earth", "radius": 0.5, "trail_sec": 6.0, "minor": True,
+             "orbit": {"around": "Sun", "radius": 5.0, "period_sec": 6.0, "tilt_deg": 60.0}}],
+        "split": {"start_sec": 4.0, "end_sec": 20.0, "then": "second",
+                  "labels": ["Riding with the Sun", "From outside"], "keyframes": keys, **changes}}
+    d["camera"]["keyframes"] = keys
+    d["packaging"]["claims"] = []
+    return FilmSpec.model_validate(d)
+
+
+def test_split_slides_in_shares_the_frame_and_hands_over():
+    s = split_film().actors[0].split
+    assert ks.spans(s, 0.0) == ((0.0, 1.0), (1.0, 1.0))
+    assert ks.spans(s, 10.0) == ((0.0, 0.5), (0.5, 1.0))
+    assert ks.spans(s, 25.0) == ((0.0, 0.0), (0.0, 1.0))
+    back = split_film(then="first", put="top").actors[0].split
+    assert ks.spans(back, 10.0) == ((0.5, 1.0), (0.0, 0.5))
+    assert ks.spans(back, 25.0)[0] == (0.0, 1.0)
+
+
+def test_each_picture_keeps_its_own_camera_scene_and_half():
+    s = split_film(scene={"grid": False, "backdrop": "milky_way"})
+    a = s.actors[0]
+    (one, first, e1), (two, second, e2) = ks.views(s, a)
+    assert first.trails_from == "Sun" and second.trails_from == ""
+    assert second.backdrop == "milky_way" and first.backdrop == "stars"
+    t1, t2 = (ks.screen_track(v, x, 1080, 1920, e) for v, x, e in
+              ((one, first, e1), (two, second, e2)))
+    assert t1["y"][300, 0] == pytest.approx(480.0, abs=1.0)   # the Sun, mid top half
+    assert t2["y"][300, 0] == pytest.approx(1440.0, abs=1.0)  # and mid bottom half
+    assert t2["y"][-1, 0] == pytest.approx(960.0, abs=1.0)    # full frame at the end
+    assert ks.check_scene(s, 1080, 1920)[0] == []
+    a.split.keyframes[1].azim_deg = 500.0
+    a.split.keyframes[1].elev_deg = 75.0
+    text = " ".join(ks.check_scene(s, 1080, 1920)[0])
+    assert "second camera swings" in text and "second camera climbs" in text
+
+
+def test_split_example_passes_its_checks():
+    s = FilmSpec.model_validate(yaml.safe_load(
+        (ROOT / "films/split-view-example/spec.yaml").read_text()))
+    assert ks.check_scene(s, 1080, 1920)[0] == []
+
+
+def test_split_frame_is_two_pictures_joined():
+    from sim_core.kerr_raytracer_mlx import KerrRaytracerMLX
+    from sim_core.kit_scene_render import KitRenderer
+
+    s = split_film()
+    r = KitRenderer(s, s.actors[0], 270, 480, KerrRaytracerMLX())
+    whole = r.frame(10.0, 0.0, 1, 0.0)
+    top, low = r.picture(10.0, 0.0, 1, 0.0), r.other.picture(10.0, 0.0, 1, 0.0)
+    assert (whole[:238] == top[:238]).all() and (whole[242:] == low[242:]).all()
+    names = r.anchors(10.0)
+    assert names["Sun"]["v"] < 240 < names["Sun (second picture)"]["v"]
+    # From the Sun, Earth's path closes on itself; from outside it does not.
+    at = np.linspace(10.0, 4.0, 50)
+    path = ks.flat_position(r.actor, r.actor.bodies[1], at)
+    ring = r.seen_from(path, at)
+    assert ring[-1] == pytest.approx(ring[0], abs=1e-6)
+    assert np.linalg.norm(r.other.seen_from(path, at)[-1] - path[0]) == pytest.approx(18.0)
+
+
+@pytest.mark.parametrize("changes, words", [
+    ({"end_sec": 6.0}, "too soon"),
+    ({"end_sec": None}, "needs an end_sec"),
+    ({"scene": {"bodies": []}}, "at least 1"),
+])
+def test_split_mistakes_are_named_in_plain_words(changes, words):
+    with pytest.raises(ValueError, match=words):
+        split_film(**changes)

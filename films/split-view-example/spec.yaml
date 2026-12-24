@@ -1,0 +1,164 @@
+# EXAMPLE of split view, not a finished film. Every setting is explained in VISUAL-KIT.md.
+schema_version: 3
+slug: split-view-example
+template: composable
+mode: silent_sim
+duration_sec: 16.0
+fps: 30
+resolution:
+- 1080
+- 1920
+format_trial:
+  text_only: true
+packaging:
+  title: Does Earth Really Travel in Circles
+  topic_class: paradox
+  is_news_peg: false
+  script_contract: v6
+  hero_object: Sun
+  comparison: false
+  claims: []
+hook_opening:
+  mode: unresolved_question
+  question: Does Earth really go in circles?
+  answer: It depends who is watching
+  reveal_u: 0.72
+timeline:
+  kind: static_comparison
+  start_yr: 0.0
+  label: NOT TO SCALE
+actors:
+- id: kit
+  kind: kit_scene
+  samples: 8
+  trails_from: Sun
+  bodies:
+  - name: Sun
+    look: sun
+    radius: 2.0
+    drift:
+    - 3.0
+    - 0
+    - 0
+    trail_sec: 9
+  - name: Earth
+    look: earth
+    radius: 0.5
+    trail_sec: 5.4
+    minor: true
+    orbit:
+      around: Sun
+      radius: 5.0
+      period_sec: 6.0
+      phase_deg: 40
+      tilt_deg: 60
+  - name: Mars
+    look: mars
+    radius: 0.42
+    trail_sec: 8.1
+    minor: true
+    orbit:
+      around: Sun
+      radius: 7.6
+      period_sec: 9.0
+      phase_deg: 200
+      tilt_deg: 60
+  - name: Jupiter
+    look: jupiter
+    radius: 1.0
+    trail_sec: 14.4
+    minor: true
+    orbit:
+      around: Sun
+      radius: 12.0
+      period_sec: 16.0
+      phase_deg: 120
+      tilt_deg: 60
+    tag:
+      text: Jupiter
+  split:
+    start_sec: 4
+    end_sec: 13
+    then: second
+    labels:
+    - Riding with the Sun
+    - Watching from outside
+    keyframes:
+    - t_sec: 0
+      target: Sun
+      dist: 58
+      elev_deg: 20
+      azim_deg: -60
+      screen_uv:
+      - 0.62
+      - 0.5
+    - t_sec: 11.5
+      target: Sun
+      dist: 54
+      elev_deg: 22
+      azim_deg: -80
+      screen_uv:
+      - 0.62
+      - 0.5
+    - t_sec: 16
+      target: Sun
+      dist: 46
+      elev_deg: 26
+      azim_deg: -95
+      screen_uv:
+      - 0.62
+      - 0.5
+scale_map:
+  scheme: scale_journey_v1
+  inner_scale: 1.0
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  fov_x_deg: 40.0
+  keyframes:
+  - t_sec: 0
+    target: Sun
+    dist: 30
+    elev_deg: 24
+    azim_deg: -60
+    screen_uv:
+    - 0.5
+    - 0.5
+  - t_sec: 5
+    target: Sun
+    dist: 64
+    elev_deg: 34
+    azim_deg: -45
+    screen_uv:
+    - 0.5
+    - 0.5
+  - t_sec: 16
+    target: Sun
+    dist: 66
+    elev_deg: 30
+    azim_deg: -15
+    screen_uv:
+    - 0.5
+    - 0.5
+hud:
+  format: minimal_narrated_v1
+  max_callouts: 3
+  minimal_beats:
+  - id: b1
+    text: One motion, two views
+    u_start: 0.4
+    u_end: 0.68
+    position: top
+  - id: b3
+    text: It depends who is watching
+    u_start: 0.73
+    u_end: 1.0
+    is_reveal: true
+    position: top
+score:
+  style: pedal_drone_swell
+look:
+  surface_style: observatory_physical
+  kerr_raytracer: mlx
+  bg_hex: '#05070B'
+  vignette_strength: 0.05

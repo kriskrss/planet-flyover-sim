@@ -68,6 +68,29 @@ Copy `films/rippling-galaxy`. `galaxy:` makes the whole galaxy an object you can
 
 Say it carefully: the wave is measured only on our side of the galaxy, its speed is assumed, and its cause is unknown.
 
+## Split view
+
+`split:` slides a second picture into the frame, with its own camera. The first picture keeps the film's normal camera and moves to the other half. See `references/split-view.jpg`.
+
+```yaml
+trails_from: Sun            # first picture: trails as seen riding with the Sun
+split:
+  start_sec: 8
+  end_sec: 20               # leave out to stay split to the end
+  then: second              # which picture fills the frame afterwards
+  put: bottom               # where the second picture goes
+  labels: [Riding with the Sun, Watching from outside]
+  keyframes:                # the second camera, for the whole film
+  - {t_sec: 0, target: Sun, dist: 46, elev_deg: 22, azim_deg: -60}
+  - {t_sec: 30, target: Sun, dist: 46, elev_deg: 22, azim_deg: -85}
+  scene: {}                 # settings that differ in the second picture
+```
+
+- `scene` can replace any scene setting: `{grid: true}`, or `{bodies: [...], galaxy: {...}}` for another place entirely. `trails_from` is off in the second picture unless `scene` sets it.
+- `trails_from: <body>` also works without a split. Not with `grid` or `clock`.
+- Each half is as wide as the full frame but half as high, so keep subjects near the middle. The caption sits in the top half: `make preflight` warns when it lands on a body.
+- `hero_object` must be in view in whichever picture is showing at the end.
+
 ## Name tags
 
 `tag: {}` shows the body's name. Optional: `text`, `note` (a small second line; a number in it needs the body's `source`), `start_sec`, `end_sec`. Set `hud.max_callouts: 3`.

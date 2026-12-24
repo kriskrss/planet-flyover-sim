@@ -35,6 +35,15 @@ One gravity sheet with every body resting in its own well, in this order:
 - **New work:** white dwarf and red giant rungs, the zoom-in and zoom-out moves, real star surfaces, the ray-traced black hole, and a glowing particle grid.
 - **To settle in the design:** size and weight do not rise together. A white dwarf weighs about as much as the Sun but is about as wide as Earth, and a red giant can weigh the same as the Sun but be over 100 times wider. The film should show both on purpose: body size for width, well depth for gravity.
 
+## Films from the reference reels (added Dec 24, 2026)
+
+| Order | Film or feature | State |
+|---|---|---|
+| 1 | Name tags and better trails | Built, approved Dec 24, 2026 |
+| 2 | Saturn's backward moons (`saturns-backward-moons`): 292 real orbits, at least 210 of 293 go backward | Built, approved Dec 24, 2026 |
+| 3 | Rippling galaxy, then split view | To build |
+| 4 | Voyager's escape (film G) from two viewpoints | To build |
+
 ## Film ideas (added Dec 23, 2026)
 
 **Chosen to build, in this order: A, B, C, D, E.** Read `RIG-SCENE-GUIDE.md` first.

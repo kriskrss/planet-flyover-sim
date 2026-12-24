@@ -1,0 +1,111 @@
+# Saturn's moons on their real orbits. Built only from the visual kit: see VISUAL-KIT.md.
+schema_version: 3
+slug: saturns-backward-moons
+template: composable
+mode: silent_sim
+duration_sec: 32.0
+fps: 30
+resolution: [1080, 1920]
+format_trial:
+  text_only: true
+packaging:
+  title: Why Most of Saturn's Moons Go Backward
+  topic_class: superlative_scale
+  is_news_peg: false
+  script_contract: v6
+  hero_object: Saturn
+  hero_number: 210
+  comparison: true
+  claims:
+  - {label: Confirmed moons of Saturn, truth_key: kit_moons_confirmed, expected: 293, tol: 0.1}
+  - {label: Moons that go backward, truth_key: kit_moons_backward, expected: 210, tol: 0.1}
+hook_opening:
+  mode: unresolved_question
+  question: "Why do most of\nSaturn's moons go backward?"
+  answer: "A backward moon may have shattered"
+  reveal_u: 0.78
+timeline:
+  kind: static_comparison
+  start_yr: 0.0
+  label: DISTANCES TO SCALE
+actors:
+- id: kit
+  kind: kit_scene
+  samples: 8
+  studio_light: true
+  backdrop: milky_way
+  milky_way_deg: [250.0, -58.0]
+  milky_way_level: 0.45
+  clock: [[0.0, 0.30], [6.0, 0.45], [9.5, 1.8], [12.5, 4.0], [16.0, 45.0], [20.0, 60.0], [24.0, 100.0], [32.0, 110.0]]
+  bodies:
+  # 1 unit is Saturn's radius, 60,268 km. All distances are real.
+  - name: Saturn
+    look: saturn
+    radius: 1.0
+    min_px: 5.0
+    axis_deg: [28.081, 169.479]
+    real_radius_km: 60268.0
+    source: NASA/JPL planetary physical parameters
+    tag: {start_sec: 14.5}
+  - name: Titan
+    look: point
+    colour: [0.50, 0.75, 1.0]
+    radius: 0.04273
+    min_px: 6.0
+    minor: true
+    orbit: {around: Saturn, real: Titan}
+    trail_laps: 0.8
+    show_sec: 4.0
+    tag: {note: Largest moon, start_sec: 7.5, end_sec: 14.0}
+  - name: Phoebe
+    look: point
+    colour: [1.0, 0.50, 0.14]
+    radius: 0.00177
+    min_px: 6.0
+    minor: true
+    orbit: {around: Saturn, real: Phoebe}
+    trail_laps: 0.5
+    ahead_laps: 0.35
+    show_sec: 13.0
+    tag: {note: Goes backward, start_sec: 14.5, end_sec: 20.0}
+  swarms:
+  - {name: Inner moons, around: Saturn, real: inner, trail_laps: 0.7, colour: [0.35, 0.62, 1.0], brightness: 1.3}
+  - {name: Outer forward moons, around: Saturn, real: forward, trail_laps: 0.3, colour: [0.35, 0.62, 1.0], show_sec: 20.0}
+  - {name: Outer backward moons, around: Saturn, real: backward, trail_laps: 0.3, colour: [1.0, 0.50, 0.14], show_sec: 19.5}
+scale_map:
+  scheme: scale_journey_v1
+  inner_scale: 1.0
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  fov_x_deg: 40.0
+  keyframes:
+  - {t_sec: 0, target: Saturn, dist: 7.6, elev_deg: 8, azim_deg: 40, screen_uv: [0.5, 0.5]}
+  - {t_sec: 5, target: Saturn, dist: 13, elev_deg: 14, azim_deg: 62, screen_uv: [0.5, 0.5]}
+  - {t_sec: 8.5, target: Saturn, dist: 62, elev_deg: 24, azim_deg: 80, screen_uv: [0.5, 0.5]}
+  - {t_sec: 12.5, target: Saturn, dist: 84, elev_deg: 34, azim_deg: 98, screen_uv: [0.5, 0.5]}
+  - {t_sec: 15.5, target: Saturn, dist: 600, elev_deg: 44, azim_deg: 112, screen_uv: [0.5, 0.5]}
+  - {t_sec: 19, target: Saturn, dist: 860, elev_deg: 50, azim_deg: 128, screen_uv: [0.5, 0.5]}
+  - {t_sec: 22.5, target: Saturn, dist: 1480, elev_deg: 54, azim_deg: 152, screen_uv: [0.5, 0.5]}
+  - {t_sec: 32, target: Saturn, dist: 1850, elev_deg: 55, azim_deg: 196, screen_uv: [0.5, 0.5]}
+hud:
+  format: minimal_narrated_v1
+  max_callouts: 3
+  live_counter:
+    counter_key: kit_day
+    counter_label: DAY
+    counter_unit: ""
+    counter_fmt: '{:,.0f}'
+  minimal_beats:
+  - {id: b_inner, text: "The inner moons all go one way", u_start: 0.14, u_end: 0.24, position: top}
+  - {id: b_scale, text: "Real distances, moon dots enlarged", u_start: 0.27, u_end: 0.4, position: top}
+  - {id: b_phoebe, text: "Then one goes backward", u_start: 0.46, u_end: 0.59, position: top}
+  - {id: b_count, text: "Orange goes backward: at least 210 of 293", u_start: 0.63, u_end: 0.76, position: top}
+  - {id: b_reveal, text: "A backward moon may have shattered", u_start: 0.79, u_end: 1.0, is_reveal: true, position: top}
+score:
+  style: pedal_drone_swell
+look:
+  surface_style: observatory_physical
+  kerr_raytracer: mlx
+  bg_hex: '#05070B'
+  vignette_strength: 0.05

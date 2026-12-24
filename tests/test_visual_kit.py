@@ -227,3 +227,48 @@ def test_labels_outside_the_safe_area_are_refused():
     for c in _place_minimal_callouts(frame, size=(1080, 1920), max_callouts=3,
                                      avoid_boxes=[]):
         assert is_box_in_safe_zone(BBox(*c["box"]))[0]
+
+
+def saturn_film(**changes) -> FilmSpec:
+    d = yaml.safe_load((ROOT / "films/saturns-backward-moons/spec.yaml").read_text())
+    d["actors"][0].update(changes)
+    return FilmSpec.model_validate(d)
+
+
+def test_real_moons_match_published_orbits():
+    s = saturn_film()
+    a = s.actors[0]
+    axis = ks.axis(a.bodies[0])
+    titan, phoebe = (ks.real_orbit(a, b) for b in a.bodies[1:3])
+    assert titan["radius"] == pytest.approx(20.27, abs=0.01)  # Saturn radii
+    assert np.degrees(phoebe["tilt"]) == pytest.approx(175.0, abs=0.5)
+    day = np.linspace(0.0, 16.0, 200)
+    p, q = (ks.on_day(a, b, day) for b in a.bodies[1:3])
+    spin = [np.cross(v[0], v[1]) / np.linalg.norm(np.cross(v[0], v[1])) for v in (p, q)]
+    assert spin[0] @ axis > 0.999  # Titan circles in the plane of the rings
+    assert spin[1] @ axis < -0.8   # Phoebe goes the other way
+    truth = ks.bake_kit(s, a)[1]
+    assert [truth[f"kit_moons_{k}"] for k in ("confirmed", "inner", "forward", "backward")] \
+        == [293, 24, 58, 210]
+    assert "to scale" in ks.disclosure(a) and "made-up" not in ks.disclosure(a)
+
+
+def test_clock_speeds_up_smoothly_and_quick_moons_become_rings():
+    a = saturn_film().actors[0]
+    t = np.linspace(0.0, 32.0, 961)
+    rate = np.diff(ks.days(a, t)) * 30
+    assert ks.days(a, 0.0) == pytest.approx(0.0, abs=1e-9)
+    assert rate[0] == pytest.approx(0.30, rel=0.02) and rate[-1] == pytest.approx(110, rel=0.02)
+    assert (np.diff(rate) > -1e-6).all()
+    assert ks.blur(a, 0.0, 0.942, 30.0) == 0.0 and ks.blur(a, 30.0, 0.942, 30.0) == 1.0
+    assert ks.blur(a, 30.0, 550.0, 30.0) == 0.0
+
+
+@pytest.mark.parametrize("changes, words", [
+    ({"clock": []}, "need a clock"),
+    ({"swarms": [{"name": "X", "around": "Saturn", "real": "inner", "count": 5}]}, "own orbits"),
+    ({"swarms": [{"name": "X", "around": "Saturn"}]}, "needs count"),
+])
+def test_real_moon_mistakes_are_named_in_plain_words(changes, words):
+    with pytest.raises(ValueError, match=words):
+        saturn_film(**changes)

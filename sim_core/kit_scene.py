@@ -7,7 +7,10 @@ See VISUAL-KIT.md for the parts and films/starter-kit-scene for an example.
 """
 from __future__ import annotations
 
+import json
 import math
+from functools import lru_cache
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -17,7 +20,7 @@ from sim_core.zoom_ladder import EARTH_RADIUS_KM
 STARS = {"sun": "Sun", "white_dwarf": "Sirius B", "red_giant": "Arcturus"}
 PLANETS = ("mercury", "venus", "earth", "mars", "jupiter", "saturn", "uranus", "neptune")
 MOONS = ("moon", "io", "europa", "ganymede", "callisto", "enceladus", "titan")
-LOOKS = (*STARS, *PLANETS, *MOONS, "black_hole")
+LOOKS = (*STARS, *PLANETS, *MOONS, "black_hole", "point")
 CONTACT = 0.8  # a resting ball touches its dent at this share of its radius
 FAR_FINAL_SEC = 3.0
 MIN_LOOK_PX = 24.0
@@ -57,8 +60,73 @@ def orbit_offset(t, radius, period, phase, tilt, ecc=0.0, near=0.0, turn=0.0, wa
                      r * np.sin(a) * np.sin(tilt)], axis=-1)
 
 
-def swarm_orbits(s: Any) -> dict[str, np.ndarray]:
-    """Made-up orbits inside the swarm's ranges; the same seed gives the same swarm."""
+@lru_cache(maxsize=1)
+def moon_table() -> dict[str, Any]:
+    path = Path(__file__).resolve().parent.parent / "data" / "saturn_moons_pinned.json"
+    return json.loads(path.read_text())
+
+
+def real_orbits(actor: Any, around: str, pick: Any) -> dict[str, np.ndarray]:
+    """NASA/JPL orbits of the picked moons in scene units and days."""
+    home = by_name(actor)[around.lower()]
+    unit = home.radius / home.real_radius_km
+    rows = [m for m in moon_table()["moons"] if pick(m)]
+    col = {k: np.array([m[k] for m in rows]) for k in
+           ("a_km", "e", "incl", "node", "peri", "mean", "days")}
+    near = np.radians(col["peri"])
+    return {"radius": col["a_km"] * unit, "period": col["days"],
+            "phase": np.radians(col["mean"]) + near, "tilt": np.radians(col["incl"]),
+            "ecc": col["e"], "near": near, "turn": np.radians(col["node"]),
+            "way": np.ones(len(rows))}
+
+
+INNER_KM = 5.0e6  # Iapetus, the last moon of the inner family, is at 3.6 million km
+GROUPS = {"inner": lambda m: m["a_km"] < INNER_KM,
+          "forward": lambda m: m["a_km"] >= INNER_KM and m["incl"] < 90.0,
+          "backward": lambda m: m["incl"] > 90.0}
+
+
+def real_orbit(actor: Any, b: Any) -> dict[str, float]:
+    got = real_orbits(actor, b.orbit.around,
+                      lambda m: m["name"].lower() == b.orbit.real.lower())
+    if not len(got["radius"]):
+        raise ValueError(f"{b.orbit.real} is not in the table of Saturn's moons")
+    return {k: float(v[0]) for k, v in got.items()}
+
+
+@lru_cache(maxsize=8)
+def _clock(keys: tuple) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    from scipy.interpolate import PchipInterpolator
+
+    k = np.array(keys, dtype=np.float64)
+    at = np.linspace(-5.0, 200.0, 41001)
+    rate = np.exp(PchipInterpolator(k[:, 0], np.log(k[:, 1]))(
+        np.clip(at, k[0, 0], k[-1, 0])))
+    days = np.concatenate([[0.0], np.cumsum(0.5 * (rate[1:] + rate[:-1]) * np.diff(at))])
+    return at, days - np.interp(0.0, at, days), rate
+
+
+def days(actor: Any, t: Any) -> Any:
+    """Days that have passed at film time ``t``."""
+    at, day, _rate = _clock(tuple(map(tuple, actor.clock)))
+    return np.interp(t, at, day)
+
+
+def blur(actor: Any, t: float, period: Any, fps: float) -> Any:
+    """0 to 1: how far a moon is too quick for the eye and becomes an even ring."""
+    at, _day, rate = _clock(tuple(map(tuple, actor.clock)))
+    return np.clip((np.interp(t, at, rate) / fps / period - 0.05) / 0.05, 0.0, 1.0)
+
+
+def on_day(actor: Any, b: Any, day: Any) -> np.ndarray:
+    home = by_name(actor)[b.orbit.around.lower()]
+    return np.asarray(home.at) + orbit_offset(day, **real_orbit(actor, b))
+
+
+def swarm_orbits(s: Any, actor: Any = None) -> dict[str, np.ndarray]:
+    """Orbits of a swarm: real ones, or made up inside its ranges from its seed."""
+    if s.real:
+        return real_orbits(actor, s.around, GROUPS[s.real])
     rng = np.random.default_rng(s.seed)
     n = s.count
     radius = np.exp(rng.uniform(math.log(s.radius[0]), math.log(s.radius[1]), n))
@@ -76,7 +144,9 @@ def swarm_orbits(s: Any) -> dict[str, np.ndarray]:
 def swarm_paths(actor: Any, s: Any, orbits: dict[str, np.ndarray], times: np.ndarray
                 ) -> np.ndarray:
     """Places of every member at every time, shape (members, times, 3)."""
-    ring = orbit_offset(times[None, :], **{k: v[:, None] for k, v in orbits.items()})
+    ring = orbit_offset(np.atleast_2d(times), **{k: v[:, None] for k, v in orbits.items()})
+    if s.real:  # times are days, one row per moon, and the planet stands still
+        return ring + np.asarray(by_name(actor)[s.around.lower()].at)
     return ring + flat_position(actor, by_name(actor)[s.around.lower()], times)[None]
 
 
@@ -95,6 +165,8 @@ def flat_position(actor: Any, body: Any, t) -> np.ndarray:
     o = body.orbit
     if o is None:
         return np.asarray(body.at) + t[..., None] * np.asarray(body.drift)
+    if o.real:
+        return on_day(actor, body, days(actor, t))
     ring = orbit_offset(t, o.radius, o.period_sec, math.radians(o.phase_deg),
                         math.radians(o.tilt_deg), o.eccentricity, math.radians(o.near_deg),
                         math.radians(o.turn_deg), -1.0 if o.backward else 1.0)
@@ -120,6 +192,11 @@ def sheet_height(table: np.ndarray, x, y, skip: int | None = None) -> np.ndarray
             rho = np.hypot(x - bx, y - by)
             z = z - depth * rc / np.maximum(rho, rc) * np.exp(-(rho / reach) ** 2)
     return z
+
+
+def drawn_px(b: Any, r_px: Any, width: int) -> Any:
+    """Radius on screen, never under the body's own smallest size."""
+    return np.maximum(r_px, b.min_px * width / 1080.0)
 
 
 def positions(actor: Any, t: float) -> np.ndarray:
@@ -190,6 +267,18 @@ def bake_kit(spec: Any, actor: Any) -> tuple[dict[str, np.ndarray], dict[str, An
             if a is not b and a.real_radius_km and b.real_radius_km:
                 truth[f"kit_{key(a.name)}_per_{key(b.name)}_width"] = (
                     a.real_radius_km / b.real_radius_km)
+    if actor.clock:
+        track["elapsed_days"] = days(actor, np.arange(n) / fps)
+        track["day"] = np.floor(track["elapsed_days"]) + 1.0  # the first day is day 1
+        track["elapsed_years"] = track["elapsed_days"] / 365.25
+        table = moon_table()
+        moons = table["moons"]
+        truth["kit_moons_confirmed"] = table["confirmed_total"]
+        truth["kit_moons_with_orbits"] = len(moons)
+        for k, pick in GROUPS.items():
+            truth[f"kit_moons_{k}"] = sum(map(pick, moons))
+        truth["kit_sources"]["moon orbits"] = table["source"]
+        truth["kit_sources"]["moon count"] = table["confirmed_source"]
     if all(b.real_radius_km for b in actor.bodies):
         # The counter holds each width and rolls over in half a second.
         logs = np.log([2.0 * b.real_radius_km for b in actor.bodies])
@@ -211,7 +300,15 @@ def true_sizes(actor: Any) -> bool:
 def disclosure(actor: Any) -> str:
     out = ["Sizes are to scale with each other; distances are not." if true_sizes(actor)
            else "Not to scale: sizes and distances are changed so everything can be seen."]
+    if actor.clock:
+        out = ["Distances are to scale. Moons and the far-off planet are drawn as dots larger "
+               "than life. Orbits are NASA/JPL's average ones from their positions in 2000, so "
+               "this is not a sky map for a date; slow changes are left out. Time speeds up "
+               "during the film, and moons too quick to follow are drawn as rings. The planet's "
+               "spin and the brightness of the lines are not real."]
     for s in actor.swarms:
+        if s.real:
+            continue
         out.append(f"{s.name}: {s.count} small bodies on made-up orbits, not real objects.")
     if any(b.look in ("europa", "callisto") for b in actor.bodies):
         out.append("Small unmapped areas on Europa and Callisto are filled in smoothly.")
@@ -219,7 +316,7 @@ def disclosure(actor: Any) -> str:
         out.append("The belts are illustrative: far more crowded and brighter than real ones.")
     if any(b.ahead_sec for b in actor.bodies):
         out.append("Dashed lines show the path still to come in this simplified model.")
-    if any(b.orbit or any(b.drift) for b in actor.bodies):
+    if any(b.orbit and not b.orbit.real or any(b.drift) for b in actor.bodies):
         out.append("Orbits and motion are simplified and their speeds are not to scale.")
     if actor.grid:
         out.append("The grid is a picture of gravity, not a real surface.")
@@ -246,7 +343,8 @@ def screen_track(spec: Any, actor: Any, width: int, height: int) -> dict[str, np
         f = 0.5 * width / math.tan(math.radians(rig.evaluate_fov_x_deg(t)) * 0.5)
         safe = np.where(z > 1e-3, z, 1e-3)
         rows.append((0.5 * width + f * q[:, 0] / safe, 0.5 * height - f * q[:, 1] / safe, z,
-                     f * radii / safe, np.linalg.norm(p - np.asarray(pos), axis=1) / radii,
+                     np.array([drawn_px(b, r, width) for b, r in
+                               zip(actor.bodies, f * radii / safe)]), np.linalg.norm(p - np.asarray(pos), axis=1) / radii,
                      np.asarray(pos)))
     return dict(zip(("x", "y", "z", "r_px", "clear", "cam"), map(np.stack, zip(*rows))))
 

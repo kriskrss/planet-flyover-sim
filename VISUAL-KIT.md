@@ -12,7 +12,7 @@ Build a film from ready-made parts by writing settings, not code. Every part com
 
 | Setting | Meaning |
 |---|---|
-| `look` | `sun`, `white_dwarf`, `red_giant`, `black_hole`, a planet: `mercury` to `neptune`, or a moon: `moon`, `io`, `europa`, `ganymede`, `callisto`, `enceladus`, `titan` |
+| `look` | `sun`, `white_dwarf`, `red_giant`, `black_hole`, a planet: `mercury` to `neptune`, or a dot: `point`, or a moon: `moon`, `io`, `europa`, `ganymede`, `callisto`, `enceladus`, `titan` |
 | `radius` | Drawn size in scene units. For a black hole, the radius of its edge; the glowing disc reaches about 4.5 times further |
 | `at` | Place `[x, y, z]` at the start |
 | `drift` | Steady movement per second |
@@ -40,6 +40,18 @@ Build a film from ready-made parts by writing settings, not code. Every part com
 A swarm needs `name`, `around`, `count` (up to 600), `radius: [inner, outer]` and `period_sec` (one lap at the inner edge; further out is slower on its own). Optional: `eccentricity` and `tilt_deg` ranges, `backward_share`, `trail_sec`, `colour`, `show_sec` (when it fades in), `seed`. Swarms and belts cannot be used with the grid. Never say that their members are real, known objects.
 
 If every body has `radius` in the same proportion as `real_radius_km`, the film is true to scale and its record says so. Otherwise the text must say "Not to scale".
+
+## Real moons of Saturn
+
+`data/saturn_moons_pinned.json` holds NASA/JPL's orbits for 292 moons. See `films/saturns-backward-moons`.
+
+- Saturn needs `real_radius_km`, and stays still. Give it `axis_deg: [28.081, 169.479]`. All distances are then to scale.
+- One moon: `orbit: {around: Saturn, real: Titan}`, with `trail_laps` and `ahead_laps` (shares of one lap) instead of seconds.
+- Groups: a swarm with `real: inner`, `forward` or `backward`, plus `trail_laps`, `colour`, `brightness`, `show_sec`.
+- `clock: [[film second, days per second], ...]` lets time speed up as you pull back. Moons too quick to follow turn into even rings by themselves.
+- `look: point` with `colour` and `min_px` draws a dot that never gets too small. `min_px` also works on planets. `show_sec` fades a point in.
+- Counters: `kit_day` (starts at 1), `kit_elapsed_days`, `kit_elapsed_years`. Claims: `kit_moons_confirmed`, `kit_moons_backward`, `kit_moons_forward`, `kit_moons_inner`.
+- Say on screen that the dots are enlarged. One moon has no published orbit yet, so say "at least" with counts.
 
 ## Name tags
 

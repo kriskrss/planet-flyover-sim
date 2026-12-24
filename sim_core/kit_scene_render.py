@@ -31,7 +31,8 @@ GALAXY_STARS = 1_200_000
 GALAXY_DIST = 1500.0  # the galaxy sits this far behind the scene, a little high
 # Glow on the grid and trail colour: linear colour, strength.
 GLOW = {"sun": ((1.0, 0.50, 0.12), 3.2), "white_dwarf": ((0.55, 0.75, 1.0), 4.0),
-        "red_giant": ((1.0, 0.20, 0.05), 2.6), "black_hole": ((1.0, 0.52, 0.20), 3.0)}
+        "red_giant": ((1.0, 0.20, 0.05), 2.6), "black_hole": ((1.0, 0.52, 0.20), 3.0),
+        "point": ((1.0, 1.0, 1.0), 0.5)}
 
 
 def fill_gaps(img: np.ndarray) -> np.ndarray:
@@ -48,6 +49,11 @@ def fill_gaps(img: np.ndarray) -> np.ndarray:
     return filled * (1.0 - edge) + soft * edge
 
 
+def shine(b: Any) -> np.ndarray:
+    """Colour of a body's trail."""
+    return np.asarray(b.colour if b.look == "point" else glow(b.look)[0])
+
+
 def glow(look: str) -> tuple[tuple[float, float, float], float]:
     return GLOW.get(look) or (TRAIL_RGB[look.title()], 0.65)
 
@@ -62,7 +68,7 @@ class KitRenderer(WellGridRenderer):
         self.rig = ks.rig_for(spec, width, height)
         self.where = ks.camera_lookup(actor)
         self.fps = float(spec.fps)
-        self.swarms = [(s, ks.swarm_orbits(s)) for s in actor.swarms]
+        self.swarms = [(s, ks.swarm_orbits(s, actor)) for s in actor.swarms]
         self.swarm_light = 0.0
         self.tags = kit_tags.plan(spec, actor, ks.screen_track(spec, actor, width, height),
                                   width, height) if any(b.tag for b in actor.bodies) else {}
@@ -162,11 +168,13 @@ class KitRenderer(WellGridRenderer):
         for i, (b, p) in enumerate(zip(self.actor.bodies, ks.positions(self.actor, t))):
             x, y, z = (float(v) for v in self.project(cam, p))
             r = b.radius
+            r_px = cam["f"] * r / math.sqrt(max(z * z - r * r, 1e-4 * r * r)) if z > r else 0.0
             out.append({"name": b.name, "look": b.look, "i": i, "p": p, "x": x, "y": y, "z": z,
                         "r": r, "kind": ks.kind(b),
                         "style": ks.STARS.get(b.look, b.look.title()),
-                        "r_px": cam["f"] * r / math.sqrt(max(z * z - r * r, 1e-4 * r * r))
-                        if z > r else 0.0})
+                        "r_px": float(ks.drawn_px(b, r_px, self.w)) if z > r else 0.0,
+                        "blur": float(ks.blur(self.actor, t, ks.real_orbit(self.actor, b)[
+                            "period"], self.fps)) if b.orbit and b.orbit.real else 0.0})
         return out
 
     def grid_sheet(self, t: float, cam, bodies):
@@ -196,6 +204,9 @@ class KitRenderer(WellGridRenderer):
         for b, d in zip(self.actor.bodies, bodies):
             if b.ahead_sec > 0.0:
                 self._ahead(t, cam, b, d, bodies, xs, ys, cols)
+            if b.orbit and b.orbit.real:
+                self._real_trail(t, cam, b, d, bodies, xs, ys, cols)
+                continue
             if b.trail_sec <= 0.0:
                 continue
             at = np.linspace(t, t - b.trail_sec, 700)
@@ -208,6 +219,32 @@ class KitRenderer(WellGridRenderer):
             self._line(x, y, z, width, 0.55 * (1.0 - back) ** 1.6, glow(b.look)[0], bodies,
                        b.name, xs, ys, cols)
         return self._draw_lines(xs, ys, cols)
+
+    @staticmethod
+    def _show(b: Any, t: float) -> float:
+        return float(np.clip((t - b.show_sec) / 1.5, 0.0, 1.0)) if b.show_sec > 0 else 1.0
+
+    def _real_trail(self, t, cam, b, d, bodies, xs, ys, cols) -> None:
+        """Trail and dashed path of a real moon, measured in laps."""
+        show = self._show(b, t)
+        if show <= 0.0:
+            return
+        now, lap = ks.days(self.actor, t), ks.real_orbit(self.actor, b)["period"]
+        far = np.linspace(0.0, 1.0, 900)
+        if b.trail_laps > 0.0:
+            laps = b.trail_laps + (1.0 - b.trail_laps) * d["blur"]
+            x, y, z = self.project(cam, ks.on_day(self.actor, b, now - lap * laps * far))
+            level = show * (0.62 * (1.0 - far) ** 1.5 * (1.0 - d["blur"]) + 0.18 * d["blur"])
+            self._line(x, y, z, np.full(len(far), 1.5 * self.sc), level, shine(b), bodies, b.name,
+                       xs, ys, cols)
+        if b.ahead_laps > 0.0 and d["blur"] < 1.0:
+            day = now + lap * b.ahead_laps * far
+            x, y, z = self.project(cam, ks.on_day(self.actor, b, day))
+            beat = np.mod(day / (lap / 48.0), 1.0)
+            dash = np.clip((0.5 - np.abs(beat - 0.5) - 0.20) / 0.05, 0.0, 1.0)
+            self._line(x, y, z, np.full(len(far), 1.2 * self.sc), 0.5 * show * dash * (
+                1.0 - far) ** 0.7 * (1.0 - d["blur"]), 0.5 * shine(b) + 0.5, bodies, b.name,
+                xs, ys, cols)
 
     def _ahead(self, t: float, cam, b, d, bodies, xs, ys, cols) -> None:
         """The path still to come: dashes fixed in space, fading with distance."""
@@ -229,19 +266,28 @@ class KitRenderer(WellGridRenderer):
             show = float(np.clip((t - s.show_sec) / 1.5, 0.0, 1.0)) if s.show_sec > 0 else 1.0
             if show <= 0.0:
                 continue
-            # Enough steps that the fastest member still draws a smooth curve.
-            steps = int(np.clip(48 * s.trail_sec / orbits["period"].min(), 60, 420))
-            p = ks.swarm_paths(self.actor, s, orbits, np.linspace(t, t - s.trail_sec, steps))
+            count, even = len(orbits["radius"]), 0.0
+            if s.real:
+                steps, lap = 150, orbits["period"][:, None]
+                even = ks.blur(self.actor, t, lap, self.fps)
+                laps = s.trail_laps + (1.0 - s.trail_laps) * even
+                at = ks.days(self.actor, t) - lap * laps * np.linspace(0.0, 1.0, steps)
+            else:
+                # Enough steps that the fastest member still draws a smooth curve.
+                steps = int(np.clip(48 * s.trail_sec / orbits["period"].min(), 60, 420))
+                at = np.linspace(t, t - s.trail_sec, steps)
+            p = ks.swarm_paths(self.actor, s, orbits, at)
             x, y, z = self.project(cam, p.reshape(-1, 3))
-            x, y, z = (a.reshape(s.count, steps) for a in (x, y, z))
+            x, y, z = (a.reshape(count, steps) for a in (x, y, z))
             rgb, back = np.asarray(s.colour), np.linspace(0.0, 1.0, steps)
             near = np.clip(cam["dist"] / np.maximum(z, 0.05), 0.35, 1.8)
-            if s.trail_sec > 0.0:
+            if (s.trail_laps if s.real else s.trail_sec) > 0.0:
                 # One long line, broken between members by a point behind the camera.
-                cut = [np.concatenate([a, np.full((s.count, 1), v)], axis=1).ravel()
+                cut = [np.concatenate([a, np.full((count, 1), v)], axis=1).ravel()
                        for a, v in ((x, 0.0), (y, 0.0), (z, -1.0))]
-                level = 0.30 * s.brightness * show * near * (1.0 - back) ** 1.7
-                level = np.concatenate([level, np.zeros((s.count, 1))], axis=1).ravel()
+                level = 0.30 * s.brightness * show * near * (
+                    (1.0 - back) ** 1.7 * (1.0 - even) + 0.2 * even)
+                level = np.concatenate([level, np.zeros((count, 1))], axis=1).ravel()
                 self._line(*cut, np.full(len(cut[0]), 0.9 * self.sc), level, rgb, bodies,
                            None, xs, ys, cols)
             hx, hy, hz = x[:, 0], y[:, 0], z[:, 0]
@@ -252,7 +298,8 @@ class KitRenderer(WellGridRenderer):
             size = 1.15 * max(self.sc, 0.6)
             dots = dots + self.splat(
                 m.array(hx[ok].astype(np.float32)), m.array(hy[ok].astype(np.float32)),
-                m.array(((0.5 * rgb + 0.5) * (1.5 * s.brightness * show * near[:, :1]))[ok]
+                m.array(((0.5 * rgb + 0.5) * (1.5 * s.brightness * show * near[:, :1]
+                                              * (1.0 - even)))[ok]
                         .astype(np.float32)), size)
         return self._draw_lines(xs, ys, cols) + dots
 
@@ -307,8 +354,15 @@ class KitRenderer(WellGridRenderer):
                 if drawn is None:
                     continue
                 light, cover = drawn
-            elif b["kind"] != "planet":
+            elif b["kind"] not in ("planet", "point"):
                 light, cover = self.star(style, cam, t)
+            elif b["look"] == "point":
+                d2 = (self.px - b["x"]) ** 2 + (self.py - b["y"]) ** 2
+                dot = m.exp(-0.5 * d2 / (0.62 * max(b["r_px"], self.sc)) ** 2)[..., None]
+                light = dot * m.array((0.45 * shine(self.actor.bodies[b["i"]]) + 0.55).astype(
+                    np.float32)) * 1.8 * (1.0 - b["blur"]) * self._show(
+                        self.actor.bodies[b["i"]], t)
+                cover = 0.0
             elif b["r_px"] < 1.3:
                 # Too small for a surface: keep it as a clean dot.
                 d2 = (self.px - b["x"]) ** 2 + (self.py - b["y"]) ** 2

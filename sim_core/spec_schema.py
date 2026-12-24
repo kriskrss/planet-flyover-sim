@@ -3620,14 +3620,24 @@ class KitOrbit(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     around: str = Field(min_length=1)
-    radius: float = Field(gt=0.0)  # half the long axis when the orbit is an oval
-    period_sec: float = Field(gt=0.5)  # film seconds for one lap
+    # Name of a real moon of Saturn: its orbit then comes from NASA/JPL's table.
+    real: str = ""
+    # Half the long axis when the orbit is an oval, and film seconds for one lap.
+    radius: float | None = Field(default=None, gt=0.0)
+    period_sec: float | None = Field(default=None, gt=0.5)
     phase_deg: float = 0.0
     tilt_deg: float = 0.0
     eccentricity: float = Field(default=0.0, ge=0.0, le=0.97)  # 0 is a circle
     near_deg: float = 0.0  # direction of the closest point, measured along the orbit
     turn_deg: float = 0.0  # turns the whole tilted orbit about the upright axis
     backward: bool = False
+
+    @model_validator(mode="after")
+    def _made_up_or_real(self) -> "KitOrbit":
+        if bool(self.real) == bool(self.radius or self.period_sec) \
+                or bool(self.radius) != bool(self.period_sec):
+            raise ValueError("an orbit needs radius and period_sec, or the name of a real moon")
+        return self
 
 
 class KitTag(BaseModel):
@@ -3673,13 +3683,16 @@ class KitSwarm(BaseModel):
 
     name: str = Field(min_length=1)
     around: str = Field(min_length=1)
-    count: int = Field(ge=1, le=600)
-    radius: tuple[float, float]
-    period_sec: float = Field(gt=0.5)  # one lap at the inner edge; further out is slower
+    # Every real moon of Saturn in this group, on its NASA/JPL orbit, instead of made-up ones.
+    real: Literal["", "inner", "forward", "backward"] = ""
+    count: int = Field(default=1, ge=1, le=600)
+    radius: tuple[float, float] = (1.0, 1.0)
+    period_sec: float = Field(default=0.0, ge=0.0)  # one lap at the inner edge; further is slower
     eccentricity: tuple[float, float] = (0.0, 0.0)
     tilt_deg: tuple[float, float] = (0.0, 5.0)
     backward_share: float = Field(default=0.0, ge=0.0, le=1.0)
     trail_sec: float = Field(default=4.0, ge=0.0, le=60.0)
+    trail_laps: float = Field(default=0.3, ge=0.0, le=1.0)  # used instead for real orbits
     colour: tuple[float, float, float] = (0.75, 0.82, 1.0)
     brightness: float = Field(default=1.0, gt=0.0, le=5.0)
     show_sec: float = Field(default=0.0, ge=0.0)  # fades in from here
@@ -3687,6 +3700,14 @@ class KitSwarm(BaseModel):
 
     @model_validator(mode="after")
     def _ranges(self) -> "KitSwarm":
+        if self.real:
+            if self.model_fields_set & {"count", "radius", "period_sec", "eccentricity",
+                                        "tilt_deg", "backward_share", "seed", "trail_sec"}:
+                raise ValueError(f"{self.name}: real moons bring their own orbits; keep only "
+                                 "name, around, real, trail_laps, colour, brightness, show_sec")
+            return self
+        if self.period_sec <= 0.5 or not {"count", "radius"} <= self.model_fields_set:
+            raise ValueError(f"{self.name}: needs count, radius and period_sec above 0.5")
         for name in ("radius", "eccentricity", "tilt_deg"):
             lo, hi = getattr(self, name)
             if lo > hi:
@@ -3704,13 +3725,18 @@ class KitBody(BaseModel):
     name: str = Field(min_length=1)
     look: Literal["sun", "white_dwarf", "red_giant", "black_hole", "mercury", "venus",
                   "earth", "mars", "jupiter", "saturn", "uranus", "neptune", "moon", "io",
-                  "europa", "ganymede", "callisto", "enceladus", "titan"]
+                  "europa", "ganymede", "callisto", "enceladus", "titan", "point"]
+    colour: tuple[float, float, float] = (1.0, 1.0, 1.0)  # for look: point
+    min_px: float = Field(default=0.0, ge=0.0, le=40.0)  # never drawn smaller, at 1080 wide
     radius: float = Field(gt=0.0)  # scene units; the horizon for a black hole
     at: tuple[float, float, float] = (0.0, 0.0, 0.0)
     drift: tuple[float, float, float] = (0.0, 0.0, 0.0)  # scene units per second
     orbit: KitOrbit | None = None
     trail_sec: float = Field(default=0.0, ge=0.0, le=60.0)
     ahead_sec: float = Field(default=0.0, ge=0.0, le=60.0)  # dashed path still to come
+    trail_laps: float = Field(default=0.0, ge=0.0, le=1.0)  # the same two for real orbits
+    ahead_laps: float = Field(default=0.0, ge=0.0, le=1.0)
+    show_sec: float = Field(default=0.0, ge=0.0)  # look: point only; it fades in from here
     tag: KitTag | None = None
     # Lean and turn of the planet and its rings, in the same angles as an orbit.
     axis_deg: tuple[float, float] | None = None
@@ -3746,6 +3772,8 @@ class KitSceneActorSpec(BaseModel):
     points: dict[str, tuple[float, float, float]] = Field(default_factory=dict)
     swarms: list[KitSwarm] = Field(default_factory=list, max_length=6)
     belts: list[KitBelt] = Field(default_factory=list, max_length=4)
+    # Real orbits only: [film second, days that pass per second]. Smooth in between.
+    clock: list[tuple[float, float]] = Field(default_factory=list)
     grid: bool = False
     backdrop: Literal["stars", "galaxy", "milky_way"] = "stars"
     # Direction of the band's bright centre around the scene, and its slant.
@@ -3788,6 +3816,24 @@ class KitSceneActorSpec(BaseModel):
             raise ValueError("swarms and belts cannot be used on the grid")
         if self.grid and any(b.orbit and b.orbit.tilt_deg for b in self.bodies):
             raise ValueError("orbits on the grid must be flat (tilt_deg: 0)")
+        homes = {s.around.lower() for s in self.swarms if s.real} | {
+            b.orbit.around.lower() for b in self.bodies if b.orbit and b.orbit.real}
+        if homes:
+            home = next(b for b in self.bodies if b.name.lower() in homes)
+            if len(homes) > 1 or not home.real_radius_km or home.orbit or any(home.drift):
+                raise ValueError("real moons need one still planet with real_radius_km")
+            if self.grid or len(self.clock) < 2 or any(d <= 0.0 for _t, d in self.clock) or any(
+                    b[0] <= a[0] for a, b in zip(self.clock, self.clock[1:])):
+                raise ValueError("real moons need a clock: rising [film second, days per second]")
+        elif self.clock:
+            raise ValueError("clock only works with real orbits")
+        for b in self.bodies:
+            if b.show_sec and b.look != "point":
+                raise ValueError(f"{b.name}: show_sec only works with look: point")
+            if (b.trail_laps or b.ahead_laps) and not (b.orbit and b.orbit.real):
+                raise ValueError(f"{b.name}: use trail_sec and ahead_sec, not laps")
+            if (b.trail_sec or b.ahead_sec) and b.orbit and b.orbit.real:
+                raise ValueError(f"{b.name}: use trail_laps and ahead_laps with a real orbit")
         return self
 
 

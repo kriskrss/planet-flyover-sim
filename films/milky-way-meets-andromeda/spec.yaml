@@ -1,0 +1,83 @@
+# The Milky Way and Andromeda fall together. A real simulation, one shot.
+schema_version: 3
+slug: milky-way-meets-andromeda
+template: composable
+mode: silent_sim
+duration_sec: 34.0
+fps: 30
+resolution: [1080, 1920]
+format_trial:
+  text_only: true
+packaging:
+  title: What Happens If Our Galaxy Hits Andromeda
+  topic_class: orbital_oddity
+  is_news_peg: false
+  script_contract: v6
+  hero_object: Milky Way
+  hero_number: 2.5
+  comparison: false
+  claims:
+  - {label: Distance to Andromeda in million light years, truth_key: merger_distance_mly, expected: 2.5, tol: 0.06}
+  - {label: Closing speed in km per second, truth_key: merger_closing_kms, expected: 110, tol: 2}
+  - {label: First pass in billion years, truth_key: merger_first_pass_gyr, expected: 3.8, tol: 0.1}
+  - {label: Merger in this run in billion years, truth_key: merger_done_gyr, expected: 6.4, tol: 0.2}
+hook_opening:
+  mode: unresolved_question
+  question: What if our galaxy hits Andromeda?
+  answer: "They may become one. Our Sun would probably survive"
+  reveal_u: 0.80
+timeline:
+  kind: static_comparison
+  start_yr: 0.0
+  label: ONE POSSIBLE PATH
+actors:
+- id: merger
+  kind: galaxy_merger
+  star_count: 2800000
+  clock_keys: [[0.0, 0.0], [2.0, 0.15], [4.5, 1.25], [7.0, 2.7], [9.0, 3.42], [11.0, 3.68], [13.5, 3.88], [16.0, 4.13], [19.0, 4.63], [22.0, 5.35], [24.0, 5.75], [27.0, 6.3], [30.0, 6.85], [34.0, 7.4]]
+  trail_keys: [[0.0, 60.0], [9.0, 110.0], [26.0, 180.0], [30.0, 600.0], [34.0, 700.0]]
+  exposure_keys: [[0.0, 1.0], [5.0, 1.0], [9.3, 2.0], [16.0, 2.8], [23.0, 3.0], [28.0, 2.6], [34.0, 2.2]]
+  colour: 1.6
+  samples: 6
+  shutter: 0.18
+scale_map:
+  scheme: scale_journey_v1
+  inner_scale: 1.0
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  fov_x_deg: 50.0
+  keyframes:
+  - {t_sec: 0.0,  target: Milky Way, dist: 15.5,  elev_deg: 9.0, azim_deg: 58.0, screen_uv: [0.5, 0.60], fov_x_deg: 62.0}
+  - {t_sec: 3.0,  target: Milky Way, dist: 19.0,  elev_deg: 9.5, azim_deg: 60.0, screen_uv: [0.5, 0.60], fov_x_deg: 62.0}
+  - {t_sec: 5.5,  target: Milky Way, dist: 34.0,  elev_deg: 12.0, azim_deg: 65.0, screen_uv: [0.5, 0.635], fov_x_deg: 60.0}
+  - {t_sec: 8.0,  target: Milky Way, dist: 70.0,  elev_deg: 25.0, azim_deg: 74.0, screen_uv: [0.5, 0.735], fov_x_deg: 52.0}
+  - {t_sec: 10.5, target: Midpoint,  dist: 116.0,  elev_deg: 46.0, azim_deg: 86.0, screen_uv: [0.5, 0.48], fov_x_deg: 50.0}
+  - {t_sec: 12.8, target: Midpoint,  dist: 72.0,  elev_deg: 57.0, azim_deg: 94.0, screen_uv: [0.56, 0.48], fov_x_deg: 50.0}
+  - {t_sec: 16.0, target: Midpoint,  dist: 112.0, elev_deg: 60.0, azim_deg: 104.0, screen_uv: [0.64, 0.46], fov_x_deg: 50.0}
+  - {t_sec: 19.5, target: Midpoint,  dist: 146.0, elev_deg: 59.5, azim_deg: 124.0, screen_uv: [0.60, 0.45], fov_x_deg: 50.0}
+  - {t_sec: 23.0, target: Midpoint,  dist: 90.0,  elev_deg: 57.0, azim_deg: 150.0, screen_uv: [0.5, 0.48], fov_x_deg: 50.0}
+  - {t_sec: 27.0, target: Midpoint,  dist: 72.0,  elev_deg: 54.0, azim_deg: 168.0, screen_uv: [0.5, 0.47], fov_x_deg: 50.0}
+  - {t_sec: 34.0, target: Midpoint,  dist: 58.0,  elev_deg: 48.0, azim_deg: 186.0, screen_uv: [0.5, 0.47], fov_x_deg: 50.0}
+hud:
+  format: minimal_narrated_v1
+  max_callouts: 0
+  live_counter:
+    counter_key: merger_clock_shown_gyr
+    counter_label: YEARS FROM NOW
+    counter_unit: billion
+    counter_fmt: '{:,.1f}'
+  minimal_beats:
+  - {id: b_far, text: "Andromeda: 2.5 million light years away, and closing", u_start: 0.145, u_end: 0.245, position: top}
+  - {id: b_odds, text: "Not certain: 50 to 90% odds within 10 billion years", u_start: 0.265, u_end: 0.36, position: top}
+  - {id: b_pass, text: "Gravity pulls out long tails of stars", u_start: 0.385, u_end: 0.48, position: top}
+  - {id: b_gaps, text: "Stars almost never hit: the gaps are too wide", u_start: 0.505, u_end: 0.61, position: top}
+  - {id: b_back, text: "One possible path: they fall back together", u_start: 0.635, u_end: 0.755, position: top}
+  - {id: b_reveal, text: "They may become one. Our Sun would probably survive", u_start: 0.80, u_end: 1.0, is_reveal: true, position: top}
+score:
+  style: pedal_drone_swell
+look:
+  surface_style: observatory_physical
+  kerr_raytracer: mlx
+  bg_hex: '#05070B'
+  vignette_strength: 0.05

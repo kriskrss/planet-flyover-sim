@@ -3782,6 +3782,25 @@ def bake_composable_film(
                        else "measured") + ". Circling dust is decorative.")})
             actors_meta.append({**actor.model_dump(), "prefix": prefix, "trails": False})
 
+        elif actor.kind == "galaxy_merger":
+            from sim_core.galaxy_merger import bake_merger
+
+            g_track, g_truth = bake_merger(spec, actor)
+            npz_payload.update({f"merger_{k}": v for k, v in g_track.items()})
+            summary.update(g_truth)
+            for k, name in enumerate(g_track["names"]):
+                _register_body_anchor(anchor_map, vel_map, str(name),
+                                      g_track["positions"][:, k])
+            summary.setdefault("disclosures", []).append({
+                "actor": aid, "structure": "galaxy_merger", "text": (
+                    "One possible path, not a forecast. Millions of test stars move "
+                    "in the gravity of two model galaxies; friction is simplified and "
+                    "smaller neighbour galaxies are left out. Sizes and distances of "
+                    "the galaxies are to scale. The Sun's marker is hugely enlarged. "
+                    "Until the galaxies meet, their spin is shown slower than the "
+                    "clock. Spiral arm patterns are illustrative.")})
+            actors_meta.append({**actor.model_dump(), "prefix": prefix, "trails": False})
+
         elif actor.kind == "zoom_ladder":
             from sim_core.zoom_ladder import bake_ladder
 

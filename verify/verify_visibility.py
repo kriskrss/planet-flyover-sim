@@ -1309,6 +1309,41 @@ def _check_well_grid(spec: Any, width: int, height: int) -> tuple[list[str], dic
     return errors, {"lowest_height": round(low, 2), "largest_radius_px": best, "closest_pass_radii": round(float(clear.min()), 2)}
 
 
+# The Sun may slip out of frame only briefly.
+GALAXY_MERGER_SUN_GAP_SEC = 0.7
+
+
+def _check_galaxy_merger(spec: Any, truth_path: Path, summary: dict[str, Any],
+                         width: int, height: int) -> tuple[list[str], dict[str, Any]]:
+    """Both galaxies and the Sun stay in frame, and the film outlasts the merger."""
+    from sim_core.galaxy_merger import screen_track
+
+    with np.load(truth_path) as z:
+        positions = np.asarray(z["merger_positions"], dtype=np.float64)
+        clock = np.asarray(z["merger_clock_gyr"], dtype=np.float64)
+    x, y, depth = screen_track(spec, positions, width, height)
+    inside = (depth > 0.5) & (x > 0) & (x < width) & (y > 0) & (y < height)
+    errors = []
+    lost = {name: int((~inside[:, i]).sum()) for i, name in
+            enumerate(("Sun", "Milky Way", "Andromeda"))}
+    for name in ("Milky Way", "Andromeda"):
+        if lost[name]:
+            errors.append(f"{name} is out of frame for {lost[name]} frames")
+    run = longest = 0
+    for ok in inside[:, 0]:
+        run = 0 if ok else run + 1
+        longest = max(longest, run)
+    if longest / float(spec.fps) > GALAXY_MERGER_SUN_GAP_SEC:
+        errors.append(f"the Sun is out of frame for {longest / float(spec.fps):.1f} s "
+                      f"(limit {GALAXY_MERGER_SUN_GAP_SEC:g} s)")
+    if np.any(np.diff(clock) <= 0.0):
+        errors.append("the clock must always move forward")
+    if clock[-1] < float(summary["merger_done_gyr"]) + 0.3:
+        errors.append("the film ends before the merged galaxy settles")
+    return errors, {"frames_out": lost, "longest_sun_gap_sec": round(longest / float(spec.fps), 2),
+                    "clock_end_gyr": round(float(clock[-1]), 2)}
+
+
 def verify_visibility(
     out_dir: Path | str,
     spec_or_path: Any | Path | str,
@@ -1411,6 +1446,11 @@ def verify_visibility(
         errors.extend(w_errors)
         return GateB0Result(passed=not errors, errors=errors, warnings=warnings,
                             metrics={**shot_metrics_out, **w_metrics})
+    if any(getattr(a, "kind", "") == "galaxy_merger" for a in spec.actors or []):
+        g_errors, g_metrics = _check_galaxy_merger(spec, truth_path, summary, width, height)
+        errors.extend(g_errors)
+        return GateB0Result(passed=not errors, errors=errors, warnings=warnings,
+                            metrics={**shot_metrics_out, **g_metrics})
     if any(getattr(a, "kind", "") == "zoom_ladder" for a in spec.actors or []):
         ladder_errors, ladder_metrics = _check_zoom_ladder(truth_path, summary, width, fps)
         errors.extend(ladder_errors)

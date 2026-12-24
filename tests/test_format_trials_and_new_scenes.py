@@ -170,3 +170,79 @@ def test_well_grid_film_shows_every_body_and_catches_a_bad_ending():
     assert _check_well_grid(s, 1080, 1920)[0] == []
     s.camera.keyframes[-1].dist = 20.0
     assert any("final view" in e for e in _check_well_grid(s, 1080, 1920)[0])
+
+
+def test_merger_centres_follow_the_published_path():
+    from sim_core import galaxy_merger as g
+
+    m = g.milestones()
+    assert np.linalg.norm(g.M31_POS) == pytest.approx(774.0, abs=5.0)
+    assert m["first_pass_myr"] == pytest.approx(3870.0, abs=300.0)
+    assert m["first_pass_kpc"] == pytest.approx(35.0, abs=5.0)
+    assert m["first_pass_myr"] < m["widest_myr"] < m["second_pass_myr"] < m["merged_myr"]
+    assert m["merged_myr"] == pytest.approx(6290.0, abs=400.0)
+
+
+def test_merger_disc_is_stable_alone_and_pull_falls_off():
+    pytest.importorskip("mlx.core")
+    from sim_core import galaxy_merger as g
+
+    pack = g.make_particles(40000)
+    mv = g.Mover()
+    m = mv.m
+    if not m.metal.is_available():
+        pytest.skip("needs a Metal GPU")
+    x, v, p = (m.array(pack[k]) for k in ("pos", "vel", "parent"))
+    x, v = mv.move(x, v, p, 1000.0, 1800.0)
+    x2, _ = mv.move(x, v, p, 1800.0, g.CONTACT_MYR)
+    for name, gal in (("mw_disc", g.MW), ("m31_disc", g.M31)):
+        a, b = pack["spans"][name]
+        e = g.basis(gal)
+        q1, q2 = (np.array(q)[a:b] @ e.T for q in (x, x2))
+        r1, r2 = (np.hypot(q[:, 0], q[:, 1]) for q in (q1, q2))
+        np.testing.assert_allclose(np.percentile(r2, [25, 50, 90]),
+                                   np.percentile(r1, [25, 50, 90]), rtol=0.03)
+        assert np.median(np.abs(q2[:, 2])) < 1.1 * np.median(np.abs(q1[:, 2]))
+
+
+def test_merger_gpu_step_matches_the_plain_formula():
+    pytest.importorskip("mlx.core")
+    from sim_core import galaxy_merger as g
+
+    mv = g.Mover()
+    m = mv.m
+    if not m.metal.is_available():
+        pytest.skip("needs a Metal GPU")
+    rng = np.random.default_rng(1)
+    x0 = rng.normal(0.0, 8.0, (64, 3)).astype(np.float32)
+    for k, gal in enumerate(g.GALAXIES):
+        x, v = mv.move(m.array(x0), m.zeros((64, 3)), m.array(np.full(64, k, np.int32)),
+                       100.0, 100.01, 0.01)
+        np.testing.assert_allclose(np.array(v) / 0.01, g.pull_of(gal, x0), rtol=2e-3, atol=1e-6)
+
+
+def test_merger_film_needs_a_forward_clock():
+    d = raw("milky-way-meets-andromeda")
+    FilmSpec.model_validate(copy.deepcopy(d))
+    d["actors"][0]["clock_keys"][2][1] = 0.1
+    with pytest.raises(ValueError):
+        FilmSpec.model_validate(d)
+
+
+def test_merger_check_catches_a_lost_galaxy(tmp_path):
+    from sim_core import galaxy_merger as g
+    from verify.verify_visibility import _check_galaxy_merger
+
+    s = spec("milky-way-meets-andromeda")
+    clock = g.film_clock(s.actors[0], s.duration_sec)
+    t = np.arange(int(s.duration_sec * s.fps)) / s.fps
+    myr = np.interp(t, clock["t"], clock["clock"])
+    c = g.centres(myr)
+    pos = np.stack([c[:, 0], c[:, 0], c[:, 1], 0.5 * (c[:, 0] + c[:, 1])], 1)
+    done = {"merger_done_gyr": g.milestones()["merged_myr"] / 1000.0}
+    path = tmp_path / "t.npz"
+    np.savez(path, merger_positions=pos, merger_clock_gyr=myr / 1000.0)
+    assert _check_galaxy_merger(s, path, done, 1080, 1920)[0] == []
+    pos[300:, 2] += 4000.0
+    np.savez(path, merger_positions=pos, merger_clock_gyr=myr / 1000.0)
+    assert any("Andromeda" in e for e in _check_galaxy_merger(s, path, done, 1080, 1920)[0])

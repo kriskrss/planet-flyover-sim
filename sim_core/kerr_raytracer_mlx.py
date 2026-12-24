@@ -1422,6 +1422,13 @@ def render_spec_frames(
         return render_well_film(spec, wells, frames, out, raytracer or KerrRaytracerMLX(),
                                 width=width, height=height, fps=fps, force=force)
 
+    merger = next((x for x in spec.actors if x.kind == "galaxy_merger"), None)
+    if merger is not None:
+        from sim_core.galaxy_merger_render import render_merger_film
+
+        return render_merger_film(spec, merger, frames, out, width=width,
+                                  height=height, fps=fps, force=force)
+
     ladder = next((x for x in spec.actors if x.kind == "zoom_ladder"), None)
     if ladder is not None:
         from sim_core.zoom_ladder_render import render_ladder_film

@@ -3616,6 +3616,48 @@ class WellGridActorSpec(BaseModel):
     shutter: float = Field(default=0.4, ge=0.0, le=1.0)
 
 
+class GalaxyMergerActorSpec(BaseModel):
+    """The Milky Way and Andromeda falling together, as simulated test stars.
+
+    Masses, tilts and the starting motion are fixed in sim_core.galaxy_merger.
+    Camera targets are ``Sun``, ``Milky Way``, ``Andromeda`` and ``Midpoint``.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["galaxy_merger"]
+    id: str = Field(min_length=1)
+    # (film seconds, billions of years from today).
+    clock_keys: list[tuple[float, float]] = Field(min_length=2)
+    star_count: int = Field(default=2_800_000, ge=20_000, le=6_000_000)
+    # Fastest disc spin shown before the galaxies meet, million years a second.
+    spin_cap: float = Field(default=60.0, gt=0.0, le=500.0)
+    # (film seconds, value): Sun trail length in million years, size of the
+    # Sun's marker, and brightness of the galaxies.
+    trail_keys: list[tuple[float, float]] = Field(default=[(0.0, 120.0)], min_length=1)
+    sun_keys: list[tuple[float, float]] = Field(default=[(0.0, 1.0)], min_length=1)
+    exposure_keys: list[tuple[float, float]] = Field(default=[(0.0, 1.0)], min_length=1)
+    # Colour strength of the galaxies; 1 leaves the star colours as they add up.
+    colour: float = Field(default=1.0, ge=0.0, le=3.0)
+    exposure: float = Field(default=1.0, gt=0.0, le=10.0)
+    bloom: float = Field(default=0.2, ge=0.0, le=1.0)
+    samples: int = Field(default=6, ge=1, le=64)
+    shutter: float = Field(default=0.4, ge=0.0, le=1.0)
+
+    @model_validator(mode="after")
+    def _keys(self) -> "GalaxyMergerActorSpec":
+        for name in ("clock_keys", "trail_keys", "sun_keys", "exposure_keys"):
+            times = [k[0] for k in getattr(self, name)]
+            if any(b <= a for a, b in zip(times, times[1:])):
+                raise ValueError(f"{name} times must ascend")
+        gyr = [k[1] for k in self.clock_keys]
+        if gyr[0] != 0.0 or any(b <= a for a, b in zip(gyr, gyr[1:])):
+            raise ValueError("clock_keys must start today (0) and always move forward")
+        if not 6.5 <= gyr[-1] <= 8.5:
+            raise ValueError("clock_keys must end after the merger, by 8.5 billion years")
+        return self
+
+
 class CosmicStructureActorSpec(BaseModel):
     """Heliosphere, galactic structure, Local Group, Cosmic Web (Phase 3)."""
 
@@ -3919,6 +3961,7 @@ ActorSpec = Annotated[
         ZoomLadderActorSpec,
         SunVoyageActorSpec,
         WellGridActorSpec,
+        GalaxyMergerActorSpec,
         CosmicStructureActorSpec,
         ScaleJourneyActorSpec,
         InteriorActorSpec,
@@ -4435,6 +4478,12 @@ class FilmSpec(BaseModel):
             if self.look.kerr_raytracer != "mlx" or not self.camera.keyframes:
                 raise ValueError(
                     "well_grid needs look.kerr_raytracer: mlx and raw keyframes")
+        if any(a.kind == "galaxy_merger" for a in self.actors):
+            if len(self.actors) != 1:
+                raise ValueError("a galaxy_merger film takes no other actors")
+            if self.look.kerr_raytracer != "mlx" or not self.camera.keyframes:
+                raise ValueError(
+                    "galaxy_merger needs look.kerr_raytracer: mlx and raw keyframes")
         ladder = [a for a in self.actors if a.kind == "zoom_ladder"]
         if ladder:
             if len(self.actors) != 1:

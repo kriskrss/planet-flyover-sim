@@ -429,3 +429,55 @@ def test_planet_birth_reports_the_cloud_first_and_the_planets_last():
     for t in (3.0, 12.0, 18.0, 34.0):
         img = r.frame(t, 0.01, 1, 0.0)
         assert img.shape == (480, 270, 3) and img.max() > 120
+
+
+def test_bitten_star_orbit_repeats_and_its_countdown_is_real():
+    from sim_core import repeat_bites as rb
+
+    near = np.linalg.norm(rb.star(np.arange(3) * rb.LAP)[0], axis=1)
+    np.testing.assert_allclose(near, rb.R_PERI, rtol=1e-9)
+    tau = np.linspace(-0.5, 0.5, 2001) * rb.LAP * 0.999
+    pos, vel = rb.star(tau)
+    r = np.linalg.norm(pos, axis=1)
+    assert r.min() >= rb.R_PERI - 1e-9
+    energy = 0.5 * (vel ** 2).sum(1) - 1.0 / r
+    np.testing.assert_allclose(energy, -0.5 / rb.A_ORBIT, atol=1e-9)
+    np.testing.assert_allclose(rb.days_to_bite([1e-6, 0.5 * rb.LAP, rb.LAP - 1e-6]),
+                               [114.2, 57.1, 0.0], atol=1e-3)
+
+
+def test_bitten_gas_starts_on_the_star_and_goes_both_ways():
+    from sim_core import repeat_bites as rb
+    from sim_core import torn_star as ts
+
+    g = rb.gas(30_000, 3)
+    for k in (0, 7, 11_111, 29_999):
+        at, _ = ts.orbit_positions(g, float(g["left"][k]), np.array([k]))
+        assert np.linalg.norm(at[0] - rb.centre(float(g["left"][k]))) < 1.45 * rb.STAR_R
+    # Gas from the end facing the hole falls back; most of the rest is flung away.
+    assert g["bound"][g["side"] > 0].mean() > 0.9
+    assert (~g["bound"])[g["side"] < 0].mean() > 0.5
+
+
+def test_bites_film_rejects_backward_time_and_checks_every_pass(tmp_path):
+    from sim_core import repeat_bites as rb
+    from verify.verify_visibility import _check_repeat_bites
+
+    slug = "the-star-that-keeps-coming-back"
+    for i, wrong in ((3, [8.0, 0, 10.0]), (5, [11.6, 5, -1500.0])):
+        bad = copy.deepcopy(raw(slug))
+        bad["actors"][0]["clock_keys"][i] = wrong
+        with pytest.raises(ValueError):
+            FilmSpec.model_validate(bad)
+    s = spec(slug)
+    track, facts = rb.bake_bites(s, s.actors[0])
+    assert facts["bites_shown"] == 3
+    path = tmp_path / "b.npz"
+    np.savez(path, **{f"bites_{k}": v for k, v in track.items()})
+    assert _check_repeat_bites(s, path, 1080, 1920)[0] == []
+    track["days"] = track["days"] + 3.0
+    np.savez(path, **{f"bites_{k}": v for k, v in track.items()})
+    assert any("countdown" in e for e in _check_repeat_bites(s, path, 1080, 1920)[0])
+    for key in s.camera.keyframes:
+        key.dist = 300.0
+    assert any("the star is only" in e for e in _check_repeat_bites(s, path, 1080, 1920)[0])

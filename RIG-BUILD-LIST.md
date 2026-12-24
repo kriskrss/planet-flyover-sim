@@ -52,7 +52,7 @@ Rig work first, each piece proved by one film. One film at a time, after Voyager
 | Order | Rig work | Proved by | Learned from |
 |---|---|---|---|
 | 5 | **Beauty pack.** Saturn close up: fine glowing ring lines, sparkle, the planet's shadow on the rings. Earth at night: city lights, thin blue edge, sunrise flare. A big body cropped by the edge of the frame. Coloured gas clouds behind, off unless asked for | "Saturn's rings are falling" (ring rain): close on the rings, then the rain | 14, 20, 21, 22 |
-| 6 | **Energy pack.** A repeating cycle (approach, tear, wrap, pull back), a countdown that can jump, a star that survives, and gas that sweeps right past the camera | The black hole that bites the same star about every 114 days (ASASSN-14ko) | 23 |
+| 6 | **Energy pack.** A repeating cycle (approach, tear, wrap, pull back), a countdown that can jump, a star that survives, and gas that sweeps right past the camera | The black hole that bites the same star about every 114 days (ASASSN-14ko). **Built: `films/the-star-that-keeps-coming-back`, approved** | 23 |
 | 7 | **Collision pack.** Ripples on the grid, a flash, a two-colour cloud of debris | Film E, two neutron stars collide | 18 |
 | 8 | **Asteroid clouds.** Thousands of real orbits, and a slow tilt from above to edge on | Jupiter's Trojans: start inside one cloud, end on both | 19 |
 

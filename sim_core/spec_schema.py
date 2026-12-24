@@ -4122,6 +4122,54 @@ class TornStarActorSpec(BaseModel):
         return self
 
 
+class RepeatBitesActorSpec(BaseModel):
+    """A star that loses gas to a black hole on every lap, and survives.
+
+    The orbits are fixed in sim_core.repeat_bites. Camera targets are ``Star``,
+    ``Hole`` and ``Between`` (halfway from the hole to the star).
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["repeat_bites"]
+    id: str = Field(min_length=1)
+    # (film seconds, bite number from 0, scene time from that bite)
+    clock_keys: list[tuple[float, int, float]] = Field(min_length=2)
+    bites: int = Field(default=3, ge=1, le=6)
+    particle_count: int = Field(default=1_500_000, ge=300_000, le=3_000_000)
+    gas_gain: float = Field(default=0.06, gt=0.0, le=5.0)
+    disc_turn: float = Field(default=2.0, ge=0.0, le=8.0)
+    disc_blue: float = Field(default=0.85, ge=0.0, le=1.0)
+    flare_gain: float = Field(default=1.6, ge=0.0, le=8.0)
+    # (film seconds, brightness) of the decorative dust that streaks past.
+    speck_keys: list[tuple[float, float]] = Field(default=[(0.0, 0.0)], min_length=1)
+    spin_a_star: float = Field(default=0.6, ge=0.0, le=0.99)
+    spin_status: Literal["assumed_model", "measured"] = "assumed_model"
+    disk_exposure: float = Field(default=1.1, ge=0.0, le=5.0)
+    disk_m_per_sec: float = Field(default=6.0, ge=0.0, le=60.0)
+    exposure: float = Field(default=1.0, gt=0.0, le=10.0)
+    bloom: float = Field(default=0.25, ge=0.0, le=1.0)
+    samples: int = Field(default=6, ge=1, le=64)
+    shutter: float = Field(default=0.5, ge=0.0, le=1.0)
+
+    @model_validator(mode="after")
+    def _keys(self) -> "RepeatBitesActorSpec":
+        from sim_core.repeat_bites import LAP
+
+        for name in ("clock_keys", "speck_keys"):
+            keys = getattr(self, name)
+            if any(b[0] <= a[0] for a, b in zip(keys, keys[1:])):
+                raise ValueError(f"{name} times must ascend")
+        when = [k * LAP + v for _t, k, v in self.clock_keys]
+        if any(b <= a for a, b in zip(when, when[1:])):
+            raise ValueError("clock_keys must always move time forward")
+        if any(k >= self.bites for _t, k, _v in self.clock_keys):
+            raise ValueError("clock_keys reach a bite the gas was not made for: raise bites")
+        if any(abs(v) > 0.5 * LAP for _t, _k, v in self.clock_keys):
+            raise ValueError("clock_keys: give times from the nearest bite")
+        return self
+
+
 class PlanetBirthActorSpec(BaseModel):
     """A cloud that becomes a disc and then eight planets.
 
@@ -4468,6 +4516,7 @@ ActorSpec = Annotated[
         GalaxyMergerActorSpec,
         StarOrbitsActorSpec,
         TornStarActorSpec,
+        RepeatBitesActorSpec,
         PlanetBirthActorSpec,
         CosmicStructureActorSpec,
         ScaleJourneyActorSpec,
@@ -5009,6 +5058,12 @@ class FilmSpec(BaseModel):
             if self.look.kerr_raytracer != "mlx" or not self.camera.keyframes:
                 raise ValueError(
                     "torn_star needs look.kerr_raytracer: mlx and raw keyframes")
+        if any(a.kind == "repeat_bites" for a in self.actors):
+            if len(self.actors) != 1:
+                raise ValueError("a repeat_bites film takes no other actors")
+            if self.look.kerr_raytracer != "mlx" or not self.camera.keyframes:
+                raise ValueError(
+                    "repeat_bites needs look.kerr_raytracer: mlx and raw keyframes")
         if any(a.kind == "planet_birth" for a in self.actors):
             if len(self.actors) != 1:
                 raise ValueError("a planet_birth film takes no other actors")

@@ -3840,6 +3840,33 @@ def bake_composable_film(
                     "decorative. Time runs slower during the close pass.")})
             actors_meta.append({**actor.model_dump(), "prefix": prefix, "trails": False})
 
+        elif actor.kind == "repeat_bites":
+            from sim_core.repeat_bites import bake_bites
+
+            s_track, s_truth = bake_bites(spec, actor)
+            npz_payload.update({f"bites_{k}": v for k, v in s_track.items()})
+            summary.update(s_truth)
+            for k, name in enumerate(s_track["names"]):
+                _register_body_anchor(anchor_map, vel_map, str(name),
+                                      s_track["positions"][:, k])
+            _register_body_anchor(anchor_map, vel_map, "Between",
+                                  0.5 * s_track["positions"][:, 0])
+            summary.setdefault("disclosures", []).append({
+                "actor": aid, "structure": "repeat_bites", "text": (
+                    "A star losing gas on every close pass is the favoured explanation for "
+                    "these flares, not a certainty. The star and each gas particle follow "
+                    "their own exact orbits; gas pressure and the star's own pull on gas "
+                    "that has left are not solved. Not to scale: the star is drawn far too "
+                    "large and its orbit much tighter than the real one. One lap is shown "
+                    "as the measured 114 days, so the countdown is real but the orbit's "
+                    "shape is illustrative. How the gas settles, the strands and how fast "
+                    "the disc brightens are illustrative. Colours are enhanced, and "
+                    "passing dust specks and background stars are decorative. Black hole "
+                    f"spin {actor.spin_a_star:g} is "
+                    + ("an assumed model value" if actor.spin_status == "assumed_model"
+                       else "measured") + ". Time runs unevenly.")})
+            actors_meta.append({**actor.model_dump(), "prefix": prefix, "trails": False})
+
         elif actor.kind == "torn_star":
             from sim_core.torn_star import STREAM_SHARE, bake_torn
 

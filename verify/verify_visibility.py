@@ -1475,6 +1475,60 @@ def _check_planet_birth(spec: Any, truth_path: Path, width: int, height: int
                     "grains": int(actor.grain_count)}
 
 
+BITES_MIN = 2             # it is a film about something that repeats
+BITES_STAR_PX = 45.0      # drawn radius of the star at each bite, at 1080 wide
+BITES_FINAL_HOLE_PX = 60.0
+
+
+def _check_repeat_bites(spec: Any, truth_path: Path, width: int, height: int
+                        ) -> tuple[list[str], dict[str, Any]]:
+    """The star on its orbit, every bite in clear view, and an honest countdown."""
+    from sim_core import repeat_bites as rb
+
+    actor = next(a for a in spec.actors if a.kind == "repeat_bites")
+    fps, end, errors, k = float(spec.fps), float(spec.duration_sec), [], width / 1080.0
+    with np.load(truth_path) as z:
+        tau = np.asarray(z["bites_tau"], dtype=np.float64)
+        days = np.asarray(z["bites_days"], dtype=np.float64)
+        baked = np.asarray(z["bites_positions"], dtype=np.float64)
+    if np.any(np.diff(tau) <= 0.0):
+        errors.append("the clock must always move forward")
+    if np.abs(baked[:, 0] - rb.star(tau)[0]).max() > 1e-3:
+        errors.append("the baked star is off its orbit")
+    if np.abs(days - np.round(rb.days_to_bite(tau))).max() > 0.5:
+        errors.append("the countdown does not match the star's orbit")
+    bites = rb.bite_times(actor, end)
+    if len(bites) < BITES_MIN:
+        errors.append(f"only {len(bites)} close passes are shown (need {BITES_MIN})")
+
+    tr = rb.screen_track(spec, actor, width, height)
+    x, y, depth, t = tr["x"], tr["y"], tr["z"], np.arange(len(tau)) / fps
+    r_star = tr["f"] * rb.STAR_R / np.maximum(depth[:, 0], 1e-3)
+    r_hole = tr["f"] * math.sqrt(27.0) / np.maximum(depth[:, 1], 1e-3)
+    inside = (depth > 1.0) & (x > 0) & (x < width) & (y > 0) & (y < height)
+    if not inside[:, 1].all():
+        errors.append(f"the black hole leaves the picture at {t[~inside[:, 1]][0]:.1f} s")
+    smallest = float("inf")
+    for b in bites:
+        near = np.abs(t - b) <= 1.0
+        if not inside[near].all():
+            errors.append(f"the star or the hole is out of view at the bite at {b:.1f} s")
+        smallest = min(smallest, float(r_star[near].min()))
+    if smallest < BITES_STAR_PX * k:
+        errors.append(f"the star is only {smallest / k:.0f} px at a bite (need "
+                      f"{BITES_STAR_PX:.0f})")
+    # Caption area at 1080x1920.
+    for name, i, r in (("star", 0, r_star), ("black hole", 1, r_hole)):
+        hit = inside[:, i] & (y[:, i] - r < 340.0 * k) & (x[:, i] - r < 940.0 * k)
+        if hit.any():
+            errors.append(f"the {name} covers the caption at {t[hit][0]:.1f} s")
+    if r_hole[-1] < BITES_FINAL_HOLE_PX * k:
+        errors.append(f"the black hole is only {r_hole[-1] / k:.0f} px at the end")
+    return errors, {"bite_seconds": [round(float(b), 2) for b in bites],
+                    "smallest_star_at_bite_px": round(smallest, 1),
+                    "final_hole_px": round(float(r_hole[-1]), 1)}
+
+
 def _check_torn_star(spec: Any, truth_path: Path, width: int, height: int
                      ) -> tuple[list[str], dict[str, Any]]:
     """A clear opening star, an honest half-and-half split and a full ending."""
@@ -1677,6 +1731,11 @@ def verify_visibility(
         errors.extend(b_errors)
         return GateB0Result(passed=not errors, errors=errors, warnings=warnings,
                             metrics={**shot_metrics_out, **b_metrics})
+    if any(getattr(a, "kind", "") == "repeat_bites" for a in spec.actors or []):
+        r_errors, r_metrics = _check_repeat_bites(spec, truth_path, width, height)
+        errors.extend(r_errors)
+        return GateB0Result(passed=not errors, errors=errors, warnings=warnings,
+                            metrics={**shot_metrics_out, **r_metrics})
     if any(getattr(a, "kind", "") == "torn_star" for a in spec.actors or []):
         s_errors, s_metrics = _check_torn_star(spec, truth_path, width, height)
         errors.extend(s_errors)

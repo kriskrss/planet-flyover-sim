@@ -159,7 +159,7 @@ def spec_has_black_hole(spec) -> bool:
     for actor in getattr(spec, "actors", []) or []:
         if getattr(actor, "kind", "") in ("kerr_black_hole", "zoom_ladder",
                                           "well_grid", "star_orbits",
-                                          "torn_star"):
+                                          "torn_star", "repeat_bites"):
             return True
         if any(getattr(b, "look", "") == "black_hole"
                for b in getattr(actor, "bodies", None) or []):

@@ -12,12 +12,15 @@ Build a film from ready-made parts by writing settings, not code. Every part com
 
 | Setting | Meaning |
 |---|---|
-| `look` | `sun`, `white_dwarf`, `red_giant`, `black_hole`, or a planet: `mercury` to `neptune` |
+| `look` | `sun`, `white_dwarf`, `red_giant`, `black_hole`, a planet: `mercury` to `neptune`, or a moon: `moon`, `io`, `europa`, `ganymede`, `callisto`, `enceladus`, `titan` |
 | `radius` | Drawn size in scene units. For a black hole, the radius of its edge; the glowing disc reaches about 4.5 times further |
 | `at` | Place `[x, y, z]` at the start |
 | `drift` | Steady movement per second |
-| `orbit` | `around`, `radius`, `period_sec`, `phase_deg`, `tilt_deg`. A body can orbit one that is itself moving |
+| `orbit` | `around`, `radius`, `period_sec`, `phase_deg`, `tilt_deg`. A body can orbit one that is itself moving. For an oval orbit add `eccentricity` (0 is a circle, 0.9 very stretched) and `near_deg`, the direction of its closest point; `radius` is then half the long axis. `turn_deg` turns the tilted orbit, `backward: true` reverses it |
+| `axis_deg` | `[tilt, turn]`: lean of a planet and its rings, in the same angles as an orbit. Give Saturn the tilt of its inner moons so the rings line up |
 | `trail_sec` | Length of the glowing trail, in seconds of travel |
+| `ahead_sec` | Dashed line along the path still to come, in seconds of travel |
+| `tag` | A name that follows the body. See "Name tags" |
 | `well_depth` | How deep it sinks into the grid |
 | `real_radius_km`, `real_mass_suns`, `source` | Real values. They need a source and feed the claims and the counter |
 | `minor: true` | Allowed to stay small on screen |
@@ -28,10 +31,24 @@ Build a film from ready-made parts by writing settings, not code. Every part com
 |---|---|
 | `grid: true` | The curved grid. Bodies rest in their own dents. Orbits must be flat |
 | `backdrop: galaxy` | A spiral galaxy behind everything, instead of stars |
+| `backdrop: milky_way` | The soft band of the Milky Way. `milky_way_deg: [direction, slant]` places it; `milky_way_level` is its brightness (0.26) |
+| `swarms` | Hundreds of small bodies with trails, on made-up orbits. See below |
+| `belts` | A sparkling ring of rock: `around`, `radius: [inner, outer]`, `thickness`, `tilt_deg`, `brightness` |
 | `points` | Named places the camera can aim at, such as `Middle: [0, 0, 0]` |
 | `studio_light: true` | Lights planets evenly from the upper left, not from the nearest star |
 
+A swarm needs `name`, `around`, `count` (up to 600), `radius: [inner, outer]` and `period_sec` (one lap at the inner edge; further out is slower on its own). Optional: `eccentricity` and `tilt_deg` ranges, `backward_share`, `trail_sec`, `colour`, `show_sec` (when it fades in), `seed`. Swarms and belts cannot be used with the grid. Never say that their members are real, known objects.
+
 If every body has `radius` in the same proportion as `real_radius_km`, the film is true to scale and its record says so. Otherwise the text must say "Not to scale".
+
+## Name tags
+
+`tag: {}` shows the body's name. Optional: `text`, `note` (a small second line; a number in it needs the body's `source`), `start_sec`, `end_sec`. Set `hud.max_callouts: 3`.
+
+- At most three show at once. Give a fourth a different `start_sec` and `end_sec`.
+- The side is chosen for you, once for the whole film. A tag fades out whenever it would touch text, another body or the edge.
+- Preflight says so if a tag never finds a clear place. Move the camera or change its times.
+- Tag only what the story needs. The caption should not repeat the tag.
 
 ## Numbers for claims and the counter
 
@@ -61,4 +78,4 @@ Captions sit at the top left (y 204 to about 330) and the counter at the left (y
 
 ## What the kit cannot do
 
-Gas, explosions, collisions, clouds, tearing stars, thousands of moving stars, or stretched (oval) orbits. Those need new scene code: see `RIG-SCENE-GUIDE.md`.
+Gas, explosions, collisions, clouds, tearing stars, or thousands of moving stars. Those need new scene code: see `RIG-SCENE-GUIDE.md`.

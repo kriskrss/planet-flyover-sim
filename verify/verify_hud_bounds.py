@@ -169,7 +169,7 @@ def verify_hud_bounds(
                 for name, b in (lay.get("boxes") or [])
             ]
             for bx in boxes:
-                if not is_box_in_safe_zone(bx, width=width, height=height):
+                if not is_box_in_safe_zone(bx, width=width, height=height)[0]:
                     sz_cnt += 1
                     if len(b2_errors) < 25:
                         b2_errors.append(

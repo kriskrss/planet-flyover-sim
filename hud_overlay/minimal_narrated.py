@@ -450,6 +450,24 @@ def _overlaps(a: tuple[float, float, float, float], b: tuple[float, float, float
     )
 
 
+TAG_PX, TAG_NOTE_PX = 32.0, 22.0
+
+
+def tag_box(text: str, note: str, side: str, u: float, v: float, r_px: float, scale: float
+            ) -> tuple[float, float, float, float]:
+    """Where a name tag's words sit beside a body of radius ``r_px``."""
+    big = _load_font(max(10, int(round(TAG_PX * scale))), bold=True)
+    w = big.getlength(text)
+    h = 40.0 * scale
+    if note:
+        w = max(w, _load_font(max(8, int(round(TAG_NOTE_PX * scale))), bold=True).getlength(note))
+        h += 28.0 * scale
+    away = r_px + 40.0 * scale
+    x0, y0 = {"right": (u + away, v - 0.5 * h), "left": (u - away - w, v - 0.5 * h),
+              "above": (u - 0.5 * w, v - away - h), "below": (u - 0.5 * w, v + away)}[side]
+    return (x0, y0, x0 + w, y0 + h)
+
+
 def _place_minimal_callouts(
     anchors_frame: dict[str, Any] | None,
     *,
@@ -494,6 +512,18 @@ def _place_minimal_callouts(
             break
         u = float(rec["u"])
         v = float(rec["v"])
+        tag = rec.get("tag")
+        if tag:
+            # Planned for the whole film in sim_core.kit_tags: one side, no jumps.
+            side, r_px = str(rec["label_side"]), float(tag["r_px"])
+            box = tag_box(tag["text"], tag["note"], side, u, v, r_px, scale)
+            if is_box_in_safe_zone(BBox(*box), width=width, height=height)[0] and not any(
+                    _overlaps(box, occ, margin=6.0 * scale) for occ in occupied):
+                placed.append({"name": name, "label": tag["text"], "note": tag["note"],
+                               "anchor": (u, v), "r_px": r_px, "box": box, "side": side,
+                               "alpha": float(rec.get("label_alpha", 1.0)), "tag": True})
+                occupied.append(box)
+            continue
         label = name.upper()
         tw = scratch.textlength(label, font=font)
         tick = max(24.0 * scale, min(r_px * 0.6 + 22.0 * scale, 90.0 * scale))
@@ -510,7 +540,7 @@ def _place_minimal_callouts(
         for x0, y0, side in slots:
             box = (x0, y0, x0 + tw, y0 + text_h)
             bbox = BBox(box[0], box[1], box[2], box[3], kind="callout", label_id=name)
-            if not is_box_in_safe_zone(bbox, width=width, height=height):
+            if not is_box_in_safe_zone(bbox, width=width, height=height)[0]:
                 continue
             if any(_overlaps(box, occ, margin=10.0 * scale) for occ in occupied):
                 continue
@@ -800,6 +830,26 @@ def render_minimal_frame(
         for c in lay["callouts"]:
             u, v = c["anchor"]
             x0, y0, x1, y1 = c["box"]
+            if c.get("tag"):
+                # A short line from the body's edge; nothing is drawn on the body.
+                dx, dy = {"right": (1, 0), "left": (-1, 0), "above": (0, -1),
+                          "below": (0, 1)}[c["side"]]
+                a, b = c["r_px"] + 8.0 * scale, c["r_px"] + 30.0 * scale
+                tdraw.line([u + a * dx, v + a * dy, u + b * dx, v + b * dy],
+                           fill=(*_MUTED[:3], int(round(150 * c["alpha"]))),
+                           width=max(1, int(round(2.0 * scale))))
+                big = _load_font(max(10, int(round(TAG_PX * scale))), bold=True)
+                rows = [(c["label"], big, _WHITE, y0)]
+                if c["note"]:
+                    rows.append((c["note"], _load_font(
+                        max(8, int(round(TAG_NOTE_PX * scale))), bold=True), _MUTED,
+                        y0 + 40.0 * scale))
+                for words, font, fill, top in rows:
+                    w = font.getlength(words)
+                    left = {"right": x0, "left": x1 - w}.get(c["side"], 0.5 * (x0 + x1 - w))
+                    labels.append((c["alpha"], {"xy": (left, top), "text": words,
+                                                "font": font, "fill": fill}))
+                continue
             if c["side"] == "right":
                 lx, ly = x0 - 6.0 * scale, (y0 + y1) * 0.5
             elif c["side"] == "left":

@@ -114,3 +114,116 @@ def test_every_file_and_command_named_in_the_guides_exists():
             assert (ROOT / name).exists(), f"{doc} names {name}"
         for target in re.findall(r"make ([a-z-]+) SLUG", text):
             assert re.search(rf"^{target}:", make, re.M), f"{doc} names make {target}"
+
+
+MOONS = [
+    {"name": "Saturn", "look": "saturn", "radius": 1.0, "drift": [0.5, 0.2, 0.0], "tag": {}},
+    {"name": "Titan", "look": "titan", "radius": 0.14, "minor": True, "trail_sec": 8.0,
+     "ahead_sec": 3.0, "tag": {"note": "Its largest moon"},
+     "orbit": {"around": "Saturn", "radius": 7.0, "period_sec": 7.0, "tilt_deg": 5.0}},
+    {"name": "Rhea", "look": "enceladus", "radius": 0.08, "minor": True, "tag": {},
+     "orbit": {"around": "Saturn", "radius": 4.0, "period_sec": 3.0, "tilt_deg": 5.0}}]
+
+
+def tagged(bodies=None, limit=3, **extra) -> FilmSpec:
+    d = copy.deepcopy(RAW)
+    d["actors"][0] = {"id": "kit", "kind": "kit_scene", "samples": 1, "studio_light": True,
+                      "bodies": bodies or MOONS, **extra}
+    d["packaging"]["hero_object"] = "Saturn"
+    d["hud"].pop("live_counter")
+    d["hud"]["max_callouts"] = limit
+    d["camera"]["keyframes"] = [
+        {"t_sec": t, "target": "Saturn", "dist": r, "elev_deg": 25.0, "azim_deg": 4.0 * t,
+         "screen_uv": [0.5, 0.5]} for t, r in ((0.0, 14.0), (30.0, 40.0))]
+    return FilmSpec.model_validate(d)
+
+
+def test_oval_orbit_follows_keplers_laws():
+    t = np.linspace(0.0, 10.0, 4001)
+    p = ks.orbit_offset(t, 4.0, 10.0, 0.3, 0.6, 0.7, 1.1, 0.4)
+    r = np.linalg.norm(p, axis=1)
+    assert r.min() == pytest.approx(4.0 * 0.3, rel=1e-4)
+    assert r.max() == pytest.approx(4.0 * 1.7, rel=1e-4)
+    assert np.allclose(p[0], p[-1], atol=1e-6)
+    area = np.linalg.norm(np.cross(p[:-1], p[1:]), axis=1)  # equal areas in equal times
+    assert np.ptp(area) / area.mean() < 1e-3
+    assert np.allclose(ks.orbit_offset(t, 4.0, 10.0, 0.3, 0.6, 1e-12),
+                       ks.orbit_offset(t, 4.0, 10.0, 0.3, 0.6), atol=1e-6)
+
+
+def test_tags_stay_clear_and_never_jump_or_pop():
+    from hud_overlay.minimal_narrated import minimal_frame_layout, tag_box
+    from hud_overlay.safe_zones import BBox, is_box_in_safe_zone
+    from sim_core.kit_tags import plan
+
+    s = tagged()
+    a = s.actors[0]
+    track = ks.screen_track(s, a, 1080, 1920)
+    tags = plan(s, a, track, 1080, 1920)
+    assert set(tags) == {"Saturn", "Titan", "Rhea"}
+    for v in tags.values():
+        assert np.abs(np.diff(v["alpha"])).max() < 0.2
+    for f in range(0, len(track["x"]), 5):
+        boxes = [b for _n, b in minimal_frame_layout(s, f / 30, f, size=(1080, 1920))["boxes"]]
+        for i, b in enumerate(a.bodies):
+            v = tags[b.name]
+            if v["alpha"][f] > 0:
+                box = tag_box(v["text"], v["note"], v["side"], track["x"][f, i],
+                              track["y"][f, i], track["r_px"][f, i] * v["reach"], 1.0)
+                assert is_box_in_safe_zone(BBox(*box))[0]
+                assert not any(BBox(*box).intersects(BBox(*o)) for o in boxes)
+                boxes.append(box)
+
+
+def test_tag_mistakes_are_named_in_plain_words():
+    assert "max_callouts" in ks.check_scene(tagged(limit=0), 1080, 1920)[0][0]
+    extra = [{**copy.deepcopy(MOONS[2]), "name": n, "orbit": {
+        **MOONS[2]["orbit"], "radius": r, "phase_deg": p}}
+        for n, r, p in (("Dione", 9.0, 90.0), ("Tethys", 11.0, 180.0))]
+    assert any("at once" in e for e in ks.check_scene(tagged(MOONS + extra), 1080, 1920)[0])
+    bad = copy.deepcopy(MOONS)
+    bad[1]["tag"]["note"] = "5,150 km wide"
+    with pytest.raises(ValueError, match="needs a source"):
+        tagged(bad)
+
+
+def test_swarm_is_repeatable_stays_in_range_and_is_disclosed():
+    a = tagged(swarms=[{"name": "Outer moons", "around": "Saturn", "count": 50,
+                        "radius": [10, 20], "period_sec": 20, "eccentricity": [0.0, 0.5],
+                        "tilt_deg": [0, 40]}]).actors[0]
+    s = a.swarms[0]
+    orbits, t = ks.swarm_orbits(s), np.linspace(0.0, 60.0, 200)
+    p = ks.swarm_paths(a, s, orbits, t)
+    assert np.array_equal(p, ks.swarm_paths(a, s, ks.swarm_orbits(s), t))
+    r = np.linalg.norm(p - ks.flat_position(a, a.bodies[0], t)[None], axis=2)
+    assert r.min() >= 5.0 - 1e-6 and r.max() <= 30.0 + 1e-6
+    assert "made-up orbits" in str(ks.disclosure(a))
+    with pytest.raises(ValueError, match="not a body"):
+        tagged(belts=[{"around": "Nobody", "radius": [2, 3]}])
+
+
+def test_every_moving_part_draws_and_tags_show_in_preflight():
+    from sim_core.kerr_raytracer_mlx import KerrRaytracerMLX
+    from sim_core.kit_scene_render import KitRenderer
+    from tools.preflight import with_text
+
+    s = tagged(backdrop="milky_way", belts=[{"around": "Saturn", "radius": [9, 11]}],
+               swarms=[{"name": "M", "around": "Saturn", "count": 40, "radius": [12, 20],
+                        "period_sec": 20}])
+    r = KitRenderer(s, s.actors[0], 270, 480, KerrRaytracerMLX())
+    img = r.frame(6.0, 0.01, 1, 1.0)
+    assert img.std() > 3
+    t = next(f / 30 for f, v in enumerate(r.tags["Saturn"]["alpha"]) if v == 1.0)
+    plain = with_text(img, s, t, {}, {})
+    assert np.abs(with_text(img, s, t, {}, {}, r.anchors(t)).astype(int) - plain).max() > 60
+
+
+def test_labels_outside_the_safe_area_are_refused():
+    from hud_overlay.minimal_narrated import _place_minimal_callouts
+    from hud_overlay.safe_zones import BBox, is_box_in_safe_zone
+
+    frame = {"anchors": {"Edge": {"u": 1015.0, "v": 900.0, "r_px": 8.0, "in_frame": True,
+                                 "label_alpha": 1.0}}}
+    for c in _place_minimal_callouts(frame, size=(1080, 1920), max_callouts=3,
+                                     avoid_boxes=[]):
+        assert is_box_in_safe_zone(BBox(*c["box"]))[0]

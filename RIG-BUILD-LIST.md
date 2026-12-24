@@ -17,6 +17,8 @@ Each quality-bar film is judged against the reference frames in `camera-referenc
 
 So that any model can reach the same standard: `AGENTS.md` (start here), `make preflight`, `VISUAL-KIT.md` with `films/starter-kit-scene`, and `make review`. The starter is a template, not a film to publish.
 
+Added Dec 24, 2026: name tags, oval orbits, dashed paths ahead, swarms of small moons, belts, a Milky Way backdrop, moon looks and a planet's lean. All are settings in `VISUAL-KIT.md`.
+
 ## 3. Weight grid scale ladder
 
 One gravity sheet with every body resting in its own well, in this order:

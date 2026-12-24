@@ -13,14 +13,17 @@ from typing import Any
 
 import numpy as np
 from PIL import Image
+from scipy import ndimage
 
 from sim_core import kit_scene as ks
+from sim_core import kit_tags
 from sim_core.kerr_raytracer_mlx import (
     _METAL_HEADER,
     KerrRaytracerMLX,
     _resize_linear,
     require_mlx,
 )
+from sim_core.milky_way_band import band_axes, draw_band, make_band
 from sim_core.sun_voyage_render import TEXTURE, TRAIL_RGB, VoyageRenderer, make_galaxy
 from sim_core.well_grid_render import _SHEET_SOURCE, _STAR_SOURCE, DISC_OUT_RG, WellGridRenderer
 
@@ -29,6 +32,20 @@ GALAXY_DIST = 1500.0  # the galaxy sits this far behind the scene, a little high
 # Glow on the grid and trail colour: linear colour, strength.
 GLOW = {"sun": ((1.0, 0.50, 0.12), 3.2), "white_dwarf": ((0.55, 0.75, 1.0), 4.0),
         "red_giant": ((1.0, 0.20, 0.05), 2.6), "black_hole": ((1.0, 0.52, 0.20), 3.0)}
+
+
+def fill_gaps(img: np.ndarray) -> np.ndarray:
+    """Fill large black unmapped areas of a map from their surroundings."""
+    parts, n = ndimage.label(img.max(axis=2) < 0.0022)
+    big = np.flatnonzero(np.bincount(parts.ravel())[1:] > 5000) + 1 if n else []
+    hole = ndimage.binary_dilation(np.isin(parts, big), iterations=6)
+    if not hole.any():
+        return img
+    near = ndimage.distance_transform_edt(hole, return_distances=False, return_indices=True)
+    filled = img[near[0], near[1]]
+    soft = ndimage.gaussian_filter(filled, (14, 14, 0), mode=("nearest", "wrap", "nearest"))
+    edge = np.clip(ndimage.distance_transform_edt(hole) / 10.0, 0.0, 1.0)[..., None]
+    return filled * (1.0 - edge) + soft * edge
 
 
 def glow(look: str) -> tuple[tuple[float, float, float], float]:
@@ -44,6 +61,11 @@ class KitRenderer(WellGridRenderer):
         self.duration = float(spec.duration_sec)
         self.rig = ks.rig_for(spec, width, height)
         self.where = ks.camera_lookup(actor)
+        self.fps = float(spec.fps)
+        self.swarms = [(s, ks.swarm_orbits(s)) for s in actor.swarms]
+        self.swarm_light = 0.0
+        self.tags = kit_tags.plan(spec, actor, ks.screen_track(spec, actor, width, height),
+                                  width, height) if any(b.tag for b in actor.bodies) else {}
         self.px = m.arange(width, dtype=m.float32)[None, :] + 0.5
         self.py = m.arange(height, dtype=m.float32)[:, None] + 0.5
         root = Path(__file__).resolve().parent.parent / "data" / "textures"
@@ -55,10 +77,12 @@ class KitRenderer(WellGridRenderer):
         self.tex = {}
         for b in actor.bodies:
             if ks.kind(b) == "planet":
-                img = tex(TEXTURE[b.look.title()])
+                img = tex(TEXTURE.get(b.look.title(), f"2k_{b.look}"))
                 if b.look == "earth":
                     cloud = tex("2k_earth_clouds")
                     img = img * (1 - 0.9 * cloud) + 0.9 * cloud
+                if b.look in ("europa", "callisto"):
+                    img = fill_gaps(img)
                 self.tex[b.look.title()] = m.array(img.astype(np.float32))
         ring = np.asarray(Image.open(root / "2k_saturn_ring_alpha.png").convert("RGBA"),
                           np.float32) / 255.0
@@ -74,9 +98,54 @@ class KitRenderer(WellGridRenderer):
         self.far = d / np.linalg.norm(d, axis=1, keepdims=True)
         self.far_level = 0.03 + 0.55 * rng.random(14000) ** 9
         self.far_rgb = np.array([0.8, 0.88, 1.0]) + rng.random((14000, 1)) * [0.2, 0.0, -0.3]
+        if actor.backdrop == "milky_way":
+            self.band = make_band(np.random.default_rng(19), band_axes(*actor.milky_way_deg))
+        self.belts = [(s, self._make_belt(s, i)) for i, s in enumerate(actor.belts)]
+        self.lean = None
         if actor.backdrop == "galaxy":
             self.per_point = 1.5e6 / GALAXY_STARS
             self.g = {k: m.array(v) for k, v in make_galaxy(GALAXY_STARS).items()}
+
+    def _pole(self, name: str) -> np.ndarray:
+        return self.lean if self.lean is not None else super()._pole(name)
+
+    def _make_belt(self, s, seed: int) -> dict[str, Any]:
+        rng, f = np.random.default_rng(50 + seed), np.float32
+        mid, half = 0.5 * (s.radius[0] + s.radius[1]), 0.5 * (s.radius[1] - s.radius[0])
+        r = mid + half * np.clip(rng.normal(0.0, 0.45, s.count), -1.0, 1.0)
+        sparkle = 0.25 + rng.pareto(2.1, s.count).clip(0.0, 14.0)
+        rgb = np.asarray(s.colour) * (1.0 + rng.uniform(-0.25, 0.25, (s.count, 1)))
+        return {k: self.m.array(v.astype(f)) for k, v in {
+            "r": r, "a": rng.uniform(0.0, 2.0 * math.pi, s.count),
+            "w": 2.0 * math.pi / s.period_sec * (r / s.radius[0]) ** -1.5,
+            "z": rng.normal(0.0, 0.5, s.count) * s.thickness * r,
+            "rgb": rgb * sparkle[:, None]}.items()}
+
+    def belt_light(self, t: float, cam, bodies):
+        """Every belt's grains, each on its own circle, hidden behind bodies."""
+        m, img = self.m, 0.0
+        for s, g in self.belts:
+            a = g["a"] + g["w"] * t
+            x, y, z = g["r"] * m.cos(a), g["r"] * m.sin(a), g["z"]
+            ct, st = math.cos(math.radians(s.tilt_deg)), math.sin(math.radians(s.tilt_deg))
+            y, z = y * ct - z * st, y * st + z * ct
+            cn, sn = math.cos(math.radians(s.turn_deg)), math.sin(math.radians(s.turn_deg))
+            x, y = x * cn - y * sn, x * sn + y * cn
+            home = next(b for b in bodies if b["name"].lower() == s.around.lower())["p"]
+            pts = m.stack([x, y, z], axis=1) + m.array(home.astype(np.float32))
+            sx, sy, depth = self.project_gpu(cam, pts)
+            near = m.clip(cam["dist"] / m.maximum(depth, 0.05), 0.2, 4.0)
+            # The same total light whether the belt fills the screen or sits far away.
+            wide = cam["f"] * s.radius[1] / cam["dist"] / (400.0 * self.sc)
+            amp = 0.16 * s.brightness * (60_000 / s.count) * min(max(wide, 0.15), 3.0) ** 1.2 \
+                * near * m.clip(depth / (0.04 * cam["dist"]) - 1.0, 0.0, 1.0)
+            for b in bodies:
+                if b["r_px"] > 0.8:
+                    amp = m.where((depth > b["z"]) & (
+                        (sx - b["x"]) ** 2 + (sy - b["y"]) ** 2 < b["r_px"] ** 2), 0.0, amp)
+            img = img + self.splat(sx, sy, g["rgb"] * amp[:, None],
+                                   0.72 * max(self.sc, 0.65), reach=1)
+        return img
 
     def camera(self, t: float, jitter=(0.0, 0.0)) -> dict[str, Any]:
         pos, _aim, right, up, back = self.rig.evaluate_full(t, self.where)
@@ -125,6 +194,8 @@ class KitRenderer(WellGridRenderer):
         m = self.m
         xs, ys, cols = [], [], []
         for b, d in zip(self.actor.bodies, bodies):
+            if b.ahead_sec > 0.0:
+                self._ahead(t, cam, b, d, bodies, xs, ys, cols)
             if b.trail_sec <= 0.0:
                 continue
             at = np.linspace(t, t - b.trail_sec, 700)
@@ -136,6 +207,57 @@ class KitRenderer(WellGridRenderer):
                             3.0 * self.sc) * (1.0 - 0.6 * back)
             self._line(x, y, z, width, 0.55 * (1.0 - back) ** 1.6, glow(b.look)[0], bodies,
                        b.name, xs, ys, cols)
+        return self._draw_lines(xs, ys, cols)
+
+    def _ahead(self, t: float, cam, b, d, bodies, xs, ys, cols) -> None:
+        """The path still to come: dashes fixed in space, fading with distance."""
+        at = np.linspace(t, t + b.ahead_sec, 1400)
+        p = ks.flat_position(self.actor, b, at)
+        p = p + (d["p"] - p[0]) * [0.0, 0.0, 1.0]
+        x, y, z = self.project(cam, p)
+        far = np.linspace(0.0, 1.0, len(at))
+        beat = np.mod(at / (b.ahead_sec / 22.0), 1.0)
+        dash = np.clip((0.5 - np.abs(beat - 0.5) - 0.20) / 0.05, 0.0, 1.0)
+        self._line(x, y, z, np.full(len(at), 1.2 * self.sc), 0.42 * dash * (1.0 - far) ** 0.7,
+                   0.4 * np.asarray(glow(b.look)[0]) + 0.5, bodies, b.name, xs, ys, cols)
+
+    def swarm(self, t: float, cam, bodies):
+        """Every small body and its trail, drawn together."""
+        m = self.m
+        xs, ys, cols, dots = [], [], [], m.zeros((self.h, self.w, 3))
+        for s, orbits in self.swarms:
+            show = float(np.clip((t - s.show_sec) / 1.5, 0.0, 1.0)) if s.show_sec > 0 else 1.0
+            if show <= 0.0:
+                continue
+            # Enough steps that the fastest member still draws a smooth curve.
+            steps = int(np.clip(48 * s.trail_sec / orbits["period"].min(), 60, 420))
+            p = ks.swarm_paths(self.actor, s, orbits, np.linspace(t, t - s.trail_sec, steps))
+            x, y, z = self.project(cam, p.reshape(-1, 3))
+            x, y, z = (a.reshape(s.count, steps) for a in (x, y, z))
+            rgb, back = np.asarray(s.colour), np.linspace(0.0, 1.0, steps)
+            near = np.clip(cam["dist"] / np.maximum(z, 0.05), 0.35, 1.8)
+            if s.trail_sec > 0.0:
+                # One long line, broken between members by a point behind the camera.
+                cut = [np.concatenate([a, np.full((s.count, 1), v)], axis=1).ravel()
+                       for a, v in ((x, 0.0), (y, 0.0), (z, -1.0))]
+                level = 0.30 * s.brightness * show * near * (1.0 - back) ** 1.7
+                level = np.concatenate([level, np.zeros((s.count, 1))], axis=1).ravel()
+                self._line(*cut, np.full(len(cut[0]), 0.9 * self.sc), level, rgb, bodies,
+                           None, xs, ys, cols)
+            hx, hy, hz = x[:, 0], y[:, 0], z[:, 0]
+            ok = hz > 0.05
+            for b in bodies:
+                if b["r_px"] > 1.0:
+                    ok &= (hz < b["z"]) | (np.hypot(hx - b["x"], hy - b["y"]) > b["r_px"])
+            size = 1.15 * max(self.sc, 0.6)
+            dots = dots + self.splat(
+                m.array(hx[ok].astype(np.float32)), m.array(hy[ok].astype(np.float32)),
+                m.array(((0.5 * rgb + 0.5) * (1.5 * s.brightness * show * near[:, :1]))[ok]
+                        .astype(np.float32)), size)
+        return self._draw_lines(xs, ys, cols) + dots
+
+    def _draw_lines(self, xs, ys, cols):
+        m = self.m
         lines = m.zeros((self.h, self.w, 3))
         for s0 in sorted({a[0] for a in xs}):
             x, y, c = (np.concatenate([a[1] for a in part if a[0] == s0])
@@ -166,6 +288,8 @@ class KitRenderer(WellGridRenderer):
         cam = self.camera(t, jitter)
         bodies = self.bodies_at(t, cam)
         img = self.sky if self.actor.backdrop == "galaxy" else self.backdrop(cam)
+        if self.actor.backdrop == "milky_way":
+            img = img + self.sky
         near, near_clear = 0.0, 1.0
         if self.actor.grid:
             (near, near_clear), (far, far_clear) = self.grid_sheet(t, cam, bodies)
@@ -176,6 +300,7 @@ class KitRenderer(WellGridRenderer):
                     or abs(b["y"] - self.h / 2) > self.h / 2 + margin:
                 continue
             style = {**b, "name": b["style"]}
+            self.lean = ks.axis(self.actor.bodies[b["i"]])
             front = None
             if b["kind"] == "black_hole":
                 drawn = self.hole(b, cam, t)
@@ -198,13 +323,17 @@ class KitRenderer(WellGridRenderer):
                     light = light + 0.30 * air * m.array(glow(b["look"])[0])
                 if b["look"] == "saturn":
                     rl, rc, facing = self.rings(style, cam)
-                    img = img * (1.0 - rc) + rl
+                    # The far half now, the near half after the planet: never both.
+                    back = 1.0 - facing
+                    img = img * (1.0 - rc * back) + rl * back
                     front = (rl * facing, rc * facing)
             seen = math.exp(-(b["z"] / cam["reach"]) ** 4)
             img = img * (1.0 - seen * cover) + seen * light
             if front:
                 img = img * (1.0 - front[1]) + front[0]
-        lines = self.trails(t, cam, bodies)
+        if self.belts:
+            img = img + self.belt_light(t, cam, bodies)
+        lines = self.trails(t, cam, bodies) + self.swarm_light
         hide = m.clip(lines.max(axis=-1, keepdims=True) * 1.6, 0.0, 0.9)
         img = img * (1.0 - hide) + lines
         return img * near_clear + near
@@ -212,14 +341,30 @@ class KitRenderer(WellGridRenderer):
     def frame(self, t: float, shutter_sec: float, seed: int, dither: float) -> np.ndarray:
         if self.actor.backdrop == "galaxy":
             self.sky = self.galaxy(self.camera(t))
+        elif self.actor.backdrop == "milky_way":
+            self.sky = draw_band(self, self.camera(t), *self.band, self.actor.milky_way_level)
+            self.m.eval(self.sky)
+        if self.swarms:
+            # Soft hairlines hardly change inside one frame, so draw them once.
+            cam = self.camera(t)
+            self.swarm_light = self.swarm(t, cam, self.bodies_at(t, cam))
+            self.m.eval(self.swarm_light)
         return super().frame(t, shutter_sec, seed, dither)
 
     def anchors(self, t: float) -> dict[str, Any]:
-        return {b["name"]: {
+        out = {b["name"]: {
             "u": round(b["x"], 3), "v": round(b["y"], 3), "z_cam": round(b["z"], 4),
             "r_px": round(b["r_px"], 4),
             "in_frame": bool(0 <= b["x"] <= self.w and 0 <= b["y"] <= self.h),
             "label_alpha": 0.0} for b in self.bodies_at(t, self.camera(t)) if b["z"] > b["r"]}
+        for name, tag in self.tags.items():
+            i = min(int(round(t * self.fps)), len(tag["alpha"]) - 1)
+            if name in out and tag["alpha"][i] > 0.0:
+                out[name].update(label_alpha=round(float(tag["alpha"][i]), 4),
+                                 label_side=tag["side"],
+                                 tag={"text": tag["text"], "note": tag["note"],
+                                      "r_px": round(out[name]["r_px"] * tag["reach"], 3)})
+        return out
 
 
 def render_kit_film(spec: Any, actor: Any, frames: list[dict[str, Any]], out: Path,

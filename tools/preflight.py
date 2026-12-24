@@ -204,13 +204,13 @@ def still_moments(small, spec, w: int, h: int) -> dict[float, float]:
     return out
 
 
-def with_text(img: np.ndarray, spec, t: float, truth, summary) -> np.ndarray:
+def with_text(img: np.ndarray, spec, t: float, truth, summary, anchors=None) -> np.ndarray:
     if str(getattr(spec.hud, "format", "")) != "minimal_narrated_v1":
         return img
     base = Image.fromarray(img).convert("RGBA")
     base.alpha_composite(render_minimal_frame(
         spec, t, int(t * float(spec.fps)), truth_summary=summary, truth_arrays=truth,
-        size=base.size))
+        anchors_frame={"anchors": anchors} if anchors else None, size=base.size))
     return np.asarray(base.convert("RGB"))
 
 
@@ -231,7 +231,7 @@ def run(slug: str, out_dir: Path | None = None) -> int:
     fail, look, good = [], [], []
 
     # Half size, twice a second: motion, empty moments and the stills.
-    small, _ = open_scene(spec, out, w // 2, h // 2, 3, shared)
+    small, small_at = open_scene(spec, out, w // 2, h // 2, 3, shared)
     times = np.arange(0.0, dur, 0.5)
     frames = [small(float(t)) for t in times]
     grey = to_grey(frames)
@@ -274,7 +274,7 @@ def run(slug: str, out_dir: Path | None = None) -> int:
         fail.append(f"The first frame has no clear subject ({size:.0f} pixels wide, need "
                     f"{HERO_MIN_PX:g}). Show one, or have the scene report it in anchors().")
     for label, t in (("first frame", 0.0), ("middle frame", (n // 2) / fps)):
-        v = scene_occupancy(with_text(full(t), spec, t, truth, summary))
+        v = scene_occupancy(with_text(full(t), spec, t, truth, summary, anchors(t)))
         text = f"{label}: {v:.0%} of the picture is lit"
         if not OCCUPANCY_MIN <= v <= OCCUPANCY_MAX:
             fail.append(f"{text} (must be {OCCUPANCY_MIN:.1%} to {OCCUPANCY_MAX:.0%})")
@@ -299,7 +299,8 @@ def run(slug: str, out_dir: Path | None = None) -> int:
     tiles = []
     for t in np.linspace(0.0, dur - 0.5, 10):
         i = int(round(float(t) * 2))
-        img = Image.fromarray(with_text(frames[i], spec, i / 2.0, truth, summary)).resize(
+        img = Image.fromarray(with_text(
+            frames[i], spec, i / 2.0, truth, summary, small_at(i / 2.0))).resize(
             (360, 640), Image.Resampling.LANCZOS)
         ImageDraw.Draw(img).text((8, 618), f"{i / 2.0:.1f} s", fill=(255, 220, 90))
         tiles.append(np.asarray(img))

@@ -24,6 +24,7 @@ from sim_core.kerr_raytracer_mlx import (
     _resize_linear,
     require_mlx,
 )
+from sim_core.milky_way_band import band_axes, draw_band, make_band
 from sim_core.star_orbits import curve
 from sim_core.sun_voyage_render import TEXTURE, TRAIL_RGB
 from sim_core.well_grid_render import _STAR_SOURCE, WellGridRenderer
@@ -201,43 +202,12 @@ class PlanetBirthRenderer(WellGridRenderer):
         self._setup_grains(int(actor.grain_count))
         rng = np.random.default_rng(19)
         d = np.concatenate([rng.normal(size=(15000, 3)),
-                            (rng.normal(size=(26000, 3)) * [1.0, 1.0, 0.13]) @ self._tilt()])
+                            (rng.normal(size=(26000, 3)) * [1.0, 1.0, 0.13]) @ band_axes()])
         self.far = d / np.linalg.norm(d, axis=1, keepdims=True)
         self.far_level = np.concatenate([0.03 + 0.60 * rng.random(15000) ** 9,
                                          0.02 + 0.20 * rng.random(26000) ** 6])
         self.far_rgb = np.array([0.80, 0.88, 1.0]) + rng.random((41000, 1)) * [0.2, 0.0, -0.3]
-        self._setup_band(rng)
-
-    def _setup_band(self, rng) -> None:
-        """Soft light of the Milky Way with dark lanes, as a cloud of far points."""
-        n = 420_000
-        lon = rng.uniform(-math.pi, math.pi, n)
-        lat = rng.normal(0.0, 0.12, n)
-        k = rng.normal(size=(26, 2)) * np.linspace(2.0, 26.0, 26)[:, None]
-        ph = rng.uniform(0, 2 * math.pi, 26)
-        amp = 1.0 / (1.0 + np.linspace(0.0, 4.5, 26))
-        noise = sum(a * np.sin(q[0] * lon + 2.2 * q[1] * lat + p) for a, q, p in zip(amp, k, ph))
-        noise = noise / math.sqrt(0.5 * float((amp ** 2).sum()))
-        lane = np.exp(-((lat - 0.030 * noise) / 0.040) ** 2)
-        w = np.exp(0.95 * noise - 0.45) * (1.0 - 0.92 * lane) * (0.55 + 0.45 * np.cos(lon))
-        p = np.stack([np.cos(lat) * np.cos(lon), np.cos(lat) * np.sin(lon), np.sin(lat)], 1)
-        self.band = (p @ self._tilt()).astype(np.float32)
-        warm = np.exp(-(lat / 0.10) ** 2)[:, None]
-        rgb = np.array([0.42, 0.58, 1.0]) * (1 - warm) + np.array([1.0, 0.66, 0.42]) * warm
-        self.band_rgb = (rgb * np.maximum(w, 0.0)[:, None]).astype(np.float32)
-
-    @staticmethod
-    def _tilt() -> np.ndarray:
-        """Rows: the band's centre, the direction along it, and its pole.
-
-        It crosses the last view at a slant above the planets.
-        """
-        az, el, slant = math.radians(330.0), math.radians(2.0), math.radians(58.0)
-        out = np.array([math.cos(el) * math.cos(az), math.cos(el) * math.sin(az), math.sin(el)])
-        side = np.array([-math.sin(az), math.cos(az), 0.0])
-        up = np.cross(out, side)
-        along = math.cos(slant) * side + math.sin(slant) * up
-        return np.stack([out, along, np.cross(out, along)])
+        self.band, self.band_rgb = make_band(rng, band_axes())
 
     @staticmethod
     def _pole(name: str) -> np.ndarray:
@@ -460,21 +430,10 @@ class PlanetBirthRenderer(WellGridRenderer):
         return img
 
     def sky(self, cam, t: float):
-        m = self.m
         img = WellGridRenderer.backdrop(self, cam)
         level = float(curve(self.actor.band_keys, t))
         if level > 0.005:
-            k = 4
-            w, h = -(-self.w // k), -(-self.h // k)
-            q = self.band @ cam["axes"].T.astype(np.float32)
-            ok = q[:, 2] < -0.2
-            q, rgb = q[ok], self.band_rgb[ok]
-            x = (cam["cx"] - cam["f"] * q[:, 0] / q[:, 2]) / k
-            y = (cam["cy"] + cam["f"] * q[:, 1] / q[:, 2]) / k
-            soft = self.splat(m.array(x.astype(np.float32)), m.array(y.astype(np.float32)),
-                              m.array(rgb), 1.0, w, h)
-            soft = self._blur(soft, 1.5 * max(self.sc, 0.5)) * level * 0.022 * self.sc ** 2
-            img = img + _resize_linear(soft, h * k, w * k)[: self.h, : self.w]
+            img = img + draw_band(self, cam, self.band, self.band_rgb, level)
         return img * float(curve(self.actor.star_keys, t))
 
     def light(self, t: float, vol, jitter=(0.0, 0.0)):

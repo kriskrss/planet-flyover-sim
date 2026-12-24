@@ -894,7 +894,7 @@ def composite_hybrid_overlay(
             if i == 0:
                 for name, box in boxes:
                     bb = BBox(box[0], box[1], box[2], box[3], kind="overlay", label_id=name)
-                    if not is_box_in_safe_zone(bb, width=target_width, height=target_height):
+                    if not is_box_in_safe_zone(bb, width=target_width, height=target_height)[0]:
                         safe_zone_violations.append(f"{name}:{box}")
             ov_f32 = np.asarray(ov_rgba, dtype=np.float32) / 255.0
             a = ov_f32[..., 3:4]

@@ -187,7 +187,7 @@ def test_dual_clock_overlay_inside_safe_zone():
     assert len(boxes) == 2
     for name, box in boxes:
         bb = BBox(box[0], box[1], box[2], box[3], kind="clock", label_id=name)
-        assert is_box_in_safe_zone(bb, width=1080, height=1920), f"{name} outside safe zone: {box}"
+        assert is_box_in_safe_zone(bb, width=1080, height=1920)[0], f"{name} outside safe zone: {box}"
 
 
 def test_compose_dual_frame_dirs_sync_and_aspect(tmp_path):
@@ -320,7 +320,7 @@ def test_borderless_counter_overlay_safe_zone():
     assert len(boxes) == 3
     for name, box in boxes:
         bb = BBox(box[0], box[1], box[2], box[3], kind="overlay", label_id=name)
-        assert is_box_in_safe_zone(bb, width=1080, height=1920), f"{name} outside safe zone: {box}"
+        assert is_box_in_safe_zone(bb, width=1080, height=1920)[0], f"{name} outside safe zone: {box}"
 
 
 # ---------------------------------------------------------------------------

@@ -39,6 +39,9 @@ TRAIL_RGB = {
     "Mars": (1.0, 0.24, 0.10), "Jupiter": (0.95, 0.60, 0.34),
     "Saturn": (0.98, 0.80, 0.46), "Uranus": (0.26, 0.90, 0.88),
     "Neptune": (0.20, 0.32, 1.0),
+    "Moon": (0.72, 0.72, 0.74), "Io": (1.0, 0.82, 0.36), "Europa": (0.86, 0.78, 0.68),
+    "Ganymede": (0.66, 0.62, 0.58), "Callisto": (0.56, 0.52, 0.48),
+    "Enceladus": (0.80, 0.90, 1.0), "Titan": (1.0, 0.66, 0.24),
 }
 TEXTURE = {"Mercury": "2k_mercury", "Venus": "2k_venus_atmosphere",
            "Earth": "2k_earth_daymap", "Mars": "2k_mars", "Jupiter": "2k_jupiter",

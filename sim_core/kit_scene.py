@@ -16,14 +16,15 @@ from sim_core.zoom_ladder import EARTH_RADIUS_KM
 
 STARS = {"sun": "Sun", "white_dwarf": "Sirius B", "red_giant": "Arcturus"}
 PLANETS = ("mercury", "venus", "earth", "mars", "jupiter", "saturn", "uranus", "neptune")
-LOOKS = (*STARS, *PLANETS, "black_hole")
+MOONS = ("moon", "io", "europa", "ganymede", "callisto", "enceladus", "titan")
+LOOKS = (*STARS, *PLANETS, *MOONS, "black_hole")
 CONTACT = 0.8  # a resting ball touches its dent at this share of its radius
 FAR_FINAL_SEC = 3.0
 MIN_LOOK_PX = 24.0
 
 
 def kind(body: Any) -> str:
-    if body.look in PLANETS:
+    if body.look in PLANETS or body.look in MOONS:
         return "planet"
     return {"sun": "star"}.get(body.look, body.look)
 
@@ -32,16 +33,71 @@ def by_name(actor: Any) -> dict[str, Any]:
     return {b.name.lower(): b for b in actor.bodies}
 
 
+def orbit_offset(t, radius, period, phase, tilt, ecc=0.0, near=0.0, turn=0.0, way=1.0):
+    """Place on an oval orbit, solved from Kepler's equation. Shape (..., 3).
+
+    ``phase`` is the angle at t = 0 for a circle; every input may be an array.
+    """
+    mean = phase - near + way * 2.0 * math.pi * np.asarray(t, dtype=np.float64) / period
+    e = np.asarray(ecc, dtype=np.float64)
+    if np.any(e > 0.0):
+        mean = np.mod(mean + math.pi, 2.0 * math.pi) - math.pi
+        x = mean + 0.85 * e * np.sign(np.sin(mean))
+        for _ in range(12):
+            x = x - (x - e * np.sin(x) - mean) / (1.0 - e * np.cos(x))
+        true = 2.0 * np.arctan2(np.sqrt(1.0 + e) * np.sin(0.5 * x),
+                                np.sqrt(1.0 - e) * np.cos(0.5 * x))
+        r = radius * (1.0 - e * np.cos(x))
+    else:
+        true, r = mean, radius
+    a = true + near
+    px, py = r * np.cos(a), r * np.sin(a) * np.cos(tilt)
+    return np.stack([px * np.cos(turn) - py * np.sin(turn),
+                     px * np.sin(turn) + py * np.cos(turn),
+                     r * np.sin(a) * np.sin(tilt)], axis=-1)
+
+
+def swarm_orbits(s: Any) -> dict[str, np.ndarray]:
+    """Made-up orbits inside the swarm's ranges; the same seed gives the same swarm."""
+    rng = np.random.default_rng(s.seed)
+    n = s.count
+    radius = np.exp(rng.uniform(math.log(s.radius[0]), math.log(s.radius[1]), n))
+    return {"radius": radius,
+            # Kepler's third law: further out, slower.
+            "period": s.period_sec * (radius / s.radius[0]) ** 1.5,
+            "phase": rng.uniform(0.0, 2.0 * math.pi, n),
+            "tilt": np.radians(rng.uniform(*s.tilt_deg, n)),
+            "ecc": rng.uniform(*s.eccentricity, n),
+            "near": rng.uniform(0.0, 2.0 * math.pi, n),
+            "turn": rng.uniform(0.0, 2.0 * math.pi, n),
+            "way": np.where(rng.random(n) < s.backward_share, -1.0, 1.0)}
+
+
+def swarm_paths(actor: Any, s: Any, orbits: dict[str, np.ndarray], times: np.ndarray
+                ) -> np.ndarray:
+    """Places of every member at every time, shape (members, times, 3)."""
+    ring = orbit_offset(times[None, :], **{k: v[:, None] for k, v in orbits.items()})
+    return ring + flat_position(actor, by_name(actor)[s.around.lower()], times)[None]
+
+
+def axis(body: Any) -> np.ndarray | None:
+    """Where a planet's north points: the same angles as an orbit's tilt and turn."""
+    if body.axis_deg is None:
+        return None
+    tilt, turn = (math.radians(v) for v in body.axis_deg)
+    return np.array([math.sin(tilt) * math.sin(turn), -math.sin(tilt) * math.cos(turn),
+                     math.cos(tilt)])
+
+
 def flat_position(actor: Any, body: Any, t) -> np.ndarray:
     """Place at film second ``t`` before the grid lowers it. Shape (..., 3)."""
     t = np.asarray(t, dtype=np.float64)
     o = body.orbit
     if o is None:
         return np.asarray(body.at) + t[..., None] * np.asarray(body.drift)
-    a = math.radians(o.phase_deg) + 2.0 * math.pi * t / o.period_sec
-    tilt = math.radians(o.tilt_deg)
-    ring = o.radius * np.stack([np.cos(a), np.sin(a) * math.cos(tilt),
-                                np.sin(a) * math.sin(tilt)], axis=-1)
+    ring = orbit_offset(t, o.radius, o.period_sec, math.radians(o.phase_deg),
+                        math.radians(o.tilt_deg), o.eccentricity, math.radians(o.near_deg),
+                        math.radians(o.turn_deg), -1.0 if o.backward else 1.0)
     return flat_position(actor, by_name(actor)[o.around.lower()], t) + ring
 
 
@@ -155,6 +211,14 @@ def true_sizes(actor: Any) -> bool:
 def disclosure(actor: Any) -> str:
     out = ["Sizes are to scale with each other; distances are not." if true_sizes(actor)
            else "Not to scale: sizes and distances are changed so everything can be seen."]
+    for s in actor.swarms:
+        out.append(f"{s.name}: {s.count} small bodies on made-up orbits, not real objects.")
+    if any(b.look in ("europa", "callisto") for b in actor.bodies):
+        out.append("Small unmapped areas on Europa and Callisto are filled in smoothly.")
+    if actor.belts:
+        out.append("The belts are illustrative: far more crowded and brighter than real ones.")
+    if any(b.ahead_sec for b in actor.bodies):
+        out.append("Dashed lines show the path still to come in this simplified model.")
     if any(b.orbit or any(b.drift) for b in actor.bodies):
         out.append("Orbits and motion are simplified and their speeds are not to scale.")
     if actor.grid:
@@ -163,6 +227,8 @@ def disclosure(actor: Any) -> str:
         out.append(f"Black hole spin {actor.spin_a_star:g} is an assumed model value.")
     if actor.backdrop == "galaxy":
         out.append("The galaxy behind is an illustrative model.")
+    if actor.backdrop == "milky_way":
+        out.append("The Milky Way band behind is illustrative and brighter than life.")
     return " ".join(out)
 
 
@@ -218,5 +284,11 @@ def check_scene(spec: Any, width: int, height: int) -> tuple[list[str], dict[str
                          for i, c in enumerate(tr["cam"])])
         if over.min() < 1.2:
             errors.append(f"camera skims the grid at {over.argmin() / fps:.1f} s: raise elev_deg")
+    from sim_core.kit_tags import plan, problems
+
+    tags = plan(spec, actor, tr, width, height)
+    errors += problems(actor, tags, fps, int(spec.hud.max_callouts))
     return errors, {"largest_radius_px": best,
+                    "tags": {k: {"side": v["side"], "shown_sec": round(
+                        float((v["alpha"] > 0.5).sum() / fps), 1)} for k, v in tags.items()},
                     "closest_pass_radii": round(float(tr["clear"].min()), 2)}

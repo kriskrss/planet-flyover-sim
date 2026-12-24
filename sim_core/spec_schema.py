@@ -3620,10 +3620,80 @@ class KitOrbit(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     around: str = Field(min_length=1)
-    radius: float = Field(gt=0.0)
+    radius: float = Field(gt=0.0)  # half the long axis when the orbit is an oval
     period_sec: float = Field(gt=0.5)  # film seconds for one lap
     phase_deg: float = 0.0
     tilt_deg: float = 0.0
+    eccentricity: float = Field(default=0.0, ge=0.0, le=0.97)  # 0 is a circle
+    near_deg: float = 0.0  # direction of the closest point, measured along the orbit
+    turn_deg: float = 0.0  # turns the whole tilted orbit about the upright axis
+    backward: bool = False
+
+
+class KitTag(BaseModel):
+    """A name that follows a body. At most three can show at once."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(default="", max_length=24)  # the body's name when empty
+    note: str = Field(default="", max_length=32)  # a small second line
+    start_sec: float = Field(default=0.0, ge=0.0)
+    end_sec: float | None = Field(default=None, gt=0.0)
+
+
+class KitBelt(BaseModel):
+    """A sparkling ring of dust and rock around one body, such as an asteroid belt."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    around: str = Field(min_length=1)
+    radius: tuple[float, float]
+    thickness: float = Field(default=0.02, ge=0.0, le=0.5)  # share of the radius
+    count: int = Field(default=60_000, ge=1000, le=400_000)
+    period_sec: float = Field(default=60.0, gt=0.5)  # one lap at the inner edge
+    tilt_deg: float = 0.0
+    turn_deg: float = 0.0
+    colour: tuple[float, float, float] = (1.0, 0.82, 0.58)
+    brightness: float = Field(default=1.0, gt=0.0, le=10.0)
+
+    @model_validator(mode="after")
+    def _range(self) -> "KitBelt":
+        if not 0.0 < self.radius[0] < self.radius[1]:
+            raise ValueError("a belt's radius must go from small to large")
+        return self
+
+
+class KitSwarm(BaseModel):
+    """Hundreds of small bodies around one body, each with its own trail.
+
+    Their orbits are made up, within the ranges given, and the film says so.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1)
+    around: str = Field(min_length=1)
+    count: int = Field(ge=1, le=600)
+    radius: tuple[float, float]
+    period_sec: float = Field(gt=0.5)  # one lap at the inner edge; further out is slower
+    eccentricity: tuple[float, float] = (0.0, 0.0)
+    tilt_deg: tuple[float, float] = (0.0, 5.0)
+    backward_share: float = Field(default=0.0, ge=0.0, le=1.0)
+    trail_sec: float = Field(default=4.0, ge=0.0, le=60.0)
+    colour: tuple[float, float, float] = (0.75, 0.82, 1.0)
+    brightness: float = Field(default=1.0, gt=0.0, le=5.0)
+    show_sec: float = Field(default=0.0, ge=0.0)  # fades in from here
+    seed: int = 1
+
+    @model_validator(mode="after")
+    def _ranges(self) -> "KitSwarm":
+        for name in ("radius", "eccentricity", "tilt_deg"):
+            lo, hi = getattr(self, name)
+            if lo > hi:
+                raise ValueError(f"{self.name}: {name} must go from small to large")
+        if self.radius[0] <= 0.0 or not 0.0 <= self.eccentricity[0] <= self.eccentricity[1] <= 0.9:
+            raise ValueError(f"{self.name}: radius must be above 0 and eccentricity 0 to 0.9")
+        return self
 
 
 class KitBody(BaseModel):
@@ -3633,12 +3703,17 @@ class KitBody(BaseModel):
 
     name: str = Field(min_length=1)
     look: Literal["sun", "white_dwarf", "red_giant", "black_hole", "mercury", "venus",
-                  "earth", "mars", "jupiter", "saturn", "uranus", "neptune"]
+                  "earth", "mars", "jupiter", "saturn", "uranus", "neptune", "moon", "io",
+                  "europa", "ganymede", "callisto", "enceladus", "titan"]
     radius: float = Field(gt=0.0)  # scene units; the horizon for a black hole
     at: tuple[float, float, float] = (0.0, 0.0, 0.0)
     drift: tuple[float, float, float] = (0.0, 0.0, 0.0)  # scene units per second
     orbit: KitOrbit | None = None
     trail_sec: float = Field(default=0.0, ge=0.0, le=60.0)
+    ahead_sec: float = Field(default=0.0, ge=0.0, le=60.0)  # dashed path still to come
+    tag: KitTag | None = None
+    # Lean and turn of the planet and its rings, in the same angles as an orbit.
+    axis_deg: tuple[float, float] | None = None
     well_depth: float = Field(default=1.0, ge=0.0, le=30.0)
     minor: bool = False  # allowed to stay small on screen
     real_radius_km: float | None = Field(default=None, gt=0.0)
@@ -3649,6 +3724,11 @@ class KitBody(BaseModel):
     def _sourced(self) -> "KitBody":
         if (self.real_radius_km or self.real_mass_suns) and not self.source.strip():
             raise ValueError(f"{self.name}: real values need a source")
+        if self.tag and any(c.isdigit() for c in self.tag.note) and not self.source.strip():
+            raise ValueError(f"{self.name}: a number in its tag needs a source")
+        if self.tag and self.tag.end_sec is not None \
+                and self.tag.end_sec <= self.tag.start_sec:
+            raise ValueError(f"{self.name}: its tag ends before it starts")
         return self
 
 
@@ -3664,8 +3744,13 @@ class KitSceneActorSpec(BaseModel):
     id: str = Field(min_length=1)
     bodies: list[KitBody] = Field(min_length=1, max_length=16)
     points: dict[str, tuple[float, float, float]] = Field(default_factory=dict)
+    swarms: list[KitSwarm] = Field(default_factory=list, max_length=6)
+    belts: list[KitBelt] = Field(default_factory=list, max_length=4)
     grid: bool = False
-    backdrop: Literal["stars", "galaxy"] = "stars"
+    backdrop: Literal["stars", "galaxy", "milky_way"] = "stars"
+    # Direction of the band's bright centre around the scene, and its slant.
+    milky_way_deg: tuple[float, float] = (330.0, 58.0)
+    milky_way_level: float = Field(default=0.26, ge=0.0, le=2.0)
     studio_light: bool = False  # light planets from the upper left, not from a star
     spin_a_star: float = Field(default=0.6, ge=0.0, le=0.998)
     spin_status: Literal["assumed_model"] = "assumed_model"
@@ -3693,6 +3778,14 @@ class KitSceneActorSpec(BaseModel):
                 if at not in orbits:
                     break
                 at = orbits[at]
+        for s in self.swarms:
+            if s.around.lower() not in names:
+                raise ValueError(f"{s.name} circles {s.around}, which is not a body")
+        for s in self.belts:
+            if s.around.lower() not in names:
+                raise ValueError(f"a belt circles {s.around}, which is not a body")
+        if self.grid and (self.swarms or self.belts):
+            raise ValueError("swarms and belts cannot be used on the grid")
         if self.grid and any(b.orbit and b.orbit.tilt_deg for b in self.bodies):
             raise ValueError("orbits on the grid must be flat (tilt_deg: 0)")
         return self

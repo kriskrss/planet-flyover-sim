@@ -38,7 +38,7 @@ from verify.verify_visual_craft import (
 )
 
 SCENES = ("kit_scene", "well_grid", "sun_voyage", "galaxy_merger", "star_orbits", "zoom_ladder",
-          "torn_star", "planet_birth")
+          "torn_star", "repeat_bites", "planet_birth")
 SIZE_LIMIT_MB = 95.0
 # The encoder squeezes a big film up to twice, to about 0.6 of this estimate,
 # so only a film that would still be too big fails.
@@ -78,6 +78,9 @@ def open_scene(spec: Any, out: Path, width: int, height: int, samples: int, shar
     elif actor.kind == "torn_star":
         from sim_core.torn_star_render import TornStarRenderer
         r = TornStarRenderer(spec, actor, width, height, rt)
+    elif actor.kind == "repeat_bites":
+        from sim_core.repeat_bites_render import RepeatBitesRenderer
+        r = RepeatBitesRenderer(spec, actor, width, height, rt)
     elif actor.kind == "planet_birth":
         from sim_core.planet_birth_render import PlanetBirthRenderer
         r = PlanetBirthRenderer(spec, actor, width, height)

@@ -1443,6 +1443,13 @@ def render_spec_frames(
         return render_orbits_film(spec, orbits, frames, out, raytracer or KerrRaytracerMLX(),
                                   width=width, height=height, fps=fps, force=force)
 
+    bites = next((x for x in spec.actors if x.kind == "repeat_bites"), None)
+    if bites is not None:
+        from sim_core.repeat_bites_render import render_bites_film
+
+        return render_bites_film(spec, bites, frames, out, raytracer or KerrRaytracerMLX(),
+                                 width=width, height=height, fps=fps, force=force)
+
     torn = next((x for x in spec.actors if x.kind == "torn_star"), None)
     if torn is not None:
         from sim_core.torn_star_render import render_torn_film

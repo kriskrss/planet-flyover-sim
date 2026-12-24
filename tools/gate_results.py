@@ -111,7 +111,7 @@ def _raw_has_black_hole(spec_raw: dict) -> bool:
             continue
         if actor.get("kind") in ("kerr_black_hole", "zoom_ladder", "well_grid",
                                   "star_orbits",
-                                  "torn_star"):
+                                  "torn_star", "repeat_bites"):
             return True
         if any(isinstance(b, dict) and b.get("look") == "black_hole"
                for b in actor.get("bodies") or []):

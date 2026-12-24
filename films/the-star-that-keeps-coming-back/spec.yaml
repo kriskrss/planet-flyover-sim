@@ -1,0 +1,79 @@
+# A star that may lose gas to the same black hole every 114 days. One shot, three passes.
+schema_version: 3
+slug: the-star-that-keeps-coming-back
+template: composable
+mode: silent_sim
+duration_sec: 32.0
+fps: 30
+resolution: [1080, 1920]
+format_trial:
+  text_only: true
+packaging:
+  title: The Star That Keeps Coming Back
+  topic_class: orbital_oddity
+  is_news_peg: false
+  script_contract: v6
+  hero_object: Sun
+  hero_number: 114
+  comparison: false
+  claims:
+  - {label: Days between flares, truth_key: bites_gap_days, expected: 114, tol: 1}
+  - {label: Distance in million light years, truth_key: bites_distance_million_ly, expected: 600, tol: 20}
+hook_opening:
+  mode: unresolved_question
+  question: "Why does this galaxy\nflash every 114 days?"
+  answer: "One star may be feeding it,\nagain and again."
+  reveal_u: 0.8
+timeline:
+  kind: static_comparison
+  start_yr: 0.0
+  label: NOT TO SCALE
+actors:
+- id: bites
+  kind: repeat_bites
+  bites: 3
+  clock_keys: [[0.0, 0, -66.0], [4.0, 0, 0.0], [6.0, 0, 62.0], [8.0, 0, 300.0], [9.8, 0, 1500.0], [11.6, 1, -1500.0], [13.2, 1, -90.0], [15.2, 1, 0.0], [17.0, 1, 62.0], [19.0, 1, 300.0], [20.6, 1, 1500.0], [22.2, 2, -1500.0], [23.4, 2, -90.0], [25.0, 2, 0.0], [26.6, 2, 62.0], [28.2, 2, 270.0], [29.8, 2, 440.0], [32.0, 2, 610.0]]
+  flare_gain: 3.0
+  speck_keys: [[0.0, 0.3]]
+  particle_count: 1500000
+  samples: 6
+scale_map:
+  scheme: scale_journey_v1
+  inner_scale: 1.0
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  fov_x_deg: 44.0
+  keyframes:
+  - {t_sec: 0.0, target: Between, dist: 45.0, elev_deg: 14.0, azim_deg: -128.0, screen_uv: [0.5, 0.52]}
+  - {t_sec: 4.0, target: Between, dist: 33.0, elev_deg: 24.0, azim_deg: -108.0, screen_uv: [0.5, 0.50]}
+  - {t_sec: 7.2, target: Hole, dist: 46.0, elev_deg: 32.0, azim_deg: -130.0, screen_uv: [0.56, 0.48]}
+  - {t_sec: 10.6, target: Hole, dist: 98.0, elev_deg: 26.0, azim_deg: -110.0, screen_uv: [0.5, 0.48]}
+  - {t_sec: 15.2, target: Between, dist: 34.0, elev_deg: 22.0, azim_deg: -68.0, screen_uv: [0.5, 0.50]}
+  - {t_sec: 18.0, target: Hole, dist: 46.0, elev_deg: 34.0, azim_deg: -90.0, screen_uv: [0.56, 0.46]}
+  - {t_sec: 21.4, target: Hole, dist: 98.0, elev_deg: 26.0, azim_deg: -70.0, screen_uv: [0.5, 0.48]}
+  - {t_sec: 25.0, target: Between, dist: 36.0, elev_deg: 20.0, azim_deg: -30.0, screen_uv: [0.5, 0.50]}
+  - {t_sec: 28.2, target: Hole, dist: 58.0, elev_deg: 36.0, azim_deg: -50.0, screen_uv: [0.54, 0.47]}
+  - {t_sec: 32.0, target: Hole, dist: 50.0, elev_deg: 42.0, azim_deg: -34.0, screen_uv: [0.5, 0.50]}
+hud:
+  format: minimal_narrated_v1
+  max_callouts: 0
+  live_counter:
+    counter_key: bites_days
+    counter_label: DAYS TO THE NEXT PASS
+    counter_fmt: '{:,.0f}'
+    u_start: 0.14
+  minimal_beats:
+  - {id: b_pass, text: "A star may pass too close", u_start: 0.15, u_end: 0.225, position: top}
+  - {id: b_survive, text: "It loses gas, but survives", u_start: 0.24, u_end: 0.32, position: top}
+  - {id: b_scale, text: "Not to scale. Colours enhanced", u_start: 0.335, u_end: 0.42, position: top}
+  - {id: b_flare, text: "The gas falls in, and the galaxy flares", u_start: 0.58, u_end: 0.67, position: top}
+  - {id: b_far, text: "About 600 million light years away", u_start: 0.685, u_end: 0.78, position: top}
+  - {id: b_reveal, text: "One star may be feeding it,\nagain and again.", u_start: 0.8, u_end: 1.0, is_reveal: true, position: top}
+score:
+  style: pedal_drone_swell
+look:
+  surface_style: observatory_physical
+  kerr_raytracer: mlx
+  bg_hex: '#05070B'
+  vignette_strength: 0.05

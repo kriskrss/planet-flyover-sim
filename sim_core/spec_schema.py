@@ -3725,7 +3725,7 @@ class KitBody(BaseModel):
     name: str = Field(min_length=1)
     look: Literal["sun", "white_dwarf", "red_giant", "black_hole", "mercury", "venus",
                   "earth", "mars", "jupiter", "saturn", "uranus", "neptune", "moon", "io",
-                  "europa", "ganymede", "callisto", "enceladus", "titan", "point"]
+                  "europa", "ganymede", "callisto", "enceladus", "titan", "point", "voyager"]
     colour: tuple[float, float, float] = (1.0, 1.0, 1.0)  # for look: point
     min_px: float = Field(default=0.0, ge=0.0, le=40.0)  # never drawn smaller, at 1080 wide
     radius: float = Field(gt=0.0)  # scene units; the horizon for a black hole
@@ -3734,11 +3734,20 @@ class KitBody(BaseModel):
     orbit: KitOrbit | None = None
     # With a galaxy: [kpc from its centre, degrees ahead of today's Sun]. The Sun is [8.277, 0].
     rides: tuple[float, float] | None = None
+    # With dates: the name of a body in NASA/JPL's table of real places, such as Voyager 1.
+    path: str = ""
+    # With dates: [light-years from the Sun, ecliptic longitude, latitude] of a still star.
+    sky: tuple[float, float, float] | None = None
+    link: str = ""  # a dashed line to this body, to show the gap between the two
+    trail_years: float = Field(default=0.0, ge=0.0, le=200.0)  # trail of a body with a path
+    # look: voyager only. [[film second, pixels], ...]: radius of its dish on screen.
+    show_px: list[tuple[float, float]] = Field(default_factory=list)
     trail_sec: float = Field(default=0.0, ge=0.0, le=60.0)
     ahead_sec: float = Field(default=0.0, ge=0.0, le=60.0)  # dashed path still to come
     trail_laps: float = Field(default=0.0, ge=0.0, le=1.0)  # the same two for real orbits
     ahead_laps: float = Field(default=0.0, ge=0.0, le=1.0)
-    show_sec: float = Field(default=0.0, ge=0.0)  # look: point only; it fades in from here
+    show_sec: float = Field(default=0.0, ge=0.0)  # it fades in from here
+    hide_sec: float | None = Field(default=None, gt=0.0)  # and is gone by here
     tag: KitTag | None = None
     # Lean and turn of the planet and its rings, in the same angles as an orbit.
     axis_deg: tuple[float, float] | None = None
@@ -3757,6 +3766,36 @@ class KitBody(BaseModel):
         if self.tag and self.tag.end_sec is not None \
                 and self.tag.end_sec <= self.tag.start_sec:
             raise ValueError(f"{self.name}: its tag ends before it starts")
+        if self.sky and not self.source.strip():
+            raise ValueError(f"{self.name}: its real distance needs a source")
+        if bool(self.show_px) != (self.look == "voyager"):
+            raise ValueError(f"{self.name}: show_px goes with look: voyager, and it needs one")
+        if any(b[0] <= a[0] for a, b in zip(self.show_px, self.show_px[1:])) \
+                or any(not 0.0 <= v <= 260.0 for _t, v in self.show_px):
+            raise ValueError(f"{self.name}: show_px needs rising seconds and 0 to 260 pixels")
+        return self
+
+
+class KitShell(BaseModel):
+    """A see-through bubble (``glow``) or a thick cloud of icy specks (``grains``)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1)
+    around: str = Field(min_length=1)
+    look: Literal["glow", "grains"] = "glow"
+    radius: tuple[float, float]  # AU when the scene has dates; a glow uses the outer one
+    colour: tuple[float, float, float] = (0.25, 0.62, 1.0)
+    brightness: float = Field(default=1.0, gt=0.0, le=10.0)
+    count: int = Field(default=30_000, ge=1000, le=200_000)  # grains
+    show_sec: float = Field(default=0.0, ge=0.0)
+    hide_sec: float | None = Field(default=None, gt=0.0)
+    pierced_by: str = ""  # a body with a path: the shell lights up where it breaks through
+
+    @model_validator(mode="after")
+    def _range(self) -> "KitShell":
+        if not 0.0 < self.radius[0] <= self.radius[1]:
+            raise ValueError(f"{self.name}: radius must go from small to large")
         return self
 
 
@@ -3823,6 +3862,11 @@ class KitSceneActorSpec(BaseModel):
     points: dict[str, tuple[float, float, float]] = Field(default_factory=dict)
     swarms: list[KitSwarm] = Field(default_factory=list, max_length=6)
     belts: list[KitBelt] = Field(default_factory=list, max_length=4)
+    shells: list[KitShell] = Field(default_factory=list, max_length=4)
+    # Real dates: [[film second, year], ...], for bodies with a path. Then the Sun sits at
+    # the middle and every distance is real, units_per_au scene units to one AU.
+    dates: list[tuple[float, float]] = Field(default_factory=list)
+    units_per_au: float = Field(default=10.0, gt=0.0, le=1000.0)
     galaxy: KitGalaxy | None = None
     # Real orbits only: [film second, days that pass per second]. Smooth in between.
     clock: list[tuple[float, float]] = Field(default_factory=list)
@@ -3863,6 +3907,10 @@ class KitSceneActorSpec(BaseModel):
                 at = orbits[at]
         if self.trails_from and (self.trails_from.lower() not in names or self.grid or self.clock):
             raise ValueError("trails_from must name a body, without grid or clock")
+        self._dated(names)
+        for b in self.bodies:
+            if b.link and b.link.lower() not in names:
+                raise ValueError(f"{b.name}: link must name a body")
         if self.split:
             self.second()  # its mistakes should show up now, not while drawing
         for s in self.swarms:
@@ -3897,13 +3945,43 @@ class KitSceneActorSpec(BaseModel):
         elif self.clock:
             raise ValueError("clock only works with real orbits")
         for b in self.bodies:
-            if b.show_sec and b.look != "point":
-                raise ValueError(f"{b.name}: show_sec only works with look: point")
             if (b.trail_laps or b.ahead_laps) and not (b.orbit and b.orbit.real):
                 raise ValueError(f"{b.name}: use trail_sec and ahead_sec, not laps")
             if (b.trail_sec or b.ahead_sec) and b.orbit and b.orbit.real:
                 raise ValueError(f"{b.name}: use trail_laps and ahead_laps with a real orbit")
         return self
+
+    def _dated(self, names: list[str]) -> None:
+        from sim_core import solar_paths as sp
+
+        for s in self.shells:
+            if s.around.lower() not in names:
+                raise ValueError(f"{s.name} is around {s.around}, which is not a body")
+            if s.pierced_by and s.pierced_by.lower() not in [
+                    b.name.lower() for b in self.bodies if b.path]:
+                raise ValueError(f"{s.name}: pierced_by must name a body with a path")
+        real = [b for b in self.bodies if b.path or b.sky]
+        if not self.dates:
+            if real:
+                raise ValueError(f"{real[0].name}: path and sky need dates")
+            return
+        if len(self.dates) < 2 or any(
+                b[0] <= a[0] or b[1] < a[1] for a, b in zip(self.dates, self.dates[1:])):
+            raise ValueError("dates must rise: [[film second, year], ...]")
+        if self.grid or self.clock or self.galaxy or self.swarms:
+            raise ValueError("dates cannot be used with grid, clock, galaxy or swarms")
+        for b in self.bodies:
+            if b.orbit or b.rides or any(b.drift) or b.trail_sec or b.ahead_sec:
+                raise ValueError(f"{b.name}: with dates, use path, sky or a still place")
+            if b.path and b.sky:
+                raise ValueError(f"{b.name}: use path or sky, not both")
+            if b.path:
+                if sp.known(b.path) is None:
+                    raise ValueError(f"{b.path} is not in the table of real places: "
+                                     + ", ".join(sp.table()["bodies"]))
+                lo, hi = sp.span_years(b.path)
+                if self.dates[0][1] < lo or self.dates[-1][1] > hi:
+                    raise ValueError(f"{b.path}: real places run from {lo:.2f} to {hi:.2f}")
 
     def second(self) -> "KitSceneActorSpec":
         """The scene of the second picture: this one, with its own changes."""

@@ -15,9 +15,11 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage
 
+from sim_core import kit_probe as kp
 from sim_core import kit_scene as ks
 from sim_core import kit_tags
 from sim_core import rippling_galaxy as rg
+from sim_core import solar_paths as sp
 from sim_core.kerr_raytracer_mlx import (
     _METAL_HEADER,
     KerrRaytracerMLX,
@@ -33,7 +35,7 @@ GALAXY_DIST = 1500.0  # the galaxy sits this far behind the scene, a little high
 # Glow on the grid and trail colour: linear colour, strength.
 GLOW = {"sun": ((1.0, 0.50, 0.12), 3.2), "white_dwarf": ((0.55, 0.75, 1.0), 4.0),
         "red_giant": ((1.0, 0.20, 0.05), 2.6), "black_hole": ((1.0, 0.52, 0.20), 3.0),
-        "point": ((1.0, 1.0, 1.0), 0.5)}
+        "point": ((1.0, 1.0, 1.0), 0.5), "voyager": ((0.45, 0.95, 0.90), 0.5)}
 
 
 def fill_gaps(img: np.ndarray) -> np.ndarray:
@@ -112,6 +114,11 @@ class KitRenderer(WellGridRenderer):
         self.far_rgb = np.array([0.8, 0.88, 1.0]) + rng.random((14000, 1)) * [0.2, 0.0, -0.3]
         if actor.backdrop == "milky_way":
             self.band = make_band(np.random.default_rng(19), band_axes(*actor.milky_way_deg))
+        if actor.shells or any(b.look == "voyager" for b in actor.bodies):
+            self.craft_kernel, self.shell_kernel = kp.make_kernels(m)
+        self.shells = [(s, kp.make_grains(s, i) if s.look == "grains" else None,
+                        ks.pierced(actor, s) if s.pierced_by else None)
+                       for i, s in enumerate(actor.shells)]
         self.belts = [(s, self._make_belt(s, i)) for i, s in enumerate(actor.belts)]
         self.lean = None
         if actor.galaxy:
@@ -168,12 +175,92 @@ class KitRenderer(WellGridRenderer):
                                    0.72 * max(self.sc, 0.65), reach=1)
         return img
 
+    def shell_light(self, t: float, cam, bodies):
+        """Glowing bubbles and clouds of specks, see-through, over the bodies."""
+        m, img = self.m, 0.0
+        for s, grains, hit in self.shells:
+            show = kp.shown(s, t) * s.brightness
+            if show <= 0.0:
+                continue
+            home = next(b for b in bodies if b["name"].lower() == s.around.lower())["p"]
+            k = self.actor.units_per_au if self.actor.dates else 1.0
+            if grains is None:
+                radius = s.radius[1] * k
+                away = float(np.linalg.norm(home - cam["pos"]))
+                seen = cam["f"] * radius / max(away, 1e-6)
+                show *= min(max((seen / self.sc - 4.0) / 26.0, 0.0), 1.0)
+                if show <= 0.0:
+                    continue
+                age = t - hit[0] if hit else -1.0
+                flash = [*hit[1], 2.8 * show * min(age / 0.12, 1.0), age] if 0.0 < age < 6.0 \
+                    else [0.0, 0.0, 1.0, 0.0, 0.0]
+                img = img + self._kernel(self.shell_kernel, [
+                    self.w, self.h, cam["cx"], cam["cy"], cam["f"], *cam["axes"].reshape(-1),
+                    *(home - cam["pos"]), radius, *s.colour, show, t, *flash], 3)
+                continue
+            a = grains["turn"] * t
+            p = grains["p"] * k
+            p = np.stack([p[:, 0] * np.cos(a) - p[:, 1] * np.sin(a),
+                          p[:, 0] * np.sin(a) + p[:, 1] * np.cos(a), p[:, 2]], 1) + home
+            x, y, z = self.project(cam, p)
+            ok = (z > 0.0) & (np.abs(x - self.w / 2) < self.w) & (np.abs(y - self.h / 2) < self.h)
+            # Brighter while the camera is still inside the cloud, so the view is never empty.
+            inside = 1.0 - min(cam["dist"] / (s.radius[1] * k), 1.0)
+            near = np.clip(cam["dist"] / np.maximum(z[ok], 1e-6), 0.4 + 0.8 * inside, 3.0)
+            near = near * (0.62 + 0.38 * inside)
+            level = 0.10 * show * near * np.clip(z[ok] / (0.05 * cam["dist"]) - 1.0, 0.0, 1.0)
+            img = img + self.splat(*(m.array(v[ok].astype(np.float32)) for v in (x, y)),
+                                   m.array((grains["rgb"][ok] * level[:, None]).astype(np.float32)),
+                                   0.78 * max(self.sc, 0.65), reach=1)
+        return img
+
+    def _link(self, t: float, cam, b, d, bodies, xs, ys, cols) -> None:
+        """A dashed line across the gap to another body, drawn out from it as this one shows."""
+        home = next(o for o in bodies if o["name"].lower() == b.link.lower())
+        show = self._show(b, t)
+        if show <= 0.0 or min(home["z"], d["z"]) <= 0.0:
+            return
+        # Even dashes on screen, so the line reads the same however far off it is.
+        f = np.linspace(0.0, 1.0, 1600)
+        gap = math.hypot(d["x"] - home["x"], d["y"] - home["y"]) / self.sc
+        clear = max(d["r_px"], home["r_px"]) / self.sc + 22.0
+        dash = np.clip((0.5 - np.abs(np.mod(f * gap / 21.0, 1.0) - 0.5) - 0.2) / 0.08, 0.0, 1.0)
+        level = 0.5 * dash * np.clip((show - f) * 12.0, 0.0, 1.0) * (
+            f * gap > clear) * ((1.0 - f) * gap > clear)
+        self._line(home["x"] + f * (d["x"] - home["x"]), home["y"] + f * (d["y"] - home["y"]),
+                   np.full(len(f), 1.0), np.full(len(f), 1.5 * self.sc), level,
+                   (0.72, 0.84, 1.0), [], b.name, xs, ys, cols)
+
+    def _dated_trail(self, t: float, cam, b, bodies, xs, ys, cols) -> None:
+        """The real path behind a body: a comet tail for planets, a full line for a craft."""
+        if b.trail_years <= 0.0 or kp.shown(b, t) <= 0.0:
+            return
+        year = float(sp.year_at(self.actor.dates, t))
+        lap, back = sp.lap_years(b.path), np.linspace(0.0, 1.0, 1500)
+        even = 0.0
+        if lap:
+            step = float(sp.year_at(self.actor.dates, t)
+                         - sp.year_at(self.actor.dates, t - 1.0 / self.fps))
+            even = float(np.clip((step / lap - 0.03) / 0.05, 0.0, 1.0))
+            years = b.trail_years + max(lap - b.trail_years, 0.0) * even
+            at = year - years * back
+            level = 0.42 * (1.0 - back) ** 1.4 * (1.0 - even) + 0.13 * even
+        else:
+            # Steps grow with age, so the bends by the planets stay smooth up close.
+            start = max(year - b.trail_years, sp.span_years(b.path)[0])
+            at = np.concatenate([np.linspace(year, max(year - 0.4, start), 500),
+                                 np.linspace(max(year - 0.4, start), start, 2500)[1:]])
+            level = 0.80 - 0.42 * np.linspace(0.0, 1.0, len(at))
+        x, y, z = self.project(cam, self.actor.units_per_au * sp.place_au(b.path, at))
+        self._line(x, y, z, np.full(len(at), (2.6 if not lap else 1.3) * self.sc),
+                   level * kp.shown(b, t), glow(b.look)[0], bodies, b.name, xs, ys, cols)
+
     def camera(self, t: float, jitter=(0.0, 0.0)) -> dict[str, Any]:
         pos, _aim, right, up, back = self.rig.evaluate_full(t, self.where)
         f = 0.5 * self.w / math.tan(math.radians(self.rig.evaluate_fov_x_deg(t)) * 0.5)
         dist = self.rig.evaluate_spherical(t)[0]
         # On the grid far things sink into the dark, as in the weight ladder.
-        reach = 42.0 + 1.9 * dist if self.actor.grid else 1e6
+        reach = 42.0 + 1.9 * dist if self.actor.grid else 1e12 if self.actor.dates else 1e6
         return {"pos": np.asarray(pos), "axes": np.stack([right, up, back]), "f": f,
                 "reach": reach, "cx": 0.5 * self.w + jitter[0],
                 "cy": 0.5 * sum(self.edges(t)) * self.h + jitter[1], "dist": dist}
@@ -187,7 +274,7 @@ class KitRenderer(WellGridRenderer):
             out.append({"name": b.name, "look": b.look, "i": i, "p": p, "x": x, "y": y, "z": z,
                         "r": r, "kind": ks.kind(b),
                         "style": ks.STARS.get(b.look, b.look.title()),
-                        "r_px": float(ks.drawn_px(b, r_px, self.w)) if z > r else 0.0,
+                        "r_px": float(ks.drawn_px(b, r_px, self.w, t)) if z > r else 0.0,
                         "blur": float(ks.blur(self.actor, t, ks.real_orbit(self.actor, b)[
                             "period"], self.fps)) if b.orbit and b.orbit.real else 0.0})
         return out
@@ -271,6 +358,11 @@ class KitRenderer(WellGridRenderer):
         m = self.m
         xs, ys, cols = [], [], []
         for b, d in zip(self.actor.bodies, bodies):
+            if b.link:
+                self._link(t, cam, b, d, bodies, xs, ys, cols)
+            if b.path:
+                self._dated_trail(t, cam, b, bodies, xs, ys, cols)
+                continue
             if b.ahead_sec > 0.0:
                 self._ahead(t, cam, b, d, bodies, xs, ys, cols)
             if b.orbit and b.orbit.real:
@@ -291,7 +383,8 @@ class KitRenderer(WellGridRenderer):
 
     @staticmethod
     def _show(b: Any, t: float) -> float:
-        return float(np.clip((t - b.show_sec) / 1.5, 0.0, 1.0)) if b.show_sec > 0 else 1.0
+        a = float(np.clip((t - b.show_sec) / 1.5, 0.0, 1.0)) if b.show_sec > 0 else 1.0
+        return a if b.hide_sec is None else a * float(np.clip((b.hide_sec - t) / 1.5, 0.0, 1.0))
 
     def _real_trail(self, t, cam, b, d, bodies, xs, ys, cols) -> None:
         """Trail and dashed path of a real moon, measured in laps."""
@@ -423,7 +516,10 @@ class KitRenderer(WellGridRenderer):
         if self.actor.grid:
             (near, near_clear), (far, far_clear) = self.grid_sheet(t, cam, bodies)
             img = img * far_clear + far
+        craft = [b for b in bodies if b["look"] == "voyager"]
         for b in sorted(bodies, key=lambda b: -b["z"]):
+            if b["look"] == "voyager":
+                continue  # an enlarged marker, drawn last so nothing swallows it
             margin = 6 * b["r_px"] + 40
             if b["z"] <= 1.05 * b["r"] or abs(b["x"] - self.w / 2) > self.w / 2 + margin \
                     or abs(b["y"] - self.h / 2) > self.h / 2 + margin:
@@ -464,6 +560,8 @@ class KitRenderer(WellGridRenderer):
                     img = img * (1.0 - rc * back) + rl * back
                     front = (rl * facing, rc * facing)
             seen = math.exp(-(b["z"] / cam["reach"]) ** 4)
+            if b["look"] != "point":  # points fade by their own light above
+                seen *= self._show(self.actor.bodies[b["i"]], t)
             img = img * (1.0 - seen * cover) + seen * light
             if front:
                 img = img * (1.0 - front[1]) + front[0]
@@ -472,7 +570,29 @@ class KitRenderer(WellGridRenderer):
         lines = self.trails(t, cam, bodies) + self.swarm_light
         hide = m.clip(lines.max(axis=-1, keepdims=True) * 1.6, 0.0, 0.9)
         img = img * (1.0 - hide) + lines
+        if self.shells:
+            img = img + self.shell_light(t, cam, bodies)
+        for b in craft:
+            img = self.probe(t, cam, b, bodies, img)
         return img * near_clear + near
+
+    def probe(self, t: float, cam, b, bodies, img):
+        """The spacecraft, with a small glow that keeps its place when it is tiny."""
+        m, show = self.m, self._show(self.actor.bodies[b["i"]], t)
+        if b["z"] <= 0.0 or show <= 0.0:
+            return img
+        small = 1.0 - min(max((b["r_px"] / self.sc - 5.0) / 14.0, 0.0), 1.0)
+        if small > 0.0:
+            d2 = (self.px - b["x"]) ** 2 + (self.py - b["y"]) ** 2
+            dot = m.exp(-0.5 * d2 / (2.3 * self.sc) ** 2) + 0.16 * m.exp(
+                -0.5 * d2 / (9.0 * self.sc) ** 2)
+            img = img + (1.5 * show * small * dot)[..., None] * m.array([0.70, 1.0, 0.95])
+        sun = next((s["p"] for s in bodies if s["kind"] == "star"), np.zeros(3))
+        drawn = kp.draw_craft(self, b, cam, sun, 0.35 + 0.035 * t)
+        if drawn is None:
+            return img
+        light, cover = drawn
+        return img * (1.0 - show * cover) + show * light
 
     def frame(self, t: float, shutter_sec: float, seed: int, dither: float) -> np.ndarray:
         if self.other is None:

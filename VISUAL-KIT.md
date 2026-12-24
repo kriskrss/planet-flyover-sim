@@ -12,7 +12,7 @@ Build a film from ready-made parts by writing settings, not code. Every part com
 
 | Setting | Meaning |
 |---|---|
-| `look` | `sun`, `white_dwarf`, `red_giant`, `black_hole`, a planet: `mercury` to `neptune`, or a dot: `point`, or a moon: `moon`, `io`, `europa`, `ganymede`, `callisto`, `enceladus`, `titan` |
+| `look` | `sun`, `white_dwarf`, `red_giant`, `black_hole`, a planet: `mercury` to `neptune`, or a dot: `point`, or `voyager` (see "Real dates and spacecraft"), or a moon: `moon`, `io`, `europa`, `ganymede`, `callisto`, `enceladus`, `titan` |
 | `radius` | Drawn size in scene units. For a black hole, the radius of its edge; the glowing disc reaches about 4.5 times further |
 | `at` | Place `[x, y, z]` at the start |
 | `drift` | Steady movement per second |
@@ -90,6 +90,22 @@ split:
 - `trails_from: <body>` also works without a split. Not with `grid` or `clock`.
 - Each half is as wide as the full frame but half as high, so keep subjects near the middle. The caption sits in the top half: `make preflight` warns when it lands on a body.
 - `hero_object` must be in view in whichever picture is showing at the end.
+
+## Real dates and spacecraft
+
+Copy `films/voyagers-escape`. Bodies follow NASA/JPL's real places by date, in one true scale from Earth to the nearest star. `tools/pin_solar_paths.py` made the table (`data/solar_paths_pinned.json`): Voyager 1, Earth, Mars, Jupiter, Saturn, Uranus and Neptune.
+
+- `dates: [[film second, year], ...]` is the clock, with years as decimals (1979.172 is 5 March 1979). It only moves forward. Slow it down around a flyby.
+- The Sun is a still body at `[0, 0, 0]`. `units_per_au` is 10, so one AU is 10 units. A light-year is 632,411.
+- `path: Voyager 1` puts a body on its real path. `trail_years` is the length of its trail. A planet too quick to follow gets an even ring instead.
+- `sky: [light-years, longitude, latitude]` places a real star (ecliptic angles, and a `source`). `link: Sun` draws a dashed line across the gap.
+- `look: voyager` is the spacecraft. `show_px: [[second, pixels], ...]` sets the radius of its dish on screen: about 100 for a close look, 25 for a wide view, 0 to turn it into a dot. Its longest boom reaches about 7 times further. Its dish always points at the Sun.
+- `shells` are see-through. `look: glow` is a bubble, such as the Sun's; `pierced_by: Voyager 1` lights it up where the path breaks through. Look along the wall at that moment, not through it, or the frame fills with haze. `look: grains` is a cloud of specks, such as the Oort cloud. Both take `radius: [inner, outer]` in AU, `colour`, `brightness`, `show_sec` and `hide_sec`.
+- `show_sec` and `hide_sec` fade any body in and out.
+- Counter: `kit_year`. Claims: `kit_<name>_sun_au`, `kit_<name>_earth_light_days`, `kit_<name>_kms`, `kit_<star>_light_years`, `kit_<shell>_pierced_year`.
+- Not with `grid`, `clock`, `galaxy` or `swarms`. A split's second picture can hold a galaxy: give its `scene` `dates: []` and `shells: []`.
+
+Say on screen that sizes are enlarged and that the bubble's shape is illustrative. Say Voyager left the Sun's bubble, not the solar system.
 
 ## Name tags
 

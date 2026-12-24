@@ -401,3 +401,78 @@ def test_split_frame_is_two_pictures_joined():
 def test_split_mistakes_are_named_in_plain_words(changes, words):
     with pytest.raises(ValueError, match=words):
         split_film(**changes)
+
+
+def voyager_film(**changes) -> FilmSpec:
+    d = yaml.safe_load((ROOT / "films/voyagers-escape/spec.yaml").read_text())
+    d["actors"][0].update(changes)
+    return FilmSpec.model_validate(d)
+
+
+def test_real_paths_match_history():
+    from datetime import datetime
+
+    from sim_core import solar_paths as sp
+
+    def year(text):
+        return 2000.0 + (datetime.fromisoformat(text) - datetime(2000, 1, 1, 12)
+                         ).total_seconds() / 86400.0 / 365.25
+
+    for planet, day, most_km in (("Jupiter", "1979-03-05T12:00", 360_000),
+                                 ("Saturn", "1980-11-12T23:00", 200_000)):
+        t = year(day) + np.linspace(-20.0, 20.0, 40001) / 365.25
+        gap = np.linalg.norm(sp.place_au("Voyager 1", t) - sp.place_au(planet, t), axis=1)
+        assert gap.min() * sp.AU_KM < most_km
+        assert abs(t[gap.argmin()] - year(day)) * 365.25 < 1.0
+    assert np.linalg.norm(sp.place_au("Voyager 1", year("2012-08-25"))) == pytest.approx(
+        121.6, abs=0.1)
+    now = year("2026-11-18T10:16:07")  # NASA's minute for one light-day
+    far = np.linalg.norm(sp.place_au("Voyager 1", now) - sp.place_au("Earth", now))
+    assert far / sp.LIGHT_DAY_AU == pytest.approx(1.0, abs=1e-5)
+
+
+def test_voyager_film_is_clean_and_its_numbers_come_from_the_table():
+    s = voyager_film()
+    a = s.actors[0]
+    assert ks.check_scene(s, 1080, 1920)[0] == []
+    track, truth = ks.bake_kit(s, a)
+    assert (np.diff(track["year"]) >= 0).all() and track["year"][-1] == 2026
+    assert truth["kit_voyager_1_sun_au"] == pytest.approx(172.7, abs=0.1)
+    assert truth["kit_voyager_1_kms"] == pytest.approx(16.9, abs=0.05)
+    assert truth["kit_sun_s_bubble_pierced_year"] == pytest.approx(2012.65, abs=0.02)
+    star = ks.flat_position(a, next(b for b in a.bodies if b.sky), 0.0)
+    assert np.linalg.norm(star) / a.units_per_au == pytest.approx(268_553, abs=10)
+    text = ks.disclosure(a)
+    assert "Horizons" in text and "debated" in text and "enlarged" in text
+
+
+@pytest.mark.parametrize("changes, words", [
+    ({"dates": []}, "need dates"),
+    ({"dates": [[0, 1990], [5, 1980]]}, "must rise"),
+    ({"dates": [[0, 1970], [5, 1980]]}, "real places run from"),
+    ({"grid": True}, "cannot be used"),
+])
+def test_dated_mistakes_are_named_in_plain_words(changes, words):
+    with pytest.raises(ValueError, match=words):
+        voyager_film(**changes)
+
+
+def test_spacecraft_and_shells_draw_and_fade():
+    from sim_core import kit_probe as kp
+    from sim_core.kerr_raytracer_mlx import KerrRaytracerMLX
+    from sim_core.kit_scene_render import KitRenderer
+
+    s = voyager_film(samples=1)
+    r = KitRenderer(s, s.actors[0], 270, 480, KerrRaytracerMLX())
+    cam = r.camera(1.0)
+    craft = next(b for b in r.bodies_at(1.0, cam) if b["look"] == "voyager")
+    light, cover = (np.array(v) for v in kp.draw_craft(r, craft, cam, np.zeros(3), 0.3))
+    assert 0.01 < (cover > 0.5).mean() < 0.2 and light.max() > 0.5
+    axes = kp.craft_axes(np.array([1.0, 2.0, 0.5]), 0.7)
+    assert np.allclose(axes @ axes.T, np.eye(3))
+    bubble, cloud = (x[0] for x in r.shells)
+    assert kp.shown(bubble, bubble.show_sec) == 0.0 and kp.shown(bubble, 17.0) == 1.0
+    cam = r.camera(17.4)
+    glow = np.array(r.shell_light(17.4, cam, r.bodies_at(17.4, cam)))
+    assert glow.max() > 0.3 and np.median(glow[:120, 200:]) < 0.02  # black outside the bubble
+    assert cloud.look == "grains"

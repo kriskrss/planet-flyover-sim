@@ -16,12 +16,13 @@ from typing import Any
 import numpy as np
 
 from sim_core import rippling_galaxy as rg
+from sim_core import solar_paths as sp
 from sim_core.zoom_ladder import EARTH_RADIUS_KM
 
 STARS = {"sun": "Sun", "white_dwarf": "Sirius B", "red_giant": "Arcturus"}
 PLANETS = ("mercury", "venus", "earth", "mars", "jupiter", "saturn", "uranus", "neptune")
 MOONS = ("moon", "io", "europa", "ganymede", "callisto", "enceladus", "titan")
-LOOKS = (*STARS, *PLANETS, *MOONS, "black_hole", "point")
+LOOKS = (*STARS, *PLANETS, *MOONS, "black_hole", "point", "voyager")
 MAX_SWING_DEG_SEC, MAX_ELEV_DEG = 12.0, 60.0  # as for every film's camera
 CONTACT = 0.8  # a resting ball touches its dent at this share of its radius
 FAR_FINAL_SEC = 3.0
@@ -167,6 +168,12 @@ def flat_position(actor: Any, body: Any, t) -> np.ndarray:
     o = body.orbit
     if body.rides:
         return rg.ride(actor.galaxy, *body.rides, t)
+    if body.path:
+        return actor.units_per_au * sp.place_au(body.path, sp.year_at(actor.dates, t))
+    if body.sky:
+        ly, lon, lat = body.sky
+        return np.broadcast_to(actor.units_per_au * ly * sp.LIGHT_YEAR_AU
+                               * sp.direction(lon, lat), (*t.shape, 3)).copy()
     if o is None:
         return np.asarray(body.at) + t[..., None] * np.asarray(body.drift)
     if o.real:
@@ -198,9 +205,36 @@ def sheet_height(table: np.ndarray, x, y, skip: int | None = None) -> np.ndarray
     return z
 
 
-def drawn_px(b: Any, r_px: Any, width: int) -> Any:
+def drawn_px(b: Any, r_px: Any, width: int, t: float = 0.0) -> Any:
     """Radius on screen, never under the body's own smallest size."""
+    if b.show_px:
+        return craft_px(tuple(map(tuple, b.show_px)), t) * width / 1080.0
     return np.maximum(r_px, b.min_px * width / 1080.0)
+
+
+@lru_cache(maxsize=8)
+def _px_curve(keys: tuple):
+    from scipy.interpolate import PchipInterpolator
+
+    return PchipInterpolator([k[0] for k in keys], [k[1] for k in keys])
+
+
+def craft_px(keys: tuple, t: float) -> float:
+    if len(keys) == 1:
+        return keys[0][1]
+    return float(_px_curve(keys)(min(max(t, keys[0][0]), keys[-1][0])))
+
+
+def pierced(actor: Any, s: Any) -> tuple[float, np.ndarray] | None:
+    """(film second, direction) at which a body's path breaks through a shell."""
+    b = by_name(actor)[s.pierced_by.lower()]
+    t = np.linspace(actor.dates[0][0], actor.dates[-1][0], 6001)
+    p = flat_position(actor, b, t) - flat_position(actor, by_name(actor)[s.around.lower()], t)
+    out = np.linalg.norm(p, axis=1) >= s.radius[1] * actor.units_per_au
+    if out[0] or not out.any():
+        return None
+    i = int(out.argmax())
+    return float(t[i]), p[i] / np.linalg.norm(p[i])
 
 
 def positions(actor: Any, t: float) -> np.ndarray:
@@ -311,6 +345,25 @@ def bake_view(spec: Any, actor: Any) -> tuple[dict[str, np.ndarray], dict[str, A
             if a is not b and a.real_radius_km and b.real_radius_km:
                 truth[f"kit_{key(a.name)}_per_{key(b.name)}_width"] = (
                     a.real_radius_km / b.real_radius_km)
+    if actor.dates:
+        track["year"] = np.floor(sp.year_at(actor.dates, np.arange(n) / fps))
+        end = actor.dates[-1][1]
+        truth["kit_last_date"] = end
+        for b in actor.bodies:
+            if b.path:
+                at = sp.place_au(b.path, end)
+                earth = float(np.linalg.norm(at - sp.place_au("Earth", end)))
+                truth.update({f"kit_{key(b.name)}_sun_au": float(np.linalg.norm(at)),
+                              f"kit_{key(b.name)}_earth_light_days": earth / sp.LIGHT_DAY_AU,
+                              f"kit_{key(b.name)}_kms": sp.speed_kms(b.path, end)})
+            if b.sky:
+                truth[f"kit_{key(b.name)}_light_years"] = b.sky[0]
+                truth[f"kit_{key(b.name)}_au"] = b.sky[0] * sp.LIGHT_YEAR_AU
+        for s in actor.shells:
+            if s.pierced_by and pierced(actor, s):
+                truth[f"kit_{key(s.name)}_pierced_year"] = float(
+                    sp.year_at(actor.dates, pierced(actor, s)[0]))
+        truth["kit_sources"]["real places"] = sp.table()["source"]
     if actor.galaxy:
         track["elapsed_myr"] = np.arange(n) / fps * actor.galaxy.myr_per_sec
         truth.update(rg.truth(actor.galaxy))
@@ -369,6 +422,14 @@ def disclosure(actor: Any) -> str:
                    "side of the galaxy; its length, speed and the rest of its path are assumed. "
                    "Spiral arms, colours and guide lines are illustrative, and the arms turn as "
                    "one piece.")
+    if actor.dates:
+        out = ["Distances, directions and dates are real, from NASA/JPL Horizons; before 1981 "
+               "Voyager's path there is a rough one. Bodies and the spacecraft are drawn hugely "
+               "enlarged, and time changes speed during the film."]
+    for s in actor.shells:
+        out.append(f"{s.name}: an illustrative picture. " + (
+            "Its true shape is debated." if s.look == "glow"
+            else "Nobody has seen it directly, and its size is uncertain."))
     for s in actor.swarms:
         if s.real:
             continue
@@ -415,7 +476,7 @@ def screen_track(spec: Any, actor: Any, width: int, height: int,
         top, bottom = edges(t) if edges else (0.0, 1.0)
         rows.append((0.5 * width + f * q[:, 0] / safe,
                      0.5 * (top + bottom) * height - f * q[:, 1] / safe, z,
-                     np.array([drawn_px(b, r, width) for b, r in
+                     np.array([drawn_px(b, r, width, t) for b, r in
                                zip(actor.bodies, f * radii / safe)]), np.linalg.norm(p - np.asarray(pos), axis=1) / radii,
                      np.asarray(pos), core_seen(-np.asarray(pos) @ np.stack([right, up, back]).T,
                                                 f, width, (bottom - top) * height),

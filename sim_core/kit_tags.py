@@ -19,7 +19,7 @@ SIDES = ("right", "left", "above", "below")
 FADE_SEC = 0.35
 MIN_SHOWN_SEC = 1.2       # shorter flashes cannot be read, so they are dropped
 # Rings and glowing discs reach past the ball itself.
-REACH = {"saturn": 2.35, "black_hole": 2.7}
+REACH = {"saturn": 2.35, "black_hole": 2.7, "voyager": 2.2}
 COUNTER_BOX = (68.0, 1372.0, 430.0, 1474.0)  # at 1080x1920
 
 
@@ -82,7 +82,7 @@ def plan(spec: Any, actor: Any, track: dict[str, np.ndarray], width: int, height
         want &= (x[:, i] > 0) & (x[:, i] < width) & (y[:, i] > top) & (y[:, i] < bottom)
         # Hidden behind a nearer body: no tag.
         for j in range(x.shape[1]):
-            if j != i:
+            if j != i and actor.bodies[j].look != "voyager":  # its thin frame hides nothing
                 want &= ~((z[:, j] > 0.05) & (z[:, j] < z[:, i]) & (np.hypot(
                     x[:, j] - x[:, i], y[:, j] - y[:, i]) < r[:, j] - 0.3 * r[:, i]))
         best, best_boxes = None, []

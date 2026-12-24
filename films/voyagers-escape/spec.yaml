@@ -1,0 +1,126 @@
+# Voyager 1 on its real path. Built from the visual kit: see VISUAL-KIT.md, "Real dates and spacecraft".
+schema_version: 3
+slug: voyagers-escape
+template: composable
+mode: silent_sim
+duration_sec: 32.0
+fps: 30
+resolution: [1080, 1920]
+format_trial:
+  text_only: true
+packaging:
+  title: How Far Has Voyager 1 Really Gone?
+  topic_class: superlative_scale
+  is_news_peg: false
+  script_contract: v6
+  hero_object: Voyager 1
+  hero_number: 1
+  comparison: true
+  claims:
+  - {label: Light-days from Earth, truth_key: kit_voyager_1_earth_light_days, expected: 1.0, tol: 0.01}
+  - {label: Light-years to the nearest star, truth_key: kit_proxima_centauri_light_years, expected: 4.2, tol: 0.05}
+  - {label: Year it left the bubble, truth_key: kit_sun_s_bubble_pierced_year, expected: 2012.65, tol: 0.05}
+hook_opening:
+  mode: unresolved_question
+  question: "How far has Voyager 1\nreally gone?"
+  answer: "One light-day.\nThe nearest star: 4.2 light-years"
+  reveal_u: 0.8
+timeline:
+  kind: static_comparison
+  start_yr: 0.0
+  label: DISTANCES REAL, SIZES ENLARGED
+actors:
+- id: kit
+  kind: kit_scene
+  samples: 8
+  studio_light: true
+  # 10 units is 1 AU. All distances, directions and dates are real.
+  units_per_au: 10.0
+  dates: [[0.0, 1977.75], [2.5, 1977.82], [4.0, 1978.3], [5.3, 1978.93], [7.2, 1979.172], [8.2, 1979.36], [9.6, 1980.60], [10.9, 1980.866], [12.0, 1981.1], [13.6, 1988.0], [16.5, 2011.7], [17.0, 2012.65], [17.9, 2013.2], [19.7, 2014.5], [24.0, 2026.9774], [32.0, 2026.9774]]
+  bodies:
+  - {name: Sun, look: sun, radius: 0.9, min_px: 4.0, minor: true, tag: {text: Sun and Voyager 1, note: The Oort cloud is still ahead, start_sec: 28.0}}
+  - {name: Earth, look: earth, radius: 0.36, minor: true, path: Earth, trail_years: 0.7, tag: {start_sec: 0.0, end_sec: 4.0}}
+  - {name: Mars, look: mars, radius: 0.22, minor: true, path: Mars, trail_years: 1.2}
+  - {name: Jupiter, look: jupiter, radius: 3.0, minor: true, path: Jupiter, trail_years: 7.0, source: NASA/JPL Horizons, tag: {note: March 1979, start_sec: 5.0, end_sec: 9.0}}
+  - {name: Saturn, look: saturn, radius: 3.6, minor: true, path: Saturn, trail_years: 16.0, source: NASA/JPL Horizons, tag: {note: November 1980, start_sec: 9.0, end_sec: 12.5}}
+  - {name: Uranus, look: uranus, radius: 0.9, minor: true, path: Uranus, trail_years: 45.0, show_sec: 11.0}
+  - {name: Neptune, look: neptune, radius: 0.9, minor: true, path: Neptune, trail_years: 90.0, show_sec: 11.0}
+  - name: Voyager 1
+    look: voyager
+    radius: 0.001
+    path: Voyager 1
+    trail_years: 50.0
+    show_px: [[0.0, 108.0], [3.0, 100.0], [5.5, 46.0], [11.5, 42.0], [13.5, 22.0], [14.9, 24.0], [16.6, 96.0], [18.2, 96.0], [20.2, 26.0], [24.0, 26.0], [26.2, 0.0]]
+    tag: {start_sec: 3.6, end_sec: 24.0}
+  - name: Proxima Centauri
+    look: red_giant
+    radius: 1.0
+    min_px: 26.0
+    minor: true
+    sky: [4.2465, 239.114, -44.763]
+    source: Gaia DR4 parallax 768.064 mas
+    show_sec: 27.0
+    link: Sun
+    tag: {note: The nearest star, start_sec: 28.0}
+  shells:
+  - {name: Sun's bubble, around: Sun, radius: [121.6, 121.6], colour: [0.22, 0.55, 1.0], show_sec: 12.2, pierced_by: Voyager 1}
+  - {name: Oort cloud, around: Sun, look: grains, radius: [2000, 100000], colour: [0.62, 0.80, 1.0], count: 30000, show_sec: 24.0}
+  split:
+    start_sec: 18.4
+    end_sec: 24.4
+    then: first
+    put: top
+    labels: [From the Sun, "From the galaxy, sped up"]
+    keyframes:
+    - {t_sec: 0, target: Centre, dist: 2000, elev_deg: 34, azim_deg: 130, screen_uv: [0.5, 0.55]}
+    - {t_sec: 18, target: Centre, dist: 1750, elev_deg: 30, azim_deg: 170, screen_uv: [0.5, 0.55]}
+    - {t_sec: 25, target: Centre, dist: 2050, elev_deg: 31, azim_deg: 205, screen_uv: [0.5, 0.58]}
+    - {t_sec: 32, target: Centre, dist: 1500, elev_deg: 38, azim_deg: 215, screen_uv: [0.5, 0.5]}
+    scene:
+      dates: []
+      shells: []
+      studio_light: false
+      points: {Centre: [0, 0, 0]}
+      galaxy: {height_gain: 1.0, myr_per_sec: 9.0, lines: 0.0, tint: 0.0, star_count: 1500000}
+      bodies:
+      - {name: Sun, look: sun, radius: 3.0, min_px: 9.0, minor: true, rides: [8.277, -40], trail_sec: 14.0, tag: {text: Sun and Voyager 1, start_sec: 18.5, end_sec: 24.5}}
+scale_map:
+  scheme: scale_journey_v1
+  inner_scale: 1.0
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  fov_x_deg: 40.0
+  keyframes:
+  - {t_sec: 0, target: Voyager 1, dist: 2.6, elev_deg: 10, azim_deg: 2, screen_uv: [0.56, 0.5]}
+  - {t_sec: 3, target: Voyager 1, dist: 7, elev_deg: 20, azim_deg: 20, screen_uv: [0.52, 0.5]}
+  - {t_sec: 7.2, target: Voyager 1, dist: 24, elev_deg: 34, azim_deg: 50, screen_uv: [0.5, 0.5]}
+  - {t_sec: 11.1, target: Voyager 1, dist: 44, elev_deg: 27, azim_deg: 81, screen_uv: [0.5, 0.5]}
+  - {t_sec: 14.8, target: Voyager 1, dist: 3900, elev_deg: 32, azim_deg: 107, screen_uv: [0.5, 0.45]}
+  - {t_sec: 17.0, target: Voyager 1, dist: 520, elev_deg: 42, azim_deg: 124, screen_uv: [0.58, 0.47]}
+  - {t_sec: 18.3, target: Voyager 1, dist: 640, elev_deg: 40, azim_deg: 131, screen_uv: [0.58, 0.47]}
+  - {t_sec: 21, target: Voyager 1, dist: 5600, elev_deg: 24, azim_deg: 148, screen_uv: [0.58, 0.42]}
+  - {t_sec: 23.9, target: Voyager 1, dist: 7000, elev_deg: 16, azim_deg: 162, screen_uv: [0.5, 0.42]}
+  - {t_sec: 29.3, target: Voyager 1, dist: 5000000, elev_deg: 12, azim_deg: 180, screen_uv: [0.36, 0.38]}
+  - {t_sec: 32, target: Voyager 1, dist: 6900000, elev_deg: 14, azim_deg: 196, screen_uv: [0.36, 0.38]}
+hud:
+  format: minimal_narrated_v1
+  max_callouts: 3
+  live_counter:
+    counter_key: kit_year
+    counter_label: YEAR
+    counter_unit: ""
+    counter_fmt: '{:.0f}'
+  minimal_beats:
+  - {id: b_bend, text: "Two giant planets bend its path", u_start: 0.17, u_end: 0.30, position: top}
+  - {id: b_scale, text: "Real distances, sizes enlarged", u_start: 0.325, u_end: 0.425, position: top}
+  - {id: b_bubble, text: "In 2012 it left the Sun's bubble\n(shape is illustrative)", u_start: 0.487, u_end: 0.585, position: top}
+  - {id: b_both, text: "Yet it still circles the galaxy with us", u_start: 0.62, u_end: 0.75, position: top}
+  - {id: b_reveal, text: "One light-day.\nThe nearest star: 4.2 light-years", u_start: 0.83, u_end: 1.0, is_reveal: true, position: top}
+score:
+  style: pedal_drone_swell
+look:
+  surface_style: observatory_physical
+  kerr_raytracer: mlx
+  bg_hex: '#05070B'
+  vignette_strength: 0.05

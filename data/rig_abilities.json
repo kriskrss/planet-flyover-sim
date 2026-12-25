@@ -1,0 +1,23 @@
+{
+  "about": "What the rig can do, for tools/reel_reader.py. Update it whenever the rig learns something. can: yes, partly or no. words: patterns looked for in a reel's notes.",
+  "abilities": [
+    {"name": "Counter or countdown", "can": "yes", "how": "hud counter, VISUAL-KIT.md", "words": ["counter", "countdown", "ticking"]},
+    {"name": "Counter for the width of the picture", "can": "no", "how": "in BACKLOG.md", "words": ["width counter", "scale bar", "width of the picture", "\\d light[- ]years? (wide|across)"]},
+    {"name": "Name tags", "can": "yes", "how": "tag, VISUAL-KIT.md", "words": ["labels?", "name tags?"]},
+    {"name": "Labels on long leader lines", "can": "partly", "how": "tags have short lines; the long line is in BACKLOG.md", "words": ["leader lines?", "curved arrow"]},
+    {"name": "Word by word captions", "can": "no", "how": "Muse can add these in the edit", "words": ["word[- ]by[- ]word", "spoken word"]},
+    {"name": "Glowing trails", "can": "yes", "how": "trail_sec, VISUAL-KIT.md", "words": ["trails?", "helix", "helical", "corkscrew"]},
+    {"name": "Split view", "can": "yes", "how": "split, VISUAL-KIT.md", "words": ["split[- ]screen", "split view", "side by side"]},
+    {"name": "Curved gravity grid", "can": "yes", "how": "grid, VISUAL-KIT.md", "words": ["spacetime grid", "grid sheet", "funnel", "gravity well"]},
+    {"name": "Our galaxy as an object", "can": "yes", "how": "galaxy, VISUAL-KIT.md", "words": ["spiral galaxy", "milky way (spiral|face|disk|disc)", "spiral milky way"]},
+    {"name": "Star torn apart, gas streams", "can": "yes", "how": "scene code, RIG-SCENE-GUIDE.md", "words": ["torn apart", "gas stream", "tidal( \\w+)?", "spaghett\\w+", "teardrop", "gas ribbon"]},
+    {"name": "Neutron stars and glowing clouds", "can": "yes", "how": "scene code from the collision film", "words": ["neutron star", "kilonova", "pulsar"]},
+    {"name": "Crowd of thousands of galaxies", "can": "yes", "how": "scene code from the supercluster film", "words": ["galaxy field", "thousands of galaxies", "galaxy[- ]density", "supercluster"]},
+    {"name": "Realistic nebula clouds", "can": "no", "how": "gas clouds are in BACKLOG.md", "words": ["nebula"]},
+    {"name": "Ground or sky seen from a surface", "can": "no", "how": "Muse's generated flyovers do this", "words": ["(planet|curved|distant)( \\w+)? horizon", "canyon", "from the surface", "landscape shot"]},
+    {"name": "Bright flash or light flood", "can": "partly", "how": "in the collision film only, not in the kit", "words": ["flash", "floods? in", "white[- ]hot"]},
+    {"name": "Cutaway or see-through view of the inside", "can": "no", "how": "not planned", "words": ["cutaway", "cross[- ]section", "interior"]},
+    {"name": "Speed lines", "can": "no", "how": "not planned", "words": ["speed[- ]lines?", "star streaks", "radial streaks"]},
+    {"name": "Copies stacked to show how many fit", "can": "no", "how": "not planned", "words": ["stack(s|ed|ing)?\\b", "edge to edge"]}
+  ]
+}

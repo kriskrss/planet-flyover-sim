@@ -12,7 +12,7 @@ The bar: a film must look at least as good as the approved ones. Look at `refere
 | A simulation or a new visual effect | `RIG-SCENE-GUIDE.md` | A strong model |
 | Voice, music, final edit | The film's `out/MUSE-EDIT-NOTES.md` and silent video | Muse |
 
-All planned work is in `BACKLOG.md`: update it whenever work starts, finishes or comes up. Film ideas and their details are in `RIG-BUILD-LIST.md`. Prompts are in `prompts/next-films/`. The `PHASE*`, `RIG-V*` and `HYBRID` files are history: skip them.
+All planned work is in `BACKLOG.md`: update it whenever work starts, finishes or comes up. Film ideas and their details are in `RIG-BUILD-LIST.md`. Prompts are in `prompts/next-films/`. To study a reference reel, run `.venv/bin/python -m tools.reel_reader <reel folder>` and read the brief it writes in `strategy/reel-briefs/`; when the rig learns something new, update `data/rig_abilities.json`. The `PHASE*`, `RIG-V*` and `HYBRID` files are history: skip them.
 
 ## Steps
 

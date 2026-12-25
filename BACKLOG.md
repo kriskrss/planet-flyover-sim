@@ -45,7 +45,6 @@ In order. Each one is small enough for one work session.
 
 | Work | Why |
 |---|---|
-| Reference reel reader: from screen grabs, measure speed, shot lengths, brightness and text timing, and list what our rig can't do yet | Turns each reel we save into a clear rig task |
 | Post pack: one command that writes the credits, music moments, cover pictures and a caption draft for Muse | Less hand work, and no forgotten credit |
 | Cover picture picker: export the three strongest frames of each film, with the question readable at phone size | The profile grid is how new followers judge us |
 | Results report: compare simulations, flyovers, topics, lengths and music at the same age | Tells us what to build next |
@@ -67,6 +66,7 @@ Nothing right now. Reel 24 is used in the beauty pack, and 25 to 28 are planned 
 
 | Work | Date |
 |---|---|
+| Reference reel tools: `tools/grab_reel.py` measures cuts, pace and camera while it takes the pictures; `tools/reel_reader.py` turns a reel into a brief with likely rig gaps | Dec 25, 2026 |
 | Keep-watching check: `make review` now flags slow starts, still pictures, and plain or black endings | Dec 25, 2026 |
 | Rig improvements: name tags no longer blink out mid-shot, and the quick check reports it if one does; a soft ring for arriving tags; full-quality videos for Muse and cleaner review copies; one shared queue for the graphics chip | Dec 24, 2026 |
 | Supercluster film, "What Is Our Whole Galaxy Falling Toward?", approved | Dec 24, 2026 |

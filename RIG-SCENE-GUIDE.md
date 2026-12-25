@@ -26,6 +26,7 @@ One scene is two modules, one spec and one check. Copy `sun_voyage` (particles, 
 - `VoyageRenderer`: `splat` (GPU points), `_line` (trails), `planet`, `rings`, `smooth_layers`; `make_galaxy` for a spiral galaxy.
 - `WellGridRenderer`: `star` (any star colour), `hole` (ray-traced black hole in a window), `sheet` (curved grid), `sparkle`.
 - `sim_core/repeat_bites.py`: a repeating cycle on one long orbit. `film_clock` keys are (second, lap, time from that pass), so it is slow at each pass and jumps the quiet part; `days_to_bite` is the countdown; `launch` gives gas its own orbit from any moment.
+- `sim_core/neutron_stars.py`: two stars spiralling together with every real lap (`left_at` is the real time left, `angle` the laps turned). `sim_core/neutron_stars_render.py` has a grid whose waves leave the pair twice a lap, a flash, two jets, and a two-colour cloud whose particles fly straight out at `growth(t)`, so any moment can be drawn on its own.
 - `KerrRaytracerMLX.render_frame_raw` returns light and a captured mask.
 
 ## Order of work

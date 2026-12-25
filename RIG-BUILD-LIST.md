@@ -53,7 +53,7 @@ Rig work first, each piece proved by one film. One film at a time, after Voyager
 |---|---|---|---|
 | 5 | **Beauty pack.** Saturn close up: fine glowing ring lines, sparkle, the planet's shadow on the rings. Earth at night: city lights, thin blue edge, sunrise flare. A big body cropped by the edge of the frame. Coloured gas clouds behind, off unless asked for | "Saturn's rings are falling" (ring rain): close on the rings, then the rain | 14, 20, 21, 22 |
 | 6 | **Energy pack.** A repeating cycle (approach, tear, wrap, pull back), a countdown that can jump, a star that survives, and gas that sweeps right past the camera | The black hole that bites the same star about every 114 days (ASASSN-14ko) | 23 |
-| 7 | **Collision pack.** Ripples on the grid, a flash, a two-colour cloud of debris | Film E, two neutron stars collide | 18 |
+| 7 | **Collision pack.** Ripples on the grid, a flash, a two-colour cloud of debris | Film E, two neutron stars collide. **Built: `films/neutron-stars-collide`, approved Dec 24, 2026** | 18 |
 | 8 | **Asteroid clouds.** Thousands of real orbits, and a slow tilt from above to edge on | Jupiter's Trojans: start inside one cloud, end on both | 19 |
 
 Smaller additions, made with whichever film needs them first: a "width of the picture" counter (17), and tags that appear with a soft ring (17). Reels 15 and 16 add nothing new: `stars-around-our-black-hole` already covers 15, and 16 is a planet pass the kit can do.
@@ -76,7 +76,7 @@ In the spirit of `sun-around-milky-way`: real motion, glowing trails, and an end
 | B | Stars racing around our galaxy's black hole | Real orbits as glowing loops, then a ride on the star S2 past Sagittarius A* at 2.6% of light speed. **Built, approved Dec 23, 2026** (`stars-around-our-black-hole`) |
 | C | A star torn apart by a black hole | It stretches into a glowing stream; half escapes, half forms a bright disc. **Built, approved Dec 24, 2026** (`star-torn-apart`) |
 | D | Birth of the solar system | A cloud collapses and spins flat, then planets carve dark rings in the dust. **Built, approved Dec 24, 2026** (`birth-of-the-solar-system`) |
-| E | Two neutron stars collide | They spiral in, ripple the grid, then flash and scatter new gold |
+| E | Two neutron stars collide | They spiral in, ripple the grid, then flash and scatter new gold. **Built, approved Dec 24, 2026** (`neutron-stars-collide`) |
 | F | The Sun's death | It swells past Mercury and Venus, sheds a glowing nebula and leaves a white dwarf |
 | G | Voyager's escape | One thin trail past Jupiter and Saturn and out of the Sun's bubble, then a pull back to show how close to home it still is |
 | H | Everything is moving | Earth spins, circles the Sun, the Sun circles the galaxy, the galaxy falls toward others; each pull back adds a faster speed |

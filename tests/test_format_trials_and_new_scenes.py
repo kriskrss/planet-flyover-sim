@@ -481,3 +481,37 @@ def test_bites_film_rejects_backward_time_and_checks_every_pass(tmp_path):
     for key in s.camera.keyframes:
         key.dist = 300.0
     assert any("the star is only" in e for e in _check_repeat_bites(s, path, 1080, 1920)[0])
+
+
+def test_neutron_star_spiral_matches_the_real_signal():
+    from sim_core import neutron_stars as ns
+
+    # At 24 waves a second (12 laps) the real pair had about 100 seconds left.
+    sep = ns.RG_KM * (2.0 * np.pi * 12.0 * ns.T_M) ** (-2.0 / 3.0)
+    assert float(ns.laps_per_sec(sep)) == pytest.approx(12.0, rel=1e-6)
+    assert float(ns.time_left(sep)) == pytest.approx(100.0, abs=3.0)
+    # Laps are the running total of laps per second.
+    left = np.geomspace(ns.LEFT_START, ns.LEFT_TOUCH, 200_001)
+    rate = ns.laps_per_sec(ns.separation_km(left))
+    assert float(-np.trapezoid(rate, left)) == pytest.approx(ns.LAPS, rel=1e-5)
+    # The film shows every one of those laps, and none is skipped.
+    assert float(ns.turned(ns.TOUCH_SEC)) == pytest.approx(ns.LAPS, rel=1e-9)
+    t = np.linspace(0.0, 32.0, 3000)
+    assert np.all(np.diff(ns.angle(t)) > 0) and np.all(np.diff(ns.left_at(t)) < 0)
+    assert np.diff(ns.angle(t)).max() / np.diff(t)[0] / (2 * np.pi) / 30.0 < 0.12
+
+
+def test_neutron_star_film_checks_its_stars_and_its_cloud(tmp_path):
+    from sim_core import neutron_stars as ns
+    from verify.verify_visibility import _check_neutron_stars
+
+    s = spec("neutron-stars-collide")
+    track, facts = ns.bake_stars(s, s.actors[0])
+    assert 150 < facts["ns_slowed_times"] < 250
+    path = tmp_path / "n.npz"
+    np.savez(path, **{f"ns_{k}": v for k, v in track.items()})
+    assert _check_neutron_stars(s, path, 1080, 1920)[0] == []
+    s.camera.keyframes[-1].dist = 4000.0
+    assert any("cloud is only" in e for e in _check_neutron_stars(s, path, 1080, 1920)[0])
+    s.camera.keyframes[0].dist = 6.0
+    assert any("leaves the picture" in e for e in _check_neutron_stars(s, path, 1080, 1920)[0])

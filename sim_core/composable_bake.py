@@ -3840,6 +3840,31 @@ def bake_composable_film(
                     "decorative. Time runs slower during the close pass.")})
             actors_meta.append({**actor.model_dump(), "prefix": prefix, "trails": False})
 
+        elif actor.kind == "neutron_stars":
+            from sim_core.neutron_stars import bake_stars
+
+            s_track, s_truth = bake_stars(spec, actor)
+            npz_payload.update({f"ns_{k}": v for k, v in s_track.items()})
+            summary.update(s_truth)
+            for k, name in enumerate(s_track["names"]):
+                _register_body_anchor(anchor_map, vel_map, str(name),
+                                      s_track["positions"][:, k])
+            _register_body_anchor(anchor_map, vel_map, "Centre",
+                                  np.zeros_like(s_track["positions"][:, 0]))
+            summary.setdefault("disclosures", []).append({
+                "actor": aid, "structure": "neutron_stars", "text": (
+                    "The two stars, the distance between them and every lap are drawn to "
+                    "scale from the standard formula for an orbit losing energy to "
+                    "gravitational waves, for two equal stars. Time is slowed about "
+                    f"{s_truth['ns_slowed_times']:.0f} times until they touch, then runs much "
+                    "faster. The ripples come twice a lap as real ones do, but are drawn "
+                    "hugely too tall, with shorter waves that travel slower than light. "
+                    "The dips under the stars, the flash, the jets, the shape of the cloud "
+                    "and the gold flecks are illustrative. The cloud's change from blue to "
+                    "red follows what was seen in 2017. How much gold such crashes make "
+                    "is uncertain. Background stars are decorative.")})
+            actors_meta.append({**actor.model_dump(), "prefix": prefix, "trails": False})
+
         elif actor.kind == "repeat_bites":
             from sim_core.repeat_bites import bake_bites
 

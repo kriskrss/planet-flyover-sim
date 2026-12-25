@@ -38,7 +38,7 @@ All planned work is in `BACKLOG.md`: update it whenever work starts, finishes or
 
 - Weaken a check, or set a waiver, to make a film pass. Fix the shot.
 - Commit, push, publish or send anything outside this computer unless the user asks.
-- Run two renders at once.
+- Run two renders at once. When other sessions are working too, start every drawing job with `bash tools/with_chip.sh`, for example `bash tools/with_chip.sh make build SLUG=<slug>`: it waits for its turn.
 - Use bare `git stash`: other chats share it.
 - Copy another creator's branding, words or claims.
 - Say a film is finished without having looked at the finished video.

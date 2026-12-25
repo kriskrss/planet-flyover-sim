@@ -196,6 +196,74 @@ def test_tags_stay_clear_and_never_jump_or_pop():
                 boxes.append(box)
 
 
+def test_a_tag_that_blinks_is_found_and_avoided():
+    from sim_core.kit_tags import blinks, plan
+    from tools.preflight import tag_blinks
+
+    alpha = np.ones(300)
+    alpha[100:140] = 0.0
+    assert blinks(alpha, 30.0) == [(100 / 30, 140 / 30)]
+    alpha[100:220] = 0.0                                   # a long break reads as a new tag
+    assert blinks(alpha, 30.0) == [] and blinks(np.zeros(300), 30.0) == []
+
+    def anchors(t):
+        on = 0.0 if 4.0 <= t < 5.0 else 1.0
+        return {"Home": {"label_alpha": on, "tag": {"text": "You are here"}}, "Dust": {}}
+
+    said = tag_blinks(anchors, 10.0)
+    assert len(said) == 1 and "You are here" in said[0] and "4.0 to 5.0 s" in said[0]
+    # Something crosses on the right for a second. The other sides are clear without a
+    # break but end sooner, so on time alone the right would win.
+    from types import SimpleNamespace as NS
+
+    n, t = 300, np.arange(300) / 30.0
+    late = t > 7.95
+    where = {"hero": (np.full(n, 540.0), np.full(n, 1000.0)),
+             "crosser": (np.where((t > 4) & (t < 5), 700.0, 100.0), np.where((t > 4) & (t < 5), 1000.0, 1750.0))}
+    for name, x, y in (("left", 390.0, 1000.0), ("above", 540.0, 890.0), ("below", 540.0, 1110.0)):
+        where[name] = np.where(late, x, 100.0), np.where(late, y, 1750.0)
+    bodies = [NS(name=k, look="x", tag=NS(text="Hero", note="", start_sec=0.0, end_sec=None) if k == "hero" else None)
+              for k in where]
+    track = {"x": np.stack([v[0] for v in where.values()], 1), "y": np.stack([v[1] for v in where.values()], 1),
+             "z": np.ones((n, 5)), "r_px": np.full((n, 5), 30.0), "top": np.zeros(n), "bottom": np.full(n, 1920.0)}
+    s = tagged()
+    s.duration_sec = 10.0
+    tag = plan(s, NS(bodies=bodies), track, 1080, 1920)["hero"]
+    assert tag["side"] != "right" and blinks(tag["alpha"], 30.0) == [] and (tag["alpha"] > 0.5).sum() > 200
+
+
+def test_tag_ring_shows_only_while_a_tag_arrives():
+    from hud_overlay.minimal_narrated import render_minimal_frame
+
+    s = tagged()
+
+    def ring(alpha, on):
+        s.hud.tag_ring = on
+        rec = {"u": 540.0, "v": 900.0, "z_cam": 5.0, "r_px": 60.0, "in_frame": True, "label_alpha": alpha,
+               "label_side": "right", "tag": {"text": "Titan", "note": "", "r_px": 60.0}}
+        img = np.asarray(render_minimal_frame(s, 8.0, 240, anchors_frame={"anchors": {"Titan": rec}},
+                                              size=(1080, 1920)))
+        assert img[895:905, 609:640, 3].max() > 40                 # the short line to the words
+        return img[800:1000, 440:535, 3].max(), img[880:920, 520:560, 3].max()
+
+    assert ring(0.5, True)[0] > 100 and ring(0.5, True)[1] == 0    # round the body, not on it
+    assert ring(1.0, True)[0] == 0 and ring(0.5, False)[0] == 0
+
+
+def test_drawing_jobs_take_turns_and_keep_their_result(tmp_path):
+    import os
+    import subprocess
+
+    env = {**os.environ, "FILM_CHIP_LOCK": str(tmp_path / "lock"), "FILM_CHIP_ONLY_LOCK": "1", "FILM_CHIP_WAIT": "0.1"}
+    log = tmp_path / "log"
+    jobs = [subprocess.Popen(["bash", "tools/with_chip.sh", "bash", "-c",
+                              f"echo in >> {log}; sleep 0.4; echo out >> {log}; exit {code}"], env=env)
+            for code in (0, 7)]
+    assert [j.wait(timeout=20) for j in jobs] == [0, 7]
+    assert log.read_text().split() == ["in", "out", "in", "out"]
+    assert not (tmp_path / "lock").exists()
+
+
 def test_tag_mistakes_are_named_in_plain_words():
     assert "max_callouts" in ks.check_scene(tagged(limit=0), 1080, 1920)[0][0]
     extra = [{**copy.deepcopy(MOONS[2]), "name": n, "orbit": {

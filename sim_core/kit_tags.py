@@ -18,6 +18,7 @@ from hud_overlay.safe_zones import BBox, is_box_in_safe_zone
 SIDES = ("right", "left", "above", "below")
 FADE_SEC = 0.35
 MIN_SHOWN_SEC = 1.2       # shorter flashes cannot be read, so they are dropped
+BLINK_SEC = 3.0           # a tag that comes back sooner than this looks like a mistake
 # Rings and glowing discs reach past the ball itself.
 REACH = {"saturn": 2.35, "black_hole": 2.7, "voyager": 2.2}
 COUNTER_BOX = (68.0, 1372.0, 430.0, 1474.0)  # at 1080x1920
@@ -50,6 +51,19 @@ def _fade(ok: np.ndarray, fps: float) -> np.ndarray:
     gap = np.abs(np.arange(n)[:, None] - off[None, :]).min(axis=1) / fps
     x = np.clip(gap / FADE_SEC, 0.0, 1.0)
     return x * x * (3.0 - 2.0 * x)
+
+
+def blinks(alpha: np.ndarray, fps: float) -> list[tuple[float, float]]:
+    """Short gaps in the middle of a tag, as (gone, back) in seconds."""
+    edge = np.flatnonzero(np.diff((np.asarray(alpha) > 0.5).astype(int)))
+    gone = [i for i in edge if alpha[i] > 0.5]
+    back = [i for i in edge if alpha[i] <= 0.5]
+    out = []
+    for a in gone:
+        b = next((x for x in back if x > a), None)
+        if b is not None and (b - a) / fps < BLINK_SEC:
+            out.append(((a + 1) / fps, (b + 1) / fps))
+    return out
 
 
 def plan(spec: Any, actor: Any, track: dict[str, np.ndarray], width: int, height: int
@@ -85,7 +99,7 @@ def plan(spec: Any, actor: Any, track: dict[str, np.ndarray], width: int, height
             if j != i and actor.bodies[j].look != "voyager":  # its thin frame hides nothing
                 want &= ~((z[:, j] > 0.05) & (z[:, j] < z[:, i]) & (np.hypot(
                     x[:, j] - x[:, i], y[:, j] - y[:, i]) < r[:, j] - 0.3 * r[:, i]))
-        best, best_boxes = None, []
+        best, best_boxes, best_score = None, [], 0.0
         for side in SIDES:
             ok, boxes = want.copy(), [None] * n
             for f in np.flatnonzero(want):
@@ -99,7 +113,10 @@ def plan(spec: Any, actor: Any, track: dict[str, np.ndarray], width: int, height
                                      and _touches_disc(box, x[f, j], y[f, j], wide[f, j] + 6.0 * k)
                                      for j in range(x.shape[1])))
             alpha = _fade(ok, fps)
-            if best is None or alpha.sum() > best["alpha"].sum() * 1.05:
+            # A side that keeps the tag up without a break beats a slightly longer one.
+            score = alpha.sum() - 1.5 * fps * len(blinks(alpha, fps))
+            if best is None or score > best_score * 1.05:
+                best_score = score
                 best = {"side": side, "text": name, "note": note, "alpha": alpha,
                         "reach": float(reach[i]),
                         "wanted_sec": float(want.sum() / fps)}

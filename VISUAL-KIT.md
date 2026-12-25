@@ -113,7 +113,9 @@ Say on screen that sizes are enlarged and that the bubble's shape is illustrativ
 
 - At most three show at once. Give a fourth a different `start_sec` and `end_sec`.
 - The side is chosen for you, once for the whole film. A tag fades out whenever it would touch text, another body or the edge.
-- Preflight says so if a tag never finds a clear place. Move the camera or change its times.
+- `hud.tag_ring: true` opens a soft ring round a body as its tag arrives, and its line grows out. Off unless you ask.
+- Give tags different `start_sec` values so they arrive one at a time.
+- Preflight says so if a tag blinks out and comes back within 3 seconds, or never finds a clear place. Move the camera or change its times.
 - Tag only what the story needs. The caption should not repeat the tag.
 
 ## Numbers for claims and the counter

@@ -74,10 +74,15 @@ preflight: verify-spec bake
 review:
 	$(UV) run python -m tools.review_sheet $(SLUG)
 
+# Two looks at the film keep fine threads and stars clean in a copy small enough to send (under 30 MB).
+REVIEW_X264 = -c:v libx264 -preset slower -b:v 6000k -maxrate 12000k -bufsize 24000k -x264-params aq-mode=1:psy-rd=0.6,0 -pix_fmt yuv420p
+
 handoff:
 	ffmpeg -v error -y -i $(OUT_DIR)/master.mp4 -c:v copy -an $(OUT_DIR)/$(SLUG)-silent.mp4
-	ffmpeg -v error -y -i $(OUT_DIR)/master.mp4 -c:v libx264 -preset fast -b:v 6000k -maxrate 8500k -bufsize 12000k -pix_fmt yuv420p -c:a aac -b:a 160k -movflags +faststart $(OUT_DIR)/$(SLUG)-review.mp4
-	ffmpeg -v error -y -i $(OUT_DIR)/$(SLUG)-review.mp4 -c:v copy -an -movflags +faststart $(OUT_DIR)/$(SLUG)-for-muse.mp4
+	ffmpeg -v error -y -i $(OUT_DIR)/ig.mp4 -c:v copy -an -movflags +faststart $(OUT_DIR)/$(SLUG)-for-muse.mp4
+	ffmpeg -v error -y -i $(OUT_DIR)/master.mp4 $(REVIEW_X264) -pass 1 -passlogfile $(OUT_DIR)/review -an -f null -
+	ffmpeg -v error -y -i $(OUT_DIR)/master.mp4 $(REVIEW_X264) -pass 2 -passlogfile $(OUT_DIR)/review -c:a aac -b:a 160k -movflags +faststart $(OUT_DIR)/$(SLUG)-review.mp4
+	@rm -f $(OUT_DIR)/review-0.log $(OUT_DIR)/review-0.log.mbtree
 	@ls -la $(OUT_DIR)/$(SLUG)-*.mp4
 	@test -f $(OUT_DIR)/MUSE-EDIT-NOTES.md || echo "STILL TO WRITE: $(OUT_DIR)/MUSE-EDIT-NOTES.md (copy the layout of an earlier film)"
 

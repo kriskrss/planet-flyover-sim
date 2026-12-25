@@ -248,6 +248,21 @@ def still_moments(small, spec, w: int, h: int) -> dict[float, float]:
     return dict(sorted(out.items()))
 
 
+def tag_blinks(anchors, dur: float, step: float = 0.1) -> list[str]:
+    """Name tags that go away and come straight back."""
+    from sim_core.kit_tags import blinks
+
+    n = int(dur / step)
+    seen: dict[str, np.ndarray] = {}
+    for i in range(n):
+        for rec in anchors(round(i * step, 4)).values():
+            if rec.get("tag"):
+                seen.setdefault(rec["tag"]["text"], np.zeros(n))[i] = float(rec.get("label_alpha", 0.0))
+    return [f"The name tag \"{name}\" blinks out from {a:.1f} to {b:.1f} s: something gets in its way. "
+            "Change its start or end, or the camera."
+            for name, alpha in seen.items() for a, b in blinks(alpha, 1.0 / step)]
+
+
 def with_text(img: np.ndarray, spec, t: float, truth, summary, anchors=None) -> np.ndarray:
     if str(getattr(spec.hud, "format", "")) != "minimal_narrated_v1":
         return img
@@ -342,6 +357,7 @@ def run(slug: str, out_dir: Path | None = None) -> int:
             text + (", so fine detail will soften" if mb > SIZE_LOOK_MB else ""))
     hits = text_hits(spec, truth, summary, anchors, grey)
     look += hits
+    look += tag_blinks(small_at, dur)
     if not hits:
         good.append("Text never sits on a body for long")
 

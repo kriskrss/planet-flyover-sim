@@ -45,7 +45,7 @@ One scene is two modules, one spec and one check. Copy `sun_voyage` (particles, 
 4. `make preflight SLUG=<slug>` until nothing fails, and look at `out/preflight/stills.png` each time. Lit picture limit is 4.5% to 58%, and camera swing limit is 12 degrees per second (height and sideways angle added together), and the camera can be at most 60 degrees above the scene.
 5. `make build SLUG=<slug>` in the background, 10 to 15 minutes. Exit 0 from `make` itself means every gate passed; confirm it in `GATE.md`.
 6. `make review SLUG=<slug>`, then fill in `out/review/SCORECARD.md` honestly.
-7. `make handoff SLUG=<slug>` for the silent and review copies, then write `out/MUSE-EDIT-NOTES.md` (copy the layout of an earlier film).
+7. `make handoff SLUG=<slug>` for the silent, Muse and review copies (Muse gets the full-quality picture; the review copy is small enough to send), then write `out/MUSE-EDIT-NOTES.md` (copy the layout of an earlier film).
 
 ## Rules learned the hard way
 

@@ -11,11 +11,12 @@ Last updated: Dec 24, 2026
 | Beauty pack | The Saturn and Earth at night films are approved. Left: the cropped big planet, and gas clouds if wanted | branch `rig-v13-beauty` |
 | "If We're Moving, Why Don't the Stars Shift?" (`stars-ride-with-us`) | Started Dec 24, 2026 in its own session | branch `rig-v15-stars` |
 | What happens to galaxies that reach the Great Attractor (`into-the-great-attractor`) | Started Dec 24, 2026 in its own session | branch `rig-v16-norma` |
+| "Will We Ever Reach the Great Attractor?" (`will-we-reach-the-great-attractor`) | Started Dec 24, 2026 in its own session | branch `rig-v17-future` |
 | Santa's sled around the snowman galaxy: the Sun's ride, with the Fermi bubbles as a snowman | Approved Dec 24, 2026 and committed on its own branch. Not joined yet | branch `rig-v14-santa` |
 
 ## Next, in order
 
-1. **Our galaxy's far future: will we ever reach the Great Attractor?** Asked for by the user, Dec 24, 2026. The answer: "Probably never. Space is stretching faster than we fall." Say "probably": it assumes dark energy stays the same, and DESI (2025) has hints, not proof, that it is weakening. Events to show: small galaxies being swallowed now, the Large Magellanic Cloud in about 2 billion years, Andromeda (about even odds within 10 billion years), then the expansion of space carries everything else away. Sources so far: Sawala et al. 2025 (arXiv 2408.00064), Nagamine and Loeb 2003 (arXiv astro-ph/0204249), Stiskalek et al. 2026. Needs a script.
+Nothing queued: ask the user which film comes next.
 
 ## Films we want
 
@@ -34,9 +35,8 @@ Last updated: Dec 24, 2026
 | Sun film (`sun-around-milky-way`): spiral arms curve the wrong way for the direction of spin | Accuracy. Needs a new render, and the film is already approved, so ask first |
 | `zoom-earth-to-ton618`: the "Neptune" label crosses the safe edge | Text could be hidden by app buttons |
 | Jupiter flyby re-render: glowing Sun, tapered trails, borderless text | Brings the Blender film up to the shared look |
-| A "width of the picture" counter, and tags that appear with a soft ring | Reel 17. Make them with the first film that needs them |
-| Labels with leader lines that arrive one at a time | Reel 28 |
-| Smaller Instagram copies | Detailed films need heavy squeezing, which softens fine detail |
+| A "width of the picture" counter | Reel 17. Make it with the first film that needs it |
+| Labels on long leader lines | Reel 28. Tags can already arrive one at a time; only the long line is missing |
 
 ## Not planned yet
 
@@ -52,6 +52,7 @@ Nothing right now. Reel 24 is used in the beauty pack, and 25 to 28 are planned 
 
 | Work | Date |
 |---|---|
+| Rig improvements: name tags no longer blink out mid-shot, and the quick check reports it if one does; a soft ring for arriving tags; full-quality videos for Muse and cleaner review copies; one shared queue for the graphics chip | Dec 24, 2026 |
 | Supercluster film, "What Is Our Whole Galaxy Falling Toward?", approved | Dec 24, 2026 |
 | Saturn film, "Saturn's Rings Are Raining Onto Saturn", approved | Dec 24, 2026 |
 | Asteroid film, "Two Asteroid Swarms Share Jupiter's Orbit", approved | Dec 24, 2026 |

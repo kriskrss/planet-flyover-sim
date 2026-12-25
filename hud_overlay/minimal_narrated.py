@@ -871,6 +871,25 @@ def render_minimal_frame(
                 dx, dy = {"right": (1, 0), "left": (-1, 0), "above": (0, -1),
                           "below": (0, 1)}[c["side"]]
                 a, b = c["r_px"] + 8.0 * scale, c["r_px"] + 30.0 * scale
+                if _get_attr(_get_attr(spec, "hud", None), "tag_ring", False):
+                    b = a + (b - a) * c["alpha"]
+                    shine = 4.0 * c["alpha"] * (1.0 - c["alpha"])      # only while it arrives or leaves
+                    r0 = c["r_px"] + (6.0 + 16.0 * c["alpha"]) * scale
+                    if shine > 0.01:
+                        # Drawn four times larger, then shrunk, so the edge is smooth.
+                        half = int(math.ceil(r0 + 8.0 * scale))
+                        big_ring = Image.new("L", (8 * half, 8 * half), 0)
+                        rdraw = ImageDraw.Draw(big_ring)
+                        for wide, level in ((7.0, 45), (4.0, 70), (1.8, 190)):
+                            r1 = 4.0 * (r0 + 0.5 * wide * scale)
+                            mid = 4.0 * half
+                            rdraw.ellipse([mid - r1, mid - r1, mid + r1, mid + r1],
+                                          outline=int(round(level * shine)),
+                                          width=max(1, int(round(4.0 * wide * scale))))
+                        ring = big_ring.resize((2 * half, 2 * half), Image.Resampling.BOX)
+                        patch = Image.new("RGBA", ring.size, (*_MINT[:3], 0))
+                        patch.putalpha(ring)
+                        ticks.paste(patch, (int(round(u)) - half, int(round(v)) - half))
                 tdraw.line([u + a * dx, v + a * dy, u + b * dx, v + b * dy],
                            fill=(*_MUTED[:3], int(round(150 * c["alpha"]))),
                            width=max(1, int(round(2.0 * scale))))

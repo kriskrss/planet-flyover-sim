@@ -2562,6 +2562,8 @@ class HudSpec(BaseModel):
     minimal_beats: list[MinimalBeatSpec] = Field(default_factory=list)
     live_counter: MinimalCounterSpec | None = None
     max_callouts: int = Field(default=3, ge=0, le=3)
+    # A soft ring opens round a body as its name tag arrives, and its line grows out.
+    tag_ring: bool = False
     narration_beats_path: str | None = None
     min_card_gap_sec: float = Field(default=1.8, ge=0.0, le=10.0)
     home_pin: dict[str, Any] = Field(default_factory=dict)

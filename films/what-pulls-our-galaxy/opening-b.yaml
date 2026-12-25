@@ -1,0 +1,5 @@
+why: Does a start that is already flying keep more people than a slow, calm one?
+keep_from: 3.5
+keyframes:
+- {t_sec: 0.0, target: Home, dist: 0.24, elev_deg: 34.0, azim_deg: 358.0, screen_uv: [0.44, 0.60]}
+- {t_sec: 1.4, target: Home, dist: 0.52, elev_deg: 17.0, azim_deg: 339.0, screen_uv: [0.42, 0.58]}

@@ -45,7 +45,6 @@ In order. Each one is small enough for one work session.
 
 | Work | Why |
 |---|---|
-| Two openings: build two first shots for one film without drawing the rest again | Lets us learn which opening keeps people watching |
 
 New items come from the reference reels, viewers' questions and the weekly numbers.
 
@@ -63,6 +62,7 @@ Nothing right now. Reel 24 is used in the beauty pack, and 25 to 28 are planned 
 
 | Work | Date |
 |---|---|
+| Second opening: draws only a new first few seconds and joins them to the finished film, with the rest copied untouched | Dec 25, 2026 |
 | Results report: compares posted reels at the same age and names a winner only when luck is unlikely | Dec 25, 2026 |
 | Cover pictures: the post pack redraws the three strongest moments without film text and puts the question where the profile page shows it | Dec 25, 2026 |
 | Post pack: `make postpack` finds the credits a film really needs, and gathers music moments, cover pictures and a caption draft | Dec 25, 2026 |

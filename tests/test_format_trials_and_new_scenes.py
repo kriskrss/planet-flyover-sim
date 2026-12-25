@@ -582,3 +582,36 @@ def test_station_film_names_a_real_city_that_rides_with_the_ground():
         back = el.ground(el.frame_axes(t).T @ spot, minute)      # undo the picture's frame
         assert np.degrees(np.arcsin(back[2])) == pytest.approx(48.86, abs=1e-6)
         assert np.degrees(np.arctan2(back[1], back[0])) == pytest.approx(2.35, abs=1e-6)
+
+
+def test_trojans_follow_their_listed_orbits():
+    from sim_core import trojans as tj
+
+    o = tj.orbits()
+    assert o["lead"].size == 17009 and int(o["lead"].sum()) == 10949
+    # An asteroid is back where it started after one lap, and never strays past its orbit.
+    one = {k: v[:1] for k, v in o.items()}
+    lap = 2 * np.pi / float(one["rate"][0]) / tj.DAY
+    assert np.allclose(tj._still(one, 0.0), tj._still(one, lap), atol=1e-6)
+    r = np.linalg.norm(tj._still(o, 5.0), axis=1)
+    assert np.all(r <= o["a"] * (1 + o["e"]) + 1e-9) and np.all(r >= o["a"] * (1 - o["e"]) - 1e-9)
+    # Jupiter's distance stays between its closest and farthest, and a lap takes 11.86 years.
+    j = np.linalg.norm(tj.jupiter_still(np.linspace(0, 12, 500)), axis=1)
+    assert 4.93 < j.min() < 4.97 and 5.43 < j.max() < 5.47
+    # The picture's frame rides with Jupiter, then stops.
+    assert tj.jupiter(3.0)[0] > 4.8 and np.allclose(tj.turn(29.0), tj.turn(31.0))
+
+
+def test_trojan_film_checks_both_swarms_in_the_answer(tmp_path):
+    from sim_core import trojans as tj
+    from verify.verify_visibility import _check_trojan_swarms
+
+    s = spec("jupiters-two-swarms")
+    track, _facts = tj.bake_trojans(s, s.actors[0])
+    path = tmp_path / "t.npz"
+    np.savez(path, **{f"trojans_{k}": v for k, v in track.items()})
+    assert _check_trojan_swarms(s, path, 1080, 1920)[0] == []
+    s.camera.keyframes[-1].dist = 7.0
+    assert any("in the picture" in e for e in _check_trojan_swarms(s, path, 1080, 1920)[0])
+    s.hook_opening.reveal_u = 0.6
+    assert any("light up" in e for e in _check_trojan_swarms(s, path, 1080, 1920)[0])

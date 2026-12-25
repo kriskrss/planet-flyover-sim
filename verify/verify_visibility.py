@@ -1475,6 +1475,52 @@ def _check_planet_birth(spec: Any, truth_path: Path, width: int, height: int
                     "grains": int(actor.grain_count)}
 
 
+def _check_trojan_swarms(spec: Any, truth_path: Path, width: int, height: int
+                         ) -> tuple[list[str], dict[str, Any]]:
+    """Real swarms on both sides of Jupiter, whole in the last view, second one kept back."""
+    from blender_kit.camera_rigs import ContinuousOrbitRig
+    from sim_core import trojans as tj
+
+    errors: list[str] = []
+    with np.load(truth_path) as z:
+        yr = np.asarray(z["trojans_years"], dtype=np.float64)
+    if np.any(np.diff(yr) <= 0.0) or yr[-1] > 25.0:
+        errors.append(f"time must run forwards and stay under 25 years ({yr[-1]:.1f})")
+    lead = tj.orbits()["lead"]
+    for at in (0.0, float(yr[-1])):
+        ahead = tj._ahead(tj.orbits(), at)
+        for mask, want in ((lead, 60.0), (~lead, -60.0)):
+            mid = float(np.median(ahead[mask]))
+            if abs(mid - want) > 12.0:
+                errors.append(f"a swarm sits {mid:.0f} degrees from Jupiter after {at:.0f} years")
+    rig = ContinuousOrbitRig.from_spec_camera(spec.camera, width=width, height=height)
+
+    def view(at: float, p: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        pos, _aim, right, up, back = rig.evaluate_full(at, tj.camera_lookup)
+        f = 0.5 * width / math.tan(math.radians(rig.evaluate_fov_x_deg(at)) * 0.5)
+        d = np.atleast_2d(p) - np.asarray(pos)
+        depth = np.maximum(-(d @ back), 1e-3)
+        return 0.5 * width + f * (d @ right) / depth, 0.5 * height - f * (d @ up) / depth
+
+    reveal = float(spec.hook_opening.reveal_u) * float(spec.duration_sec)
+    if not tj.SECOND[0] - 0.5 <= reveal <= tj.SECOND[1]:
+        errors.append(f"the second swarm must light up with the answer at {reveal:.1f} s")
+    shares, gone = [], []
+    for at in np.arange(tj.SECOND[1], float(spec.duration_sec), 0.5):
+        x, y = view(float(at), tj.swarm(float(at)))
+        inside = (x > 0) & (x < width) & (y > 0) & (y < height)
+        shares.append(min(float(inside[lead].mean()), float(inside[~lead].mean())))
+        jx, jy = view(float(at), tj.jupiter(float(at)))
+        if not (0 < jx[0] < width and 0 < jy[0] < height):
+            gone.append(float(at))
+    if gone:
+        errors.append(f"Jupiter leaves the picture at {gone[0]:.1f} s")
+    if min(shares) < 0.95:
+        errors.append(f"only {min(shares):.0%} of a swarm is in the picture during the answer")
+    return errors, {"asteroids": int(lead.size), "years": round(float(yr[-1]), 1),
+                    "least_share_in_answer": round(min(shares), 3)}
+
+
 LAPS_LOW_KM = (380.0, 460.0)   # the opening is at the station's real height
 LAPS_END_PX = 260.0            # the Earth's drawn radius in the last view, at 1080 wide
 
@@ -1879,6 +1925,11 @@ def verify_visibility(
         errors.extend(b_errors)
         return GateB0Result(passed=not errors, errors=errors, warnings=warnings,
                             metrics={**shot_metrics_out, **b_metrics})
+    if any(getattr(a, "kind", "") == "trojan_swarms" for a in spec.actors or []):
+        t_errors, t_metrics = _check_trojan_swarms(spec, truth_path, width, height)
+        errors.extend(t_errors)
+        return GateB0Result(passed=not errors, errors=errors, warnings=warnings,
+                            metrics={**shot_metrics_out, **t_metrics})
     if any(getattr(a, "kind", "") == "earth_laps" for a in spec.actors or []):
         l_errors, l_metrics = _check_earth_laps(spec, truth_path, width, height)
         errors.extend(l_errors)

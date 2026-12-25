@@ -13,8 +13,7 @@ Last updated: Dec 24, 2026
 
 ## Next, in order
 
-1. **Asteroid clouds**, with the film about Jupiter's Trojans. Script and shot plan: `films/jupiters-two-swarms/SCRIPT.md`. The real orbits are downloaded (17,009). Next: the scene, once the Earth film is built.
-2. **What our galaxy is falling toward**, from reels 25 to 28. Script and shot plan: `films/what-pulls-our-galaxy/SCRIPT.md`. Needs a real galaxy catalogue: find the file and size, then ask the user.
+1. **What our galaxy is falling toward**, from reels 25 to 28. Script and shot plan: `films/what-pulls-our-galaxy/SCRIPT.md`. Needs a real galaxy catalogue: find the file and size, then ask the user.
 
 ## Films we want
 
@@ -51,6 +50,7 @@ Nothing right now. Reel 24 is used in the beauty pack, and 25 to 28 are planned 
 
 | Work | Date |
 |---|---|
+| Asteroid film, "Two Asteroid Swarms Share Jupiter's Orbit", approved | Dec 24, 2026 |
 | Earth at night film, "The Sun Comes Up Every 90 Minutes Up Here", approved | Dec 24, 2026 |
 | Neutron star collision film, joined into the shared branch | Dec 24, 2026 |
 | Quick check finds half-second freezes; stronger shade behind counters; the test that needed an old video now makes its own | Dec 24, 2026 |

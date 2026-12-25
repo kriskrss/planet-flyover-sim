@@ -4122,6 +4122,24 @@ class TornStarActorSpec(BaseModel):
         return self
 
 
+class TrojanSwarmsActorSpec(BaseModel):
+    """Every known Jupiter Trojan on its real orbit: rocks up close, points far off.
+
+    Orbits and the clock are in sim_core.trojans. Camera targets are ``Swarm``
+    (the middle of the leading swarm) and ``Sun``.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["trojan_swarms"]
+    id: str = Field(min_length=1)
+    point_gain: float = Field(default=1.0, gt=0.0, le=20.0)
+    exposure: float = Field(default=1.0, gt=0.0, le=10.0)
+    bloom: float = Field(default=0.22, ge=0.0, le=1.0)
+    samples: int = Field(default=16, ge=1, le=64)
+    shutter: float = Field(default=0.3, ge=0.0, le=1.0)
+
+
 class EarthLapsActorSpec(BaseModel):
     """Low over city lights into a sunrise, then a day of Space Station laps.
 
@@ -4577,6 +4595,7 @@ ActorSpec = Annotated[
         RepeatBitesActorSpec,
         SaturnRainActorSpec,
         EarthLapsActorSpec,
+        TrojanSwarmsActorSpec,
         NeutronStarsActorSpec,
         PlanetBirthActorSpec,
         CosmicStructureActorSpec,
@@ -5119,6 +5138,11 @@ class FilmSpec(BaseModel):
             if self.look.kerr_raytracer != "mlx" or not self.camera.keyframes:
                 raise ValueError(
                     "torn_star needs look.kerr_raytracer: mlx and raw keyframes")
+        if any(a.kind == "trojan_swarms" for a in self.actors):
+            if len(self.actors) != 1:
+                raise ValueError("a trojan_swarms film takes no other actors")
+            if self.look.kerr_raytracer != "mlx" or not self.camera.keyframes:
+                raise ValueError("trojan_swarms needs look.kerr_raytracer: mlx and raw keyframes")
         if any(a.kind == "earth_laps" for a in self.actors):
             if len(self.actors) != 1:
                 raise ValueError("an earth_laps film takes no other actors")

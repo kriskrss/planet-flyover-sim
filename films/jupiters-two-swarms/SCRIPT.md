@@ -1,19 +1,21 @@
 # Two Asteroid Swarms Share Jupiter's Orbit
 
-Plan, Dec 24, 2026. Nothing is built. The orbits are downloaded.
+What travels with Jupiter around the Sun?
 
-**Question:** What is following Jupiter around the Sun?
+Not to scale: the asteroids, Jupiter and the Sun are all drawn far too big, scaled for visibility. Time is sped up.
+
+**Question:** What travels with Jupiter around the Sun?
 **Answer:** Two giant swarms. One leads, one follows.
 
 ## Shots, 32 seconds, one camera move
 
 | Time | Picture | Text |
 |---|---|---|
-| 0-5 s | Inside a cloud of drifting asteroids, a bright Jupiter far off | What is following Jupiter around the Sun? |
-| 5-9 s | Rise out of the cloud | Over 17,000 known asteroids |
-| 9-14 s | High above: the cloud rides on Jupiter's orbit | They share Jupiter's orbit |
-| 14-19 s | The Sun, Jupiter and the cloud make a triangle | Gravity from both holds them here |
-| 19-24 s | Slow tilt to edge on: the flat-looking swarm turns out to be tall | From the side, it is huge |
+| 0-5 s | Inside a cloud of drifting asteroids, a bright Jupiter far off | What travels with Jupiter around the Sun? |
+| 5-9 s | Rise out of the cloud | Each one is a real asteroid, drawn big |
+| 9-14 s | High above: the cloud rides on Jupiter's orbit | Nearly 11,000 known in this swarm |
+| 14-19 s | The Sun, Jupiter and the cloud make a triangle | Sun and Jupiter hold them in place |
+| 19-24 s | Slow tilt to edge on: the flat-looking swarm turns out to be tall | Seen from the side, it is huge |
 | 24-32 s | Tilt back up. The second swarm lights up on the other side | Two giant swarms. One leads, one follows. |
 
 Possible last line for the voice: NASA's Lucy spacecraft is due to reach its first one, Eurybates, in August 2027.

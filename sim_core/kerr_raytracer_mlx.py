@@ -1443,6 +1443,13 @@ def render_spec_frames(
         return render_orbits_film(spec, orbits, frames, out, raytracer or KerrRaytracerMLX(),
                                   width=width, height=height, fps=fps, force=force)
 
+    trojans = next((x for x in spec.actors if x.kind == "trojan_swarms"), None)
+    if trojans is not None:
+        from sim_core.trojans_render import render_trojan_film
+
+        return render_trojan_film(spec, trojans, frames, out, width=width, height=height,
+                                  fps=fps, force=force)
+
     laps = next((x for x in spec.actors if x.kind == "earth_laps"), None)
     if laps is not None:
         from sim_core.earth_laps_render import render_laps_film

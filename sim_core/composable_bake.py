@@ -3840,6 +3840,25 @@ def bake_composable_film(
                     "decorative. Time runs slower during the close pass.")})
             actors_meta.append({**actor.model_dump(), "prefix": prefix, "trails": False})
 
+        elif actor.kind == "trojan_swarms":
+            from sim_core.trojans import bake_trojans, camera_lookup
+
+            s_track, s_truth = bake_trojans(spec, actor)
+            npz_payload.update({f"trojans_{k}": v for k, v in s_track.items()})
+            summary.update(s_truth)
+            for name in ("Swarm", "Sun"):
+                _register_body_anchor(anchor_map, vel_map, name, np.tile(
+                    camera_lookup(name), (len(s_track["years"]), 1)))
+            summary.setdefault("disclosures", []).append({
+                "actor": aid, "structure": "trojan_swarms", "text": (
+                    "Every asteroid follows its real orbit from the NASA/JPL Small-Body Database. "
+                    "Asteroids, Jupiter and the Sun are all drawn far too big, and time is sped up. "
+                    "Rock shapes and spins are invented. Gold marks the swarm ahead of Jupiter and "
+                    "blue the one behind; the colours are not real. The second swarm is there all "
+                    "along but is lit up late. Orbit and triangle lines are guides, and the "
+                    "background stars are decorative.")})
+            actors_meta.append({**actor.model_dump(), "prefix": prefix, "trails": False})
+
         elif actor.kind == "earth_laps":
             from sim_core.earth_laps import bake_laps, camera_lookup
 

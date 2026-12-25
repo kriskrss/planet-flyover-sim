@@ -1,0 +1,71 @@
+# Out of a cloud of real asteroids to the whole orbit of Jupiter. One shot.
+schema_version: 3
+slug: jupiters-two-swarms
+template: composable
+mode: silent_sim
+duration_sec: 32.0
+fps: 30
+resolution: [1080, 1920]
+format_trial:
+  text_only: true
+packaging:
+  title: Two Asteroid Swarms Share Jupiter's Orbit
+  topic_class: orbital_oddity
+  is_news_peg: false
+  script_contract: v6
+  hero_object: Jupiter
+  hero_number: 17009
+  comparison: false
+  claims:
+  - {label: Known Jupiter Trojans, truth_key: trojans_known, expected: 17009, tol: 0.1}
+  - {label: In the leading swarm, truth_key: trojans_leading, expected: 10949, tol: 5}
+  - {label: In the trailing swarm, truth_key: trojans_trailing, expected: 6060, tol: 5}
+hook_opening:
+  mode: unresolved_question
+  question: "What travels with Jupiter\naround the Sun?"
+  answer: "Two giant swarms.\nOne leads, one follows."
+  reveal_u: 0.765
+timeline:
+  kind: static_comparison
+  start_yr: 0.0
+  label: TIME SPED UP
+actors:
+- id: trojans
+  kind: trojan_swarms
+scale_map:
+  scheme: scale_journey_v1
+  inner_scale: 1.0
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  fov_x_deg: 44.0
+  keyframes:
+  - {t_sec: 0.0, target: Swarm, dist: 1.05, elev_deg: 8.0, azim_deg: 112.0, screen_uv: [0.5, 0.60]}
+  - {t_sec: 5.0, target: Swarm, dist: 0.55, elev_deg: 12.0, azim_deg: 115.0, screen_uv: [0.5, 0.60]}
+  - {t_sec: 9.0, target: Swarm, dist: 4.6, elev_deg: 34.0, azim_deg: 126.0, screen_uv: [0.5, 0.58]}
+  - {t_sec: 14.0, target: Sun, dist: 11.8, elev_deg: 54.0, azim_deg: 146.0, screen_uv: [0.80, 0.52]}
+  - {t_sec: 19.0, target: Sun, dist: 12.0, elev_deg: 38.0, azim_deg: 168.0, screen_uv: [0.78, 0.52]}
+  - {t_sec: 23.0, target: Sun, dist: 13.0, elev_deg: 5.0, azim_deg: 184.0, screen_uv: [0.68, 0.50]}
+  - {t_sec: 27.0, target: Sun, dist: 16.4, elev_deg: 40.0, azim_deg: 206.0, screen_uv: [0.5, 0.52]}
+  - {t_sec: 32.0, target: Sun, dist: 15.0, elev_deg: 54.0, azim_deg: 226.0, screen_uv: [0.5, 0.52]}
+hud:
+  format: minimal_narrated_v1
+  max_callouts: 0
+  live_counter:
+    counter_key: trojans_years
+    counter_label: YEARS FROM NOW
+    counter_fmt: '{:,.1f}'
+    u_start: 0.30
+  minimal_beats:
+  - {id: b_real, text: "Each one is a real asteroid, drawn big", u_start: 0.17, u_end: 0.27, position: top}
+  - {id: b_count, text: "Nearly 11,000 known in this swarm", u_start: 0.30, u_end: 0.41, position: top}
+  - {id: b_hold, text: "Sun and Jupiter hold them in place", u_start: 0.445, u_end: 0.56, position: top}
+  - {id: b_side, text: "Seen from the side, it is huge", u_start: 0.62, u_end: 0.73, position: top}
+  - {id: b_reveal, text: "Two giant swarms.\nOne leads, one follows.", u_start: 0.765, u_end: 1.0, is_reveal: true, position: top}
+score:
+  style: pedal_drone_swell
+look:
+  surface_style: observatory_physical
+  kerr_raytracer: mlx
+  bg_hex: '#05070B'
+  vignette_strength: 0.05

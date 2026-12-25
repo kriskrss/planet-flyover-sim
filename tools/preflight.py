@@ -39,7 +39,7 @@ from verify.verify_visual_craft import (
 
 SCENES = ("kit_scene", "well_grid", "sun_voyage", "galaxy_merger", "star_orbits", "zoom_ladder",
           "torn_star", "repeat_bites", "saturn_rain", "neutron_stars",
-          "earth_laps",
+          "earth_laps", "trojan_swarms",
           "planet_birth")
 SIZE_LIMIT_MB = 95.0
 SLOW = 2.5                # look closer where movement is under this many times the limit
@@ -63,7 +63,7 @@ def open_scene(spec: Any, out: Path, width: int, height: int, samples: int, shar
 
     if "rt" not in shared and actor.kind not in (
             "sun_voyage", "galaxy_merger", "planet_birth", "saturn_rain", "neutron_stars",
-            "earth_laps"):
+            "earth_laps", "trojan_swarms"):
         big = {"sky_width": 8192, "sky_height": 4096} if actor.kind == "zoom_ladder" else {}
         shared["rt"] = KerrRaytracerMLX(**big)
     rt, fps = shared.get("rt"), float(spec.fps)
@@ -83,6 +83,9 @@ def open_scene(spec: Any, out: Path, width: int, height: int, samples: int, shar
     elif actor.kind == "torn_star":
         from sim_core.torn_star_render import TornStarRenderer
         r = TornStarRenderer(spec, actor, width, height, rt)
+    elif actor.kind == "trojan_swarms":
+        from sim_core.trojans_render import TrojanRenderer
+        r = TrojanRenderer(spec, actor, width, height)
     elif actor.kind == "earth_laps":
         from sim_core.earth_laps_render import EarthLapsRenderer
         r = EarthLapsRenderer(spec, actor, width, height)

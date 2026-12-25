@@ -13,6 +13,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 
+from tools.watch_check import check
+
 STRIPS = Path("references/approved")
 COUNT, TILE = 8, (216, 384)
 
@@ -24,7 +26,7 @@ approved films: 3 means as good, 5 means clearly better, 1 means clearly worse.
 
 | # | Question | Score | What you saw, with times |
 |---|---|---|---|
-| 1 | First second: does the first frame make you want to know more? | | |
+| 1 | First second: does the first frame make you want to know more, and does it move at once? See `watch.md` | | |
 | 2 | Light: do the bodies glow and have rich surfaces, with real black around them? | | |
 | 3 | Motion: does something real move all the time, with a smooth camera? | | |
 | 4 | Surprise: is each new body or event hidden until its moment? | | |
@@ -88,7 +90,9 @@ def main() -> int:
     card = out / "SCORECARD.md"
     if not card.exists():
         card.write_text(SCORECARD.format(slug=a.slug), encoding="utf-8")
-    print(f"{out / 'sheet.jpg'}\n{card}")
+    print(f"{out / 'sheet.jpg'}\n{card}\n{out / 'watch.md'}")
+    for note in check(master, out) or ["Nothing to flag in the opening, the movement or the ending."]:
+        print("-", note)
     return 0
 
 

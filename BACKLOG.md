@@ -9,9 +9,9 @@ Last updated: Dec 24, 2026
 | Work | State | Where |
 |---|---|---|
 | Beauty pack | The Saturn and Earth at night films are approved. Left: the cropped big planet, and gas clouds if wanted | branch `rig-v13-beauty` |
-| "If We're Moving, Why Don't the Stars Shift?" (`stars-ride-with-us`) | Started Dec 24, 2026 in its own session | branch `rig-v15-stars` |
-| What happens to galaxies that reach the Great Attractor (`into-the-great-attractor`) | Started Dec 24, 2026 in its own session | branch `rig-v16-norma` |
-| "Will We Ever Reach the Great Attractor?" (`will-we-reach-the-great-attractor`) | Started Dec 24, 2026 in its own session | branch `rig-v17-future` |
+| "If We're Moving, Why Don't the Stars Shift?" (`stars-ride-with-us`) | Approved Dec 24, 2026 and committed on its own branch. Not joined yet | branch `rig-v15-stars` |
+| What happens to galaxies that reach the Great Attractor (`into-the-great-attractor`) | Approved Dec 24, 2026 and committed on its own branch. Not joined yet | branch `rig-v16-norma` |
+| "Where Will Our Galaxy End Up One Day?" (`will-we-reach-the-great-attractor`) | Approved Dec 24, 2026 and committed on its own branch. Not joined yet | branch `rig-v17-future` |
 | Santa's sled around the snowman galaxy: the Sun's ride, with the Fermi bubbles as a snowman | Approved Dec 24, 2026 and committed on its own branch. Not joined yet | branch `rig-v14-santa` |
 
 ## Next, in order
@@ -32,11 +32,26 @@ Nothing queued: ask the user which film comes next.
 
 | Work | Why |
 |---|---|
+| Quicker first half second for `what-pulls-our-galaxy` and `into-the-great-attractor` | The new check finds they start at about a third of their normal movement. Both are approved, so ask first; trimming the start may be enough |
 | Sun film (`sun-around-milky-way`): spiral arms curve the wrong way for the direction of spin | Accuracy. Needs a new render, and the film is already approved, so ask first |
 | `zoom-earth-to-ton618`: the "Neptune" label crosses the safe edge | Text could be hidden by app buttons |
 | Jupiter flyby re-render: glowing Sun, tapered trails, borderless text | Brings the Blender film up to the shared look |
 | A "width of the picture" counter | Reel 17. Make it with the first film that needs it |
 | Labels on long leader lines | Reel 28. Tags can already arrive one at a time; only the long line is missing |
+
+## Tools that help the channel grow
+
+In order. Each one is small enough for one work session.
+
+| Work | Why |
+|---|---|
+| Reference reel reader: from screen grabs, measure speed, shot lengths, brightness and text timing, and list what our rig can't do yet | Turns each reel we save into a clear rig task |
+| Post pack: one command that writes the credits, music moments, cover pictures and a caption draft for Muse | Less hand work, and no forgotten credit |
+| Cover picture picker: export the three strongest frames of each film, with the question readable at phone size | The profile grid is how new followers judge us |
+| Results report: compare simulations, flyovers, topics, lengths and music at the same age | Tells us what to build next |
+| Two openings: build two first shots for one film without drawing the rest again | Lets us learn which opening keeps people watching |
+
+New items come from the reference reels, viewers' questions and the weekly numbers.
 
 ## Not planned yet
 
@@ -52,6 +67,7 @@ Nothing right now. Reel 24 is used in the beauty pack, and 25 to 28 are planned 
 
 | Work | Date |
 |---|---|
+| Keep-watching check: `make review` now flags slow starts, still pictures, and plain or black endings | Dec 25, 2026 |
 | Rig improvements: name tags no longer blink out mid-shot, and the quick check reports it if one does; a soft ring for arriving tags; full-quality videos for Muse and cleaner review copies; one shared queue for the graphics chip | Dec 24, 2026 |
 | Supercluster film, "What Is Our Whole Galaxy Falling Toward?", approved | Dec 24, 2026 |
 | Saturn film, "Saturn's Rings Are Raining Onto Saturn", approved | Dec 24, 2026 |

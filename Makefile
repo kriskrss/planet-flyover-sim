@@ -22,7 +22,7 @@ OUT_DIR := $(FILM_DIR)/out
 SPEC := $(FILM_DIR)/spec.yaml
 endif
 
-.PHONY: help test verify-spec verify-visibility bake score preview build verify sync clean verify-hook verify-bh preflight review handoff
+.PHONY: help test verify-spec verify-visibility bake score preview build verify sync clean verify-hook verify-bh preflight review handoff postpack
 
 help:
 	@echo "Planet Flyover simulation base targets:"
@@ -34,6 +34,7 @@ help:
 	@echo "  make preview SLUG=<slug>      Run Gates A/B, keyframe-smart look preview, visual craft gate"
 	@echo "  make preflight SLUG=<slug>    Bake, ten stills and quick checks in about a minute (GPU scenes)"
 	@echo "  make review SLUG=<slug>       Finished film next to the approved ones, plus a scorecard"
+	@echo "  make postpack SLUG=<slug>     Credits, music moments, covers and a caption draft for Muse"
 	@echo "  make handoff SLUG=<slug>      Silent, small silent and review copies of a finished film"
 	@echo "  make build SLUG=<slug> [JOBS=1] [VARIANT=<sec>]  Render 3D, HUD, audio, MP4 (VARIANT builds that cut into out/<sec>s/)"
 	@echo "  make verify SLUG=<slug>       Run Gate C/D + B3 + visual craft verification on out/master.mp4"
@@ -76,6 +77,9 @@ review:
 
 # Two looks at the film keep fine threads and stars clean in a copy small enough to send (under 30 MB).
 REVIEW_X264 = -c:v libx264 -preset slower -b:v 6000k -maxrate 12000k -bufsize 24000k -x264-params aq-mode=1:psy-rd=0.6,0 -pix_fmt yuv420p
+
+postpack:
+	$(UV) run python tools/post_pack.py $(SLUG)
 
 handoff:
 	ffmpeg -v error -y -i $(OUT_DIR)/master.mp4 -c:v copy -an $(OUT_DIR)/$(SLUG)-silent.mp4

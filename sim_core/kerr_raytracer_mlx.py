@@ -1415,6 +1415,13 @@ def render_spec_frames(
         return render_voyage_film(spec, voyage, frames, out, width=width,
                                   height=height, fps=fps, force=force)
 
+    santa = next((x for x in spec.actors if x.kind == "santa_sled"), None)
+    if santa is not None:
+        from sim_core.santa_sled_render import render_santa_film
+
+        return render_santa_film(spec, santa, frames, out, width=width,
+                                 height=height, fps=fps, force=force)
+
     wells = next((x for x in spec.actors if x.kind == "well_grid"), None)
     if wells is not None:
         from sim_core.well_grid_render import render_well_film

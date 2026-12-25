@@ -481,3 +481,67 @@ def test_bites_film_rejects_backward_time_and_checks_every_pass(tmp_path):
     for key in s.camera.keyframes:
         key.dist = 300.0
     assert any("the star is only" in e for e in _check_repeat_bites(s, path, 1080, 1920)[0])
+
+
+def test_santa_sled_is_real_where_it_claims_to_be():
+    from sim_core import santa_sled as ss
+
+    s = spec("santa-sled-milky-way")
+    track, truth = ss.bake_santa(s, s.actors[0])
+    assert truth["santa_bubble_ly"] == pytest.approx(25000.0)
+    assert truth["santa_lap_myr"] == pytest.approx(217.0, abs=1.5)
+    # Every planet has one reindeer, and the order from the Sun is kept.
+    assert list(ss.TEAM) == list(ss.PLANETS)
+    ahead = [v[0] for v in ss.TEAM.values()]
+    assert ahead == sorted(ahead) and min(ahead) > ss.SUN_AT[0]
+    # Clockwise seen from galactic north, like the real Sun.
+    sun = track["positions"][:, 0]
+    ang = np.unwrap(np.arctan2(sun[:, 1], sun[:, 0]))
+    assert np.all(np.diff(ang) < 0.0)
+    # Snowman, then the real bubbles, then the snowman again for the punchline.
+    assert track["melt"][0] == track["melt"][-1] == 0.0 and track["melt"].max() == 1.0
+
+
+def test_santa_galaxy_arms_trail():
+    from sim_core.sun_voyage_render import make_galaxy
+
+    g = make_galaxy(200000)
+    p = g["stars"] * np.array([1.0, -1.0, 1.0])
+    r, ang = np.hypot(p[:, 0], p[:, 1]), np.arctan2(p[:, 1], p[:, 0])
+    ok = (r > 250) & (r < 700)
+    pitch = np.tan(np.radians(13.0))
+
+    def tightness(sign):
+        return abs(np.exp(2j * (ang[ok] - sign * np.log(r[ok] / 230.0) / pitch)).mean())
+    # The spin is clockwise, so a trailing arm turns counter-clockwise outward.
+    assert tightness(1.0) > 3.0 * tightness(-1.0)
+
+
+def test_santa_check_catches_a_missing_melt(tmp_path):
+    from sim_core.santa_sled import bake_santa
+    from verify.verify_visibility import _check_santa_sled
+
+    s = spec("santa-sled-milky-way")
+    track, _ = bake_santa(s, s.actors[0])
+    path = tmp_path / "t.npz"
+    np.savez(path, santa_positions=track["positions"], santa_melt=track["melt"])
+    assert _check_santa_sled(s, path, 1080, 1920)[0] == []
+    np.savez(path, santa_positions=track["positions"], santa_melt=0.0 * track["melt"])
+    assert any("bubbles" in e for e in _check_santa_sled(s, path, 1080, 1920)[0])
+    np.savez(path, santa_positions=track["positions"] + 1e5, santa_melt=track["melt"])
+    assert any("sled" in e for e in _check_santa_sled(s, path, 1080, 1920)[0])
+
+
+def test_santa_frames_are_not_black_or_blown_out():
+    mlx = pytest.importorskip("mlx.core")
+    if not mlx.metal.is_available():
+        pytest.skip("needs a Metal GPU")
+    from sim_core.santa_sled_render import SantaRenderer
+
+    s = spec("santa-sled-milky-way")
+    actor = s.actors[0].model_copy(update={"star_count": 60000, "samples": 2})
+    r = SantaRenderer(s, actor, 180, 320)
+    for t in (0.0, 14.0, 32.0):
+        f = r.frame(t, 1 / 60, 1, 0.0)
+        assert f.shape == (320, 180, 3)
+        assert 0.004 < float((f / 255.0).mean()) < 0.6

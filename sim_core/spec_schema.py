@@ -3593,6 +3593,58 @@ class SunVoyageActorSpec(BaseModel):
         return self
 
 
+class SantaSledActorSpec(BaseModel):
+    """Santa's sled riding around a snowman at the centre of the galaxy.
+
+    The sled, reindeer and snowman are imagined. The lap time, the order of the
+    planets and the size of the Fermi bubbles are real. Camera targets are
+    ``Sun``, ``Sled`` and ``Galactic centre``.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["santa_sled"]
+    id: str = Field(min_length=1)
+    # (seconds, scene units per second) of the sled along its path.
+    speed_keys: list[tuple[float, float]] = Field(min_length=2)
+    # (seconds, size): the sled grows as the camera pulls back.
+    scale_keys: list[tuple[float, float]] = Field(default=[(0.0, 1.0)], min_length=1)
+    # (seconds, 0 to 1): 0 is the snowman, 1 the two real lobes.
+    melt_keys: list[tuple[float, float]] = Field(default=[(0.0, 0.0)], min_length=1)
+    # (seconds, 0 to 1): 1 is the real Sun and planets, 0 the sled and reindeer.
+    real_keys: list[tuple[float, float]] = Field(default=[(0.0, 0.0)], min_length=1)
+    # (seconds, 0 to 1): how far the snowman is still below the star snow.
+    hide_keys: list[tuple[float, float]] = Field(default=[(0.0, 0.0)], min_length=1)
+    wave_gain: float = Field(default=2.0, ge=1.0, le=20.0)
+    star_count: int = Field(default=3_000_000, ge=10_000, le=6_000_000)
+    preroll: float = Field(default=900.0, ge=0.0, le=3000.0)
+    # Height of the snowman against the real bubbles. He grows to them as he melts.
+    snowman_size: float = Field(default=1.0, gt=0.2, le=1.0)
+    snow_reach: float = Field(default=34.0, gt=0.0, le=300.0)
+    # How much sooner the snow goes dark on the side toward the camera.
+    snow_front: float = Field(default=1.0, ge=1.0, le=20.0)
+    lamp: float = Field(default=1.0, ge=0.0, le=10.0)
+    sky_light: float = Field(default=0.55, ge=0.0, le=10.0)
+    bubble_glow: float = Field(default=1.0, ge=0.0, le=10.0)
+    exposure: float = Field(default=1.0, gt=0.0, le=10.0)
+    bloom: float = Field(default=0.2, ge=0.0, le=1.0)
+    samples: int = Field(default=6, ge=1, le=64)
+    shutter: float = Field(default=0.3, ge=0.0, le=1.0)
+
+    @model_validator(mode="after")
+    def _keys(self) -> "SantaSledActorSpec":
+        for name in ("speed_keys", "scale_keys", "melt_keys", "real_keys", "hide_keys"):
+            keys = getattr(self, name)
+            if any(b[0] <= a[0] for a, b in zip(keys, keys[1:])):
+                raise ValueError(f"{name} times must ascend")
+        if any(k[1] <= 0.0 for k in [*self.speed_keys, *self.scale_keys]):
+            raise ValueError("speed_keys and scale_keys values must be positive")
+        if any(not 0.0 <= k[1] <= 1.0 for k in [
+                *self.melt_keys, *self.real_keys, *self.hide_keys]):
+            raise ValueError("melt_keys, real_keys and hide_keys values must be between 0 and 1")
+        return self
+
+
 class WellGridActorSpec(BaseModel):
     """Planets, stars and black holes resting in one stretched grid.
 
@@ -4511,6 +4563,7 @@ ActorSpec = Annotated[
         KerrBlackHoleActorSpec,
         ZoomLadderActorSpec,
         SunVoyageActorSpec,
+        SantaSledActorSpec,
         WellGridActorSpec,
         KitSceneActorSpec,
         GalaxyMergerActorSpec,
@@ -5028,6 +5081,12 @@ class FilmSpec(BaseModel):
             if self.look.kerr_raytracer != "mlx" or not self.camera.keyframes:
                 raise ValueError(
                     "sun_voyage needs look.kerr_raytracer: mlx and raw keyframes")
+        if any(a.kind == "santa_sled" for a in self.actors):
+            if len(self.actors) != 1:
+                raise ValueError("a santa_sled film takes no other actors")
+            if self.look.kerr_raytracer != "mlx" or not self.camera.keyframes:
+                raise ValueError(
+                    "santa_sled needs look.kerr_raytracer: mlx and raw keyframes")
         if any(a.kind == "well_grid" for a in self.actors):
             if len(self.actors) != 1:
                 raise ValueError("a well_grid film takes no other actors")

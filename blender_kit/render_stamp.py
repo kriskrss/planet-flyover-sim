@@ -52,6 +52,7 @@ def compute_render_stamp(
     # The Kerr raytracer draws whole films outside blender_kit.
     for name in ("kerr_raytracer_mlx.py", "zoom_ladder.py", "zoom_ladder_render.py",
                  "sun_voyage.py", "sun_voyage_render.py",
+                 "santa_sled.py", "santa_sled_render.py", "santa_figures.py",
                  "well_grid.py", "well_grid_render.py",
                  "galaxy_merger.py", "galaxy_merger_render.py",
                  "star_orbits.py", "star_orbits_render.py",

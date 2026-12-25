@@ -9,6 +9,7 @@ Last updated: Dec 24, 2026
 | Work | State | Where |
 |---|---|---|
 | Neutron star collision film (`neutron-stars-collide`) | Full build running, then review and the user's approval | branch `rig-v12-collision` |
+| Christmas film: Santa's sled and the galactic snowman (`santa-sled-milky-way`) | Third version, "Reimagining our galactic ride for Christmas", built, all checks passed, picture approved by the user on 2026-12-24. Next: voice, music and final edit. Committed, not joined or pushed | branch `rig-v14-santa` |
 | Beauty pack and its film, "Saturn's rings are falling" | Started Dec 24, 2026 | branch `rig-v13-beauty` |
 
 ## Next, in order

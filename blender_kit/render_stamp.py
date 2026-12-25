@@ -66,6 +66,7 @@ def compute_render_stamp(
                  "swirls.py", "jupiter_flight_render.py", "jupiter_film.py",
                  "lava_flight_render.py", "lava_film.py", "storm_flight_render.py", "storm_film.py",
                  "trojans.py", "trojans_render.py", "cosmic_web.py", "cosmic_web_render.py",
+                 "norma.py", "norma_render.py",
                  "neutron_stars.py", "neutron_stars_render.py",
                  "planet_birth.py", "planet_birth_render.py", "milky_way_band.py"):
         src = kit.parent / "sim_core" / name

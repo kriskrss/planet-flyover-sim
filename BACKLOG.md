@@ -12,6 +12,7 @@ Last updated: Dec 25, 2026
 | "If We're Moving, Why Don't the Stars Shift?" (`stars-ride-with-us`) | Approved Dec 24, 2026 and committed on its own branch. Not joined yet | branch `rig-v15-stars` |
 | What happens to galaxies that reach the Great Attractor (`into-the-great-attractor`) | Approved Dec 24, 2026 and committed on its own branch. Not joined yet | branch `rig-v16-norma` |
 | "Where Will Our Galaxy End Up One Day?" (`will-we-reach-the-great-attractor`) | Approved Dec 24, 2026 and committed on its own branch. Not joined yet | branch `rig-v17-future` |
+| What happens inside the Great Attractor: a spiral loses its gas in the Norma Cluster | Approved Dec 24, 2026 and committed on its own branch. Not joined yet | branch `rig-v16-norma`, `films/into-the-great-attractor` |
 | Santa's sled around the snowman galaxy: the Sun's ride, with the Fermi bubbles as a snowman | Approved Dec 24, 2026 and committed on its own branch. Not joined yet | branch `rig-v14-santa` |
 
 ## Next, in order

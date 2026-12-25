@@ -724,3 +724,63 @@ def test_star_river_check_catches_a_lost_dipper_and_early_answer(tmp_path):
     assert any("must follow" in e for e in _check_star_river(s, path, 1080, 1920)[0])
     s.camera.keyframes[-1].azim_deg = 90.0
     assert any("Dipper" in e for e in _check_star_river(s, path, 1080, 1920)[0])
+
+
+def _needs_galaxy_map():
+    from sim_core import norma as nm
+
+    if not nm.TABLE.exists():
+        pytest.skip("the 2MASS galaxy map is kept on the owner's computer only")
+    return nm
+
+
+def test_spiral_passes_the_cluster_at_its_measured_speed():
+    from sim_core import norma as nm
+
+    speed = np.linalg.norm(nm.spiral_speed(0.0)) / nm.KMS
+    assert speed == pytest.approx(2010.0, abs=5.0)
+    assert speed * nm.MPH / 1e6 == pytest.approx(4.5, abs=0.05)
+    r = np.linalg.norm(nm.spiral(np.arange(-120.0, 121.0, 5.0)), axis=1)
+    assert r.min() == pytest.approx(nm.CLOSEST, abs=1.0)
+    # Energy is kept along the orbit, so the pull and the steps agree.
+    rs = nm.R200 / nm.CONC
+    full = np.log1p(nm.CONC) - nm.CONC / (1 + nm.CONC)
+    when = np.arange(-120.0, 1200.0, 40.0)
+    r = np.linalg.norm(nm.spiral(when), axis=1)
+    e = 0.5 * np.sum(nm.spiral_speed(when) ** 2, axis=1) - nm.G * nm.M200 / full * np.log1p(r / rs) / r
+    assert np.ptp(e) < 0.01 * abs(e.mean())
+
+
+def test_wind_takes_the_thin_outer_gas_first_and_leaves_the_stars():
+    from sim_core import norma as nm
+
+    g = nm.Gas(clouds=700, each=8, sites=60, brood=3)
+    before = np.array(g.to(-50.0)[0])[: g.n_gas]
+    assert np.mean(np.abs(before[:, 2]) < 1.6) > 0.98            # calm until the wind starts
+    x, _v, born = g.to(90.0)
+    x, born = np.array(x), np.array(born)
+    held = np.linalg.norm(x[: g.n_gas], axis=1) < 14.0
+    inner, outer = g.r0[: g.n_gas] < 3.0, g.r0[: g.n_gas] > 7.0
+    assert held[inner].mean() > held[outer].mean() + 0.4
+    wind = nm.DISC_AXES @ -nm.spiral_speed(90.0)
+    along = x @ (wind / np.linalg.norm(wind))
+    assert np.percentile(along[: g.n_gas], 80) > 40.0
+    assert (born[: g.n_gas] > 1e8).all() and (born[g.n_gas:] < 1e8).mean() > 0.5
+    # Going back in time gives the same picture again.
+    again = np.array(g.to(-50.0)[0])[: g.n_gas]
+    assert np.allclose(before, again, atol=1e-4)
+
+
+def test_gas_film_checks_speed_tail_and_last_view(tmp_path):
+    nm = _needs_galaxy_map()
+    from verify.verify_visibility import _check_gas_stripping
+
+    s = spec("into-the-great-attractor")
+    track, _facts = nm.bake_norma(s, s.actors[0])
+    path = tmp_path / "t.npz"
+    np.savez(path, **{f"norma_{k}": v for k, v in track.items()})
+    assert _check_gas_stripping(s, path, 1080, 1920)[0] == []
+    s.camera.keyframes[4].screen_uv = (0.9, 0.9)
+    assert any("tail" in e for e in _check_gas_stripping(s, path, 1080, 1920)[0])
+    s.camera.keyframes[-1].dist = 90.0
+    assert any("crowd" in e for e in _check_gas_stripping(s, path, 1080, 1920)[0])

@@ -43,7 +43,7 @@ from verify.verify_visual_craft import (
 
 SCENES = ("kit_scene", "well_grid", "sun_voyage", "galaxy_merger", "star_orbits", "zoom_ladder",
           "torn_star", "repeat_bites", "saturn_rain", "neutron_stars",
-          "star_river",
+          "star_river", "gas_stripping",
           "earth_laps", "ground_flight", "ring_flight", "jupiter_fall", "lava_flight", "storm_flight",
           "trojan_swarms", "cosmic_web",
           "planet_birth")
@@ -69,7 +69,7 @@ def open_scene(spec: Any, out: Path, width: int, height: int, samples: int, shar
 
     if "rt" not in shared and actor.kind not in (
             "sun_voyage", "galaxy_merger", "planet_birth", "saturn_rain", "neutron_stars",
-            "star_river",
+            "star_river", "gas_stripping",
             "earth_laps", "ground_flight", "ring_flight", "jupiter_fall", "lava_flight", "storm_flight",
           "trojan_swarms", "cosmic_web"):
         big = {"sky_width": 8192, "sky_height": 4096} if actor.kind == "zoom_ladder" else {}
@@ -100,6 +100,9 @@ def open_scene(spec: Any, out: Path, width: int, height: int, samples: int, shar
     elif actor.kind == "star_river":
         from sim_core.star_river_render import StarRiverRenderer
         r = StarRiverRenderer(spec, actor, width, height)
+    elif actor.kind == "gas_stripping":
+        from sim_core.norma_render import NormaRenderer
+        r = NormaRenderer(spec, actor, width, height)
     elif actor.kind == "earth_laps":
         from sim_core.earth_laps_render import EarthLapsRenderer
         r = EarthLapsRenderer(spec, actor, width, height)

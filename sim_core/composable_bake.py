@@ -3898,6 +3898,26 @@ def bake_composable_film(
                     "The sky's nightly turn is left out.")})
             actors_meta.append({**actor.model_dump(), "prefix": prefix, "trails": False})
 
+        elif actor.kind == "gas_stripping":
+            from sim_core.norma import bake_norma, camera_lookup
+
+            g_track, g_truth = bake_norma(spec, actor)
+            npz_payload.update({f"norma_{k}": v for k, v in g_track.items()})
+            summary.update(g_truth)
+            for name in ("Spiral", "Tail", "Cluster"):
+                _register_body_anchor(anchor_map, vel_map, name, np.stack([
+                    camera_lookup(name, i / float(spec.fps)) for i in range(len(g_track["myr"]))]))
+            summary.setdefault("disclosures", []).append({
+                "actor": aid, "structure": "gas_stripping", "text": (
+                    "A simulation of the galaxy ESO 137-001 in the Norma Cluster. The gas is test "
+                    "particles pushed by a simple wind and pulled by gravity; swirls are added by a "
+                    "formula and the wind starts faster than in life. The brightest cluster galaxies "
+                    "start where the 2MASS Redshift Survey sees them; their depth, sideways speed and "
+                    "shapes are invented, and the fainter ones are invented. In the wide view galaxies "
+                    "are drawn larger than life, and the other spirals with tails are examples. Time "
+                    "is sped up. The fade to gold is the usual outcome, not a measured future.")})
+            actors_meta.append({**actor.model_dump(), "prefix": prefix, "trails": False})
+
         elif actor.kind == "earth_laps":
             from sim_core.earth_laps import bake_laps, camera_lookup
 

@@ -50,6 +50,7 @@ Nothing right now. Reel 24 is used in the beauty pack, and 25 to 28 are planned 
 
 | Work | Date |
 |---|---|
+| "If We're Moving, Why Don't the Stars Shift?" (`stars-ride-with-us`), approved. On branch `rig-v15-stars`, not joined yet | Dec 24, 2026 |
 | Asteroid film, "Two Asteroid Swarms Share Jupiter's Orbit", approved | Dec 24, 2026 |
 | Earth at night film, "The Sun Comes Up Every 90 Minutes Up Here", approved | Dec 24, 2026 |
 | Neutron star collision film, joined into the shared branch | Dec 24, 2026 |

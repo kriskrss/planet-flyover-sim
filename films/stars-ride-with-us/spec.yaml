@@ -1,0 +1,72 @@
+# The Sun and its real neighbours race round the galaxy, then the view from Earth. One shot.
+schema_version: 3
+slug: stars-ride-with-us
+template: composable
+mode: silent_sim
+duration_sec: 34.0
+fps: 30
+resolution: [1080, 1920]
+format_trial:
+  text_only: true
+packaging:
+  title: If We're Moving, Why Don't the Stars Shift?
+  topic_class: orbital_oddity
+  is_news_peg: false
+  script_contract: v6
+  hero_object: Our Sun
+  hero_number: 100000
+  comparison: false
+  claims:
+  - {label: Last year on the counter, truth_key: river_last_years, expected: 100000, tol: 1}
+  - {label: Speed of Arcturus past us in km per second, truth_key: river_arcturus_past_us_kms, expected: 122, tol: 1}
+  - {label: Largest shift of a Big Dipper star in 100 years in degrees, truth_key: river_dipper_shift_100yr_deg, expected: 0.004, tol: 5}
+hook_opening:
+  mode: unresolved_question
+  question: "If we keep moving,\nwhy don't the stars shift?"
+  answer: "They do. Just too slowly\nfor one lifetime."
+  reveal_u: 0.755
+timeline:
+  kind: static_comparison
+  start_yr: 0.0
+  label: NOT TO SCALE
+actors:
+- id: river
+  kind: star_river
+scale_map:
+  scheme: scale_journey_v1
+  inner_scale: 1.0
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  fov_x_deg: 50.0
+  keyframes:
+  - {t_sec: 0.0, target: Sun, dist: 11.0, elev_deg: 6.0, azim_deg: 160.0, screen_uv: [0.5, 0.52]}
+  - {t_sec: 3.6, target: Sun, dist: 24.0, elev_deg: 10.0, azim_deg: 151.0, screen_uv: [0.5, 0.52]}
+  - {t_sec: 6.6, target: Sun, dist: 420.0, elev_deg: 16.0, azim_deg: 139.0, screen_uv: [0.5, 0.52]}
+  - {t_sec: 9.5, target: Sun, dist: 620.0, elev_deg: 22.0, azim_deg: 128.0, screen_uv: [0.5, 0.54]}
+  - {t_sec: 13.5, target: Sun, dist: 1150.0, elev_deg: 32.0, azim_deg: 113.0, screen_uv: [0.5, 0.52]}
+  - {t_sec: 17.0, target: Sun, dist: 850.0, elev_deg: 43.0, azim_deg: 80.0, screen_uv: [0.5, 0.52]}
+  - {t_sec: 20.8, target: Big Dipper, dist: 1080.0, elev_deg: 59.0, azim_deg: 57.0, screen_uv: [0.5, 0.5], fov_x_deg: 55.0}
+  - {t_sec: 24.5, target: Big Dipper, dist: 1080.0, elev_deg: 55.5, azim_deg: 50.5, screen_uv: [0.5, 0.5], fov_x_deg: 45.0}
+  - {t_sec: 34.0, target: Big Dipper, dist: 1080.0, elev_deg: 60.0, azim_deg: 46.5, screen_uv: [0.5, 0.5], fov_x_deg: 32.5}
+hud:
+  format: minimal_narrated_v1
+  max_callouts: 3
+  live_counter:
+    counter_key: river_years
+    counter_label: YEARS FROM NOW
+    counter_fmt: '{:,.0f}'
+    u_start: 0.60
+  minimal_beats:
+  - {id: b_famous, text: "Famous stars race too (drawn big)", u_start: 0.165, u_end: 0.27, position: top}
+  - {id: b_circle, text: "We all circle the galaxy together", u_start: 0.31, u_end: 0.41, position: top}
+  - {id: b_drift, text: "Beside us, most drift by quite slowly", u_start: 0.435, u_end: 0.54, position: top}
+  - {id: b_still, text: "In 100 years, you'd see no change", u_start: 0.61, u_end: 0.72, position: top}
+  - {id: b_reveal, text: "They do. Just too slowly\nfor one lifetime.", u_start: 0.755, u_end: 1.0, is_reveal: true, position: top}
+score:
+  style: pedal_drone_swell
+look:
+  surface_style: observatory_physical
+  kerr_raytracer: mlx
+  bg_hex: '#05070B'
+  vignette_strength: 0.05

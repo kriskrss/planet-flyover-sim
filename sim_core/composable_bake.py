@@ -3859,6 +3859,26 @@ def bake_composable_film(
                     "background stars are decorative.")})
             actors_meta.append({**actor.model_dump(), "prefix": prefix, "trails": False})
 
+        elif actor.kind == "star_river":
+            from sim_core.star_river import bake_river, camera_lookup
+
+            r_track, r_truth = bake_river(spec, actor)
+            npz_payload.update({f"river_{k}": v for k, v in r_track.items()})
+            summary.update(r_truth)
+            for name in ("Sun", "Big Dipper"):
+                _register_body_anchor(anchor_map, vel_map, name, np.tile(
+                    camera_lookup(name), (len(r_track["years"]), 1)))
+            summary.setdefault("disclosures", []).append({
+                "actor": aid, "structure": "star_river", "text": (
+                    "Star places and motions are real, from the HYG catalogue, in straight lines. "
+                    "Not to scale: the Sun, planets, planet orbits and named stars are hugely "
+                    "enlarged, planet loops are stretched along the path, and time is sped up. "
+                    "The spiral galaxy behind is an illustrative model at its own much smaller "
+                    "scale and passes by faster than it should. Neighbour stars are "
+                    "brightened, trails and Dipper lines are guides, and the skyline is invented. "
+                    "The sky's nightly turn is left out.")})
+            actors_meta.append({**actor.model_dump(), "prefix": prefix, "trails": False})
+
         elif actor.kind == "earth_laps":
             from sim_core.earth_laps import bake_laps, camera_lookup
 

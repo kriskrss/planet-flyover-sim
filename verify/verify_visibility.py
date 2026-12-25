@@ -2029,6 +2029,15 @@ def verify_visibility(
         errors.extend(j_errors)
         return GateB0Result(passed=not errors, errors=errors, warnings=warnings,
                             metrics={**shot_metrics_out, **j_metrics})
+    if any(getattr(a, "kind", "") == "lava_flight" for a in spec.actors or []):
+        from sim_core import lava_film
+
+        with np.load(truth_path) as z:
+            up = np.asarray(z["lava_height_km"], dtype=np.float64)
+        l_errors, l_metrics = lava_film.check(spec, spec.actors[0], up)
+        errors.extend(l_errors)
+        return GateB0Result(passed=not errors, errors=errors, warnings=warnings,
+                            metrics={**shot_metrics_out, **l_metrics})
     if any(getattr(a, "kind", "") == "ring_flight" for a in spec.actors or []):
         from sim_core import ring_film
 

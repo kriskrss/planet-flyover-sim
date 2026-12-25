@@ -1,0 +1,147 @@
+# Down the dark side of a lava world, along a river of melted rock, and up into its enormous sunrise. One shot.
+schema_version: 3
+slug: a-year-that-lasts-18-hours
+template: composable
+mode: silent_sim
+duration_sec: 32.0
+fps: 30
+resolution: [1080, 1920]
+format_trial:
+  text_only: true
+packaging:
+  title: What If a Year Lasted Only 18 Hours?
+  topic_class: orbital_oddity
+  is_news_peg: false
+  script_contract: v6
+  hero_object: 55 Cancri e
+  hero_number: 18
+  comparison: false
+  claims:
+  - {label: Length of its year in hours, truth_key: lava_year_hours, expected: 17.7, tol: 0.1}
+  - {label: Width of the planet in Earths, truth_key: lava_planet_earths, expected: 1.875, tol: 0.03}
+  - {label: Times closer to its star than Earth to the Sun, truth_key: lava_times_closer, expected: 64.8, tol: 0.5}
+  - {label: Times wider the star looks than our Sun, truth_key: lava_star_times_wider, expected: 61.1, tol: 1.0}
+hook_opening:
+  mode: unresolved_question
+  question: "What if a year lasted\nonly 18 hours?"
+  answer: "Your sun would look\n60 times wider."
+  reveal_u: 0.77
+timeline:
+  kind: static_comparison
+  start_yr: 0.0
+  label: FLIGHT SPED UP
+actors:
+- id: planet
+  kind: lava_flight
+  guide:
+  - [0.0, -202.120094, -8701.212389, -1477.949984]
+  - [0.8, -181.332967, -7638.562211, -882.963461]
+  - [1.6, -163.349844, -6654.278501, -466.921768]
+  - [2.4, -145.786065, -5720.391270, -190.985498]
+  - [3.2, -127.112241, -4826.197158, -27.494936]
+  - [4.0, -106.757214, -3974.734501, 55.486730]
+  - [4.8, -85.329014, -3177.392553, 92.195641]
+  - [5.6, -64.276894, -2449.874440, 102.798094]
+  - [6.4, -45.254029, -1811.421095, 97.650423]
+  - [7.2, -29.149371, -1290.382540, 83.267159]
+  - [8.0, -16.370663, -898.823272, 66.183906]
+  - [8.8, -7.067985, -620.085498, 50.720840]
+  - [9.6, -0.906113, -424.974752, 37.652405]
+  - [10.4, 3.337833, -289.543371, 26.981613]
+  - [11.2, 6.398352, -197.747434, 18.363136]
+  - [12.0, 8.454278, -137.380048, 11.563190]
+  - [12.8, 9.474870, -98.386687, 6.726738]
+  - [13.6, 9.942560, -74.238412, 3.987906]
+  - [14.4, 10.464216, -60.480948, 2.670261]
+  - [15.2, 10.166892, -51.865091, 2.024031]
+  - [16.0, 8.010892, -44.703559, 1.682190]
+  - [16.8, 5.883905, -38.335881, 1.502321]
+  - [17.6, 6.209040, -33.008427, 1.422520]
+  - [18.4, 9.178282, -28.280509, 1.400401]
+  - [19.2, 12.642460, -23.319787, 1.394328]
+  - [20.0, 13.722710, -18.092259, 1.406699]
+  - [20.8, 11.070269, -13.591509, 1.519510]
+  - [21.6, 5.699177, -9.665131, 1.879164]
+  - [22.4, 0.273953, -2.290668, 2.952248]
+  - [23.2, -4.233509, 12.972348, 6.222299]
+  - [24.0, -6.472809, 39.986136, 14.700342]
+  - [24.8, -4.739395, 86.988279, 31.756103]
+  - [25.6, -0.930519, 163.036183, 59.110585]
+  - [26.4, 2.066827, 265.347670, 93.179377]
+  - [27.2, 2.830908, 382.184885, 127.374764]
+  - [28.0, 1.544943, 505.037375, 157.870778]
+  - [28.8, -0.459354, 633.141012, 185.537751]
+  - [29.6, -1.702940, 771.722502, 213.465537]
+  - [30.4, -1.969968, 922.331528, 242.067994]
+  - [31.2, -1.331582, 1088.080482, 271.450979]
+  - [32.0, 0.000000, 1275.513461, 301.716020]
+  anchor: [0, 0, 0]
+  sun: [0, -20.3]
+  shutter: 0.15
+  samples: 64
+scale_map:
+  scheme: scale_journey_v1
+  inner_scale: 1.0
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  fov_x_deg: 60.0
+  keyframes:
+  - {t_sec: 0.0, target: Guide, dist: 4160.0, elev_deg: 14.0428, azim_deg: 266.7552, fov_x_deg: 50.000, roll_deg: -8.000}
+  - {t_sec: 0.8, target: Guide, dist: 3403.077, elev_deg: 15.3800, azim_deg: 266.5925, fov_x_deg: 50.749, roll_deg: -7.623}
+  - {t_sec: 1.6, target: Guide, dist: 2739.881, elev_deg: 16.3450, azim_deg: 266.4573, fov_x_deg: 51.522, roll_deg: -7.174}
+  - {t_sec: 2.4, target: Guide, dist: 2136.753, elev_deg: 17.1500, azim_deg: 266.3741, fov_x_deg: 52.341, roll_deg: -6.582}
+  - {t_sec: 3.2, target: Guide, dist: 1588.728, elev_deg: 17.8750, azim_deg: 266.3652, fov_x_deg: 53.230, roll_deg: -5.774}
+  - {t_sec: 4.0, target: Guide, dist: 1117.413, elev_deg: 18.5059, azim_deg: 266.4468, fov_x_deg: 54.204, roll_deg: -4.745}
+  - {t_sec: 4.8, target: Guide, dist: 749.223, elev_deg: 19.0097, azim_deg: 266.6255, fov_x_deg: 55.261, roll_deg: -3.611}
+  - {t_sec: 5.6, target: Guide, dist: 483.486, elev_deg: 19.3640, azim_deg: 266.9073, fov_x_deg: 56.401, roll_deg: -2.503}
+  - {t_sec: 6.4, target: Guide, dist: 303.296, elev_deg: 19.5804, azim_deg: 267.2956, fov_x_deg: 57.617, roll_deg: -1.548}
+  - {t_sec: 7.2, target: Guide, dist: 188.699, elev_deg: 19.7596, azim_deg: 267.7198, fov_x_deg: 58.852, roll_deg: -0.751}
+  - {t_sec: 8.0, target: Guide, dist: 120.0, elev_deg: 20.2032, azim_deg: 268.0254, fov_x_deg: 60.000, roll_deg: 0.000}
+  - {t_sec: 8.8, target: Guide, dist: 79.563, elev_deg: 21.1483, azim_deg: 268.1003, fov_x_deg: 60.964, roll_deg: 0.795}
+  - {t_sec: 9.6, target: Guide, dist: 53.737, elev_deg: 22.0030, azim_deg: 268.0490, fov_x_deg: 61.712, roll_deg: 1.606}
+  - {t_sec: 10.4, target: Guide, dist: 35.745, elev_deg: 21.9425, azim_deg: 268.0307, fov_x_deg: 62.232, roll_deg: 2.372}
+  - {t_sec: 11.2, target: Guide, dist: 22.776, elev_deg: 20.8382, azim_deg: 268.0641, fov_x_deg: 62.603, roll_deg: 2.928}
+  - {t_sec: 12.0, target: Guide, dist: 13.6, elev_deg: 19.2823, azim_deg: 268.0228, fov_x_deg: 63.000, roll_deg: 3.000}
+  - {t_sec: 12.8, target: Guide, dist: 7.625, elev_deg: 17.8226, azim_deg: 268.0790, fov_x_deg: 63.524, roll_deg: 2.283}
+  - {t_sec: 13.6, target: Guide, dist: 4.417, elev_deg: 16.7350, azim_deg: 269.6305, fov_x_deg: 63.965, roll_deg: 0.350}
+  - {t_sec: 14.4, target: Guide, dist: 2.925, elev_deg: 16.1582, azim_deg: 273.5869, fov_x_deg: 64.095, roll_deg: -2.781}
+  - {t_sec: 15.2, target: Guide, dist: 2.201, elev_deg: 15.8358, azim_deg: 276.1999, fov_x_deg: 64.022, roll_deg: -4.312}
+  - {t_sec: 16.0, target: Guide, dist: 1.804, elev_deg: 15.4081, azim_deg: 272.9160, fov_x_deg: 63.963, roll_deg: -1.140}
+  - {t_sec: 16.8, target: Guide, dist: 1.583, elev_deg: 14.9593, azim_deg: 266.8632, fov_x_deg: 63.974, roll_deg: 3.782}
+  - {t_sec: 17.6, target: Guide, dist: 1.482, elev_deg: 14.7907, azim_deg: 264.9109, fov_x_deg: 64.034, roll_deg: 4.597}
+  - {t_sec: 18.4, target: Guide, dist: 1.45, elev_deg: 14.8702, azim_deg: 268.9414, fov_x_deg: 64.067, roll_deg: 0.566}
+  - {t_sec: 19.2, target: Guide, dist: 1.435, elev_deg: 14.8305, azim_deg: 275.8169, fov_x_deg: 63.950, roll_deg: -3.921}
+  - {t_sec: 20.0, target: Guide, dist: 1.431, elev_deg: 14.4664, azim_deg: 282.5725, fov_x_deg: 63.596, roll_deg: -5.967}
+  - {t_sec: 20.8, target: Guide, dist: 1.52, elev_deg: 13.9151, azim_deg: 287.0079, fov_x_deg: 63.000, roll_deg: -6.000}
+  - {t_sec: 21.6, target: Guide, dist: 1.851, elev_deg: 13.3542, azim_deg: 287.5782, fov_x_deg: 62.152, roll_deg: -4.796}
+  - {t_sec: 22.4, target: Guide, dist: 2.88, elev_deg: 12.9756, azim_deg: 284.9996, fov_x_deg: 61.000, roll_deg: -3.000}
+  - {t_sec: 23.2, target: Guide, dist: 6.065, elev_deg: 12.9227, azim_deg: 280.6116, fov_x_deg: 59.538, roll_deg: -1.216}
+  - {t_sec: 24.0, target: Guide, dist: 14.4, elev_deg: 13.1265, azim_deg: 275.9975, fov_x_deg: 58.000, roll_deg: 0.000}
+  - {t_sec: 24.8, target: Guide, dist: 31.389, elev_deg: 13.5360, azim_deg: 272.5128, fov_x_deg: 56.612, roll_deg: 0.291}
+  - {t_sec: 25.6, target: Guide, dist: 59.401, elev_deg: 14.3059, azim_deg: 270.3472, fov_x_deg: 55.322, roll_deg: 0.066}
+  - {t_sec: 26.4, target: Guide, dist: 96.19, elev_deg: 15.5721, azim_deg: 269.3775, fov_x_deg: 54.024, roll_deg: -0.122}
+  - {t_sec: 27.2, target: Guide, dist: 136.163, elev_deg: 17.1740, azim_deg: 269.2883, fov_x_deg: 52.763, roll_deg: -0.139}
+  - {t_sec: 28.0, target: Guide, dist: 175.328, elev_deg: 18.8207, azim_deg: 269.6643, fov_x_deg: 51.657, roll_deg: -0.065}
+  - {t_sec: 28.8, target: Guide, dist: 213.702, elev_deg: 20.2380, azim_deg: 270.0882, fov_x_deg: 50.824, roll_deg: 0.017}
+  - {t_sec: 29.6, target: Guide, dist: 253.843, elev_deg: 21.2867, azim_deg: 270.2918, fov_x_deg: 50.318, roll_deg: 0.056}
+  - {t_sec: 30.4, target: Guide, dist: 296.282, elev_deg: 22.0523, azim_deg: 270.3030, fov_x_deg: 50.070, roll_deg: 0.058}
+  - {t_sec: 31.2, target: Guide, dist: 341.795, elev_deg: 22.6533, azim_deg: 270.1846, fov_x_deg: 49.992, roll_deg: 0.035}
+  - {t_sec: 32.0, target: Guide, dist: 392.0, elev_deg: 23.2208, azim_deg: 270.0000, fov_x_deg: 50.000, roll_deg: 0.000}
+hud:
+  format: minimal_narrated_v1
+  max_callouts: 0
+  minimal_beats:
+  - {id: b_real, text: "This planet is real: 55 Cancri e", u_start: 0.17, u_end: 0.265, position: top}
+  - {id: b_wide, text: "Nearly twice as wide as Earth", u_start: 0.29, u_end: 0.38, position: top}
+  - {id: b_lava, text: "It may be covered in lava", u_start: 0.42, u_end: 0.51, position: top}
+  - {id: b_made, text: "No one has seen its ground. We imagined it", u_start: 0.54, u_end: 0.64, position: top}
+  - {id: b_close, text: "Its star is 65 times closer than our Sun", u_start: 0.665, u_end: 0.75, position: top}
+  - {id: b_reveal, text: "Your sun would look\n60 times wider.", u_start: 0.77, u_end: 1.0, is_reveal: true, position: top}
+score:
+  style: pedal_drone_swell
+look:
+  surface_style: observatory_physical
+  kerr_raytracer: mlx
+  bg_hex: '#05070B'
+  vignette_strength: 0.05

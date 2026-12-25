@@ -3947,6 +3947,22 @@ def bake_composable_film(
                     "Light and colours, above all the glow far below, are artistic. The fall is sped up.")})
             actors_meta.append({**actor.model_dump(), "prefix": prefix, "trails": False})
 
+        elif actor.kind == "lava_flight":
+            from sim_core.lava_film import bake_lava
+
+            s_track, s_truth = bake_lava(spec, actor)
+            path = s_track.pop("guide")
+            npz_payload.update({f"lava_{k}": v for k, v in s_track.items()})
+            summary.update(s_truth)
+            _register_body_anchor(anchor_map, vel_map, "Guide", path)
+            summary.setdefault("disclosures", []).append({
+                "actor": aid, "structure": "lava_flight", "text": (
+                    "The planet's size, its distance from its star and the width of the star in its sky are "
+                    "measured. Nobody has seen its surface: the ground, the lava rivers and the haze are "
+                    "invented. Lava there is likely but not proven. The rock is lit more brightly than it "
+                    "would be, and the star is dimmed so its face can be seen. The flight is sped up.")})
+            actors_meta.append({**actor.model_dump(), "prefix": prefix, "trails": False})
+
         elif actor.kind == "saturn_rain":
             from sim_core.saturn_rain import bake_rain, camera_lookup
 

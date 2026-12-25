@@ -4267,6 +4267,35 @@ class JupiterFallActorSpec(BaseModel):
         return v
 
 
+class LavaFlightActorSpec(BaseModel):
+    """From space down to the lava rivers of 55 Cancri e, on its dark side, and up into the sunrise.
+
+    The ground is invented. The only camera target is ``Guide``, a point that glides along ``guide``:
+    (second, east, north, up) in km from a spot on the ground. ``sun`` is the compass direction and
+    height of the star's centre seen from that spot.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["lava_flight"]
+    id: str = Field(min_length=1)
+    guide: list[tuple[float, float, float, float]] = Field(min_length=3)
+    anchor: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    near_km: float = Field(default=10.0, gt=0.0)
+    sun: tuple[float, float]
+    exposure: float = Field(default=1.0, gt=0.0, le=10.0)
+    bloom: float = Field(default=0.07, ge=0.0, le=1.0)
+    samples: int = Field(default=24, ge=1, le=64)
+    shutter: float = Field(default=0.25, ge=0.0, le=1.0)
+
+    @field_validator("guide")
+    @classmethod
+    def in_order(cls, v: list[tuple[float, float, float, float]]) -> list[tuple[float, float, float, float]]:
+        if any(b[0] <= a[0] for a, b in zip(v, v[1:])):
+            raise ValueError("lava_flight.guide must be in order of time")
+        return v
+
+
 class SaturnRainActorSpec(BaseModel):
     """Saturn and its rings close up, with ice raining down magnetic field lines.
 
@@ -4706,6 +4735,7 @@ ActorSpec = Annotated[
         GroundFlightActorSpec,
         RingFlightActorSpec,
         JupiterFallActorSpec,
+        LavaFlightActorSpec,
         TrojanSwarmsActorSpec,
         CosmicWebActorSpec,
         NeutronStarsActorSpec,
@@ -5265,7 +5295,7 @@ class FilmSpec(BaseModel):
                 raise ValueError("an earth_laps film takes no other actors")
             if self.look.kerr_raytracer != "mlx" or not self.camera.keyframes:
                 raise ValueError("earth_laps needs look.kerr_raytracer: mlx and raw keyframes")
-        if any(a.kind in ("ground_flight", "ring_flight", "jupiter_fall") for a in self.actors):
+        if any(a.kind in ("ground_flight", "ring_flight", "jupiter_fall", "lava_flight") for a in self.actors):
             if len(self.actors) != 1:
                 raise ValueError("a flight film takes no other actors")
             if self.look.kerr_raytracer != "mlx" or not self.camera.keyframes:

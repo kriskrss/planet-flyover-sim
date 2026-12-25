@@ -21,6 +21,7 @@
     {"name": "Copies stacked to show how many fit", "can": "no", "how": "not planned", "words": ["stack(s|ed|ing)?\\b", "edge to edge"]},
     {"name": "Flight from space down to real ground", "can": "yes", "how": "tools/ground_flight.py: Mars canyon, the Moon's Tycho crater, Pluto's mountains", "words": ["flyover", "fly[- ]?over", "canyon", "surface flight", "descent"]},
     {"name": "Flight through clouds or rings", "can": "yes", "how": "ring_flight (Saturn) and jupiter_fall scenes, RIG-SCENE-GUIDE.md", "words": ["cloud flight", "through the (rings|clouds)", "lightning"]},
-    {"name": "Swirling gas from a fluid simulation", "can": "yes", "how": "sim_core/swirls.py", "words": ["swirl\\w*", "vortex", "vortices", "great red spot", "jupiter's clouds"]}
+    {"name": "Swirling gas from a fluid simulation", "can": "yes", "how": "sim_core/swirls.py", "words": ["swirl\\w*", "vortex", "vortices", "great red spot", "jupiter's clouds"]},
+    {"name": "Lava world with a giant star", "can": "yes", "how": "lava_flight scene, RIG-SCENE-GUIDE.md", "words": ["lava", "magma", "molten", "55 cancri"]}
   ]
 }

@@ -1486,6 +1486,14 @@ def render_spec_frames(
         return render_ground_film(spec, flight, frames, out, width=width, height=height,
                                   fps=fps, force=force, renderer=JupiterFilmRenderer)
 
+    flight = next((x for x in spec.actors if x.kind == "lava_flight"), None)
+    if flight is not None:
+        from sim_core.ground_film import render_ground_film
+        from sim_core.lava_film import LavaFilmRenderer
+
+        return render_ground_film(spec, flight, frames, out, width=width, height=height,
+                                  fps=fps, force=force, renderer=LavaFilmRenderer)
+
     rain = next((x for x in spec.actors if x.kind == "saturn_rain"), None)
     if rain is not None:
         from sim_core.saturn_rain_render import render_rain_film

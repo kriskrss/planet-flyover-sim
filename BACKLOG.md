@@ -24,6 +24,7 @@ Goal: our own rig makes the flyovers, so nothing has to be AI-generated.
 | "How deep is the biggest canyon on Mars?" (`how-deep-is-the-mars-canyon`) | Ready except for one check: at least 42% of the picture must be black, which no shot under a sky can meet. The user decides whether films under a sky get their own rule |
 | Flight through Saturn's rings: "How thick are Saturn's rings?" (`how-thick-are-saturns-rings`) | Approved Dec 25, 2026. Planned for Jan 12 |
 | Fall into Jupiter: "What would you hit if you fell into Jupiter?" (`what-is-under-jupiters-clouds`) | Ready except for the same black-sky check as the Mars film |
+| Lava world: "What if a year lasted only 18 hours?" (`a-year-that-lasts-18-hours`), replaces the stuck 55 Cancri e flyover if approved | Built Dec 25, 2026. Waiting for the user to look |
 | More worlds: Mercury, Venus, Europa, and planets of other stars with invented ground | Same engine. Invented ground must say so on screen |
 
 ## Films we want

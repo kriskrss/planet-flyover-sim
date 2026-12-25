@@ -1570,6 +1570,61 @@ def _check_trojan_swarms(spec: Any, truth_path: Path, width: int, height: int
                     "least_share_in_answer": round(min(shares), 3)}
 
 
+RIVER_SAME_WAY = 0.90         # share of the drawn river that goes round the galaxy our way
+DIPPER_MIN_SPAN = 0.45        # how much of the picture's width the Dipper fills in the answer
+
+
+def _check_star_river(spec: Any, truth_path: Path, width: int, height: int
+                      ) -> tuple[list[str], dict[str, Any]]:
+    """Known directions and speeds hold, the clock is honest, and the Dipper fills the answer."""
+    from blender_kit.camera_rigs import ContinuousOrbitRig
+    from sim_core import star_river as sr
+
+    errors: list[str] = []
+    with np.load(truth_path) as z:
+        clock = np.asarray(z["river_clock"], dtype=np.float64)
+    fps, dur = float(spec.fps), float(spec.duration_sec)
+    if np.any(np.diff(clock) < 0.0) or clock[0] >= 0.0 or abs(clock[-1] - sr.LAST_YEARS) > 1.0:
+        errors.append("the clock must run forwards, from before today to the last year")
+    _t, truth = sr.bake_river(spec, None)
+    if abs(truth["river_heading_l_deg"] - 90.0) > 6.0:
+        errors.append(f"the Sun heads to longitude {truth['river_heading_l_deg']}, not to Cygnus")
+    if truth["river_same_way"] < RIVER_SAME_WAY:
+        errors.append(f"only {truth['river_same_way']:.0%} of the river goes our way")
+    reveal = float(spec.hook_opening.reveal_u) * dur
+    if not sr.CENTURY <= reveal <= sr.CENTURY + 3.0:
+        errors.append(f"the answer at {reveal:.1f} s must follow the 100 years ending at {sr.CENTURY} s")
+    counter = getattr(spec.hud, "live_counter", None)
+    if counter is None or float(counter.u_start) * dur < sr.NOW:
+        errors.append(f"the counter must stay hidden until today, at {sr.NOW} s")
+    rig = ContinuousOrbitRig.from_spec_camera(spec.camera, width=width, height=height)
+
+    def view(at: float, p: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        pos, axes = sr.view(rig, at)
+        q = (np.atleast_2d(p) - pos) @ axes.T
+        f = 0.5 * width / math.tan(math.radians(rig.evaluate_fov_x_deg(at)) * 0.5)
+        depth = np.maximum(-q[:, 2], 1e-3)
+        return 0.5 * width + f * q[:, 0] / depth, 0.5 * height - f * q[:, 1] / depth, -q[:, 2]
+
+    lost = [t for t in np.arange(0.0, sr.ARRIVE[0], 0.25)
+            if not (lambda x, y, z: z[0] > 0 and 0 < x[0] < width and 0 < y[0] < height)(
+                *view(float(t), np.zeros(3)))]
+    if lost:
+        errors.append(f"the Sun leaves the picture at {lost[0]:.1f} s")
+    pick, spans = sr.stars()["dipper"], []
+    for at in np.arange(sr.NOW + 1.5, dur, 0.25):
+        x, y, z = view(float(at), sr.places(float(sr.years(at)), pick))
+        if not np.all((z > 0) & (x > 0.03 * width) & (x < 0.97 * width)
+                      & (y > 0.18 * height) & (y < 0.70 * height)):
+            errors.append(f"a Big Dipper star is too near the edge or the text at {at:.1f} s")
+            break
+        spans.append(float(np.ptp(x)) / width)
+    if spans and min(spans[int(-4 * 6):]) < DIPPER_MIN_SPAN:
+        errors.append(f"the Dipper fills only {min(spans[-24:]):.0%} of the width in the answer")
+    return errors, {"river_stars": truth["river_stars"], "same_way": truth["river_same_way"],
+                    "dipper_span": round(min(spans), 3) if spans else 0.0}
+
+
 LAPS_LOW_KM = (380.0, 460.0)   # the opening is at the station's real height
 LAPS_END_PX = 260.0            # the Earth's drawn radius in the last view, at 1080 wide
 
@@ -2015,6 +2070,11 @@ def verify_visibility(
         errors.extend(t_errors)
         return GateB0Result(passed=not errors, errors=errors, warnings=warnings,
                             metrics={**shot_metrics_out, **t_metrics})
+    if any(getattr(a, "kind", "") == "star_river" for a in spec.actors or []):
+        s_errors, s_metrics = _check_star_river(spec, truth_path, width, height)
+        errors.extend(s_errors)
+        return GateB0Result(passed=not errors, errors=errors, warnings=warnings,
+                            metrics={**shot_metrics_out, **s_metrics})
     if any(getattr(a, "kind", "") == "earth_laps" for a in spec.actors or []):
         l_errors, l_metrics = _check_earth_laps(spec, truth_path, width, height)
         errors.extend(l_errors)

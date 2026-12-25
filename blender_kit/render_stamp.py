@@ -61,6 +61,7 @@ def compute_render_stamp(
                  "repeat_bites.py", "repeat_bites_render.py",
                  "saturn_rain.py", "saturn_rain_render.py",
                  "earth_laps.py", "earth_laps_render.py",
+                 "star_river.py", "star_river_render.py",
                  "carve.py", "ground_flight_render.py", "ground_film.py", "ring_flight_render.py", "ring_film.py",
                  "swirls.py", "jupiter_flight_render.py", "jupiter_film.py",
                  "lava_flight_render.py", "lava_film.py", "storm_flight_render.py", "storm_film.py",

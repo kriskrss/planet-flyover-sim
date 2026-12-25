@@ -82,6 +82,7 @@ Nothing right now. Reel 24 is used in the beauty pack, and 25 to 28 are planned 
 | Rig improvements: name tags no longer blink out mid-shot, and the quick check reports it if one does; a soft ring for arriving tags; full-quality videos for Muse and cleaner review copies; one shared queue for the graphics chip | Dec 24, 2026 |
 | Supercluster film, "What Is Our Whole Galaxy Falling Toward?", approved | Dec 24, 2026 |
 | Saturn film, "Saturn's Rings Are Raining Onto Saturn", approved | Dec 24, 2026 |
+| "If We're Moving, Why Don't the Stars Shift?" (`stars-ride-with-us`), approved. On branch `rig-v15-stars`, not joined yet | Dec 24, 2026 |
 | Asteroid film, "Two Asteroid Swarms Share Jupiter's Orbit", approved | Dec 24, 2026 |
 | Earth at night film, "The Sun Comes Up Every 90 Minutes Up Here", approved | Dec 24, 2026 |
 | Neutron star collision film, joined into the shared branch | Dec 24, 2026 |

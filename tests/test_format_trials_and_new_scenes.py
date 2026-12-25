@@ -670,3 +670,57 @@ def test_web_film_keeps_named_crowds_in_the_picture(tmp_path):
     s.camera.keyframes[-1].dist = 90.0
     errors = _check_cosmic_web(s, path, 1080, 1920)[0]
     assert any("answer" in e for e in errors) and any("out of the picture" in e or "end inside" in e for e in errors)
+
+
+def test_star_river_matches_known_directions_and_speeds():
+    from sim_core import star_river as sr
+
+    _track, facts = sr.bake_river(spec("stars-ride-with-us"), None)
+    # The Sun heads for Cygnus (Deneb), and Arcturus falls behind it.
+    s = sr.stars()
+    deneb = sr.places(0.0, np.flatnonzero(s["name"] == "Deneb"))[0]
+    assert sr.AHEAD @ deneb / np.linalg.norm(deneb) > np.cos(np.radians(10.0))
+    arc = s["famous"]["Arcturus"]
+    assert s["vel"][arc] @ sr.AHEAD < 0.0
+    assert facts["river_arcturus_past_us_kms"] == pytest.approx(122.0, abs=1.0)
+    assert facts["river_same_way"] > 0.9 and facts["river_dipper_shift_100yr_deg"] < 0.005
+    # Catalogue places agree with the listed sky position of Sirius (RA 6.7525 h, Dec -16.716).
+    eq = sr.SCENE.T @ sr.places(0.0, [s["famous"]["Sirius"]])[0]
+    assert np.degrees(np.arcsin(eq[2] / np.linalg.norm(eq))) == pytest.approx(-16.716, abs=0.01)
+    assert np.linalg.det(sr.SCENE) == pytest.approx(1.0, abs=1e-6)       # never a mirror image
+    # Five Dipper stars drift together; the two at the ends go another way.
+    v = s["vel"][s["dipper"]]
+    u = v / np.linalg.norm(v, axis=1, keepdims=True)
+    assert (u[1:6] @ u[1:6].T).min() > 0.9 and max(u[0] @ u[2], u[6] @ u[2]) < 0.0
+
+
+def test_star_river_clock_passes_today_and_arms_trail():
+    from sim_core import star_river as sr
+    from sim_core.sun_voyage_render import make_galaxy
+
+    assert float(sr.years(sr.NOW)) == pytest.approx(0.0, abs=1.0)
+    assert float(sr.years(sr.CENTURY)) == pytest.approx(100.0, abs=1.0)
+    assert float(sr.years(34.0)) == 100_000.0
+    assert np.all(np.diff(sr.years(np.linspace(0, 34, 2000))) >= 0.0)
+    # Mirrored, the outer part of an arm lags behind the way the galaxy turns
+    # (angles fall with time), so arm angle must grow outwards.
+    p = make_galaxy(400_000)["gas"] * [1.0, -1.0, 1.0]
+    r, a = np.hypot(p[:, 0], p[:, 1]), np.arctan2(p[:, 1], p[:, 0])
+    ring = lambda lo: np.angle(np.exp(4j * a[(r > lo) & (r < lo + 12)]).mean()) / 4  # noqa: E731
+    step = [(ring(q + 12) - ring(q) + np.pi / 4) % (np.pi / 2) - np.pi / 4 for q in range(200, 440, 12)]
+    assert np.median(step) > 0.0
+
+
+def test_star_river_check_catches_a_lost_dipper_and_early_answer(tmp_path):
+    from sim_core import star_river as sr
+    from verify.verify_visibility import _check_star_river
+
+    s = spec("stars-ride-with-us")
+    track, _facts = sr.bake_river(s, s.actors[0])
+    path = tmp_path / "t.npz"
+    np.savez(path, **{f"river_{k}": v for k, v in track.items()})
+    assert _check_star_river(s, path, 1080, 1920)[0] == []
+    s.hook_opening.reveal_u = 0.6
+    assert any("must follow" in e for e in _check_star_river(s, path, 1080, 1920)[0])
+    s.camera.keyframes[-1].azim_deg = 90.0
+    assert any("Dipper" in e for e in _check_star_river(s, path, 1080, 1920)[0])

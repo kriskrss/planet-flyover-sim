@@ -4160,6 +4160,27 @@ class TrojanSwarmsActorSpec(BaseModel):
     shutter: float = Field(default=0.3, ge=0.0, le=1.0)
 
 
+class StarRiverActorSpec(BaseModel):
+    """The Sun, its planets and real neighbour stars, then the view from Earth.
+
+    Places, speeds and the clock are in sim_core.star_river. Camera targets are
+    ``Sun`` and ``Big Dipper``.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["star_river"]
+    id: str = Field(min_length=1)
+    star_count: int = Field(default=2_000_000, ge=10_000, le=6_000_000)  # the model galaxy
+    galaxy_drift: float = Field(default=9.0, ge=0.0, le=60.0)  # its units a second
+    galaxy_gain: float = Field(default=0.75, ge=0.0, le=4.0)
+    river_gain: float = Field(default=1.0, gt=0.0, le=20.0)
+    exposure: float = Field(default=1.0, gt=0.0, le=10.0)
+    bloom: float = Field(default=0.2, ge=0.0, le=1.0)
+    samples: int = Field(default=8, ge=1, le=64)
+    shutter: float = Field(default=0.3, ge=0.0, le=1.0)
+
+
 class EarthLapsActorSpec(BaseModel):
     """Low over city lights into a sunrise, then a day of Space Station laps.
 
@@ -4779,6 +4800,7 @@ ActorSpec = Annotated[
         StormFlightActorSpec,
         TrojanSwarmsActorSpec,
         CosmicWebActorSpec,
+        StarRiverActorSpec,
         NeutronStarsActorSpec,
         PlanetBirthActorSpec,
         CosmicStructureActorSpec,
@@ -5331,6 +5353,11 @@ class FilmSpec(BaseModel):
                 raise ValueError("a trojan_swarms film takes no other actors")
             if self.look.kerr_raytracer != "mlx" or not self.camera.keyframes:
                 raise ValueError("trojan_swarms needs look.kerr_raytracer: mlx and raw keyframes")
+        if any(a.kind == "star_river" for a in self.actors):
+            if len(self.actors) != 1:
+                raise ValueError("a star_river film takes no other actors")
+            if self.look.kerr_raytracer != "mlx" or not self.camera.keyframes:
+                raise ValueError("star_river needs look.kerr_raytracer: mlx and raw keyframes")
         if any(a.kind == "earth_laps" for a in self.actors):
             if len(self.actors) != 1:
                 raise ValueError("an earth_laps film takes no other actors")

@@ -5,7 +5,10 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+import yaml
+from PIL import Image
 
+from tools import cover_words as cw
 from tools import post_pack as pp
 
 RULES = json.loads(pp.CREDITS.read_text())["rules"]
@@ -45,7 +48,7 @@ def test_music_table_and_caption():
     assert text.startswith("Why now?\n\nIt moves. Is it big?\n") and text.endswith("Credit A\n")
 
 
-def test_covers_are_the_strongest_pictures_and_spread_out(tmp_path):
+def test_cover_moments_are_strong_and_spread_out(tmp_path):
     video = tmp_path / "v.mp4"
     p = subprocess.Popen(["ffmpeg", "-v", "error", "-f", "rawvideo", "-pix_fmt", "gray", "-s", "270x480", "-r", "30",
                           "-i", "-", "-pix_fmt", "yuv420p", str(video)], stdin=subprocess.PIPE)
@@ -55,8 +58,30 @@ def test_covers_are_the_strongest_pictures_and_spread_out(tmp_path):
         p.stdin.write(im.tobytes())
     p.stdin.close()
     assert p.wait() == 0
-    found = pp.covers(video, tmp_path, 2.0, 10.0)
-    times = [t for _, t in found]
-    assert found[0][0] == "cover-1.jpg" and 6.6 <= times[0] < 7.7 and len(found) == 2
+    times = pp.strongest(video, 2.0, 10.0)
+    assert len(times) == 2 and 6.6 <= times[0] < 7.7
     assert abs(times[0] - times[1]) >= 3 and max(times) < 10
-    assert (tmp_path / "covers-in-the-grid.jpg").exists() and Path(tmp_path / "cover-1.jpg").exists()
+
+
+def test_cover_words_stay_in_the_grid_and_off_the_bright_part():
+    im = np.zeros((1920, 1080, 3), np.uint8)
+    im[:1000] = 230
+    cover, (x0, y0, x1, y1), contrast = cw.write(Image.fromarray(im), "How many sunrises do astronauts see in a day?")
+    assert y0 >= 1000 and x0 >= 60 and x1 <= 1020 and y1 <= 1680 and contrast > cw.CONTRAST_MIN
+    assert (np.asarray(cover)[y0:y1, x0:x1].max(axis=2) > 200).mean() > 0.05
+
+
+def test_cover_on_a_white_picture_is_called_hard_to_read():
+    assert cw.write(Image.new("RGB", (1080, 1920), "white"), "Why?")[2] < cw.CONTRAST_MIN
+
+
+def test_every_question_fits_at_a_readable_size():
+    for f in Path("films").glob("*/spec.yaml"):
+        q = (yaml.safe_load(f.read_text()).get("hook_opening") or {}).get("question")
+        if q:
+            px, lines = cw.fit(q)
+            assert px * 130 / 1080 >= 11 and " ".join(lines) == " ".join(q.split())
+
+
+def test_no_lonely_last_word():
+    assert cw.fit("Where will our galaxy end up?")[1][-1] != "up?"

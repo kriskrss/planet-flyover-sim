@@ -22,7 +22,7 @@ All planned work is in `BACKLOG.md`: update it whenever work starts, finishes or
 4. Fix everything under "Fix before building". Look at each moment under "Check these by eye".
 5. `make build SLUG=<slug>` in the background (10 to 15 minutes). Only exit 0 from `make` itself means every check passed, so do not hide it behind another command. Confirm with "Publish approved: Yes" in `films/<slug>/GATE.md`. Change no rig file and no film settings while it runs.
 6. `make review SLUG=<slug>`. Look at every moment it flags in `out/review/watch.md`. Compare with the approved films and fill in `out/review/SCORECARD.md`. Under 3 on any line means fix the shot and go back to step 3.
-7. Run the tests, then `make handoff SLUG=<slug>`, and write `out/MUSE-EDIT-NOTES.md`. Then run `bash tools/with_chip.sh make postpack SLUG=<slug>`: it finds every credit the post needs. Copy any it calls missing into the notes. A new data file needs a rule in `data/credits.json`.
+7. Run the tests, then `make handoff SLUG=<slug>`, and write `out/MUSE-EDIT-NOTES.md`. Then run `bash tools/with_chip.sh make postpack SLUG=<slug>`: it finds every credit the post needs and makes three covers. Look at `out/post-pack/covers-in-the-grid.jpg`. Copy any it calls missing into the notes. A new data file needs a rule in `data/credits.json`.
 8. Send the user the review video, and the full paths of the silent video and the notes. Show your scorecard, weakest moment included.
 
 **The goal of the channel: get people interested in this science through our art.** The beauty stops them. Then one true, surprising idea makes them curious enough to ask, share or look up more.

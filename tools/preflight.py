@@ -38,7 +38,8 @@ from verify.verify_visual_craft import (
 )
 
 SCENES = ("kit_scene", "well_grid", "sun_voyage", "galaxy_merger", "star_orbits", "zoom_ladder",
-          "torn_star", "repeat_bites", "planet_birth")
+          "torn_star", "repeat_bites", "saturn_rain",
+          "planet_birth")
 SIZE_LIMIT_MB = 95.0
 # The encoder squeezes a big film up to twice, to about 0.6 of this estimate,
 # so only a film that would still be too big fails.
@@ -58,7 +59,8 @@ def open_scene(spec: Any, out: Path, width: int, height: int, samples: int, shar
                          + "). For Blender films use: make preview SLUG=<slug>")
     from sim_core.kerr_raytracer_mlx import KerrRaytracerMLX
 
-    if "rt" not in shared and actor.kind not in ("sun_voyage", "galaxy_merger", "planet_birth"):
+    if "rt" not in shared and actor.kind not in (
+            "sun_voyage", "galaxy_merger", "planet_birth", "saturn_rain"):
         big = {"sky_width": 8192, "sky_height": 4096} if actor.kind == "zoom_ladder" else {}
         shared["rt"] = KerrRaytracerMLX(**big)
     rt, fps = shared.get("rt"), float(spec.fps)
@@ -78,6 +80,9 @@ def open_scene(spec: Any, out: Path, width: int, height: int, samples: int, shar
     elif actor.kind == "torn_star":
         from sim_core.torn_star_render import TornStarRenderer
         r = TornStarRenderer(spec, actor, width, height, rt)
+    elif actor.kind == "saturn_rain":
+        from sim_core.saturn_rain_render import SaturnRainRenderer
+        r = SaturnRainRenderer(spec, actor, width, height)
     elif actor.kind == "repeat_bites":
         from sim_core.repeat_bites_render import RepeatBitesRenderer
         r = RepeatBitesRenderer(spec, actor, width, height, rt)

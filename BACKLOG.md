@@ -8,8 +8,9 @@ Last updated: Dec 24, 2026
 
 | Work | State | Where |
 |---|---|---|
-| Neutron star collision film (`neutron-stars-collide`) | Full build running, then review and the user's approval | branch `rig-v12-collision` |
-| Beauty pack and its film, "Saturn's rings are falling" | Started Dec 24, 2026 | branch `rig-v13-beauty` |
+| Neutron star collision film (`neutron-stars-collide`) | Finished and approved Dec 24, 2026. Waiting for the user's yes to commit, push and join | branch `rig-v12-collision` |
+| Beauty pack and its film, "Saturn's rings are falling" | Film built Dec 24, 2026, waiting for the user's approval. Then Earth at night and the cropped big planet | branch `rig-v13-beauty` |
+| Santa's sled around the snowman galaxy: the Sun's ride, with the Fermi bubbles as a snowman | Built Dec 24, 2026 in its own session, waiting for the user's approval | branch `rig-v14-santa` |
 
 ## Next, in order
 
@@ -39,6 +40,7 @@ Last updated: Dec 24, 2026
 | A "width of the picture" counter, and tags that appear with a soft ring | Reel 17. Make them with the first film that needs them |
 | Labels with leader lines that arrive one at a time | Reel 28 |
 | Test `test_sharded_render_jobs2_and_sync_dry_run` fails when an old film's video is missing | A test should not need a video that is not in the repo |
+| Quick check samples too rarely, so a half-second freeze got through to a full build | Seen in the neutron star film: camera pull back and cloud growth cancelled out |
 | Smaller Instagram copies | Detailed films need heavy squeezing, which softens fine detail |
 
 ## Not planned yet

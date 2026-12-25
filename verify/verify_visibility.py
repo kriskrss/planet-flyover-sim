@@ -1475,6 +1475,47 @@ def _check_planet_birth(spec: Any, truth_path: Path, width: int, height: int
                     "grains": int(actor.grain_count)}
 
 
+RAIN_CLEAR = 1.08         # nearest the camera may come, in planet radii
+RAIN_END_PX = 200.0       # Saturn's drawn radius in the last view, at 1080 wide
+
+
+def _check_saturn_rain(spec: Any, truth_path: Path, width: int, height: int
+                       ) -> tuple[list[str], dict[str, Any]]:
+    """The camera stays out of the planet, the counter is right, and the end reads."""
+    from blender_kit.camera_rigs import ContinuousOrbitRig
+    from sim_core import saturn_rain as sr
+
+    fps, errors, k = float(spec.fps), [], width / 1080.0
+    with np.load(truth_path) as z:
+        tonnes = np.asarray(z["rain_tonnes"], dtype=np.float64)
+        left = np.asarray(z["rain_ring_left"], dtype=np.float64)
+    t = np.arange(len(tonnes)) / fps
+    if np.abs(tonnes - sr.TONNES_PER_SEC * t).max() > 1e-6:
+        errors.append("the tonnes counter does not follow the published rate")
+    if left[0] != 1.0 or np.any(np.diff(left) > 0.0) or left[-1] > 0.25:
+        errors.append("the rings must start whole and be nearly gone at the end")
+    rig = ContinuousOrbitRig.from_spec_camera(spec.camera, width=width, height=height)
+    near = 1e9
+    for at in np.arange(0.0, float(t[-1]), 0.1):
+        pos = np.asarray(rig.evaluate_full(float(at), sr.camera_lookup)[0])
+        near = min(near, float(np.linalg.norm(pos / [1.0, 1.0, sr.POLAR])))
+    if near < RAIN_CLEAR:
+        errors.append(f"the camera comes within {near:.2f} planet radii")
+    end = float(t[-1])
+    pos, _aim, right, up, back = rig.evaluate_full(end, sr.camera_lookup)
+    pos = np.asarray(pos)
+    f = 0.5 * width / math.tan(math.radians(rig.evaluate_fov_x_deg(end)) * 0.5)
+    depth = float(pos @ back)
+    size = f / math.sqrt(max(float(pos @ pos) - 1.0, 0.01))
+    x = 0.5 * width - f * float(pos @ right) / max(depth, 1e-3)
+    y = 0.5 * height + f * float(pos @ up) / max(depth, 1e-3)
+    if size < RAIN_END_PX * k:
+        errors.append(f"Saturn is only {size / k:.0f} px at the end")
+    if not (size < x < width - size and y - size > 340.0 * k and y + size < height):
+        errors.append("Saturn must sit whole and clear of the text at the end")
+    return errors, {"nearest_radii": round(near, 3), "saturn_px_at_end": round(size, 1)}
+
+
 BITES_MIN = 2             # it is a film about something that repeats
 BITES_STAR_PX = 45.0      # drawn radius of the star at each bite, at 1080 wide
 BITES_FINAL_HOLE_PX = 60.0
@@ -1731,6 +1772,11 @@ def verify_visibility(
         errors.extend(b_errors)
         return GateB0Result(passed=not errors, errors=errors, warnings=warnings,
                             metrics={**shot_metrics_out, **b_metrics})
+    if any(getattr(a, "kind", "") == "saturn_rain" for a in spec.actors or []):
+        s_errors, s_metrics = _check_saturn_rain(spec, truth_path, width, height)
+        errors.extend(s_errors)
+        return GateB0Result(passed=not errors, errors=errors, warnings=warnings,
+                            metrics={**shot_metrics_out, **s_metrics})
     if any(getattr(a, "kind", "") == "repeat_bites" for a in spec.actors or []):
         r_errors, r_metrics = _check_repeat_bites(spec, truth_path, width, height)
         errors.extend(r_errors)

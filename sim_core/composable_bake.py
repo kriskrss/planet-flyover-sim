@@ -3840,6 +3840,27 @@ def bake_composable_film(
                     "decorative. Time runs slower during the close pass.")})
             actors_meta.append({**actor.model_dump(), "prefix": prefix, "trails": False})
 
+        elif actor.kind == "saturn_rain":
+            from sim_core.saturn_rain import bake_rain, camera_lookup
+
+            s_track, s_truth = bake_rain(spec, actor)
+            npz_payload.update({f"rain_{k}": v for k, v in s_track.items()})
+            summary.update(s_truth)
+            for name in ("Saturn", "Ring", "Inner edge", "Rain"):
+                _register_body_anchor(anchor_map, vel_map, name, np.tile(
+                    camera_lookup(name), (len(s_track["tonnes"]), 1)))
+            summary.setdefault("disclosures", []).append({
+                "actor": aid, "structure": "saturn_rain", "text": (
+                    "Saturn's shape, where each ring lies, how fast the ice circles and the "
+                    "latitudes where the rain lands are real or follow from a simple magnet "
+                    "field. The rain is about 10 tonnes a second, a published estimate; "
+                    "others differ a lot. The rings run out in less than 100 million years by "
+                    "one estimate; most of that passes here in eight seconds. The ice lumps near the camera "
+                    "are drawn hugely too big, and the rain is far too faint to see in life. "
+                    "The finest ring lines, the glints, the order in which the rings fade and "
+                    "the colours are illustrative. Background stars are decorative.")})
+            actors_meta.append({**actor.model_dump(), "prefix": prefix, "trails": False})
+
         elif actor.kind == "repeat_bites":
             from sim_core.repeat_bites import bake_bites
 

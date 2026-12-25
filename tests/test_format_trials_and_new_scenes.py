@@ -481,3 +481,28 @@ def test_bites_film_rejects_backward_time_and_checks_every_pass(tmp_path):
     for key in s.camera.keyframes:
         key.dist = 300.0
     assert any("the star is only" in e for e in _check_repeat_bites(s, path, 1080, 1920)[0])
+
+
+def test_ring_rain_uses_real_orbits_and_lands_at_middle_latitudes():
+    from sim_core import saturn_rain as sr
+
+    # The B ring's ice circles in about 8 to 11 hours; the A ring's edge in about 14.
+    assert 7.5 < float(sr.period_hours(1.527)) < 8.5
+    assert 13.5 < float(sr.period_hours(sr.RING_OUT)) < 14.8
+    lat = sr.landing_latitude(np.array([1.3, 1.5, 1.9]))
+    assert np.all(np.diff(lat) > 0) and 28 < lat[0] and lat[-1] < 48
+    assert float(sr.tonnes(32.0)) == pytest.approx(320.0)
+    assert sr.ring_left(0.0) == 1.0 and 0.0 < sr.ring_left(32.0) < 0.2
+
+
+def test_ring_rain_film_checks_its_camera_and_ending(tmp_path):
+    from sim_core import saturn_rain as sr
+    from verify.verify_visibility import _check_saturn_rain
+
+    s = spec("saturns-rings-are-falling")
+    track, _facts = sr.bake_rain(s, s.actors[0])
+    path = tmp_path / "r.npz"
+    np.savez(path, **{f"rain_{k}": v for k, v in track.items()})
+    assert _check_saturn_rain(s, path, 1080, 1920)[0] == []
+    s.camera.keyframes[-1].dist = 40.0
+    assert any("only" in e for e in _check_saturn_rain(s, path, 1080, 1920)[0])

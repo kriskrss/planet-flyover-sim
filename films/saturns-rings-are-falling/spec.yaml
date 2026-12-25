@@ -1,0 +1,70 @@
+# Saturn's rings close up, the ice rain, and the rings running out. One shot.
+schema_version: 3
+slug: saturns-rings-are-falling
+template: composable
+mode: silent_sim
+duration_sec: 32.0
+fps: 30
+resolution: [1080, 1920]
+format_trial:
+  text_only: true
+packaging:
+  title: Saturn's Rings Are Raining Onto Saturn
+  topic_class: orbital_oddity
+  is_news_peg: false
+  script_contract: v6
+  hero_object: Saturn
+  hero_number: 100
+  comparison: false
+  claims:
+  - {label: Tonnes falling each second, truth_key: rain_tonnes_per_sec, expected: 10, tol: 0.1}
+  - {label: Most the rings may have left in million years, truth_key: rain_life_myr, expected: 100, tol: 1}
+hook_opening:
+  mode: unresolved_question
+  question: "How long will\nSaturn's rings last?"
+  answer: "Maybe less than\n100 million years."
+  reveal_u: 0.77
+timeline:
+  kind: static_comparison
+  start_yr: 0.0
+  label: COLOURS ENHANCED
+actors:
+- id: saturn
+  kind: saturn_rain
+scale_map:
+  scheme: scale_journey_v1
+  inner_scale: 1.0
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  fov_x_deg: 44.0
+  keyframes:
+  - {t_sec: 0.0, target: Ring, dist: 0.34, elev_deg: 11.5, azim_deg: -62.0, screen_uv: [0.36, 0.92]}
+  - {t_sec: 5.0, target: Ring, dist: 0.85, elev_deg: 17.0, azim_deg: -78.0, screen_uv: [0.42, 0.82]}
+  - {t_sec: 10.0, target: Inner edge, dist: 1.9, elev_deg: 18.0, azim_deg: -94.0, screen_uv: [0.5, 0.74]}
+  - {t_sec: 15.0, target: Rain, dist: 2.5, elev_deg: 12.0, azim_deg: -106.0, screen_uv: [0.5, 0.58]}
+  - {t_sec: 19.5, target: Saturn, dist: 4.6, elev_deg: 8.0, azim_deg: -128.0, screen_uv: [0.5, 0.52]}
+  - {t_sec: 25.0, target: Saturn, dist: 5.4, elev_deg: -12.0, azim_deg: -186.0, screen_uv: [0.5, 0.53]}
+  - {t_sec: 32.0, target: Saturn, dist: 4.1, elev_deg: 12.0, azim_deg: -262.0, screen_uv: [0.5, 0.54]}
+hud:
+  format: minimal_narrated_v1
+  max_callouts: 0
+  live_counter:
+    counter_key: rain_myr_ahead
+    counter_label: MILLION YEARS FROM NOW
+    counter_fmt: '{:,.0f}'
+    u_start: 0.755
+  minimal_beats:
+  - {id: b_ice, text: "The rings are mostly water ice", u_start: 0.17, u_end: 0.26, position: top}
+  - {id: b_size, text: "Ice drawn far too big, colours enhanced", u_start: 0.27, u_end: 0.35, position: top}
+  - {id: b_rain, text: "Some of it rains onto Saturn", u_start: 0.37, u_end: 0.46, position: top}
+  - {id: b_rate, text: "About 10 tonnes every second, by one estimate", u_start: 0.48, u_end: 0.60, position: top}
+  - {id: b_ahead, text: "Now run millions of years ahead", u_start: 0.66, u_end: 0.755, position: top}
+  - {id: b_reveal, text: "Maybe less than\n100 million years.", u_start: 0.77, u_end: 1.0, is_reveal: true, position: top}
+score:
+  style: pedal_drone_swell
+look:
+  surface_style: observatory_physical
+  kerr_raytracer: mlx
+  bg_hex: '#05070B'
+  vignette_strength: 0.05

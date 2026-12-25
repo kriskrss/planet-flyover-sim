@@ -1443,6 +1443,13 @@ def render_spec_frames(
         return render_orbits_film(spec, orbits, frames, out, raytracer or KerrRaytracerMLX(),
                                   width=width, height=height, fps=fps, force=force)
 
+    rain = next((x for x in spec.actors if x.kind == "saturn_rain"), None)
+    if rain is not None:
+        from sim_core.saturn_rain_render import render_rain_film
+
+        return render_rain_film(spec, rain, frames, out, width=width, height=height,
+                                fps=fps, force=force)
+
     bites = next((x for x in spec.actors if x.kind == "repeat_bites"), None)
     if bites is not None:
         from sim_core.repeat_bites_render import render_bites_film

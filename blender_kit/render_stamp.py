@@ -59,6 +59,7 @@ def compute_render_stamp(
                  "torn_star.py", "torn_star_kepler.py", "torn_star_render.py",
                  "kit_probe.py", "solar_paths.py",
                  "repeat_bites.py", "repeat_bites_render.py",
+                 "saturn_rain.py", "saturn_rain_render.py",
                  "planet_birth.py", "planet_birth_render.py", "milky_way_band.py"):
         src = kit.parent / "sim_core" / name
         if src.is_file():

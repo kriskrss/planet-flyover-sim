@@ -4122,6 +4122,25 @@ class TornStarActorSpec(BaseModel):
         return self
 
 
+class SaturnRainActorSpec(BaseModel):
+    """Saturn and its rings close up, with ice raining down magnetic field lines.
+
+    Camera targets: ``Saturn``, ``Ring``, ``Inner edge`` and ``Rain``. The rings
+    run out between the times in ``sim_core.saturn_rain.FADE``.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["saturn_rain"]
+    id: str = Field(min_length=1)
+    particle_count: int = Field(default=400_000, ge=50_000, le=2_000_000)
+    rain_gain: float = Field(default=0.12, ge=0.0, le=5.0)
+    exposure: float = Field(default=1.0, gt=0.0, le=10.0)
+    bloom: float = Field(default=0.22, ge=0.0, le=1.0)
+    samples: int = Field(default=8, ge=1, le=64)
+    shutter: float = Field(default=0.5, ge=0.0, le=1.0)
+
+
 class RepeatBitesActorSpec(BaseModel):
     """A star that loses gas to a black hole on every lap, and survives.
 
@@ -4517,6 +4536,7 @@ ActorSpec = Annotated[
         StarOrbitsActorSpec,
         TornStarActorSpec,
         RepeatBitesActorSpec,
+        SaturnRainActorSpec,
         PlanetBirthActorSpec,
         CosmicStructureActorSpec,
         ScaleJourneyActorSpec,
@@ -5058,6 +5078,11 @@ class FilmSpec(BaseModel):
             if self.look.kerr_raytracer != "mlx" or not self.camera.keyframes:
                 raise ValueError(
                     "torn_star needs look.kerr_raytracer: mlx and raw keyframes")
+        if any(a.kind == "saturn_rain" for a in self.actors):
+            if len(self.actors) != 1:
+                raise ValueError("a saturn_rain film takes no other actors")
+            if self.look.kerr_raytracer != "mlx" or not self.camera.keyframes:
+                raise ValueError("saturn_rain needs look.kerr_raytracer: mlx and raw keyframes")
         if any(a.kind == "repeat_bites" for a in self.actors):
             if len(self.actors) != 1:
                 raise ValueError("a repeat_bites film takes no other actors")

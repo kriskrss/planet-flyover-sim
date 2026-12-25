@@ -39,7 +39,8 @@ from verify.verify_visual_craft import (
 
 SCENES = ("kit_scene", "well_grid", "sun_voyage", "galaxy_merger", "star_orbits", "zoom_ladder",
           "torn_star", "repeat_bites", "saturn_rain", "neutron_stars",
-          "earth_laps", "ground_flight", "ring_flight", "jupiter_fall", "lava_flight", "trojan_swarms", "cosmic_web",
+          "earth_laps", "ground_flight", "ring_flight", "jupiter_fall", "lava_flight", "storm_flight",
+          "trojan_swarms", "cosmic_web",
           "planet_birth")
 SIZE_LIMIT_MB = 95.0
 SLOW = 2.5                # look closer where movement is under this many times the limit
@@ -63,7 +64,8 @@ def open_scene(spec: Any, out: Path, width: int, height: int, samples: int, shar
 
     if "rt" not in shared and actor.kind not in (
             "sun_voyage", "galaxy_merger", "planet_birth", "saturn_rain", "neutron_stars",
-            "earth_laps", "ground_flight", "ring_flight", "jupiter_fall", "lava_flight", "trojan_swarms", "cosmic_web"):
+            "earth_laps", "ground_flight", "ring_flight", "jupiter_fall", "lava_flight", "storm_flight",
+          "trojan_swarms", "cosmic_web"):
         big = {"sky_width": 8192, "sky_height": 4096} if actor.kind == "zoom_ladder" else {}
         shared["rt"] = KerrRaytracerMLX(**big)
     rt, fps = shared.get("rt"), float(spec.fps)
@@ -101,6 +103,9 @@ def open_scene(spec: Any, out: Path, width: int, height: int, samples: int, shar
     elif actor.kind == "jupiter_fall":
         from sim_core.jupiter_film import JupiterFilmRenderer
         r = JupiterFilmRenderer(spec, actor, width, height)
+    elif actor.kind == "storm_flight":
+        from sim_core.storm_film import StormFilmRenderer
+        r = StormFilmRenderer(spec, actor, width, height)
     elif actor.kind == "lava_flight":
         from sim_core.lava_film import LavaFilmRenderer
         r = LavaFilmRenderer(spec, actor, width, height)

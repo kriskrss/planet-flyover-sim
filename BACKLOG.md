@@ -25,6 +25,7 @@ Goal: our own rig makes the flyovers, so nothing has to be AI-generated.
 | Flight through Saturn's rings: "How thick are Saturn's rings?" (`how-thick-are-saturns-rings`) | Approved Dec 25, 2026. Planned for Jan 12 |
 | Fall into Jupiter: "What would you hit if you fell into Jupiter?" (`what-is-under-jupiters-clouds`) | Ready except for the same black-sky check as the Mars film |
 | Lava world: "What if a year lasted only 18 hours?" (`a-year-that-lasts-18-hours`), replaces the stuck 55 Cancri e flyover if approved | Built Dec 25, 2026. Waiting for the user to look |
+| Glass rain world: "Could you live on this blue planet?" (`could-you-live-on-this-blue-planet`, HD 189733 b), replaces the flyover planned for Jan 24 if approved | Built Dec 25, 2026. Waiting for the user to look |
 | More worlds: Mercury, Venus, Europa, and planets of other stars with invented ground | Same engine. Invented ground must say so on screen |
 
 ## Films we want

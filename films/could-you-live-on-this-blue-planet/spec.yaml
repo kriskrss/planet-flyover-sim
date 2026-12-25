@@ -1,0 +1,95 @@
+# From a blue marble in space down to its cloud tops at dusk, and into a storm of flying glass. One shot.
+schema_version: 3
+slug: could-you-live-on-this-blue-planet
+template: composable
+mode: silent_sim
+duration_sec: 32.0
+fps: 30
+resolution: [1080, 1920]
+format_trial:
+  text_only: true
+packaging:
+  title: Could You Live on This Blue Planet?
+  topic_class: orbital_oddity
+  is_news_peg: false
+  script_contract: v6
+  hero_object: HD 189733 b
+  hero_number: 7000
+  comparison: false
+  claims:
+  - {label: Wind speed in km an hour, truth_key: storm_wind_km_h, expected: 7000.0, tol: 10.0}
+  - {label: Distance in light years, truth_key: storm_away_ly, expected: 64.5, tol: 1.0}
+  - {label: Day side temperature in C, truth_key: storm_day_c, expected: 1000.0, tol: 100.0}
+hook_opening:
+  mode: unresolved_question
+  question: "Could you live on\nthis blue planet?"
+  answer: "No. Its rain may be glass,\nblowing sideways."
+  reveal_u: 0.77
+timeline:
+  kind: static_comparison
+  start_yr: 0.0
+  label: FLIGHT SPED UP
+actors:
+- id: planet
+  kind: storm_flight
+  guide:
+  - [0, -18418.764729, -16224.870809, 70377.115670]
+  - [0.6, -17505.446693, -14472.256819, 63338.799599]
+  - [2.8, -10212.246377, -8226.119938, 38200.761499]
+  - [5.5, -3789.919436, -2330.725392, 14217.219614]
+  - [8, -1891.472633, -997.883217, 2388.910373]
+  - [10, -505.316062, -317.983252, 354.674142]
+  - [12, -148.965935, -143.249209, 61.161899]
+  - [14.5, -64.094696, -61.708596, 48.160043]
+  - [17, -37.826941, -28.553950, 28.000000]
+  - [19.5, -23.422001, 30.335564, 22.574526]
+  - [22, 8.082652, 152.511057, 14.837915]
+  - [24.6, 39.564011, 295.894802, 14.177025]
+  - [28, 82.937808, 478.483352, 17.627980]
+  - [32, 143.607060, 685.113984, 32.589355]
+  anchor: [0, 0, 0]
+  sun: [350, 9]
+  glass:
+  - [0, 0]
+  - [23.6, 0]
+  - [26.0, 1.0]
+  - [32, 1.4]
+  samples: 24
+scale_map:
+  scheme: scale_journey_v1
+  inner_scale: 1.0
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  fov_x_deg: 60.0
+  keyframes:
+  - {t_sec: 0, target: Guide, dist: 110390.217, elev_deg: 59.0000, azim_deg: 223.0000, fov_x_deg: 46.000, roll_deg: -10.000}
+  - {t_sec: 0.6, target: Guide, dist: 99666.827, elev_deg: 58.7000, azim_deg: 224.4000, fov_x_deg: 46.500, roll_deg: -9.500}
+  - {t_sec: 2.8, target: Guide, dist: 59378.784, elev_deg: 57.0000, azim_deg: 230.0000, fov_x_deg: 49.000, roll_deg: -7.000}
+  - {t_sec: 5.5, target: Guide, dist: 20209.404, elev_deg: 43.0000, azim_deg: 243.0000, fov_x_deg: 54.000, roll_deg: -1.000}
+  - {t_sec: 8, target: Guide, dist: 4070.725, elev_deg: 28.0000, azim_deg: 257.0000, fov_x_deg: 58.000, roll_deg: 4.000}
+  - {t_sec: 10, target: Guide, dist: 834.237, elev_deg: 20.0000, azim_deg: 266.0000, fov_x_deg: 62.000, roll_deg: 5.000}
+  - {t_sec: 12, target: Guide, dist: 265.97, elev_deg: 15.0000, azim_deg: 272.0000, fov_x_deg: 64.000, roll_deg: -3.000}
+  - {t_sec: 14.5, target: Guide, dist: 110.029, elev_deg: 2.0000, azim_deg: 280.0000, fov_x_deg: 64.000, roll_deg: -7.000}
+  - {t_sec: 17, target: Guide, dist: 53.021, elev_deg: 0.0000, azim_deg: 284.0000, fov_x_deg: 64.000, roll_deg: 4.000}
+  - {t_sec: 19.5, target: Guide, dist: 20.435, elev_deg: 4.0000, azim_deg: 274.0000, fov_x_deg: 64.000, roll_deg: 7.000}
+  - {t_sec: 22, target: Guide, dist: 58.647, elev_deg: 8.0000, azim_deg: 262.0000, fov_x_deg: 64.000, roll_deg: 4.000}
+  - {t_sec: 24.6, target: Guide, dist: 112.706, elev_deg: 5.0000, azim_deg: 261.0000, fov_x_deg: 62.000, roll_deg: -4.000}
+  - {t_sec: 28, target: Guide, dist: 182.582, elev_deg: 2.0000, azim_deg: 258.0000, fov_x_deg: 59.000, roll_deg: -2.000}
+  - {t_sec: 32, target: Guide, dist: 262.964, elev_deg: -1.0000, azim_deg: 256.0000, fov_x_deg: 56.000, roll_deg: 0.000}
+hud:
+  format: minimal_narrated_v1
+  max_callouts: 0
+  minimal_beats:
+  - {id: b_away, text: "HD 189733 b, about 64 light years away", u_start: 0.155, u_end: 0.232, position: top}
+  - {id: b_blue, text: "Its blue is not water", u_start: 0.34, u_end: 0.42, position: top}
+  - {id: b_hot, text: "Its air is about 1,000 degrees Celsius", u_start: 0.455, u_end: 0.55, position: top}
+  - {id: b_wind, text: "Winds may reach 7,000 km an hour", u_start: 0.60, u_end: 0.70, position: top}
+  - {id: b_reveal, text: "No. Its rain may be glass,\nblowing sideways.", u_start: 0.77, u_end: 1.0, is_reveal: true, position: top}
+score:
+  style: pedal_drone_swell
+look:
+  surface_style: observatory_physical
+  kerr_raytracer: mlx
+  bg_hex: '#05070B'
+  vignette_strength: 0.05

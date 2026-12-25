@@ -2029,6 +2029,15 @@ def verify_visibility(
         errors.extend(j_errors)
         return GateB0Result(passed=not errors, errors=errors, warnings=warnings,
                             metrics={**shot_metrics_out, **j_metrics})
+    if any(getattr(a, "kind", "") == "storm_flight" for a in spec.actors or []):
+        from sim_core import storm_film
+
+        with np.load(truth_path) as z:
+            up, glass = (np.asarray(z[f"storm_{k}"], dtype=np.float64) for k in ("height_km", "glass"))
+        s_errors, s_metrics = storm_film.check(spec, spec.actors[0], up, glass)
+        errors.extend(s_errors)
+        return GateB0Result(passed=not errors, errors=errors, warnings=warnings,
+                            metrics={**shot_metrics_out, **s_metrics})
     if any(getattr(a, "kind", "") == "lava_flight" for a in spec.actors or []):
         from sim_core import lava_film
 

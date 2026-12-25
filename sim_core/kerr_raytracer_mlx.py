@@ -1486,6 +1486,14 @@ def render_spec_frames(
         return render_ground_film(spec, flight, frames, out, width=width, height=height,
                                   fps=fps, force=force, renderer=JupiterFilmRenderer)
 
+    flight = next((x for x in spec.actors if x.kind == "storm_flight"), None)
+    if flight is not None:
+        from sim_core.ground_film import render_ground_film
+        from sim_core.storm_film import StormFilmRenderer
+
+        return render_ground_film(spec, flight, frames, out, width=width, height=height,
+                                  fps=fps, force=force, renderer=StormFilmRenderer)
+
     flight = next((x for x in spec.actors if x.kind == "lava_flight"), None)
     if flight is not None:
         from sim_core.ground_film import render_ground_film

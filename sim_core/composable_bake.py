@@ -3947,6 +3947,22 @@ def bake_composable_film(
                     "Light and colours, above all the glow far below, are artistic. The fall is sped up.")})
             actors_meta.append({**actor.model_dump(), "prefix": prefix, "trails": False})
 
+        elif actor.kind == "storm_flight":
+            from sim_core.storm_film import bake_storm
+
+            s_track, s_truth = bake_storm(spec, actor)
+            path = s_track.pop("guide")
+            npz_payload.update({f"storm_{k}": v for k, v in s_track.items()})
+            summary.update(s_truth)
+            _register_body_anchor(anchor_map, vel_map, "Guide", path)
+            summary.setdefault("disclosures", []).append({
+                "actor": aid, "structure": "storm_flight", "text": (
+                    "The planet's size, distance, heat and fast wind are measured or worked out from "
+                    "measurements, and Hubble saw its deep blue colour. Glass in its air is a leading idea, not "
+                    "proven. Nobody has seen its clouds: every cloud, storm and streak of glass is simulated. "
+                    "Light and colours are artistic and the flight is sped up.")})
+            actors_meta.append({**actor.model_dump(), "prefix": prefix, "trails": False})
+
         elif actor.kind == "lava_flight":
             from sim_core.lava_film import bake_lava
 

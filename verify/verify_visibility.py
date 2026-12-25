@@ -1475,6 +1475,55 @@ def _check_planet_birth(spec: Any, truth_path: Path, width: int, height: int
                     "grains": int(actor.grain_count)}
 
 
+def _check_cosmic_web(spec: Any, truth_path: Path, width: int, height: int
+                      ) -> tuple[list[str], dict[str, Any]]:
+    """The calculated pull agrees with the measured one, and each crowd is seen when named."""
+    from blender_kit.camera_rigs import ContinuousOrbitRig
+    from sim_core import cosmic_web as cw
+
+    errors: list[str] = []
+    v = cw.speed_at(np.zeros((1, 3)))[0]
+    fast = float(np.linalg.norm(v))
+    off = math.degrees(math.acos(float(v @ cw.HEADING) / fast))
+    if off > 40.0 or not 0.5 < fast / cw.SPEED < 1.5:
+        errors.append(f"the calculated pull ({fast:.0f} km/s, {off:.0f} degrees off) does not match ours")
+    with np.load(truth_path) as z:
+        km = np.asarray(z["web_km"], dtype=np.float64)
+    if abs(km[-1] / ((len(km) - 1) / float(spec.fps)) - cw.SPEED) > 1.0:
+        errors.append("the distance counter does not run at our measured speed")
+    rig = ContinuousOrbitRig.from_spec_camera(spec.camera, width=width, height=height)
+
+    def seen(at: float, p: np.ndarray) -> np.ndarray:
+        pos, _aim, right, up, back = rig.evaluate_full(at, cw.camera_lookup)
+        f = 0.5 * width / math.tan(math.radians(rig.evaluate_fov_x_deg(at)) * 0.5)
+        d = np.atleast_2d(p) - np.asarray(pos)
+        depth = -(d @ back)
+        safe = np.maximum(depth, 1e-3)
+        x, y = 0.5 * width + f * (d @ right) / safe, 0.5 * height - f * (d @ up) / safe
+        return (depth > 0) & (x > 0) & (x < width) & (y > 0) & (y < height)
+
+    end = float(spec.duration_sec)
+    for name, start in cw.LIT.items():
+        shows = max(start + 1.0, cw.FLOW[1]) if start > cw.GOLD[1] else start + 1.0
+        for at in np.arange(shows, end, 0.5):
+            if not seen(float(at), cw.PLACES[name])[0]:
+                errors.append(f"{name} is lit but out of the picture at {at:.1f} s")
+                break
+    for at in np.arange(0.0, end, 0.5):
+        if not seen(float(at), cw.PLACES["Home"])[0]:
+            errors.append(f"our galaxy leaves the picture at {at:.1f} s")
+            break
+    reveal = float(spec.hook_opening.reveal_u) * end
+    if not cw.FLOW[0] - 0.5 <= reveal <= cw.FLOW[1]:
+        errors.append(f"the streams must appear with the answer at {reveal:.1f} s")
+    ends = cw.streams()["p"][:, -1]
+    share = min(float(seen(float(at), ends).mean()) for at in (cw.FLOW[1], end - 0.1))
+    if share < 0.85:
+        errors.append(f"only {share:.0%} of the streams end inside the picture during the answer")
+    return errors, {"galaxies": int(len(cw.galaxies()["d"])), "calculated_pull_km_s": round(fast, 1),
+                    "degrees_off": round(off, 1), "stream_ends_in_picture": round(share, 3)}
+
+
 def _check_trojan_swarms(spec: Any, truth_path: Path, width: int, height: int
                          ) -> tuple[list[str], dict[str, Any]]:
     """Real swarms on both sides of Jupiter, whole in the last view, second one kept back."""
@@ -1925,6 +1974,11 @@ def verify_visibility(
         errors.extend(b_errors)
         return GateB0Result(passed=not errors, errors=errors, warnings=warnings,
                             metrics={**shot_metrics_out, **b_metrics})
+    if any(getattr(a, "kind", "") == "cosmic_web" for a in spec.actors or []):
+        w_errors, w_metrics = _check_cosmic_web(spec, truth_path, width, height)
+        errors.extend(w_errors)
+        return GateB0Result(passed=not errors, errors=errors, warnings=warnings,
+                            metrics={**shot_metrics_out, **w_metrics})
     if any(getattr(a, "kind", "") == "trojan_swarms" for a in spec.actors or []):
         t_errors, t_metrics = _check_trojan_swarms(spec, truth_path, width, height)
         errors.extend(t_errors)

@@ -615,3 +615,58 @@ def test_trojan_film_checks_both_swarms_in_the_answer(tmp_path):
     assert any("in the picture" in e for e in _check_trojan_swarms(s, path, 1080, 1920)[0])
     s.hook_opening.reveal_u = 0.6
     assert any("light up" in e for e in _check_trojan_swarms(s, path, 1080, 1920)[0])
+
+
+def _need_galaxy_map():
+    from sim_core import cosmic_web as cw
+
+    if not cw.TABLE.exists():
+        pytest.skip(cw.GET_IT)
+    return cw
+
+
+def test_real_galaxies_land_where_the_famous_clusters_are():
+    cw = _need_galaxy_map()
+    g = cw.galaxies()
+    assert int(g["listed"]) == 43533 and len(g["d"]) > 39000
+    for name in ("Virgo", "Great Attractor", "Perseus", "Coma"):
+        assert (np.linalg.norm(g["p"] - cw.PLACES[name], axis=1) < 8.0).sum() > 100, name
+    # The strip our own galaxy hides really is empty.
+    assert np.mean(np.abs(g["b"]) < 5.0) < 0.01
+
+
+def test_calculated_pull_agrees_with_our_measured_motion():
+    cw = _need_galaxy_map()
+    v = cw.speed_at(np.zeros((1, 3)))[0]
+    fast = np.linalg.norm(v)
+    assert 400 < fast < 800 and np.degrees(np.arccos(v @ cw.HEADING / fast)) < 30
+    ours = cw.streams()["p"][0]
+    assert np.linalg.norm(ours - cw.PLACES["Virgo"], axis=1).min() < 9.0          # past Virgo
+    assert np.linalg.norm(ours - cw.PLACES["Great Attractor"], axis=1).min() > 25.0  # never arrives
+
+
+def test_our_supercluster_is_about_as_big_as_published():
+    cw = _need_galaxy_map()
+    ours = cw.our_galaxies()
+    q = cw.galaxies()["p"][ours]
+    long = np.ptp(np.percentile(q, [2, 98], axis=0), axis=0).max()
+    assert ours.sum() > 4000 and 110 < long < 210            # Laniakea: about 160 Mpc
+    assert cw.is_ours(np.array([cw.PLACES["Virgo"]]))[0]
+    assert not cw.is_ours(np.array([cw.PLACES["Perseus"], cw.PLACES["Coma"]])).any()
+    s = cw.streams()
+    assert s["ours"][0] and s["ours"].sum() > 1000 and np.allclose(s["p"][0, 0], 0.0)
+
+
+def test_web_film_keeps_named_crowds_in_the_picture(tmp_path):
+    cw = _need_galaxy_map()
+    from verify.verify_visibility import _check_cosmic_web
+
+    s = spec("what-pulls-our-galaxy")
+    track, _facts = cw.bake_web(s, s.actors[0])
+    path = tmp_path / "t.npz"
+    np.savez(path, **{f"web_{k}": v for k, v in track.items()})
+    assert _check_cosmic_web(s, path, 1080, 1920)[0] == []
+    s.hook_opening.reveal_u = 0.6
+    s.camera.keyframes[-1].dist = 90.0
+    errors = _check_cosmic_web(s, path, 1080, 1920)[0]
+    assert any("answer" in e for e in errors) and any("out of the picture" in e or "end inside" in e for e in errors)

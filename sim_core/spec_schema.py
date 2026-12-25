@@ -4122,6 +4122,24 @@ class TornStarActorSpec(BaseModel):
         return self
 
 
+class CosmicWebActorSpec(BaseModel):
+    """40,000 real galaxies, the streams between them, and the Milky Way in the middle.
+
+    Places, the clock and the name tags are in sim_core.cosmic_web. Camera targets
+    are ``Home``, ``Between`` (us and the Great Attractor), ``Supercluster`` and the crowds' names.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["cosmic_web"]
+    id: str = Field(min_length=1)
+    point_gain: float = Field(default=1.0, gt=0.0, le=20.0)
+    exposure: float = Field(default=1.0, gt=0.0, le=10.0)
+    bloom: float = Field(default=0.22, ge=0.0, le=1.0)
+    samples: int = Field(default=16, ge=1, le=64)
+    shutter: float = Field(default=0.3, ge=0.0, le=1.0)
+
+
 class TrojanSwarmsActorSpec(BaseModel):
     """Every known Jupiter Trojan on its real orbit: rocks up close, points far off.
 
@@ -4596,6 +4614,7 @@ ActorSpec = Annotated[
         SaturnRainActorSpec,
         EarthLapsActorSpec,
         TrojanSwarmsActorSpec,
+        CosmicWebActorSpec,
         NeutronStarsActorSpec,
         PlanetBirthActorSpec,
         CosmicStructureActorSpec,
@@ -5138,6 +5157,11 @@ class FilmSpec(BaseModel):
             if self.look.kerr_raytracer != "mlx" or not self.camera.keyframes:
                 raise ValueError(
                     "torn_star needs look.kerr_raytracer: mlx and raw keyframes")
+        if any(a.kind == "cosmic_web" for a in self.actors):
+            if len(self.actors) != 1:
+                raise ValueError("a cosmic_web film takes no other actors")
+            if self.look.kerr_raytracer != "mlx" or not self.camera.keyframes:
+                raise ValueError("cosmic_web needs look.kerr_raytracer: mlx and raw keyframes")
         if any(a.kind == "trojan_swarms" for a in self.actors):
             if len(self.actors) != 1:
                 raise ValueError("a trojan_swarms film takes no other actors")

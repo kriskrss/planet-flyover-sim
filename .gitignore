@@ -39,3 +39,6 @@ data/starfield_hyg_*.exr
 data/starfield_hyg_*.json
 data/starfield_hyg_*.tmp.exr
 .cache/
+
+# Files whose owners ask us not to share them: never commit
+data/local-only/

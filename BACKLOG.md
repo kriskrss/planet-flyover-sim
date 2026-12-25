@@ -8,12 +8,14 @@ Last updated: Dec 24, 2026
 
 | Work | State | Where |
 |---|---|---|
-| Beauty pack and its film, "Saturn's rings are falling" | Film built Dec 24, 2026, waiting for the user's approval. Earth at night is done. Then the cropped big planet | branch `rig-v13-beauty` |
+| Beauty pack | The Saturn and Earth at night films are approved. Left: the cropped big planet, and gas clouds if wanted | branch `rig-v13-beauty` |
+| "If We're Moving, Why Don't the Stars Shift?" (`stars-ride-with-us`) | Started Dec 24, 2026 in its own session | branch `rig-v15-stars` |
+| What happens to galaxies that reach the Great Attractor (`into-the-great-attractor`) | Started Dec 24, 2026 in its own session | branch `rig-v16-norma` |
 | Santa's sled around the snowman galaxy: the Sun's ride, with the Fermi bubbles as a snowman | Approved Dec 24, 2026 and committed on its own branch. Not joined yet | branch `rig-v14-santa` |
 
 ## Next, in order
 
-1. **What our galaxy is falling toward**, from reels 25 to 28. Script and shot plan: `films/what-pulls-our-galaxy/SCRIPT.md`. Needs a real galaxy catalogue: find the file and size, then ask the user.
+1. **Our galaxy's far future: will we ever reach the Great Attractor?** Asked for by the user, Dec 24, 2026. The answer: "Probably never. Space is stretching faster than we fall." Say "probably": it assumes dark energy stays the same, and DESI (2025) has hints, not proof, that it is weakening. Events to show: small galaxies being swallowed now, the Large Magellanic Cloud in about 2 billion years, Andromeda (about even odds within 10 billion years), then the expansion of space carries everything else away. Sources so far: Sawala et al. 2025 (arXiv 2408.00064), Nagamine and Loeb 2003 (arXiv astro-ph/0204249), Stiskalek et al. 2026. Needs a script.
 
 ## Films we want
 
@@ -50,6 +52,8 @@ Nothing right now. Reel 24 is used in the beauty pack, and 25 to 28 are planned 
 
 | Work | Date |
 |---|---|
+| Supercluster film, "What Is Our Whole Galaxy Falling Toward?", approved | Dec 24, 2026 |
+| Saturn film, "Saturn's Rings Are Raining Onto Saturn", approved | Dec 24, 2026 |
 | Asteroid film, "Two Asteroid Swarms Share Jupiter's Orbit", approved | Dec 24, 2026 |
 | Earth at night film, "The Sun Comes Up Every 90 Minutes Up Here", approved | Dec 24, 2026 |
 | Neutron star collision film, joined into the shared branch | Dec 24, 2026 |

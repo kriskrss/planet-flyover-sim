@@ -1443,6 +1443,12 @@ def render_spec_frames(
         return render_orbits_film(spec, orbits, frames, out, raytracer or KerrRaytracerMLX(),
                                   width=width, height=height, fps=fps, force=force)
 
+    web = next((x for x in spec.actors if x.kind == "cosmic_web"), None)
+    if web is not None:
+        from sim_core.cosmic_web_render import render_web_film
+
+        return render_web_film(spec, web, frames, out, width=width, height=height, fps=fps, force=force)
+
     trojans = next((x for x in spec.actors if x.kind == "trojan_swarms"), None)
     if trojans is not None:
         from sim_core.trojans_render import render_trojan_film

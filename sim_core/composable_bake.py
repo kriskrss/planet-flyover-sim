@@ -3840,6 +3840,25 @@ def bake_composable_film(
                     "decorative. Time runs slower during the close pass.")})
             actors_meta.append({**actor.model_dump(), "prefix": prefix, "trails": False})
 
+        elif actor.kind == "cosmic_web":
+            from sim_core.cosmic_web import PLACES, bake_web, camera_lookup
+
+            s_track, s_truth = bake_web(spec, actor)
+            npz_payload.update({f"web_{k}": v for k, v in s_track.items()})
+            summary.update(s_truth)
+            for name in (*PLACES, "Between", "Supercluster"):
+                _register_body_anchor(anchor_map, vel_map, name, np.tile(camera_lookup(name), (len(s_track["km"]), 1)))
+            summary.setdefault("disclosures", []).append({
+                "actor": aid, "structure": "cosmic_web", "text": (
+                    "Every dot is a real galaxy from the 2MASS Redshift Survey (Huchra et al. 2012), placed "
+                    "by its recession speed, so distances are approximate. Clusters stretched by their own "
+                    "motions are squeezed back. All galaxies are drawn far too big; their shapes, tilts and "
+                    "colours are invented. The coloured crowds are marked by hand. The streams are worked out "
+                    "from the galaxies' light as a stand-in for mass, in simple large-scale theory, with the "
+                    "strip our own galaxy hides filled in from beside it; they are a guide, not a measurement. "
+                    "The line behind us shows the measured direction of our motion, not a real trail.")})
+            actors_meta.append({**actor.model_dump(), "prefix": prefix, "trails": False})
+
         elif actor.kind == "trojan_swarms":
             from sim_core.trojans import bake_trojans, camera_lookup
 

@@ -1,0 +1,76 @@
+# From our own galaxy out to the real web of galaxies around us. One shot.
+schema_version: 3
+slug: what-pulls-our-galaxy
+template: composable
+mode: silent_sim
+duration_sec: 35.0
+fps: 30
+resolution: [1080, 1920]
+format_trial:
+  text_only: true
+packaging:
+  title: What Is Our Whole Galaxy Falling Toward?
+  topic_class: orbital_oddity
+  is_news_peg: false
+  script_contract: v6
+  hero_object: Milky Way
+  hero_number: 620
+  comparison: false
+  claims:
+  - {label: Our speed km/s, truth_key: web_speed_km_s, expected: 620, tol: 0.1}
+  - {label: Galaxies in the survey, truth_key: web_galaxies_listed, expected: 43533, tol: 0.1}
+hook_opening:
+  mode: unresolved_question
+  question: "What is our whole galaxy\nfalling toward?"
+  answer: "Not one thing.\nMany pulls at once."
+  reveal_u: 0.777
+timeline:
+  kind: static_comparison
+  start_yr: 0.0
+  label: NOT TO SCALE
+actors:
+- id: web
+  kind: cosmic_web
+scale_map:
+  scheme: scale_journey_v1
+  inner_scale: 1.0
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  fov_x_deg: 44.0
+  keyframes:
+  - {t_sec: 0.0, target: Home, dist: 0.55, elev_deg: 18.0, azim_deg: 332.0, screen_uv: [0.40, 0.60]}
+  - {t_sec: 3.5, target: Home, dist: 0.95, elev_deg: 7.0, azim_deg: 326.0, screen_uv: [0.43, 0.56]}
+  - {t_sec: 7.0, target: Home, dist: 10.0, elev_deg: 4.0, azim_deg: 295.0, screen_uv: [0.5, 0.54]}
+  - {t_sec: 11.5, target: Between, dist: 145.0, elev_deg: 5.0, azim_deg: 250.0, screen_uv: [0.5, 0.52]}
+  - {t_sec: 14.5, target: Between, dist: 165.0, elev_deg: 6.0, azim_deg: 232.0, screen_uv: [0.5, 0.52]}
+  - {t_sec: 17.5, target: Supercluster, dist: 215.0, elev_deg: 9.0, azim_deg: 204.0, screen_uv: [0.5, 0.52]}
+  - {t_sec: 20.5, target: Supercluster, dist: 128.0, elev_deg: 9.0, azim_deg: 176.0, screen_uv: [0.62, 0.54]}
+  - {t_sec: 24.0, target: Home, dist: 42.0, elev_deg: 3.0, azim_deg: 146.0, screen_uv: [0.42, 0.62]}
+  - {t_sec: 26.5, target: Home, dist: 30.0, elev_deg: 1.0, azim_deg: 130.0, screen_uv: [0.46, 0.64]}
+  - {t_sec: 31.5, target: Home, dist: 390.0, elev_deg: 24.0, azim_deg: 100.0, screen_uv: [0.5, 0.54]}
+  - {t_sec: 35.0, target: Home, dist: 345.0, elev_deg: 30.0, azim_deg: 80.0, screen_uv: [0.5, 0.54]}
+hud:
+  format: minimal_narrated_v1
+  max_callouts: 3
+  live_counter:
+    counter_key: web_km
+    counter_label: KM SINCE YOU STARTED WATCHING
+    counter_fmt: '{:,.0f}'
+    u_start: 0.17
+  minimal_beats:
+  - {id: b_speed, text: "We race along at about 620 km a second", u_start: 0.157, u_end: 0.234, position: top}
+  - {id: b_real, text: "Each dot is a real galaxy, drawn big", u_start: 0.243, u_end: 0.320, position: top}
+  - {id: b_suspect, text: "The famous suspect: the Great Attractor", u_start: 0.331, u_end: 0.417, position: top}
+  - {id: b_alone, text: "But it can't explain our speed alone", u_start: 0.426, u_end: 0.497, position: top}
+  - {id: b_home, text: "Our home supercluster: Laniakea", u_start: 0.509, u_end: 0.591, position: top}
+  - {id: b_share, text: "These galaxies all share our stream", u_start: 0.600, u_end: 0.677, position: top}
+  - {id: b_wide, text: "About 520 million light years wide", u_start: 0.686, u_end: 0.766, position: top}
+  - {id: b_reveal, text: "Not one thing.\nMany pulls at once.", u_start: 0.777, u_end: 1.0, is_reveal: true, position: top}
+score:
+  style: pedal_drone_swell
+look:
+  surface_style: observatory_physical
+  kerr_raytracer: mlx
+  bg_hex: '#05070B'
+  vignette_strength: 0.05

@@ -20,7 +20,6 @@ from sim_core.kerr_raytracer_mlx import _METAL_HEADER, require_mlx
 from sim_core.swirls import swirl_map
 
 RADIUS_KM = 69_911.0
-TILES = (16000.0, 1500.0, 170.0)      # width in km of one repeat of the swirl map, three times over
 NOISE = 96
 
 _HEAD = _METAL_HEADER + r"""
@@ -135,6 +134,9 @@ if (alt > 0.0f && h > 0.0f && -b - sqrt(h) > 0.0f) {
     float close = 1.0f - smoothstep(300.0f, 9000.0f, wide * f);
     float3 col = photo * 1.35f * (0.35f + 1.3f * v);
     col = mix(col, jf_hue(clamp(v + 0.06f, 0.0f, 1.0f)) * (0.55f + 0.45f * dot(photo, float3(0.6f)) / 0.45f), 0.25f + 0.60f * close);
+    // Coming down, high cloud tops turn white and the gaps rusty, like the thick clouds that take over.
+    float nearer = 1.0f - smoothstep(900.0f, 11000.0f, alt), tops = smoothstep(0.34f, 0.70f, c.y + 0.25f * (e.y - 0.5f) * we);
+    col = mix(col, mix(float3(0.40f, 0.165f, 0.070f) * (0.6f + 0.8f * v), float3(0.93f, 0.88f, 0.80f), tops), 0.85f * nearer * wc);
     // Relief from the height of the clouds.
     float da = 14.0f, dc = 1.6f;
     float2 ga = float2(jf_map(sw, SN, (g + float2(da, 0)) / 16000.0f).y - a.y, jf_map(sw, SN, (g + float2(0, da)) / 16000.0f).y - a.y) / da * 90.0f * wa;
@@ -155,7 +157,7 @@ if (alt > 0.0f && h > 0.0f && -b - sqrt(h) > 0.0f) {
 }
 
 float3 col = skin;
-float thick = 1.0f - smoothstep(500.0f, 1500.0f, alt);
+float thick = 1.0f - smoothstep(500.0f, 2600.0f, alt);
 if (thick > 0.0f) {
     // Real, thick clouds: walk along the ray and gather light.
     const float TOP = 46.0f, REACH = 760.0f;

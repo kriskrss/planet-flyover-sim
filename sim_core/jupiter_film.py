@@ -14,7 +14,6 @@ from sim_core.jupiter_flight_render import RADIUS_KM, JupiterFlightRenderer
 # about 152 C at 23 bars, its last reading, about 132 km further down.
 ONE_BAR_C, WARMING_C_PER_KM, COLDEST_C = -107.0, 1.96, -160.0
 PROBE_END_KM = 132.0
-WATER_CLOUD_C = 0.0
 
 
 def altitude(p: np.ndarray) -> np.ndarray:

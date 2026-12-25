@@ -1449,6 +1449,12 @@ def render_spec_frames(
 
         return render_web_film(spec, web, frames, out, width=width, height=height, fps=fps, force=force)
 
+    future = next((x for x in spec.actors if x.kind == "far_future"), None)
+    if future is not None:
+        from sim_core.far_future_render import render_future_film
+
+        return render_future_film(spec, future, frames, out, width=width, height=height, fps=fps, force=force)
+
     trojans = next((x for x in spec.actors if x.kind == "trojan_swarms"), None)
     if trojans is not None:
         from sim_core.trojans_render import render_trojan_film

@@ -670,3 +670,55 @@ def test_web_film_keeps_named_crowds_in_the_picture(tmp_path):
     s.camera.keyframes[-1].dist = 90.0
     errors = _check_cosmic_web(s, path, 1080, 1920)[0]
     assert any("answer" in e for e in errors) and any("out of the picture" in e or "end inside" in e for e in errors)
+
+
+def test_steady_dark_energy_carries_the_attractor_away():
+    from sim_core import far_future as ff
+
+    # Our own sum: about 730 million light years in 20 billion years, 2.4 billion in 40.
+    assert ff.stretch(0.0) == pytest.approx(1.0) and np.all(np.diff(ff.stretch(np.arange(0.0, 100.0))) > 0.0)
+    assert 3.1 < ff.stretch(20.0) < 3.7 and 10.0 < ff.stretch(40.0) < 12.5
+    # Nagamine and Loeb 2003: 210 times larger about 88 billion years from now.
+    assert 150.0 < ff.stretch(88.0) < 260.0
+
+
+def test_small_galaxies_follow_published_paths():
+    from sim_core import far_future as ff
+
+    assert 2.2 < ff.cloud_merges_myr() / 1000.0 < 2.6                       # Cautun et al. 2019: 2.4
+    s = ff.dwarfs()["Sagittarius"]
+    d = np.linalg.norm(s["x"], axis=1)[np.abs(s["t"]) < 1000.0]
+    assert 12.0 < d.min() < 22.0 and 50.0 < d.max() < 80.0                   # about 16 and 60 kpc
+    assert np.allclose(ff.dwarf_at("Sagittarius", 0.0), ff.flip(ff.SGR["x"]))
+    assert np.allclose(ff.dwarf_at("Large Magellanic Cloud", 0.0), ff.flip(ff.LMC["x"]))
+    assert s["gm"][-1] == 0.0                                               # all of it is spread out by then
+
+
+def test_far_future_clocks_agree_until_the_merged_galaxy_settles():
+    from sim_core import far_future as ff
+
+    s = spec("will-we-reach-the-great-attractor")
+    a, end = s.actors[0], float(s.duration_sec)
+    c = ff.gm.film_clock(ff.sim_actor(a, end), end)
+    settled = next(k[0] for k in a.clock_keys if k[1] == ff.SETTLED_GYR)
+    t = np.arange(0.0, end, 0.25)
+    sim, gyr = np.interp(t, c["t"], c["clock"]) / 1000.0, ff.counter_gyr(a, t)
+    assert np.abs(sim - gyr)[t < settled - 1.5].max() < 0.02
+    late = t > settled + 1.5                     # it eases into the slower pace
+    assert np.diff(sim)[late[1:]].max() < 0.09 * 0.25 and sim[-1] < 9.0 and ff.counter_gyr(a, end) == pytest.approx(100.0)
+
+
+def test_far_future_film_shows_each_event_when_it_is_named(tmp_path):
+    _need_galaxy_map()
+    from sim_core import far_future as ff
+    from verify.verify_visibility import _check_far_future
+
+    s = spec("will-we-reach-the-great-attractor")
+    track, _facts = ff.bake_future(s, s.actors[0])
+    path = tmp_path / "t.npz"
+    np.savez(path, **{f"future_{k}": v for k, v in track.items()})
+    assert _check_far_future(s, path, 1080, 1920)[0] == []
+    s.hook_opening.reveal_u = 0.5
+    s.camera.keyframes[0].screen_uv = (0.5, 1.4)
+    errors = _check_far_future(s, path, 1080, 1920)[0]
+    assert any("before the pull back" in e for e in errors) and any("out of the picture" in e for e in errors)

@@ -15,7 +15,7 @@ Last updated: Dec 24, 2026
 
 ## Next, in order
 
-1. **Our galaxy's far future: will we ever reach the Great Attractor?** Asked for by the user, Dec 24, 2026. The answer: "Probably never. Space is stretching faster than we fall." Say "probably": it assumes dark energy stays the same, and DESI (2025) has hints, not proof, that it is weakening. Events to show: small galaxies being swallowed now, the Large Magellanic Cloud in about 2 billion years, Andromeda (about even odds within 10 billion years), then the expansion of space carries everything else away. Sources so far: Sawala et al. 2025 (arXiv 2408.00064), Nagamine and Loeb 2003 (arXiv astro-ph/0204249), Stiskalek et al. 2026. Needs a script.
+1. **Our galaxy's far future: "Where Will Our Galaxy End Up One Day?"** (`will-we-reach-the-great-attractor`) Approved Dec 24, 2026 and committed on its own branch, `rig-v17-future`. Not joined yet. Script, facts and sources are in `films/will-we-reach-the-great-attractor/SCRIPT.md`.
 
 ## Films we want
 

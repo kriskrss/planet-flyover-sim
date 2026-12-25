@@ -1475,6 +1475,58 @@ def _check_planet_birth(spec: Any, truth_path: Path, width: int, height: int
                     "grains": int(actor.grain_count)}
 
 
+LAPS_LOW_KM = (380.0, 460.0)   # the opening is at the station's real height
+LAPS_END_PX = 260.0            # the Earth's drawn radius in the last view, at 1080 wide
+
+
+def _check_earth_laps(spec: Any, truth_path: Path, width: int, height: int
+                      ) -> tuple[list[str], dict[str, Any]]:
+    """Real laps and height, a sunrise we can see, and the whole Earth at the end."""
+    from blender_kit.camera_rigs import ContinuousOrbitRig
+    from sim_core import earth_laps as el
+
+    errors, k = [], width / 1080.0
+    with np.load(truth_path) as z:
+        count = np.asarray(z["laps_sunrises"], dtype=np.float64)
+        minute = np.asarray(z["laps_minutes"], dtype=np.float64)
+    if np.any(np.diff(minute) <= 0.0) or np.any(np.diff(count) < 0) or np.diff(count).max() > 1:
+        errors.append("time must run forwards and sunrises must be counted one by one")
+    first = float(minute[np.argmax(count > 0)])
+    if minute[-1] - first > 1440.0 or count[-1] != el.SUNRISES:
+        errors.append(f"{count[-1]:.0f} sunrises in {(minute[-1] - first) / 60.0:.1f} hours")
+    rig = ContinuousOrbitRig.from_spec_camera(spec.camera, width=width, height=height)
+
+    def view(at: float, p: np.ndarray, far: bool = False) -> tuple[np.ndarray, float, float, float]:
+        pos, _aim, right, up, back = rig.evaluate_full(at, el.camera_lookup)
+        pos = np.asarray(pos)
+        d = p if far else p - pos
+        f = 0.5 * width / math.tan(math.radians(rig.evaluate_fov_x_deg(at)) * 0.5)
+        depth = max(-float(d @ back), 1e-3)
+        return pos, 0.5 * width + f * float(d @ right) / depth, \
+            0.5 * height - f * float(d @ up) / depth, f
+
+    low = [(float(np.linalg.norm(view(at, np.zeros(3))[0])) - 1.0) * el.EARTH_KM
+           for at in np.arange(0.0, el.SUNRISE_SEC, 0.2)]
+    if min(low) < LAPS_LOW_KM[0] or max(low) > LAPS_LOW_KM[1]:
+        errors.append(f"the opening flies {min(low):.0f} to {max(low):.0f} km up, not about 420")
+    near = min(float(np.linalg.norm(view(at, np.zeros(3))[0]))
+               for at in np.arange(0.0, len(count) / float(spec.fps), 0.1))
+    if near < 1.05:
+        errors.append(f"the camera comes within {near:.3f} Earth radii of the centre")
+    for at in np.arange(el.SUNRISE_SEC, len(count) / float(spec.fps), 0.2):
+        _p, x, y, _f = view(float(at), el.frame_axes(float(at)) @ el.SUN, far=True)
+        if not (0.0 < x < width and 0.0 < y < height):
+            errors.append(f"the Sun leaves the picture at {at:.1f} s")
+            break
+    pos, x, y, f = view((len(count) - 1) / float(spec.fps), np.zeros(3))
+    size = f / math.sqrt(max(float(pos @ pos) - 1.0, 0.01))
+    if size < LAPS_END_PX * k or not (size < x < width - size and y - size > 340.0 * k
+                                      and y + size < height):
+        errors.append(f"the Earth must sit whole and large at the end ({size / k:.0f} px)")
+    return errors, {"sunrises": int(count[-1]), "opening_km": round(float(np.mean(low)), 1),
+                    "earth_px_at_end": round(size, 1)}
+
+
 RAIN_CLEAR = 1.08         # nearest the camera may come, in planet radii
 RAIN_END_PX = 200.0       # Saturn's drawn radius in the last view, at 1080 wide
 
@@ -1827,6 +1879,11 @@ def verify_visibility(
         errors.extend(b_errors)
         return GateB0Result(passed=not errors, errors=errors, warnings=warnings,
                             metrics={**shot_metrics_out, **b_metrics})
+    if any(getattr(a, "kind", "") == "earth_laps" for a in spec.actors or []):
+        l_errors, l_metrics = _check_earth_laps(spec, truth_path, width, height)
+        errors.extend(l_errors)
+        return GateB0Result(passed=not errors, errors=errors, warnings=warnings,
+                            metrics={**shot_metrics_out, **l_metrics})
     if any(getattr(a, "kind", "") == "saturn_rain" for a in spec.actors or []):
         s_errors, s_metrics = _check_saturn_rain(spec, truth_path, width, height)
         errors.extend(s_errors)

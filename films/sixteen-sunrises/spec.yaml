@@ -1,0 +1,72 @@
+# Low over Europe at night into a sunrise, then a whole day of laps. One shot.
+schema_version: 3
+slug: sixteen-sunrises
+template: composable
+mode: silent_sim
+duration_sec: 32.0
+fps: 30
+resolution: [1080, 1920]
+format_trial:
+  text_only: true
+packaging:
+  title: The Sun Comes Up Every 90 Minutes Up Here
+  topic_class: orbital_oddity
+  is_news_peg: false
+  script_contract: v6
+  hero_object: Earth
+  hero_number: 16
+  comparison: false
+  claims:
+  - {label: Sunrises in a day, truth_key: laps_sunrises, expected: 16, tol: 0.1}
+  - {label: Minutes for one lap, truth_key: laps_minutes_each, expected: 92.8, tol: 1.0}
+  - {label: Kilometres up, truth_key: laps_height_km, expected: 420, tol: 20}
+hook_opening:
+  mode: unresolved_question
+  question: "How many sunrises do\nastronauts see in a day?"
+  answer: "About 16.\nEvery single day."
+  reveal_u: 0.77
+timeline:
+  kind: static_comparison
+  start_yr: 0.0
+  label: TIME SPED UP
+actors:
+- id: earth
+  kind: earth_laps
+  samples: 16
+scale_map:
+  scheme: scale_journey_v1
+  inner_scale: 1.0
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  fov_x_deg: 44.0
+  keyframes:
+  - {t_sec: 0.0, target: Ahead, dist: 0.3653, elev_deg: 12.08, azim_deg: 180.0, screen_uv: [0.5, 0.60]}
+  - {t_sec: 8.6, target: Ahead, dist: 0.3680, elev_deg: 12.4, azim_deg: 180.0, screen_uv: [0.5, 0.60]}
+  - {t_sec: 11.5, target: Ahead, dist: 0.44, elev_deg: 17.0, azim_deg: 179.0, screen_uv: [0.5, 0.63]}
+  - {t_sec: 15.0, target: Ahead, dist: 1.25, elev_deg: 18.0, azim_deg: 176.0, screen_uv: [0.5, 0.68]}
+  - {t_sec: 19.0, target: Earth, dist: 3.1, elev_deg: 12.0, azim_deg: 171.0, screen_uv: [0.54, 0.57]}
+  - {t_sec: 25.0, target: Earth, dist: 4.0, elev_deg: 11.0, azim_deg: 172.0, screen_uv: [0.54, 0.54]}
+  - {t_sec: 32.0, target: Earth, dist: 3.15, elev_deg: 10.0, azim_deg: 189.0, screen_uv: [0.54, 0.54]}
+hud:
+  format: minimal_narrated_v1
+  max_callouts: 0
+  live_counter:
+    counter_key: laps_sunrises
+    counter_label: SUNRISES TODAY
+    counter_fmt: '{:,.0f}'
+    u_start: 0.27
+  minimal_beats:
+  - {id: b_high, text: "This is the view from 420 km up", u_start: 0.17, u_end: 0.255, position: top}
+  - {id: b_lap, text: "One lap takes about 90 minutes", u_start: 0.31, u_end: 0.41, position: top}
+  - {id: b_back, text: "So the Sun keeps coming back", u_start: 0.43, u_end: 0.53, position: top}
+  - {id: b_fast, text: "One day, sped up. Its path in gold", u_start: 0.55, u_end: 0.65, position: top}
+  - {id: b_turn, text: "Earth turns, so each lap shifts", u_start: 0.665, u_end: 0.755, position: top}
+  - {id: b_reveal, text: "About 16.\nEvery single day.", u_start: 0.77, u_end: 1.0, is_reveal: true, position: top}
+score:
+  style: pedal_drone_swell
+look:
+  surface_style: observatory_physical
+  kerr_raytracer: mlx
+  bg_hex: '#05070B'
+  vignette_strength: 0.05

@@ -60,6 +60,7 @@ def compute_render_stamp(
                  "kit_probe.py", "solar_paths.py",
                  "repeat_bites.py", "repeat_bites_render.py",
                  "saturn_rain.py", "saturn_rain_render.py",
+                 "earth_laps.py", "earth_laps_render.py",
                  "neutron_stars.py", "neutron_stars_render.py",
                  "planet_birth.py", "planet_birth_render.py", "milky_way_band.py"):
         src = kit.parent / "sim_core" / name

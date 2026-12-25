@@ -4122,6 +4122,25 @@ class TornStarActorSpec(BaseModel):
         return self
 
 
+class EarthLapsActorSpec(BaseModel):
+    """Low over city lights into a sunrise, then a day of Space Station laps.
+
+    The orbit and its clock are fixed in sim_core.earth_laps. Camera targets are
+    ``Ahead`` (the horizon in front of the station) and ``Earth``.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["earth_laps"]
+    id: str = Field(min_length=1)
+    light_gain: float = Field(default=2.2, gt=0.0, le=20.0)
+    path_gain: float = Field(default=0.3, ge=0.0, le=5.0)
+    exposure: float = Field(default=1.0, gt=0.0, le=10.0)
+    bloom: float = Field(default=0.22, ge=0.0, le=1.0)
+    samples: int = Field(default=8, ge=1, le=64)
+    shutter: float = Field(default=0.3, ge=0.0, le=1.0)
+
+
 class SaturnRainActorSpec(BaseModel):
     """Saturn and its rings close up, with ice raining down magnetic field lines.
 
@@ -4557,6 +4576,7 @@ ActorSpec = Annotated[
         TornStarActorSpec,
         RepeatBitesActorSpec,
         SaturnRainActorSpec,
+        EarthLapsActorSpec,
         NeutronStarsActorSpec,
         PlanetBirthActorSpec,
         CosmicStructureActorSpec,
@@ -5099,6 +5119,11 @@ class FilmSpec(BaseModel):
             if self.look.kerr_raytracer != "mlx" or not self.camera.keyframes:
                 raise ValueError(
                     "torn_star needs look.kerr_raytracer: mlx and raw keyframes")
+        if any(a.kind == "earth_laps" for a in self.actors):
+            if len(self.actors) != 1:
+                raise ValueError("an earth_laps film takes no other actors")
+            if self.look.kerr_raytracer != "mlx" or not self.camera.keyframes:
+                raise ValueError("earth_laps needs look.kerr_raytracer: mlx and raw keyframes")
         if any(a.kind == "saturn_rain" for a in self.actors):
             if len(self.actors) != 1:
                 raise ValueError("a saturn_rain film takes no other actors")

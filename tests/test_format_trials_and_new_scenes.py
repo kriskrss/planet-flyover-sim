@@ -540,3 +540,45 @@ def test_neutron_star_film_checks_its_stars_and_its_cloud(tmp_path):
     assert any("cloud is only" in e for e in _check_neutron_stars(s, path, 1080, 1920)[0])
     s.camera.keyframes[0].dist = 6.0
     assert any("leaves the picture" in e for e in _check_neutron_stars(s, path, 1080, 1920)[0])
+
+
+def test_station_laps_give_sixteen_real_sunrises_in_a_day():
+    from sim_core import earth_laps as el
+
+    assert 92.0 < el.LAP_MIN < 93.5
+    t = np.linspace(0.0, 32.0, 6401)
+    minute, count = el.minutes(t), el.sunrises(t)
+    assert np.all(np.diff(minute) > 0) and count[-1] == 16 and minute[-1] < 1440.0
+    # At each counted sunrise the Sun really crosses the station's horizon.
+    for lap in range(16):
+        up = el.on_orbit(el.phase(lap * el.LAP_MIN))
+        assert float(np.degrees(np.arccos(up @ el.SUN))) == pytest.approx(90.0 + np.degrees(el.DIP), abs=1e-6)
+    assert 23.0 < -np.degrees(np.arcsin(el.SUN[2])) < 23.6             # December
+    lat, lon = el.latlon(np.array([0.0, el.LAP_MIN]))
+    assert lat[0] == pytest.approx(lat[1], abs=0.01)
+    assert (lon[0] - lon[1]) % 360.0 == pytest.approx(23.3, abs=0.3)   # each lap shifts west
+
+
+def test_station_film_checks_its_height_sun_and_ending(tmp_path):
+    from sim_core import earth_laps as el
+    from verify.verify_visibility import _check_earth_laps
+
+    s = spec("sixteen-sunrises")
+    track, _facts = el.bake_laps(s, s.actors[0])
+    path = tmp_path / "e.npz"
+    np.savez(path, **{f"laps_{k}": v for k, v in track.items()})
+    assert _check_earth_laps(s, path, 1080, 1920)[0] == []
+    s.camera.keyframes[-1].dist = 30.0
+    assert any("whole and large" in e for e in _check_earth_laps(s, path, 1080, 1920)[0])
+    s.camera.keyframes[0].elev_deg = 40.0
+    assert any("km up" in e for e in _check_earth_laps(s, path, 1080, 1920)[0])
+
+
+def test_station_film_names_a_real_city_that_rides_with_the_ground():
+    from sim_core import earth_laps as el
+
+    for t in (0.0, 1.0, 20.0):
+        spot, minute = el.place(48.86, 2.35, t), float(el.minutes(t))
+        back = el.ground(el.frame_axes(t).T @ spot, minute)      # undo the picture's frame
+        assert np.degrees(np.arcsin(back[2])) == pytest.approx(48.86, abs=1e-6)
+        assert np.degrees(np.arctan2(back[1], back[0])) == pytest.approx(2.35, abs=1e-6)

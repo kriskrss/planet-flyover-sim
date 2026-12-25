@@ -3840,6 +3840,26 @@ def bake_composable_film(
                     "decorative. Time runs slower during the close pass.")})
             actors_meta.append({**actor.model_dump(), "prefix": prefix, "trails": False})
 
+        elif actor.kind == "earth_laps":
+            from sim_core.earth_laps import bake_laps, camera_lookup
+
+            s_track, s_truth = bake_laps(spec, actor)
+            npz_payload.update({f"laps_{k}": v for k, v in s_track.items()})
+            summary.update(s_truth)
+            for name in ("Ahead", "Earth"):
+                _register_body_anchor(anchor_map, vel_map, name, np.tile(
+                    camera_lookup(name), (len(s_track["minutes"]), 1)))
+            summary.setdefault("disclosures", []).append({
+                "actor": aid, "structure": "earth_laps", "text": (
+                    "The station's height, tilt and lap time, the turning of the Earth and "
+                    "the direction of the December Sun are real. City lights and land are "
+                    "NASA maps. Time is sped up: over a hundred times at the start, then "
+                    "thousands of times. City lights are brightened, their finest grain and "
+                    "the clouds' detail are illustrative, and the clouds do not move. The "
+                    "Sun is drawn a little larger with an added glare. The gold line is the "
+                    "station's path over the turning ground. Background stars are decorative.")})
+            actors_meta.append({**actor.model_dump(), "prefix": prefix, "trails": False})
+
         elif actor.kind == "saturn_rain":
             from sim_core.saturn_rain import bake_rain, camera_lookup
 

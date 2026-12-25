@@ -8,13 +8,13 @@ Last updated: Dec 24, 2026
 
 | Work | State | Where |
 |---|---|---|
-| Beauty pack and its film, "Saturn's rings are falling" | Film built Dec 24, 2026, waiting for the user's approval. Earth at night started. Then the cropped big planet | branch `rig-v13-beauty` |
-| Santa's sled around the snowman galaxy: the Sun's ride, with the Fermi bubbles as a snowman | Built Dec 24, 2026 in its own session, waiting for the user's approval | branch `rig-v14-santa` |
+| Beauty pack and its film, "Saturn's rings are falling" | Film built Dec 24, 2026, waiting for the user's approval. Earth at night is done. Then the cropped big planet | branch `rig-v13-beauty` |
+| Santa's sled around the snowman galaxy: the Sun's ride, with the Fermi bubbles as a snowman | Approved Dec 24, 2026 and committed on its own branch. Not joined yet | branch `rig-v14-santa` |
 
 ## Next, in order
 
-1. **Asteroid clouds**, with the film about Jupiter's Trojans. Needs the user's OK to download the real orbits.
-2. **Plan from reels 24 to 28** (see "Not planned yet").
+1. **Asteroid clouds**, with the film about Jupiter's Trojans. Script and shot plan: `films/jupiters-two-swarms/SCRIPT.md`. The real orbits are downloaded (17,009). Next: the scene, once the Earth film is built.
+2. **What our galaxy is falling toward**, from reels 25 to 28. Script and shot plan: `films/what-pulls-our-galaxy/SCRIPT.md`. Needs a real galaxy catalogue: find the file and size, then ask the user.
 
 ## Films we want
 
@@ -25,7 +25,6 @@ Last updated: Dec 24, 2026
 | The cosmic web (idea I) | Out until galaxies become threads, ending on "You are here" |
 | Giant impact that made the Moon | Particle collision, try SWIFT first |
 | Three stars, one escapes, with a gravity sheet | Split view exists; needs a three-star simulation |
-| Earth at night (`sixteen-sunrises`) | Script drafted: how many sunrises astronauts see in a day. Needs the user's OK on the idea and on two NASA pictures (35 MB) |
 
 ## Fixes and improvements
 
@@ -40,7 +39,7 @@ Last updated: Dec 24, 2026
 
 ## Not planned yet
 
-- **Reels 24 to 28** are filed in `camera-reference-frames-dec24/` but have no plan. 24 is a Saturn close up, used in the beauty pack. 25 to 28 are all about the Great Attractor, the pull our galaxy is falling towards. 28 is the best guide: one camera move, "you are here", labels, a live counter.
+Nothing right now. Reel 24 is used in the beauty pack, and 25 to 28 are planned above.
 
 ## Housekeeping
 
@@ -52,6 +51,7 @@ Last updated: Dec 24, 2026
 
 | Work | Date |
 |---|---|
+| Earth at night film, "The Sun Comes Up Every 90 Minutes Up Here", approved | Dec 24, 2026 |
 | Neutron star collision film, joined into the shared branch | Dec 24, 2026 |
 | Quick check finds half-second freezes; stronger shade behind counters; the test that needed an old video now makes its own | Dec 24, 2026 |
 | The Star That Keeps Coming Back; Voyager's escape | Dec 24, 2026 |

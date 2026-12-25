@@ -1,14 +1,65 @@
 {
-  "about": "Which credit each data file needs, for tools/post_pack.py. First match wins. need: must (the licence or the owners ask for it), thanks (good manners), none. Details are in SOURCES.md.",
-  "rules": [
-    {"files": "local-only/2mrs/", "need": "must", "credit": "Galaxy positions: 2MASS Redshift Survey, Huchra et al. 2012"},
-    {"files": "hyg|stars_6d_cache|athyg", "need": "must", "credit": "Star data: HYG Database (Astronexus), CC BY-SA 4.0"},
-    {"files": "textures/2k_(mercury|venus_surface|venus_atmosphere|earth_\\w+|mars|jupiter|saturn|saturn_ring_alpha|uranus|neptune|sun|sun_bright|stars|moon)\\.", "need": "must", "credit": "Planet textures: Solar System Scope, CC BY 4.0"},
-    {"files": "textures/nasa_", "need": "thanks", "credit": "Earth images: NASA Earth Observatory"},
-    {"files": "textures/2k_ganymede\\.", "need": "thanks", "credit": "Ganymede map: Björn Jónsson, from NASA images"},
-    {"files": "textures/2k_(io|europa|callisto|titan|enceladus|phobos|pluto|charon|ceres|moon_normal)\\.|moons/|dem/", "need": "thanks", "credit": "Moon and small world maps: NASA, JPL and USGS"},
-    {"files": "de421|de440|horizons_pinned/|solar_paths_pinned|saturn_moons_pinned|jpl_|jupiter_trojans", "need": "thanks", "credit": "Orbits: NASA/JPL"},
-    {"files": "exoplanets_pinned", "need": "thanks", "credit": "Planet data: NASA Exoplanet Archive"},
-    {"files": "textures/(galaxy_|2k_(saturn|uranus)_ring_radial|2k_(mars|mercury)_normal)|fonts/|soundfonts/|cosmic_structures_pinned|scale_ladders_pinned|binaries_pinned|milky_way_halo_pinned|atnf_pulsar_pinned|pinned_tables/|checksums|credits\\.json|rig_abilities", "need": "none", "credit": ""}
-  ]
+ "about": "Which credit each data file needs, for tools/post_pack.py. First match wins. need: must (the licence or the owners ask for it), thanks (good manners), none. Details are in SOURCES.md.",
+ "rules": [
+  {
+   "files": "dem/ground/mars_",
+   "need": "must",
+   "credit": "Mars ground: ESA/DLR/FU Berlin (HRSC), NASA MOLA and Viking, USGS"
+  },
+  {
+   "files": "dem/ground/moon_",
+   "need": "thanks",
+   "credit": "Moon ground: NASA LRO LOLA, USGS"
+  },
+  {
+   "files": "dem/ground/pluto_",
+   "need": "thanks",
+   "credit": "Pluto ground: NASA/JHUAPL/SwRI New Horizons, USGS"
+  },
+  {
+   "files": "local-only/2mrs/",
+   "need": "must",
+   "credit": "Galaxy positions: 2MASS Redshift Survey, Huchra et al. 2012"
+  },
+  {
+   "files": "hyg|stars_6d_cache|athyg",
+   "need": "must",
+   "credit": "Star data: HYG Database (Astronexus), CC BY-SA 4.0"
+  },
+  {
+   "files": "textures/2k_(mercury|venus_surface|venus_atmosphere|earth_\\w+|mars|jupiter|saturn|saturn_ring_alpha|uranus|neptune|sun|sun_bright|stars|moon)\\.",
+   "need": "must",
+   "credit": "Planet textures: Solar System Scope, CC BY 4.0"
+  },
+  {
+   "files": "textures/nasa_",
+   "need": "thanks",
+   "credit": "Earth images: NASA Earth Observatory"
+  },
+  {
+   "files": "textures/2k_ganymede\\.",
+   "need": "thanks",
+   "credit": "Ganymede map: Björn Jónsson, from NASA images"
+  },
+  {
+   "files": "textures/2k_(io|europa|callisto|titan|enceladus|phobos|pluto|charon|ceres|moon_normal)\\.|moons/|dem/",
+   "need": "thanks",
+   "credit": "Moon and small world maps: NASA, JPL and USGS"
+  },
+  {
+   "files": "de421|de440|horizons_pinned/|solar_paths_pinned|saturn_moons_pinned|jpl_|jupiter_trojans",
+   "need": "thanks",
+   "credit": "Orbits: NASA/JPL"
+  },
+  {
+   "files": "exoplanets_pinned",
+   "need": "thanks",
+   "credit": "Planet data: NASA Exoplanet Archive"
+  },
+  {
+   "files": "textures/(galaxy_|2k_(saturn|uranus)_ring_radial|2k_(mars|mercury)_normal)|fonts/|soundfonts/|cosmic_structures_pinned|scale_ladders_pinned|binaries_pinned|milky_way_halo_pinned|atnf_pulsar_pinned|pinned_tables/|checksums|credits\\.json|rig_abilities|ground_sites|flights/",
+   "need": "none",
+   "credit": ""
+  }
+ ]
 }

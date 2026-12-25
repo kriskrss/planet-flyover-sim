@@ -2,7 +2,7 @@
 
 All the work we want to do, in one place. Update it in the same commit as the work: move an item when its state changes, and add new wishes as soon as they come up. Film details and history are in `RIG-BUILD-LIST.md`.
 
-Last updated: Dec 24, 2026
+Last updated: Dec 25, 2026
 
 ## Now
 
@@ -16,7 +16,15 @@ Last updated: Dec 24, 2026
 
 ## Next, in order
 
-Nothing queued: ask the user which film comes next.
+Goal: our own rig makes the flyovers, so nothing has to be AI-generated.
+
+| Work | State |
+|---|---|
+| Flights down to real ground: Mars, the Moon, Pluto | Built Dec 25, 2026 (`tools/ground_flight.py`). Waiting for the user to look |
+| "How deep is the biggest canyon on Mars?" (`how-deep-is-the-mars-canyon`) | Ready except for one check: at least 42% of the picture must be black, which no shot under a sky can meet. The user decides whether films under a sky get their own rule |
+| Flight through Saturn's rings | After that |
+| Flight over and into Jupiter's clouds | After that |
+| More worlds: Mercury, Venus, Europa, and planets of other stars with invented ground | Same engine. Invented ground must say so on screen |
 
 ## Films we want
 

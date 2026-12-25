@@ -1622,6 +1622,37 @@ def _check_earth_laps(spec: Any, truth_path: Path, width: int, height: int
                     "earth_px_at_end": round(size, 1)}
 
 
+GROUND_CLEAR_KM = 0.25    # nearest the camera may come to stretched ground
+
+
+def _check_ground_flight(spec: Any, truth_path: Path, width: int, height: int
+                         ) -> tuple[list[str], dict[str, Any]]:
+    """The camera never touches the ground, starts in space and really gets low."""
+    from sim_core import ground_film as gf
+    from sim_core.ground_flight_render import WORLDS, GroundFlightRenderer
+
+    actor = next(a for a in spec.actors if a.kind == "ground_flight")
+    world, errors = WORLDS[actor.world], []
+    track = gf.camera_track(spec, actor)
+    land = GroundFlightRenderer(world, tuple(actor.sun), 32, 32, samples=1)
+    room = np.array([gf.height_over_datum(p, world["radius"]) - max(
+        land.height(p[0] + a, p[1] + b) for a, b in ((0, 0), (0.15, 0), (-0.15, 0), (0, 0.15), (0, -0.15)))
+        for p in track])
+    at = int(np.argmin(room))
+    if room[at] < GROUND_CLEAR_KM:
+        errors.append(f"the camera is {room[at] * 1000:.0f} m from the ground at {at / float(spec.fps):.1f} s")
+    if room[0] < 200.0:
+        errors.append("the flight must start in space, at least 200 km up")
+    if room[at] > 6.0:
+        errors.append(f"the flight never comes low: {room[at]:.1f} km at best")
+    with np.load(truth_path) as z:
+        below = np.asarray(z["ground_below_rim_km"], dtype=np.float64)
+    if len(below) != len(track):
+        errors.append("the counter and the film differ in length")
+    return errors, {"closest_km": round(float(room[at]), 3), "closest_at_sec": round(at / float(spec.fps), 2),
+                    "deepest_km": round(float(below.max()), 2)}
+
+
 RAIN_CLEAR = 1.08         # nearest the camera may come, in planet radii
 RAIN_END_PX = 200.0       # Saturn's drawn radius in the last view, at 1080 wide
 
@@ -1989,6 +2020,11 @@ def verify_visibility(
         errors.extend(l_errors)
         return GateB0Result(passed=not errors, errors=errors, warnings=warnings,
                             metrics={**shot_metrics_out, **l_metrics})
+    if any(getattr(a, "kind", "") == "ground_flight" for a in spec.actors or []):
+        g_errors, g_metrics = _check_ground_flight(spec, truth_path, width, height)
+        errors.extend(g_errors)
+        return GateB0Result(passed=not errors, errors=errors, warnings=warnings,
+                            metrics={**shot_metrics_out, **g_metrics})
     if any(getattr(a, "kind", "") == "saturn_rain" for a in spec.actors or []):
         s_errors, s_metrics = _check_saturn_rain(spec, truth_path, width, height)
         errors.extend(s_errors)

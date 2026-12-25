@@ -1,0 +1,15 @@
+{
+  "about": "Real places for ground flights. tools/fetch_ground.py reads only the needed piece of each public map. Longitudes are east.",
+  "maps": {
+    "mars_height": {"url": "https://planetarymaps.usgs.gov/mosaic/Mars/HRSC_MOLA_Blend/Mars_HRSC_MOLA_BlendDEM_Global_200mp_v2.tif", "radius_km": 3396.19, "left_lon": -180, "scale_m": 1.0, "meters": 200},
+    "mars_colour": {"url": "https://planetarymaps.usgs.gov/mosaic/Mars_Viking_MDIM21_ClrMosaic_global_232m.tif", "radius_km": 3396.19, "left_lon": -180, "scale_m": 1.0, "meters": 232},
+    "moon_height": {"url": "https://planetarymaps.usgs.gov/mosaic/Lunar_LRO_LOLA_Global_LDEM_118m_Mar2014.tif", "radius_km": 1737.4, "left_lon": -180, "scale_m": 0.5, "meters": 118},
+    "pluto_height": {"url": "https://planetarymaps.usgs.gov/mosaic/Pluto_NewHorizons_Global_DEM_300m_Jul2017_16bit.tif", "radius_km": 1188.3, "left_lon": 0, "scale_m": 1.0, "meters": 300},
+    "pluto_grey": {"url": "https://planetarymaps.usgs.gov/mosaic/Pluto_NewHorizons_Global_Mosaic_300m_Jul2017_8bit.tif", "radius_km": 1188.3, "left_lon": 0, "scale_m": 1.0, "meters": 300}
+  },
+  "sites": {
+    "mars_coprates": {"lat": -13.3, "lon": -61.5, "height": "mars_height", "colour": "mars_colour", "outer_km": 1400, "inner_km": 160},
+    "moon_tycho": {"lat": -43.3, "lon": -11.4, "height": "moon_height", "outer_km": 700, "inner_km": 130},
+    "pluto_norgay": {"lat": -7.0, "lon": 172.0, "height": "pluto_height", "colour": "pluto_grey", "outer_km": 1100, "inner_km": 200}
+  }
+}

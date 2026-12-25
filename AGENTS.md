@@ -9,6 +9,7 @@ The bar: a film must look at least as good as the approved ones. Look at `refere
 | The film needs | Read | Who |
 |---|---|---|
 | Stars, planets, black holes, orbits, trails, the grid, a galaxy behind | `VISUAL-KIT.md`. Copy `films/starter-kit-scene` and edit its settings. No new code | Any model |
+| A flight from space down to the real ground of Mars, the Moon or Pluto | The first lines of `tools/ground_flight.py`. Copy a file in `data/flights/` and change its path. No new code | Any model |
 | A simulation or a new visual effect | `RIG-SCENE-GUIDE.md` | A strong model |
 | Voice, music, final edit | The film's `out/MUSE-EDIT-NOTES.md` and silent video | Muse |
 

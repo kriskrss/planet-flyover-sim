@@ -3898,6 +3898,23 @@ def bake_composable_film(
                     "station's path over the turning ground. Background stars are decorative.")})
             actors_meta.append({**actor.model_dump(), "prefix": prefix, "trails": False})
 
+        elif actor.kind == "ground_flight":
+            from sim_core.ground_film import bake_ground
+
+            s_track, s_truth = bake_ground(spec, actor)
+            path = s_track.pop("guide")
+            npz_payload.update({f"ground_{k}": v for k, v in s_track.items()})
+            summary.update(s_truth)
+            _register_body_anchor(anchor_map, vel_map, "Guide", path)
+            summary.setdefault("disclosures", []).append({
+                "actor": aid, "structure": "ground_flight", "text": (
+                    "The ground is a real place, from heights measured by spacecraft. Heights are "
+                    f"stretched {s_truth['ground_stretch']:g} times. Gullies, layers, dunes, stones and "
+                    "craters too small for the map are simulated. Colours, haze, mist and stars are "
+                    "artistic. The speed is far beyond any real craft. The counter uses real, "
+                    "unstretched heights.")})
+            actors_meta.append({**actor.model_dump(), "prefix": prefix, "trails": False})
+
         elif actor.kind == "saturn_rain":
             from sim_core.saturn_rain import bake_rain, camera_lookup
 

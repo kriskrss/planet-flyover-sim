@@ -1,0 +1,92 @@
+# From orbit down into Coprates Chasma, part of Valles Marineris. One shot.
+schema_version: 3
+slug: how-deep-is-the-mars-canyon
+template: composable
+mode: silent_sim
+duration_sec: 32.0
+fps: 30
+resolution: [1080, 1920]
+format_trial:
+  text_only: true
+packaging:
+  title: Mount Everest Would Fit Inside This Canyon
+  topic_class: orbital_oddity
+  is_news_peg: false
+  script_contract: v6
+  hero_object: Mars
+  hero_number: 9
+  comparison: false
+  claims:
+  - {label: Canyon depth in km, truth_key: ground_canyon_deep_km, expected: 9.0, tol: 0.4}
+  - {label: Height of Everest in km, truth_key: ground_everest_km, expected: 8.85, tol: 0.01}
+hook_opening:
+  mode: unresolved_question
+  question: "How deep is the biggest\ncanyon on Mars?"
+  answer: "About 9 km here.\nEverest would fit inside."
+  reveal_u: 0.77
+timeline:
+  kind: static_comparison
+  start_yr: 0.0
+  label: FLIGHT SPED UP
+actors:
+- id: ground
+  kind: ground_flight
+  world: mars_coprates
+  guide:
+  - [0, -8.566, -141.604, 137.418]
+  - [3.5, -1.33, -70.235, 41.339]
+  - [7, 15.902, -25.506, -6.147]
+  - [10, 33.912, 1.702, 4.466]
+  - [12.6, 34.303, 20.937, 3.678]
+  - [15.2, 29.273, 23.328, -1.19]
+  - [18, 22.683, 24.688, -4.923]
+  - [20.6, 13.486, 26.383, -6.386]
+  - [23.2, 5.508, 28.865, -6.353]
+  - [26, 0.331, 33.036, -5.29]
+  - [29, -4.094, 34.97, -4.419]
+  - [32, -9.036, 35.836, -3.638]
+  anchor: [20, 26, -5]
+  sun: [240, 11.5]
+scale_map:
+  scheme: scale_journey_v1
+  inner_scale: 1.0
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  fov_x_deg: 56.0
+  keyframes:
+  - {t_sec: 0, target: Guide, dist: 1900, elev_deg: 27, azim_deg: -63, fov_x_deg: 44, roll_deg: -6}
+  - {t_sec: 3.5, target: Guide, dist: 950, elev_deg: 27.5, azim_deg: -60, fov_x_deg: 48, roll_deg: -4}
+  - {t_sec: 7, target: Guide, dist: 290, elev_deg: 28, azim_deg: -53, fov_x_deg: 53, roll_deg: -1}
+  - {t_sec: 10, target: Guide, dist: 60, elev_deg: 19, azim_deg: -39, fov_x_deg: 58, roll_deg: 4}
+  - {t_sec: 12.6, target: Guide, dist: 22, elev_deg: 14, azim_deg: -34, fov_x_deg: 62, roll_deg: 5}
+  - {t_sec: 15.2, target: Guide, dist: 14, elev_deg: 9, azim_deg: -32, fov_x_deg: 64, roll_deg: 5}
+  - {t_sec: 18, target: Guide, dist: 10, elev_deg: 3, azim_deg: -28, fov_x_deg: 66, roll_deg: -3}
+  - {t_sec: 20.6, target: Guide, dist: 9, elev_deg: -2, azim_deg: -27, fov_x_deg: 66, roll_deg: -5}
+  - {t_sec: 23.2, target: Guide, dist: 9, elev_deg: -7, azim_deg: -33, fov_x_deg: 65, roll_deg: -3}
+  - {t_sec: 26, target: Guide, dist: 11, elev_deg: -10, azim_deg: -52, fov_x_deg: 64, roll_deg: -2}
+  - {t_sec: 29, target: Guide, dist: 13, elev_deg: -11, azim_deg: -64, fov_x_deg: 64, roll_deg: 1}
+  - {t_sec: 32, target: Guide, dist: 15, elev_deg: -11, azim_deg: -70, fov_x_deg: 63, roll_deg: 1}
+hud:
+  format: minimal_narrated_v1
+  max_callouts: 0
+  live_counter:
+    counter_key: ground_below_rim_km
+    counter_label: KM BELOW THE RIM
+    counter_fmt: '{:,.1f}'
+    u_start: 0.42
+    u_end: 0.765
+  minimal_beats:
+  - {id: b_scar, text: "This scar is about 4,000 km long", u_start: 0.17, u_end: 0.27, position: top}
+  - {id: b_real, text: "Real canyon, measured from orbit", u_start: 0.29, u_end: 0.39, position: top}
+  - {id: b_down, text: "Going down, past the rim", u_start: 0.42, u_end: 0.51, position: top}
+  - {id: b_arizona, text: "Deeper than the Grand Canyon already", u_start: 0.53, u_end: 0.63, position: top}
+  - {id: b_floor, text: "And here is the floor", u_start: 0.655, u_end: 0.745, position: top}
+  - {id: b_reveal, text: "About 9 km here.\nEverest would fit inside.", u_start: 0.77, u_end: 1.0, is_reveal: true, position: top}
+score:
+  style: pedal_drone_swell
+look:
+  surface_style: observatory_physical
+  kerr_raytracer: mlx
+  bg_hex: '#05070B'
+  vignette_strength: 0.05

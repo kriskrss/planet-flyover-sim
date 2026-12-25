@@ -18,6 +18,8 @@
     {"name": "Bright flash or light flood", "can": "partly", "how": "in the collision film only, not in the kit", "words": ["flash", "floods? in", "white[- ]hot"]},
     {"name": "Cutaway or see-through view of the inside", "can": "no", "how": "not planned", "words": ["cutaway", "cross[- ]section", "interior"]},
     {"name": "Speed lines", "can": "no", "how": "not planned", "words": ["speed[- ]lines?", "star streaks", "radial streaks"]},
-    {"name": "Copies stacked to show how many fit", "can": "no", "how": "not planned", "words": ["stack(s|ed|ing)?\\b", "edge to edge"]}
+    {"name": "Copies stacked to show how many fit", "can": "no", "how": "not planned", "words": ["stack(s|ed|ing)?\\b", "edge to edge"]},
+    {"name": "Flight from space down to real ground", "can": "yes", "how": "tools/ground_flight.py: Mars canyon, the Moon's Tycho crater, Pluto's mountains", "words": ["flyover", "fly[- ]?over", "canyon", "surface flight", "descent"]},
+    {"name": "Flight through clouds or rings", "can": "no", "how": "in BACKLOG.md", "words": ["cloud flight", "through the (rings|clouds)"]}
   ]
 }

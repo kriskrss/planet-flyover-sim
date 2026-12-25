@@ -18,7 +18,7 @@ All planned work is in `BACKLOG.md`: update it whenever work starts, finishes or
 
 ## Steps
 
-1. Check that nobody else is working: `git status`, and no `render_sharded` process running.
+1. Check that nobody else is working: `git status`, and no `render_sharded` process running. In a new worktree, first run `bash tools/get_shared_data.sh <another worktree>`.
 2. Write the question, the answer and five to seven short text lines. Find a source for every number.
 3. Build the scene. Run `make preflight SLUG=<slug>` after every change (one to four minutes). Open `out/preflight/stills.png` and look at it every time.
 4. Fix everything under "Fix before building". Look at each moment under "Check these by eye".

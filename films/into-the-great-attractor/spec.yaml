@@ -1,0 +1,73 @@
+# One real spiral falls through the Norma Cluster and loses its gas. One shot.
+schema_version: 3
+slug: into-the-great-attractor
+template: composable
+mode: silent_sim
+duration_sec: 35.0
+fps: 30
+resolution: [1080, 1920]
+format_trial:
+  text_only: true
+packaging:
+  title: What Happens Inside the Great Attractor?
+  topic_class: orbital_oddity
+  is_news_peg: false
+  script_contract: v6
+  hero_object: ESO 137-001
+  hero_number: 180
+  comparison: false
+  claims:
+  - {label: Gas temperature million F, truth_key: norma_gas_f_million, expected: 180, tol: 0.1}
+  - {label: Speed million mph, truth_key: norma_speed_mph_million, expected: 4.5, tol: 0.05}
+hook_opening:
+  mode: unresolved_question
+  question: "What happens to galaxies that\nreach the Great Attractor?"
+  answer: "They lose their gas, and may\nfade to gold inside the crowd."
+  reveal_u: 0.772
+timeline:
+  kind: static_comparison
+  start_yr: 0.0
+  label: TIME SPED UP
+actors:
+- id: norma
+  kind: gas_stripping
+scale_map:
+  scheme: scale_journey_v1
+  inner_scale: 1.0
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  fov_x_deg: 44.0
+  keyframes:
+  - {t_sec: 0.0, target: Spiral, dist: 47.0, elev_deg: -24.0, azim_deg: 226.0, screen_uv: [0.48, 0.63]}
+  - {t_sec: 5.0, target: Spiral, dist: 42.0, elev_deg: -16.0, azim_deg: 218.0, screen_uv: [0.50, 0.60]}
+  - {t_sec: 10.0, target: Spiral, dist: 38.0, elev_deg: 2.0, azim_deg: 206.0, screen_uv: [0.50, 0.52]}
+  - {t_sec: 15.0, target: Spiral, dist: 62.0, elev_deg: 8.0, azim_deg: 194.0, screen_uv: [0.36, 0.38]}
+  - {t_sec: 20.0, target: Spiral, dist: 90.0, elev_deg: 6.0, azim_deg: 180.0, screen_uv: [0.33, 0.30]}
+  - {t_sec: 24.5, target: Spiral, dist: 60.0, elev_deg: 14.0, azim_deg: 164.0, screen_uv: [0.44, 0.40]}
+  - {t_sec: 28.2, target: Spiral, dist: 520.0, elev_deg: 22.0, azim_deg: 146.0, screen_uv: [0.30, 0.36]}
+  - {t_sec: 31.2, target: Cluster, dist: 1250.0, elev_deg: 27.0, azim_deg: 132.0, screen_uv: [0.5, 0.54]}
+  - {t_sec: 35.0, target: Cluster, dist: 920.0, elev_deg: 30.0, azim_deg: 116.0, screen_uv: [0.5, 0.54]}
+hud:
+  format: minimal_narrated_v1
+  max_callouts: 0
+  live_counter:
+    counter_key: norma_myr
+    counter_label: MILLION YEARS PASSED, NOT TO SCALE
+    counter_fmt: '{:,.0f}'
+    u_start: 0.15
+  minimal_beats:
+  - {id: b_region, text: "It's a region. The Norma Cluster sits inside", u_start: 0.148, u_end: 0.228, position: top}
+  - {id: b_spiral, text: "We follow a real spiral, ESO 137-001", u_start: 0.236, u_end: 0.303, position: top}
+  - {id: b_gas, text: "Gas at 180 million °F fills the cluster", u_start: 0.309, u_end: 0.377, position: top}
+  - {id: b_tear, text: "It tears the spiral's own gas away", u_start: 0.385, u_end: 0.494, position: top}
+  - {id: b_new, text: "New stars light up in the tail", u_start: 0.505, u_end: 0.634, position: top}
+  - {id: b_stay, text: "Gravity keeps the older stars in place", u_start: 0.645, u_end: 0.762, position: top}
+  - {id: b_reveal, text: "They lose their gas, and may\nfade to gold inside the crowd.", u_start: 0.772, u_end: 1.0, is_reveal: true, position: top}
+score:
+  style: pedal_drone_swell
+look:
+  surface_style: observatory_physical
+  kerr_raytracer: mlx
+  bg_hex: '#05070B'
+  vignette_strength: 0.05

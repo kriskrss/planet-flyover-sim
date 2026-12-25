@@ -4140,6 +4140,24 @@ class TrojanSwarmsActorSpec(BaseModel):
     shutter: float = Field(default=0.3, ge=0.0, le=1.0)
 
 
+class GasStrippingActorSpec(BaseModel):
+    """A spiral loses its gas inside the Norma Cluster, then the whole swarm.
+
+    The orbit, the clock and the gas are in sim_core.norma. Camera targets are
+    ``Spiral``, ``Tail`` and ``Cluster``. Needs the 2MASS map in data/local-only.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["gas_stripping"]
+    id: str = Field(min_length=1)
+    star_count: int = Field(default=420000, ge=20000, le=3000000)
+    exposure: float = Field(default=1.0, gt=0.0, le=10.0)
+    bloom: float = Field(default=0.20, ge=0.0, le=1.0)
+    samples: int = Field(default=8, ge=1, le=64)
+    shutter: float = Field(default=0.4, ge=0.0, le=1.0)
+
+
 class EarthLapsActorSpec(BaseModel):
     """Low over city lights into a sunrise, then a day of Space Station laps.
 
@@ -4596,6 +4614,7 @@ ActorSpec = Annotated[
         SaturnRainActorSpec,
         EarthLapsActorSpec,
         TrojanSwarmsActorSpec,
+        GasStrippingActorSpec,
         NeutronStarsActorSpec,
         PlanetBirthActorSpec,
         CosmicStructureActorSpec,
@@ -5143,6 +5162,11 @@ class FilmSpec(BaseModel):
                 raise ValueError("a trojan_swarms film takes no other actors")
             if self.look.kerr_raytracer != "mlx" or not self.camera.keyframes:
                 raise ValueError("trojan_swarms needs look.kerr_raytracer: mlx and raw keyframes")
+        if any(a.kind == "gas_stripping" for a in self.actors):
+            if len(self.actors) != 1:
+                raise ValueError("a gas_stripping film takes no other actors")
+            if self.look.kerr_raytracer != "mlx" or not self.camera.keyframes:
+                raise ValueError("gas_stripping needs look.kerr_raytracer: mlx and raw keyframes")
         if any(a.kind == "earth_laps" for a in self.actors):
             if len(self.actors) != 1:
                 raise ValueError("an earth_laps film takes no other actors")

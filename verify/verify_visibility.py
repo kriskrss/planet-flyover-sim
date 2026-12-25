@@ -1521,6 +1521,55 @@ def _check_trojan_swarms(spec: Any, truth_path: Path, width: int, height: int
                     "least_share_in_answer": round(min(shares), 3)}
 
 
+def _check_gas_stripping(spec: Any, truth_path: Path, width: int, height: int
+                         ) -> tuple[list[str], dict[str, Any]]:
+    """A real speed, a tail that fits the picture, and the swarm around its giant at the end."""
+    from blender_kit.camera_rigs import ContinuousOrbitRig
+    from sim_core import norma as nm
+
+    errors: list[str] = []
+    with np.load(truth_path) as z:
+        myr = np.asarray(z["norma_myr"], dtype=np.float64)
+    if np.any(np.diff(myr) <= 0.0) or not 800.0 < myr[-1] < 2000.0:
+        errors.append(f"time must run forwards for 0.8 to 2 billion years ({myr[-1]:.0f} million)")
+    km_s = float(np.linalg.norm(nm.spiral_speed(0.0))) / nm.KMS
+    if abs(km_s - 2010.0) > 60.0:
+        errors.append(f"the spiral flies at {km_s:.0f} km/s, not the measured 2,000")
+    rig = ContinuousOrbitRig.from_spec_camera(spec.camera, width=width, height=height)
+
+    def view(at: float, p: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        pos, _aim, right, up, back = rig.evaluate_full(at, nm.camera_lookup)
+        f = 0.5 * width / math.tan(math.radians(rig.evaluate_fov_x_deg(at)) * 0.5)
+        d = np.atleast_2d(p) - np.asarray(pos)
+        depth = np.maximum(-(d @ back), 1e-3)
+        return 0.5 * width + f * (d @ right) / depth, 0.5 * height - f * (d @ up) / depth
+
+    def inside(at: float, p: np.ndarray) -> np.ndarray:
+        x, y = view(at, p)
+        return (x > 0) & (x < width) & (y > 0) & (y < height)
+
+    reveal = float(spec.hook_opening.reveal_u) * float(spec.duration_sec)
+    lost = [t for t in np.arange(0.0, reveal, 0.25) if not inside(t, nm.camera_lookup("Spiral", t))[0]]
+    if lost:
+        errors.append(f"the spiral leaves the picture at {lost[0]:.1f} s")
+    # At its best moment the tail must fit: 80 kpc of it, as measured.
+    t = 21.0
+    home, v = nm.camera_lookup("Spiral", t), nm.spiral_speed(float(nm.clock(t)))
+    tail = home - np.linspace(0.0, 80.0, 81)[:, None] * v / np.linalg.norm(v)
+    seen = float(inside(t, tail).mean())
+    x, y = view(t, tail)
+    long = float(np.hypot(x[-1] - x[0], y[-1] - y[0])) / height
+    if seen < 0.95 or long < 0.35:
+        errors.append(f"only {seen:.0%} of the tail is in the picture at {t:.0f} s, {long:.0%} of its height")
+    end = float(spec.duration_sec) - 0.1
+    crowd = nm.crowd_at(float(nm.clock(end)))
+    share = float((inside(end, crowd) & (np.linalg.norm(crowd, axis=1) < 1.0e4)).mean())
+    if share < 0.35 or not inside(end, np.zeros(3))[0]:
+        errors.append(f"only {share:.0%} of the crowd is in the last picture, or its giant is not")
+    return errors, {"speed_km_s": round(km_s), "tail_in_view": round(seen, 3),
+                    "tail_height_share": round(long, 3), "crowd_in_last_view": round(share, 3)}
+
+
 LAPS_LOW_KM = (380.0, 460.0)   # the opening is at the station's real height
 LAPS_END_PX = 260.0            # the Earth's drawn radius in the last view, at 1080 wide
 
@@ -1930,6 +1979,11 @@ def verify_visibility(
         errors.extend(t_errors)
         return GateB0Result(passed=not errors, errors=errors, warnings=warnings,
                             metrics={**shot_metrics_out, **t_metrics})
+    if any(getattr(a, "kind", "") == "gas_stripping" for a in spec.actors or []):
+        g_errors, g_metrics = _check_gas_stripping(spec, truth_path, width, height)
+        errors.extend(g_errors)
+        return GateB0Result(passed=not errors, errors=errors, warnings=warnings,
+                            metrics={**shot_metrics_out, **g_metrics})
     if any(getattr(a, "kind", "") == "earth_laps" for a in spec.actors or []):
         l_errors, l_metrics = _check_earth_laps(spec, truth_path, width, height)
         errors.extend(l_errors)

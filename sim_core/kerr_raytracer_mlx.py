@@ -1450,6 +1450,13 @@ def render_spec_frames(
         return render_trojan_film(spec, trojans, frames, out, width=width, height=height,
                                   fps=fps, force=force)
 
+    stripped = next((x for x in spec.actors if x.kind == "gas_stripping"), None)
+    if stripped is not None:
+        from sim_core.norma_render import render_norma_film
+
+        return render_norma_film(spec, stripped, frames, out, width=width, height=height,
+                                 fps=fps, force=force)
+
     laps = next((x for x in spec.actors if x.kind == "earth_laps"), None)
     if laps is not None:
         from sim_core.earth_laps_render import render_laps_film

@@ -9,6 +9,7 @@ Last updated: Dec 24, 2026
 | Work | State | Where |
 |---|---|---|
 | Beauty pack and its film, "Saturn's rings are falling" | Film built Dec 24, 2026, waiting for the user's approval. Earth at night is done. Then the cropped big planet | branch `rig-v13-beauty` |
+| What happens inside the Great Attractor: a spiral loses its gas in the Norma Cluster | Approved Dec 24, 2026 and committed on its own branch. Not joined yet | branch `rig-v16-norma`, `films/into-the-great-attractor` |
 | Santa's sled around the snowman galaxy: the Sun's ride, with the Fermi bubbles as a snowman | Approved Dec 24, 2026 and committed on its own branch. Not joined yet | branch `rig-v14-santa` |
 
 ## Next, in order

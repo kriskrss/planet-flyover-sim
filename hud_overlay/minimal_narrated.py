@@ -328,6 +328,7 @@ def _draw_feathered_text_layer(
     draw_commands: list[dict[str, Any]],
     scale: float,
     alpha_mult: float = 1.0,
+    strong: bool = False,
 ) -> Image.Image:
     """Render borderless text with a soft glyph-shaped dark scrim + drop shadow.
 
@@ -335,7 +336,8 @@ def _draw_feathered_text_layer(
     scrim is generated solely by blurring the rasterized glyph mask itself.
     Static text layers are cached across frames and blurred within the tight
     glyph bounding box (using OpenCV when available) for fast multi-threaded
-    compositing.
+    compositing. ``strong`` widens and deepens the scrim, for text such as the
+    counter that stays put while bright things pass behind it.
     """
     w, h = int(size[0]), int(size[1])
     if not draw_commands or alpha_mult <= 1e-4:
@@ -347,6 +349,7 @@ def _draw_feathered_text_layer(
         h,
         round(float(scale), 4),
         alpha_q,
+        bool(strong),
         tuple(
             (
                 round(float(cmd["xy"][0]), 1),
@@ -378,7 +381,13 @@ def _draw_feathered_text_layer(
     if bbox is None:
         return Image.new("RGBA", (w, h), (0, 0, 0, 0))
 
-    wide_r = max(2.0, 10.0 * scale)
+    wide_r = max(2.0, (16.0 if strong else 10.0) * scale)
+
+    def halo(blurred: np.ndarray) -> np.ndarray:
+        if strong:  # levels off smoothly, so it never turns into a flat panel
+            return 116.0 * (1.0 - np.exp(-blurred / 22.0))
+        return np.clip(blurred * 1.15, 0.0, 105.0)
+
     tight_r = max(1.0, 3.0 * scale)
     dy = max(1, int(round(3.0 * scale)))
     pad = int(math.ceil(wide_r * 3.2)) + dy + 4
@@ -393,7 +402,7 @@ def _draw_feathered_text_layer(
     if _cv2 is not None:
         m_arr = np.asarray(roi_mask, dtype=np.float32)
         wide_arr = _cv2.GaussianBlur(m_arr, (0, 0), sigmaX=wide_r, sigmaY=wide_r)
-        wide_alpha = np.clip(wide_arr * 1.15, 0.0, 105.0)
+        wide_alpha = halo(wide_arr)
         sh_arr = np.zeros_like(m_arr)
         if dy < roi_h:
             sh_arr[dy:, :] = m_arr[:-dy, :]
@@ -401,7 +410,7 @@ def _draw_feathered_text_layer(
         tight_alpha = np.clip(tight_arr * 0.95, 0.0, 200.0)
     else:
         wide_blur = roi_mask.filter(ImageFilter.GaussianBlur(radius=wide_r))
-        wide_alpha = np.clip(np.asarray(wide_blur, dtype=np.float32) * 1.15, 0.0, 105.0)
+        wide_alpha = halo(np.asarray(wide_blur, dtype=np.float32))
         shadow_roi = Image.new("L", (roi_w, roi_h), 0)
         shadow_roi.paste(roi_mask, (0, dy))
         tight_blur = shadow_roi.filter(ImageFilter.GaussianBlur(radius=tight_r))
@@ -838,7 +847,8 @@ def render_minimal_frame(
         ]
         canvas = Image.alpha_composite(
             canvas,
-            _draw_feathered_text_layer(size, cmds, scale, alpha_mult=counter["alpha"]),
+            _draw_feathered_text_layer(size, cmds, scale, alpha_mult=counter["alpha"],
+                                       strong=True),
         )
 
     if lay["split"]:

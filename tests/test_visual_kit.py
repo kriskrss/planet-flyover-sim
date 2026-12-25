@@ -102,6 +102,27 @@ def test_preflight_measures_a_frozen_picture_and_a_moving_one():
     frozen = still_moments(lambda t: rgb[:, :540], s, 1080, 1920)
     moving = still_moments(lambda t: np.roll(rgb, int(round(t * 90)), 1)[:, :540], s, 1080, 1920)
     assert max(frozen.values()) < FREEZE_FLOW_THRESHOLD < min(moving.values())
+    # A freeze only two thirds of a second long is found too, between the usual looks.
+    pause = lambda t: min(t, 1.45) + max(t - 2.1, 0.0)
+    short = still_moments(lambda t: np.roll(rgb, int(round(pause(t) * 90)), 1)[:, :540],
+                          s, 1080, 1920)
+    assert any(1.4 < t < 2.2 for t, v in short.items() if v < FREEZE_FLOW_THRESHOLD)
+    assert all(v > FREEZE_FLOW_THRESHOLD for t, v in short.items() if t < 1.1 or t > 2.6)
+
+
+def test_counter_stays_readable_over_something_bright():
+    from hud_overlay.minimal_narrated import (_draw_feathered_text_layer, _load_font,
+                                              detect_rounded_rect_panels)
+
+    cmds = [{"xy": (68, 100), "text": "19.4", "font": _load_font(48, bold=True),
+             "fill": (255, 209, 128, 255), "tabular": True}]
+    usual, strong = (_draw_feathered_text_layer((400, 260), cmds, 1.0, strong=v)
+                     for v in (False, True))
+    a, b = (np.asarray(i)[..., 3].astype(float) for i in (usual, strong))
+    glyph = np.asarray(usual)[..., 0] > 60
+    near = (np.asarray(strong)[..., 0] < 20) & np.pad(glyph, 8)[16:, 8:-8]
+    assert b[near].mean() > 1.15 * a[near].mean()
+    assert detect_rounded_rect_panels(strong)["panel_pixels"] == 0
 
 
 def test_every_file_and_command_named_in_the_guides_exists():

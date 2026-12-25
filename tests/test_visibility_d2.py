@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import shutil
 import subprocess
@@ -82,7 +83,7 @@ def test_keyframe_smart_previews_and_annotated_sheet(tmp_path: Path) -> None:
         assert im.size == (540, (480 + 44) * 2)
 
 
-def test_sharded_render_jobs2_and_sync_dry_run(tmp_path: Path) -> None:
+def test_sharded_render_jobs2(tmp_path: Path) -> None:
     from tests.blender_env import skip_without_metal_render
 
     skip_without_metal_render()
@@ -113,22 +114,23 @@ def test_sharded_render_jobs2_and_sync_dry_run(tmp_path: Path) -> None:
     assert anchors["num_frames"] == 6
     assert [f["frame"] for f in anchors["frames"]] == [0, 1, 2, 3, 4, 5]
 
-    # Verify sync_to_channel.sh --dry-run passes on a publish-approved v7 film and rejects missing slug
-    ok_proc = subprocess.run(
-        [str(REPO_ROOT / "scripts" / "sync_to_channel.sh"), "black-holes-bh1-to-ton618", "--dry-run"],
-        cwd=REPO_ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert ok_proc.returncode == 0, ok_proc.stderr
-    assert "DRY RUN:" in ok_proc.stdout
 
-    bad_proc = subprocess.run(
-        [str(REPO_ROOT / "scripts" / "sync_to_channel.sh"), "nonexistent-slug", "--dry-run"],
-        cwd=REPO_ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert bad_proc.returncode != 0
+def test_sync_dry_run_takes_only_an_approved_and_unchanged_film(tmp_path: Path) -> None:
+    out = tmp_path / "films" / "a-film" / "out"
+    out.mkdir(parents=True)
+    (out / "master.mp4").write_bytes(b"the film")
+    digest = hashlib.sha256(b"the film").hexdigest()
+
+    def sync(slug: str, **pack) -> subprocess.CompletedProcess:
+        (out / "upload_pack.json").write_text(json.dumps(pack), encoding="utf-8")
+        return subprocess.run([str(REPO_ROOT / "scripts" / "sync_to_channel.sh"), slug, "--dry-run"],
+                              cwd=tmp_path, capture_output=True, text=True, check=False)
+
+    good = {"publish_approved": True, "artefacts": {"master.mp4": {"sha256": digest}}}
+    ok = sync("a-film", **good)
+    assert ok.returncode == 0, ok.stderr
+    assert "DRY RUN:" in ok.stdout
+    assert sync("nonexistent-slug", **good).returncode != 0
+    assert sync("a-film", **{**good, "publish_approved": False}).returncode != 0
+    changed = sync("a-film", publish_approved=True, artefacts={"master.mp4": {"sha256": "0" * 64}})
+    assert changed.returncode != 0 and "does not match" in changed.stderr

@@ -41,6 +41,7 @@ SCENES = ("kit_scene", "well_grid", "sun_voyage", "galaxy_merger", "star_orbits"
           "torn_star", "repeat_bites", "saturn_rain", "neutron_stars",
           "planet_birth")
 SIZE_LIMIT_MB = 95.0
+SLOW = 2.5                # look closer where movement is under this many times the limit
 # The encoder squeezes a big film up to twice, to about 0.6 of this estimate,
 # so only a film that would still be too big fails.
 SIZE_FAIL_MB = 155.0
@@ -211,14 +212,29 @@ def to_grey(frames: list[np.ndarray]) -> np.ndarray:
 
 
 def still_moments(small, spec, w: int, h: int) -> dict[float, float]:
-    """Movement once a second, in the freeze gate's own unit (pixels a frame)."""
-    fps, out = float(spec.fps), {}
-    for t in np.arange(0.25, float(spec.duration_sec) - 2.0 / fps, 1.0):
-        pair = to_grey([small(float(t)), small(float(t) + 2.0 / fps)])
-        m = analyze_motion_frames(pair, fps=fps / 2, stride=1, src_width=w, src_height=h,
-                                  freeze_window_sec=2.0 / fps)["metrics"]
-        out[float(t)] = float(m["min_window_active_fg_flow"]) / 2.0
-    return out
+    """Movement in each half second, in the freeze gate's own unit (pixels a frame).
+
+    One look per half second. Slow ones get the gate's own measure: the average
+    over the half second, here and a quarter second later.
+    """
+    fps, end = float(spec.fps), float(spec.duration_sec) - 2.0 / float(spec.fps)
+    seen: dict[float, float] = {}
+
+    def moved(t: float) -> float:
+        t = round(min(max(t, 0.0), end), 4)
+        if t not in seen:
+            pair = to_grey([small(t), small(t + 2.0 / fps)])
+            m = analyze_motion_frames(pair, fps=fps / 2, stride=1, src_width=w, src_height=h,
+                                      freeze_window_sec=2.0 / fps)["metrics"]
+            seen[t] = float(m["min_window_active_fg_flow"]) / 2.0
+        return seen[t]
+
+    out = {float(t): moved(float(t)) for t in np.arange(0.25, end, 0.5)}
+    for t in [t for t, v in out.items() if v < SLOW * FREEZE_FLOW_THRESHOLD]:
+        for mid in (t, t + 0.25):
+            if mid + 0.25 <= end:
+                out[mid] = float(np.mean([moved(mid + d) for d in (-0.1875, -0.0625, 0.0625, 0.1875)]))
+    return dict(sorted(out.items()))
 
 
 def with_text(img: np.ndarray, spec, t: float, truth, summary, anchors=None) -> np.ndarray:
@@ -265,10 +281,10 @@ def run(slug: str, out_dir: Path | None = None) -> int:
     if getattr(trial, "near_still", False):
         good.append("Movement: a near-still film, not checked for stillness")
     else:
-        frozen = spans([t for t, v in flow.items() if v < FREEZE_FLOW_THRESHOLD], 1.0)
+        frozen = spans([t for t, v in flow.items() if v < FREEZE_FLOW_THRESHOLD], 0.5)
         for a, b in frozen:
             low = min(v for t, v in flow.items() if a <= t < b)
-            fail.append(f"Almost nothing moves from {a - 0.25:.0f} to {b - 0.25:.0f} s ({low:.2f} "
+            fail.append(f"Almost nothing moves from {a - 0.25:.1f} to {b - 0.25:.1f} s ({low:.2f} "
                         f"pixels a frame, need {FREEZE_FLOW_THRESHOLD:g}). Swing or pull the "
                         "camera faster there, or keep the hero off centre.")
         if not frozen:

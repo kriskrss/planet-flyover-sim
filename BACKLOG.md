@@ -8,7 +8,7 @@ Last updated: Dec 24, 2026
 
 | Work | State | Where |
 |---|---|---|
-| Beauty pack and its film, "Saturn's rings are falling" | Film built Dec 24, 2026, waiting for the user's approval. Then Earth at night and the cropped big planet | branch `rig-v13-beauty` |
+| Beauty pack and its film, "Saturn's rings are falling" | Film built Dec 24, 2026, waiting for the user's approval. Earth at night started. Then the cropped big planet | branch `rig-v13-beauty` |
 | Santa's sled around the snowman galaxy: the Sun's ride, with the Fermi bubbles as a snowman | Built Dec 24, 2026 in its own session, waiting for the user's approval | branch `rig-v14-santa` |
 
 ## Next, in order
@@ -25,7 +25,7 @@ Last updated: Dec 24, 2026
 | The cosmic web (idea I) | Out until galaxies become threads, ending on "You are here" |
 | Giant impact that made the Moon | Particle collision, try SWIFT first |
 | Three stars, one escapes, with a gravity sheet | Split view exists; needs a three-star simulation |
-| Earth at night | City lights and sunrise. Part of the beauty pack; needs its own question and fact |
+| Earth at night (`sixteen-sunrises`) | Script drafted: how many sunrises astronauts see in a day. Needs the user's OK on the idea and on two NASA pictures (35 MB) |
 
 ## Fixes and improvements
 
@@ -34,11 +34,8 @@ Last updated: Dec 24, 2026
 | Sun film (`sun-around-milky-way`): spiral arms curve the wrong way for the direction of spin | Accuracy. Needs a new render, and the film is already approved, so ask first |
 | `zoom-earth-to-ton618`: the "Neptune" label crosses the safe edge | Text could be hidden by app buttons |
 | Jupiter flyby re-render: glowing Sun, tapered trails, borderless text | Brings the Blender film up to the shared look |
-| Counters: keep bright things from passing behind them | Seen in the black hole, Voyager and neutron star films |
 | A "width of the picture" counter, and tags that appear with a soft ring | Reel 17. Make them with the first film that needs them |
 | Labels with leader lines that arrive one at a time | Reel 28 |
-| Test `test_sharded_render_jobs2_and_sync_dry_run` fails when an old film's video is missing | A test should not need a video that is not in the repo |
-| Quick check samples too rarely, so a half-second freeze got through to a full build | Seen in the neutron star film: camera pull back and cloud growth cancelled out |
 | Smaller Instagram copies | Detailed films need heavy squeezing, which softens fine detail |
 
 ## Not planned yet
@@ -56,6 +53,7 @@ Last updated: Dec 24, 2026
 | Work | Date |
 |---|---|
 | Neutron star collision film, joined into the shared branch | Dec 24, 2026 |
+| Quick check finds half-second freezes; stronger shade behind counters; the test that needed an old video now makes its own | Dec 24, 2026 |
 | The Star That Keeps Coming Back; Voyager's escape | Dec 24, 2026 |
 | Split view, rippling galaxy, Saturn's backward moons, name tags and trails | Dec 24, 2026 |
 | Birth of the solar system; A star torn apart | Dec 24, 2026 |

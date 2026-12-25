@@ -8,15 +8,13 @@ Last updated: Dec 24, 2026
 
 | Work | State | Where |
 |---|---|---|
-| Neutron star collision film (`neutron-stars-collide`) | Finished and approved Dec 24, 2026. Waiting for the user's yes to commit, push and join | branch `rig-v12-collision` |
 | Beauty pack and its film, "Saturn's rings are falling" | Film built Dec 24, 2026, waiting for the user's approval. Then Earth at night and the cropped big planet | branch `rig-v13-beauty` |
 | Santa's sled around the snowman galaxy: the Sun's ride, with the Fermi bubbles as a snowman | Built Dec 24, 2026 in its own session, waiting for the user's approval | branch `rig-v14-santa` |
 
 ## Next, in order
 
-1. Join the neutron star branch into this one, once its film is approved.
-2. **Asteroid clouds**, with the film about Jupiter's Trojans. Needs the user's OK to download the real orbits.
-3. **Plan from reels 24 to 28** (see "Not planned yet").
+1. **Asteroid clouds**, with the film about Jupiter's Trojans. Needs the user's OK to download the real orbits.
+2. **Plan from reels 24 to 28** (see "Not planned yet").
 
 ## Films we want
 
@@ -57,6 +55,7 @@ Last updated: Dec 24, 2026
 
 | Work | Date |
 |---|---|
+| Neutron star collision film, joined into the shared branch | Dec 24, 2026 |
 | The Star That Keeps Coming Back; Voyager's escape | Dec 24, 2026 |
 | Split view, rippling galaxy, Saturn's backward moons, name tags and trails | Dec 24, 2026 |
 | Birth of the solar system; A star torn apart | Dec 24, 2026 |

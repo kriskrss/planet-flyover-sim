@@ -27,6 +27,7 @@ One scene is two modules, one spec and one check. Copy `sun_voyage` (particles, 
 - `WellGridRenderer`: `star` (any star colour), `hole` (ray-traced black hole in a window), `sheet` (curved grid), `sparkle`.
 - `sim_core/repeat_bites.py`: a repeating cycle on one long orbit. `film_clock` keys are (second, lap, time from that pass), so it is slow at each pass and jumps the quiet part; `days_to_bite` is the countdown; `launch` gives gas its own orbit from any moment.
 - `sim_core/saturn_rain_render.py`: Saturn and its rings close up, with the shadow each casts on the other, lumps of ice near the camera, and threads of light that follow curved lines. `ring_left` in `sim_core/saturn_rain.py` thins the rings away over time.
+- `sim_core/neutron_stars.py`: two stars spiralling together with every real lap (`left_at` is the real time left, `angle` the laps turned). `sim_core/neutron_stars_render.py` has a grid whose waves leave the pair twice a lap, a flash, two jets, and a two-colour cloud whose particles fly straight out at `growth(t)`, so any moment can be drawn on its own.
 - `KerrRaytracerMLX.render_frame_raw` returns light and a captured mask.
 
 ## Order of work

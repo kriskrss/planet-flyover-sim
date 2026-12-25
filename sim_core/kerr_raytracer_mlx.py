@@ -1450,6 +1450,13 @@ def render_spec_frames(
         return render_rain_film(spec, rain, frames, out, width=width, height=height,
                                 fps=fps, force=force)
 
+    pair = next((x for x in spec.actors if x.kind == "neutron_stars"), None)
+    if pair is not None:
+        from sim_core.neutron_stars_render import render_neutron_film
+
+        return render_neutron_film(spec, pair, frames, out, width=width, height=height,
+                                   fps=fps, force=force)
+
     bites = next((x for x in spec.actors if x.kind == "repeat_bites"), None)
     if bites is not None:
         from sim_core.repeat_bites_render import render_bites_film

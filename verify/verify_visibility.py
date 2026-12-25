@@ -1516,6 +1516,61 @@ def _check_saturn_rain(spec: Any, truth_path: Path, width: int, height: int
     return errors, {"nearest_radii": round(near, 3), "saturn_px_at_end": round(size, 1)}
 
 
+NS_STAR_PX = 40.0         # drawn radius of each star as they touch, at 1080 wide
+NS_CLOUD_PX = 260.0       # drawn radius of the cloud in the last view
+
+
+def _check_neutron_stars(spec: Any, truth_path: Path, width: int, height: int
+                         ) -> tuple[list[str], dict[str, Any]]:
+    """Real laps, both stars in view until they touch, and a full cloud at the end."""
+    from blender_kit.camera_rigs import ContinuousOrbitRig
+    from sim_core import neutron_stars as ns
+
+    fps, errors, k = float(spec.fps), [], width / 1080.0
+    with np.load(truth_path) as z:
+        sep = np.asarray(z["ns_separation_km"], dtype=np.float64)
+        rate = np.asarray(z["ns_laps_per_sec"], dtype=np.float64)
+        baked = np.asarray(z["ns_positions"], dtype=np.float64)
+    t = np.arange(len(sep)) / fps
+    before = t <= ns.TOUCH_SEC
+    if np.any(np.diff(sep[before]) >= 0.0) or np.any(np.diff(rate[before]) <= 0.0):
+        errors.append("the stars must draw closer and circle faster until they touch")
+    apart = np.linalg.norm(baked[:, 0] - baked[:, 1], axis=1) * ns.UNIT_KM
+    if np.abs(apart - sep)[before].max() > 1e-3:
+        errors.append("the drawn distance is not the real one")
+    rig = ContinuousOrbitRig.from_spec_camera(spec.camera, width=width, height=height)
+
+    def seen(at: float, p: np.ndarray, r: float) -> tuple[float, float, float, float]:
+        pos, _aim, right, up, back = rig.evaluate_full(at, ns.camera_lookup)
+        d = p - np.asarray(pos)
+        depth = max(-float(d @ back), 1e-3)
+        f = 0.5 * width / math.tan(math.radians(rig.evaluate_fov_x_deg(at)) * 0.5)
+        return (0.5 * width + f * float(d @ right) / depth,
+                0.5 * height - f * float(d @ up) / depth, depth, f * r / depth)
+
+    for at in np.arange(0.0, ns.TOUCH_SEC, 0.1):
+        for p in ns.stars(float(at)):
+            x, y, _d, r = seen(float(at), p, ns.STAR_R)
+            if not (r < x < width - r and r < y < height - r):
+                errors.append(f"a star leaves the picture at {at:.1f} s")
+            elif y - r < 340.0 * k and x - r < 940.0 * k:
+                errors.append(f"a star covers the caption at {at:.1f} s")
+            else:
+                continue
+            break
+        if errors:
+            break
+    touch = seen(ns.TOUCH_SEC, np.zeros(3), ns.STAR_R)[3]
+    if touch < NS_STAR_PX * k:
+        errors.append(f"the stars are only {touch / k:.0f} px as they touch")
+    end = float(t[-1])
+    cloud = seen(end, np.zeros(3), 0.6 * float(ns.growth(end)))[3]
+    if cloud < NS_CLOUD_PX * k:
+        errors.append(f"the cloud is only {cloud / k:.0f} px at the end")
+    return errors, {"laps_shown": round(ns.LAPS, 1), "star_px_at_touch": round(touch, 1),
+                    "cloud_px_at_end": round(cloud, 1)}
+
+
 BITES_MIN = 2             # it is a film about something that repeats
 BITES_STAR_PX = 45.0      # drawn radius of the star at each bite, at 1080 wide
 BITES_FINAL_HOLE_PX = 60.0
@@ -1777,6 +1832,11 @@ def verify_visibility(
         errors.extend(s_errors)
         return GateB0Result(passed=not errors, errors=errors, warnings=warnings,
                             metrics={**shot_metrics_out, **s_metrics})
+    if any(getattr(a, "kind", "") == "neutron_stars" for a in spec.actors or []):
+        n_errors, n_metrics = _check_neutron_stars(spec, truth_path, width, height)
+        errors.extend(n_errors)
+        return GateB0Result(passed=not errors, errors=errors, warnings=warnings,
+                            metrics={**shot_metrics_out, **n_metrics})
     if any(getattr(a, "kind", "") == "repeat_bites" for a in spec.actors or []):
         r_errors, r_metrics = _check_repeat_bites(spec, truth_path, width, height)
         errors.extend(r_errors)

@@ -1,0 +1,74 @@
+# Two neutron stars spiral together, collide and scatter heavy elements. One shot.
+schema_version: 3
+slug: neutron-stars-collide
+template: composable
+mode: silent_sim
+duration_sec: 32.0
+fps: 30
+resolution: [1080, 1920]
+format_trial:
+  text_only: true
+packaging:
+  title: The Crash That Made Some of Your Gold
+  topic_class: orbital_oddity
+  is_news_peg: false
+  script_contract: v6
+  hero_object: Neutron star
+  hero_number: 19
+  comparison: false
+  claims:
+  - {label: Width of each star in km, truth_key: ns_star_width_km, expected: 24, tol: 1}
+  - {label: Laps before they touch, truth_key: ns_laps_shown, expected: 19, tol: 0.5}
+  - {label: Times slowed, truth_key: ns_slowed_times, expected: 200, tol: 10}
+  - {label: Distance in million light years, truth_key: ns_distance_million_ly, expected: 130, tol: 2}
+hook_opening:
+  mode: unresolved_question
+  question: "Where does\ngold come from?"
+  answer: "Some of it came\nfrom crashes like this."
+  reveal_u: 0.77
+timeline:
+  kind: static_comparison
+  start_yr: 0.0
+  label: RIPPLES EXAGGERATED
+actors:
+- id: pair
+  kind: neutron_stars
+scale_map:
+  scheme: scale_journey_v1
+  inner_scale: 1.0
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  fov_x_deg: 44.0
+  keyframes:
+  - {t_sec: 0.0, target: Centre, dist: 15.0, elev_deg: 22.0, azim_deg: -70.0, screen_uv: [0.5, 0.55]}
+  - {t_sec: 5.0, target: Centre, dist: 30.0, elev_deg: 44.0, azim_deg: -46.0, screen_uv: [0.5, 0.53]}
+  - {t_sec: 9.5, target: Centre, dist: 33.0, elev_deg: 48.0, azim_deg: -24.0, screen_uv: [0.5, 0.53]}
+  - {t_sec: 13.4, target: Centre, dist: 14.0, elev_deg: 30.0, azim_deg: -4.0, screen_uv: [0.5, 0.53]}
+  - {t_sec: 16.0, target: Centre, dist: 86.0, elev_deg: 18.0, azim_deg: 14.0, screen_uv: [0.5, 0.52]}
+  - {t_sec: 19.0, target: Centre, dist: 116.0, elev_deg: 14.0, azim_deg: 42.0, screen_uv: [0.5, 0.52]}
+  - {t_sec: 25.0, target: Centre, dist: 146.0, elev_deg: 20.0, azim_deg: 96.0, screen_uv: [0.5, 0.53]}
+  - {t_sec: 32.0, target: Centre, dist: 142.0, elev_deg: 30.0, azim_deg: 150.0, screen_uv: [0.5, 0.56]}
+hud:
+  format: minimal_narrated_v1
+  max_callouts: 0
+  live_counter:
+    counter_key: ns_laps_per_sec
+    counter_label: LAPS EACH SECOND
+    counter_fmt: '{:,.0f}'
+    u_start: 0.12
+    u_end: 0.45
+  minimal_beats:
+  - {id: b_pair, text: "Two dead stars, each about 24 km wide", u_start: 0.13, u_end: 0.215, position: top}
+  - {id: b_laps, text: "Their last 19 laps, slowed 200 times", u_start: 0.23, u_end: 0.32, position: top}
+  - {id: b_ripple, text: "They shake space. Ripples hugely exaggerated", u_start: 0.335, u_end: 0.425, position: top}
+  - {id: b_cloud, text: "Over days, it cools from blue to red", u_start: 0.575, u_end: 0.665, position: top}
+  - {id: b_seen, text: "Seen in 2017, 130 million light years away", u_start: 0.675, u_end: 0.76, position: top}
+  - {id: b_reveal, text: "Some of it came\nfrom crashes like this.", u_start: 0.77, u_end: 1.0, is_reveal: true, position: top}
+score:
+  style: pedal_drone_swell
+look:
+  surface_style: observatory_physical
+  kerr_raytracer: mlx
+  bg_hex: '#05070B'
+  vignette_strength: 0.05

@@ -4141,6 +4141,26 @@ class SaturnRainActorSpec(BaseModel):
     shutter: float = Field(default=0.5, ge=0.0, le=1.0)
 
 
+class NeutronStarsActorSpec(BaseModel):
+    """Two neutron stars spiral together, collide and throw out a glowing cloud.
+
+    The motion is fixed in sim_core.neutron_stars: they touch at 14 s. The only
+    camera target is ``Centre``.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["neutron_stars"]
+    id: str = Field(min_length=1)
+    particle_count: int = Field(default=1_400_000, ge=300_000, le=3_000_000)
+    gas_gain: float = Field(default=0.05, gt=0.0, le=5.0)
+    ripple_height: float = Field(default=0.55, ge=0.0, le=2.0)
+    exposure: float = Field(default=1.0, gt=0.0, le=10.0)
+    bloom: float = Field(default=0.25, ge=0.0, le=1.0)
+    samples: int = Field(default=8, ge=1, le=64)
+    shutter: float = Field(default=0.5, ge=0.0, le=1.0)
+
+
 class RepeatBitesActorSpec(BaseModel):
     """A star that loses gas to a black hole on every lap, and survives.
 
@@ -4537,6 +4557,7 @@ ActorSpec = Annotated[
         TornStarActorSpec,
         RepeatBitesActorSpec,
         SaturnRainActorSpec,
+        NeutronStarsActorSpec,
         PlanetBirthActorSpec,
         CosmicStructureActorSpec,
         ScaleJourneyActorSpec,
@@ -5083,6 +5104,12 @@ class FilmSpec(BaseModel):
                 raise ValueError("a saturn_rain film takes no other actors")
             if self.look.kerr_raytracer != "mlx" or not self.camera.keyframes:
                 raise ValueError("saturn_rain needs look.kerr_raytracer: mlx and raw keyframes")
+        if any(a.kind == "neutron_stars" for a in self.actors):
+            if len(self.actors) != 1:
+                raise ValueError("a neutron_stars film takes no other actors")
+            if self.look.kerr_raytracer != "mlx" or not self.camera.keyframes:
+                raise ValueError(
+                    "neutron_stars needs look.kerr_raytracer: mlx and raw keyframes")
         if any(a.kind == "repeat_bites" for a in self.actors):
             if len(self.actors) != 1:
                 raise ValueError("a repeat_bites film takes no other actors")

@@ -3859,6 +3859,31 @@ def bake_composable_film(
                     "The line behind us shows the measured direction of our motion, not a real trail.")})
             actors_meta.append({**actor.model_dump(), "prefix": prefix, "trails": False})
 
+        elif actor.kind == "far_future":
+            from sim_core.far_future import bake_future
+
+            f_track, f_truth = bake_future(spec, actor)
+            npz_payload.update({f"future_{k}": v for k, v in f_track.items()})
+            summary.update(f_truth)
+            for k, name in enumerate(f_track["names"]):
+                _register_body_anchor(anchor_map, vel_map, str(name), f_track["positions"][:, k])
+            summary.setdefault("disclosures", []).append({
+                "actor": aid, "structure": "far_future", "text": (
+                    "One possible future, not a forecast. Millions of test stars move in the gravity of "
+                    "model galaxies. The two small galaxies start from their measured places and speeds; "
+                    "their pull on our galaxy is left out, friction on the Large Magellanic Cloud is tuned "
+                    "to the published merger time, and their green and pink are invented so they can be "
+                    "told apart. The bright star clusters of the merged galaxy are test stars picked at "
+                    "random and drawn large. Whether Andromeda merges with us at all is about even odds. Disc spin is "
+                    "shown slower than the clock before Andromeda arrives, and the merged galaxy's stars "
+                    "move slower than the clock after 7 billion years. The far dots are real galaxies from "
+                    "the 2MASS Redshift Survey (Huchra et al. 2012), drawn far too big. In the pull back our "
+                    "galaxy is drawn thousands of times too big beside them. They are all pushed apart by "
+                    "the same stretch, for steady dark energy; in truth tight groups stay together. The "
+                    "streams are worked out from today's galaxies, and how they break up, and how fast "
+                    "galaxies redden and go dark, is illustrative.")})
+            actors_meta.append({**actor.model_dump(), "prefix": prefix, "trails": False})
+
         elif actor.kind == "trojan_swarms":
             from sim_core.trojans import bake_trojans, camera_lookup
 

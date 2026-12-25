@@ -1,0 +1,79 @@
+# Our galaxy's far future, in front of the real map of galaxies. One shot.
+schema_version: 3
+slug: will-we-reach-the-great-attractor
+template: composable
+mode: silent_sim
+duration_sec: 34.0
+fps: 30
+resolution: [1080, 1920]
+format_trial:
+  text_only: true
+packaging:
+  title: Where Will Our Galaxy End Up One Day?
+  topic_class: orbital_oddity
+  is_news_peg: false
+  script_contract: v6
+  hero_object: Milky Way
+  hero_number: 220
+  comparison: false
+  claims:
+  - {label: Distance to the Great Attractor in million light years, truth_key: future_attractor_today_mly, expected: 220, tol: 5}
+  - {label: Large Magellanic Cloud merges in billion years, truth_key: future_cloud_merges_gyr, expected: 2.4, tol: 0.1}
+  - {label: Andromeda merged in this run in billion years, truth_key: future_andromeda_merged_gyr, expected: 6.4, tol: 0.2}
+hook_opening:
+  mode: unresolved_question
+  question: "Where will our galaxy\nend up?"
+  answer: "Probably alone. Space stretches\nfaster than we fall."
+  reveal_u: 0.765
+timeline:
+  kind: static_comparison
+  start_yr: 0.0
+  label: NOT TO SCALE
+actors:
+- id: future
+  kind: far_future
+  clock_keys: [[0.0, 0.0], [5.0, 0.12], [8.0, 0.6], [10.0, 1.05], [12.0, 1.8], [13.5, 2.45], [15.0, 3.3], [16.2, 3.74], [17.3, 3.98], [18.5, 4.5], [19.5, 5.1], [20.5, 5.7], [21.5, 6.25], [23.0, 7.0], [25.0, 9.8], [26.2, 13.5], [28.0, 23.0], [30.0, 38.0], [32.0, 64.0], [34.0, 100.0]]
+  exposure_keys: [[0.0, 1.5], [5.0, 1.5], [9.0, 2.1], [16.0, 2.8], [21.0, 3.2], [25.0, 3.2], [34.0, 3.4]]
+scale_map:
+  scheme: scale_journey_v1
+  inner_scale: 1.0
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  fov_x_deg: 50.0
+  keyframes:
+  - {t_sec: 0, target: Milky Way, dist: 28.5, elev_deg: 16.0, azim_deg: 206.0, screen_uv: [0.57, 0.62]}
+  - {t_sec: 3.5, target: Milky Way, dist: 40.0, elev_deg: 13.0, azim_deg: 217.0, screen_uv: [0.55, 0.61]}
+  - {t_sec: 7, target: Milky Way, dist: 100.0, elev_deg: 14.0, azim_deg: 245.0, screen_uv: [0.5, 0.5]}
+  - {t_sec: 9.5, target: Milky Way, dist: 135.0, elev_deg: 15.0, azim_deg: 270.0, screen_uv: [0.5, 0.44]}
+  - {t_sec: 12, target: Milky Way, dist: 165.0, elev_deg: 18.0, azim_deg: 293.0, screen_uv: [0.5, 0.42]}
+  - {t_sec: 14.4, target: Milky Way, dist: 205.0, elev_deg: 28.0, azim_deg: 306.0, screen_uv: [0.62, 0.44]}
+  - {t_sec: 16.2, target: Midpoint, dist: 150.0, elev_deg: 36.0, azim_deg: 311.0, screen_uv: [0.5, 0.5]}
+  - {t_sec: 17.5, target: Midpoint, dist: 135.0, elev_deg: 38.0, azim_deg: 314.0, screen_uv: [0.57, 0.45]}
+  - {t_sec: 19, target: Midpoint, dist: 195.0, elev_deg: 38.0, azim_deg: 316.0, screen_uv: [0.56, 0.44]}
+  - {t_sec: 21.5, target: Midpoint, dist: 135.0, elev_deg: 32.0, azim_deg: 319.0, screen_uv: [0.5, 0.52]}
+  - {t_sec: 23.8, target: Midpoint, dist: 215.0, elev_deg: 25.0, azim_deg: 322.0, screen_uv: [0.32, 0.54]}
+  - {t_sec: 26.4, target: Midpoint, dist: 230.0, elev_deg: 23.0, azim_deg: 328.0, screen_uv: [0.32, 0.54]}
+  - {t_sec: 30, target: Midpoint, dist: 190.0, elev_deg: 20.0, azim_deg: 342.0, screen_uv: [0.48, 0.52]}
+  - {t_sec: 34, target: Midpoint, dist: 88.0, elev_deg: 18.0, azim_deg: 364.0, screen_uv: [0.5, 0.52]}
+hud:
+  format: minimal_narrated_v1
+  max_callouts: 3
+  live_counter:
+    counter_key: future_clock_shown_gyr
+    counter_label: YEARS FROM NOW
+    counter_unit: billion
+    counter_fmt: '{:,.1f}'
+  minimal_beats:
+  - {id: b_small, text: "Now: we're tearing apart\na small galaxy", u_start: 0.150, u_end: 0.285, position: top}
+  - {id: b_cloud, text: "In about 2 billion years:\na bigger one", u_start: 0.297, u_end: 0.405, position: top}
+  - {id: b_m31, text: "Andromeda: about\na 50-50 chance", u_start: 0.417, u_end: 0.600, position: top}
+  - {id: b_far, text: "Meanwhile, the Great Attractor\ngot farther away (not to scale)", u_start: 0.640, u_end: 0.753, position: top}
+  - {id: b_reveal, text: "Probably alone. Space stretches\nfaster than we fall.", u_start: 0.765, u_end: 1.0, is_reveal: true, position: top}
+score:
+  style: pedal_drone_swell
+look:
+  surface_style: observatory_physical
+  kerr_raytracer: mlx
+  bg_hex: '#05070B'
+  vignette_strength: 0.05

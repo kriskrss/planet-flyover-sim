@@ -4142,6 +4142,44 @@ class CosmicWebActorSpec(BaseModel):
     shutter: float = Field(default=0.3, ge=0.0, le=1.0)
 
 
+class FarFutureActorSpec(BaseModel):
+    """Our galaxy's far future: two small galaxies, Andromeda, then the stretching of space.
+
+    Facts, paths and film moments are in sim_core.far_future. Camera targets are
+    ``Milky Way``, ``Andromeda`` and ``Midpoint``. Needs the real galaxy map.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["far_future"]
+    id: str = Field(min_length=1)
+    # (film seconds, billions of years from today).
+    clock_keys: list[tuple[float, float]] = Field(min_length=2)
+    star_count: int = Field(default=2_400_000, ge=20_000, le=6_000_000)
+    small_star_count: int = Field(default=300_000, ge=2_000, le=1_000_000)
+    # Fastest disc spin shown before Andromeda arrives, million years a second.
+    spin_cap: float = Field(default=60.0, gt=0.0, le=500.0)
+    exposure_keys: list[tuple[float, float]] = Field(default=[(0.0, 1.0)], min_length=1)
+    colour: float = Field(default=1.6, ge=0.0, le=3.0)
+    exposure: float = Field(default=1.0, gt=0.0, le=10.0)
+    bloom: float = Field(default=0.2, ge=0.0, le=1.0)
+    samples: int = Field(default=6, ge=1, le=64)
+    shutter: float = Field(default=0.18, ge=0.0, le=1.0)
+
+    @model_validator(mode="after")
+    def _keys(self) -> "FarFutureActorSpec":
+        for name in ("clock_keys", "exposure_keys"):
+            times = [k[0] for k in getattr(self, name)]
+            if any(b <= a for a, b in zip(times, times[1:])):
+                raise ValueError(f"{name} times must ascend")
+        gyr = [k[1] for k in self.clock_keys]
+        if gyr[0] != 0.0 or any(b <= a for a, b in zip(gyr, gyr[1:])):
+            raise ValueError("clock_keys must start today (0) and always move forward")
+        if 7.0 not in gyr or not 80.0 <= gyr[-1] <= 110.0:
+            raise ValueError("clock_keys need a key at 7 (the merged galaxy settled) and an end at 80 to 110")
+        return self
+
+
 class TrojanSwarmsActorSpec(BaseModel):
     """Every known Jupiter Trojan on its real orbit: rocks up close, points far off.
 
@@ -4820,6 +4858,7 @@ ActorSpec = Annotated[
         CosmicWebActorSpec,
         StarRiverActorSpec,
         GasStrippingActorSpec,
+        FarFutureActorSpec,
         NeutronStarsActorSpec,
         PlanetBirthActorSpec,
         CosmicStructureActorSpec,
@@ -5367,6 +5406,11 @@ class FilmSpec(BaseModel):
                 raise ValueError("a cosmic_web film takes no other actors")
             if self.look.kerr_raytracer != "mlx" or not self.camera.keyframes:
                 raise ValueError("cosmic_web needs look.kerr_raytracer: mlx and raw keyframes")
+        if any(a.kind == "far_future" for a in self.actors):
+            if len(self.actors) != 1:
+                raise ValueError("a far_future film takes no other actors")
+            if self.look.kerr_raytracer != "mlx" or not self.camera.keyframes:
+                raise ValueError("far_future needs look.kerr_raytracer: mlx and raw keyframes")
         if any(a.kind == "trojan_swarms" for a in self.actors):
             if len(self.actors) != 1:
                 raise ValueError("a trojan_swarms film takes no other actors")

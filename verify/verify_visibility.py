@@ -1524,6 +1524,54 @@ def _check_cosmic_web(spec: Any, truth_path: Path, width: int, height: int
                     "degrees_off": round(off, 1), "stream_ends_in_picture": round(share, 3)}
 
 
+def _check_far_future(spec: Any, truth_path: Path, width: int, height: int
+                      ) -> tuple[list[str], dict[str, Any]]:
+    """Each event is in the picture when named, and the Great Attractor really gets farther."""
+    from sim_core import far_future as ff
+
+    errors: list[str] = []
+    actor = next(a for a in spec.actors if a.kind == "far_future")
+    fps, end = float(spec.fps), float(spec.duration_sec)
+    with np.load(truth_path) as z:
+        gyr = np.asarray(z["future_clock_gyr"], dtype=np.float64)
+        mly = np.asarray(z["future_attractor_mly"], dtype=np.float64)
+        sim = np.asarray(z["future_sim_gyr"], dtype=np.float64)
+    if np.any(np.diff(gyr) <= 0.0) or np.any(np.diff(sim) <= 0.0):
+        errors.append("the clocks must always move forward")
+    if np.abs(mly - ff.attractor_mly(gyr)).max() > 1.0 or np.any(np.diff(mly) <= 0.0):
+        errors.append("the Great Attractor's distance does not follow the stretch of space")
+    if not 80.0 <= gyr[-1] <= 110.0:
+        errors.append("the counter must end near 100 billion years, when nothing else is within reach")
+
+    def at(sec: float, series: np.ndarray) -> float:
+        return float(series[min(int(round(sec * fps)), len(series) - 1)])
+
+    merged = ff.gm.milestones()["merged_myr"] / 1000.0
+    reveal = float(spec.hook_opening.reveal_u) * end
+    if at(ff.PULL_BACK[0] + 1.6, sim) < merged:
+        errors.append("the pull back leaves before Andromeda and our galaxy are one")
+    if reveal < ff.PULL_BACK[1] - 0.5:
+        errors.append("the answer comes before the pull back is done")
+    if at(ff.TAGS["Great Attractor later"][1], mly) < 1.5 * mly[0]:
+        errors.append("the Great Attractor is said to be farther, but has hardly moved")
+    times = np.arange(0.0, end - 0.05, 0.25)
+    tr = ff.screen_track(spec, actor, times, width, height)
+    seen = {k: (v[:, 2] > 0.0) & (v[:, 0] > 0) & (v[:, 0] < width) & (v[:, 1] > 0) & (v[:, 1] < height)
+            for k, v in tr.items()}
+    named = {"Milky Way": (0.0, end), "Andromeda": (ff.TAGS["Andromeda"][1], ff.PULL_BACK[0]),
+             **{n: ff.TAGS[n][1:] for n in (*ff.SMALL, "Great Attractor")}}
+    for name, (a, b) in named.items():
+        lost = times[(times >= a) & (times <= b) & ~seen[name]]
+        if len(lost):
+            errors.append(f"{name} is out of the picture at {lost[0]:.1f} s")
+    a, b = ff.TAGS["Great Attractor later"][1:]
+    share = float(seen["Great Attractor"][(times >= a) & (times <= b)].mean())
+    if share < 0.6:
+        errors.append("the Great Attractor is hardly in the picture when it is said to be farther")
+    return errors, {"cloud_merges_gyr": round(ff.cloud_merges_myr() / 1000.0, 2), "end_gyr": round(float(gyr[-1]), 1),
+                    "attractor_end_over_start": round(float(mly[-1] / mly[0]), 1)}
+
+
 def _check_trojan_swarms(spec: Any, truth_path: Path, width: int, height: int
                          ) -> tuple[list[str], dict[str, Any]]:
     """Real swarms on both sides of Jupiter, whole in the last view, second one kept back."""
@@ -2114,6 +2162,11 @@ def verify_visibility(
         errors.extend(w_errors)
         return GateB0Result(passed=not errors, errors=errors, warnings=warnings,
                             metrics={**shot_metrics_out, **w_metrics})
+    if any(getattr(a, "kind", "") == "far_future" for a in spec.actors or []):
+        f_errors, f_metrics = _check_far_future(spec, truth_path, width, height)
+        errors.extend(f_errors)
+        return GateB0Result(passed=not errors, errors=errors, warnings=warnings,
+                            metrics={**shot_metrics_out, **f_metrics})
     if any(getattr(a, "kind", "") == "trojan_swarms" for a in spec.actors or []):
         t_errors, t_metrics = _check_trojan_swarms(spec, truth_path, width, height)
         errors.extend(t_errors)

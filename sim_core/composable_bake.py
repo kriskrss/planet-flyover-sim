@@ -3915,6 +3915,38 @@ def bake_composable_film(
                     "unstretched heights.")})
             actors_meta.append({**actor.model_dump(), "prefix": prefix, "trails": False})
 
+        elif actor.kind == "ring_flight":
+            from sim_core.ring_film import bake_rings
+
+            s_track, s_truth = bake_rings(spec, actor)
+            path = s_track.pop("guide")
+            npz_payload.update({f"rings_{k}": v for k, v in s_track.items()})
+            summary.update(s_truth)
+            _register_body_anchor(anchor_map, vel_map, "Guide", path)
+            summary.setdefault("disclosures", []).append({
+                "actor": aid, "structure": "ring_flight", "text": (
+                    "Saturn's shape, the place of each ring and the shadows are real. Every lump of ice, "
+                    "the finest ringlets, the clumps and the glowing dust are simulated. The ice is spread "
+                    "thicker than in the real rings so the camera can pass. Light and colours are artistic. "
+                    "The speed is far beyond any real craft.")})
+            actors_meta.append({**actor.model_dump(), "prefix": prefix, "trails": False})
+
+        elif actor.kind == "jupiter_fall":
+            from sim_core.jupiter_film import bake_jupiter
+
+            s_track, s_truth = bake_jupiter(spec, actor)
+            path = s_track.pop("guide")
+            npz_payload.update({f"jupiter_{k}": v for k, v in s_track.items()})
+            summary.update(s_truth)
+            _register_body_anchor(anchor_map, vel_map, "Guide", path)
+            summary.setdefault("disclosures", []).append({
+                "actor": aid, "structure": "jupiter_fall", "text": (
+                    "Jupiter's size and its face from afar are real, and so is the warmth at each depth, "
+                    "from the Galileo probe of 1995. The order of the three cloud layers is what scientists "
+                    "expect. The swirls come from a fluid simulation, and every cloud and flash is simulated. "
+                    "Light and colours, above all the glow far below, are artistic. The fall is sped up.")})
+            actors_meta.append({**actor.model_dump(), "prefix": prefix, "trails": False})
+
         elif actor.kind == "saturn_rain":
             from sim_core.saturn_rain import bake_rain, camera_lookup
 

@@ -14,12 +14,13 @@
     {"name": "Neutron stars and glowing clouds", "can": "yes", "how": "scene code from the collision film", "words": ["neutron star", "kilonova", "pulsar"]},
     {"name": "Crowd of thousands of galaxies", "can": "yes", "how": "scene code from the supercluster film", "words": ["galaxy field", "thousands of galaxies", "galaxy[- ]density", "supercluster"]},
     {"name": "Realistic nebula clouds", "can": "no", "how": "gas clouds are in BACKLOG.md", "words": ["nebula"]},
-    {"name": "Ground or sky seen from a surface", "can": "no", "how": "Muse's generated flyovers do this", "words": ["(planet|curved|distant)( \\w+)? horizon", "canyon", "from the surface", "landscape shot"]},
+    {"name": "Ground or sky seen from a surface", "can": "yes", "how": "tools/ground_flight.py, for mapped places", "words": ["(planet|curved|distant)( \\w+)? horizon", "canyon", "from the surface", "landscape shot"]},
     {"name": "Bright flash or light flood", "can": "partly", "how": "in the collision film only, not in the kit", "words": ["flash", "floods? in", "white[- ]hot"]},
     {"name": "Cutaway or see-through view of the inside", "can": "no", "how": "not planned", "words": ["cutaway", "cross[- ]section", "interior"]},
     {"name": "Speed lines", "can": "no", "how": "not planned", "words": ["speed[- ]lines?", "star streaks", "radial streaks"]},
     {"name": "Copies stacked to show how many fit", "can": "no", "how": "not planned", "words": ["stack(s|ed|ing)?\\b", "edge to edge"]},
     {"name": "Flight from space down to real ground", "can": "yes", "how": "tools/ground_flight.py: Mars canyon, the Moon's Tycho crater, Pluto's mountains", "words": ["flyover", "fly[- ]?over", "canyon", "surface flight", "descent"]},
-    {"name": "Flight through clouds or rings", "can": "no", "how": "in BACKLOG.md", "words": ["cloud flight", "through the (rings|clouds)"]}
+    {"name": "Flight through clouds or rings", "can": "yes", "how": "ring_flight (Saturn) and jupiter_fall scenes, RIG-SCENE-GUIDE.md", "words": ["cloud flight", "through the (rings|clouds)", "lightning"]},
+    {"name": "Swirling gas from a fluid simulation", "can": "yes", "how": "sim_core/swirls.py", "words": ["swirl\\w*", "vortex", "vortices", "great red spot", "jupiter's clouds"]}
   ]
 }

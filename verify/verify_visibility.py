@@ -2020,6 +2020,24 @@ def verify_visibility(
         errors.extend(l_errors)
         return GateB0Result(passed=not errors, errors=errors, warnings=warnings,
                             metrics={**shot_metrics_out, **l_metrics})
+    if any(getattr(a, "kind", "") == "jupiter_fall" for a in spec.actors or []):
+        from sim_core import jupiter_film
+
+        with np.load(truth_path) as z:
+            up, warm = (np.asarray(z[f"jupiter_{k}"], dtype=np.float64) for k in ("height_km", "celsius"))
+        j_errors, j_metrics = jupiter_film.check(spec, spec.actors[0], up, warm)
+        errors.extend(j_errors)
+        return GateB0Result(passed=not errors, errors=errors, warnings=warnings,
+                            metrics={**shot_metrics_out, **j_metrics})
+    if any(getattr(a, "kind", "") == "ring_flight" for a in spec.actors or []):
+        from sim_core import ring_film
+
+        with np.load(truth_path) as z:
+            up = np.asarray(z["rings_height_km"], dtype=np.float64)
+        r_errors, r_metrics = ring_film.check(spec, spec.actors[0], up)
+        errors.extend(r_errors)
+        return GateB0Result(passed=not errors, errors=errors, warnings=warnings,
+                            metrics={**shot_metrics_out, **r_metrics})
     if any(getattr(a, "kind", "") == "ground_flight" for a in spec.actors or []):
         g_errors, g_metrics = _check_ground_flight(spec, truth_path, width, height)
         errors.extend(g_errors)

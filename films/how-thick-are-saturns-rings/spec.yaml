@@ -1,0 +1,94 @@
+# From far above Saturn, down between the ice of its rings, and out again. One shot.
+schema_version: 3
+slug: how-thick-are-saturns-rings
+template: composable
+mode: silent_sim
+duration_sec: 32.0
+fps: 30
+resolution: [1080, 1920]
+format_trial:
+  text_only: true
+packaging:
+  title: Saturn's Rings Are Thinner Than You Think
+  topic_class: orbital_oddity
+  is_news_peg: false
+  script_contract: v6
+  hero_object: Saturn
+  hero_number: 10
+  comparison: false
+  claims:
+  - {label: Ring thickness in metres, truth_key: rings_thick_m, expected: 10.0, tol: 0.1}
+  - {label: Ring width in Earths, truth_key: rings_wide_earths, expected: 21.5, tol: 0.2}
+  - {label: Width of a paper model in km, truth_key: rings_paper_km, expected: 2.74, tol: 0.05}
+hook_opening:
+  mode: unresolved_question
+  question: "How thick are\nSaturn's rings?"
+  answer: "Only about 10 metres.\nLike a sheet of paper 2.7 km wide."
+  reveal_u: 0.77
+timeline:
+  kind: static_comparison
+  start_yr: 0.0
+  label: FLIGHT SPED UP
+actors:
+- id: rings
+  kind: ring_flight
+  guide:
+  - [0, 54553.616251, -60709.042414, 25091.405329]
+  - [2.6, 16360.817416, -27763.033747, 12638.292781]
+  - [6, 1983.291059, -4610.781419, 2445.515852]
+  - [9, 106.204736, -472.922473, 186.604296]
+  - [11.5, 4.570184, -26.897002, 9.381558]
+  - [13.6, 0.390829, -2.560047, 0.746115]
+  - [15.5, 0.085243, -0.210726, 0.094725]
+  - [17.5, 0.038912, -0.045209, 0.024071]
+  - [20, -0.002546, 0.003448, 0.006127]
+  - [23, -0.046331, 0.026719, 0.002245]
+  - [26, -0.084087, 0.053441, 0.003617]
+  - [29, -0.128264, 0.091795, 0.009088]
+  - [32, -0.188668, 0.149692, 0.017588]
+  anchor: [0, 0, 0]
+  sun: [338, 20]
+scale_map:
+  scheme: scale_journey_v1
+  inner_scale: 1.0
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  fov_x_deg: 60.0
+  keyframes:
+  - {t_sec: 0, target: Guide, dist: 127149.046, elev_deg: 15, azim_deg: -39, fov_x_deg: 45, roll_deg: -10}
+  - {t_sec: 2.6, target: Guide, dist: 48627.77, elev_deg: 10.5, azim_deg: -34, fov_x_deg: 51, roll_deg: -5}
+  - {t_sec: 6, target: Guide, dist: 7217.978, elev_deg: 6, azim_deg: -30, fov_x_deg: 56, roll_deg: 3}
+  - {t_sec: 9, target: Guide, dist: 612.647, elev_deg: 5, azim_deg: -27, fov_x_deg: 60, roll_deg: 5}
+  - {t_sec: 11.5, target: Guide, dist: 32.338, elev_deg: 5, azim_deg: -24, fov_x_deg: 62, roll_deg: 3}
+  - {t_sec: 13.6, target: Guide, dist: 2.913, elev_deg: 5, azim_deg: -21, fov_x_deg: 62, roll_deg: -3}
+  - {t_sec: 15.5, target: Guide, dist: 0.29, elev_deg: 5, azim_deg: -18, fov_x_deg: 62, roll_deg: -6}
+  - {t_sec: 17.5, target: Guide, dist: 0.085, elev_deg: 4, azim_deg: -17, fov_x_deg: 62, roll_deg: -4}
+  - {t_sec: 20, target: Guide, dist: 0.05, elev_deg: 1, azim_deg: -18, fov_x_deg: 62, roll_deg: 3}
+  - {t_sec: 23, target: Guide, dist: 0.05, elev_deg: -2, azim_deg: -22, fov_x_deg: 62, roll_deg: 5}
+  - {t_sec: 26, target: Guide, dist: 0.05, elev_deg: -3, azim_deg: -28, fov_x_deg: 62, roll_deg: 2}
+  - {t_sec: 29, target: Guide, dist: 0.059, elev_deg: -3, azim_deg: -35, fov_x_deg: 60, roll_deg: -2}
+  - {t_sec: 32, target: Guide, dist: 0.091, elev_deg: -1, azim_deg: -41, fov_x_deg: 58, roll_deg: -3}
+hud:
+  format: minimal_narrated_v1
+  max_callouts: 0
+  live_counter:
+    counter_key: rings_height_km
+    counter_label: KM ABOVE THE RINGS
+    counter_fmt: '{:,.0f}'
+    u_start: 0.17
+    u_end: 0.43
+  minimal_beats:
+  - {id: b_wide, text: "As wide as 21 Earths in a row", u_start: 0.17, u_end: 0.27, position: top}
+  - {id: b_solid, text: "From here they look solid", u_start: 0.29, u_end: 0.38, position: top}
+  - {id: b_closer, text: "Get closer", u_start: 0.41, u_end: 0.49, position: top}
+  - {id: b_ice, text: "They are pieces of ice", u_start: 0.53, u_end: 0.62, position: top}
+  - {id: b_house, text: "From tiny grains to the size of a house", u_start: 0.64, u_end: 0.745, position: top}
+  - {id: b_reveal, text: "Only about 10 metres.\nLike a sheet of paper 2.7 km wide.", u_start: 0.77, u_end: 1.0, is_reveal: true, position: top}
+score:
+  style: pedal_drone_swell
+look:
+  surface_style: observatory_physical
+  kerr_raytracer: mlx
+  bg_hex: '#05070B'
+  vignette_strength: 0.05

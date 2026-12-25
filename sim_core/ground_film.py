@@ -23,7 +23,7 @@ EVEREST_KM = 8.85     # above the sea; Nepal and China, 2020
 
 
 def guide(actor: Any) -> Flight:
-    return Flight([[*k, 0.0, 0.0, 0.0, 0.0] for k in actor.guide], actor.anchor)
+    return Flight([[*k, 0.0, 0.0, 0.0, 0.0] for k in actor.guide], actor.anchor, near_km=getattr(actor, "near_km", 3.0))
 
 
 def lookup(actor: Any):
@@ -95,9 +95,9 @@ class GroundFilmRenderer:
 
 
 def render_ground_film(spec: Any, actor: Any, frames: list[dict[str, Any]], out: Path, *,
-                       width: int, height: int, fps: int, force: bool) -> dict[str, Any]:
+                       width: int, height: int, fps: int, force: bool, renderer=GroundFilmRenderer) -> dict[str, Any]:
     t0 = time.perf_counter()
-    r = GroundFilmRenderer(spec, actor, width, height)
+    r = renderer(spec, actor, width, height)
     folder = out / "frames_3d"
     folder.mkdir(parents=True, exist_ok=True)
     dither, anchors = min(float(spec.look.dither_amplitude_lsb), 1.5), []
@@ -110,5 +110,5 @@ def render_ground_film(spec: Any, actor: Any, frames: list[dict[str, Any]], out:
     (out / "screen_anchors.json").write_text(json.dumps({
         "width": width, "height": height, "fps": fps, "num_frames": len(frames), "frames": anchors}, indent=2) + "\n", encoding="utf-8")
     wall = time.perf_counter() - t0
-    return {"renderer": "ground_flight", "jobs": 1, "frames": len(frames),
+    return {"renderer": actor.kind, "jobs": 1, "frames": len(frames),
             "wall_sec": round(wall, 4), "sec_per_frame": round(wall / max(1, len(frames)), 4)}

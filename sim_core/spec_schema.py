@@ -4207,6 +4207,66 @@ class GroundFlightActorSpec(BaseModel):
         return v
 
 
+class RingFlightActorSpec(BaseModel):
+    """From far above Saturn down between the ice boulders of its rings.
+
+    The only camera target is ``Guide``, a point that glides along ``guide``: (second, away from
+    Saturn, along the ring, north) in km from a spot inside the ring, ``ring_km`` from Saturn's centre.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["ring_flight"]
+    id: str = Field(min_length=1)
+    guide: list[tuple[float, float, float, float]] = Field(min_length=3)
+    anchor: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    near_km: float = Field(default=0.01, gt=0.0)
+    ring_km: float = Field(default=124_000.0, ge=92_000.0, le=136_000.0)
+    sun: tuple[float, float]
+    exposure: float = Field(default=0.6, gt=0.0, le=10.0)
+    bloom: float = Field(default=0.06, ge=0.0, le=1.0)
+    samples: int = Field(default=32, ge=1, le=96)
+    shutter: float = Field(default=0.15, ge=0.0, le=1.0)
+
+    @field_validator("guide")
+    @classmethod
+    def in_order(cls, v: list[tuple[float, float, float, float]]) -> list[tuple[float, float, float, float]]:
+        if any(b[0] <= a[0] for a, b in zip(v, v[1:])):
+            raise ValueError("ring_flight.guide must be in order of time")
+        return v
+
+
+class JupiterFallActorSpec(BaseModel):
+    """From space into Jupiter's clouds and out below them.
+
+    The only camera target is ``Guide``, a point that glides along ``guide``: (second, east, north, up)
+    in km from ``site`` (latitude, longitude on the photo map) at the one-bar level.
+    ``lightning``: (second, east, north, up, strength).
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["jupiter_fall"]
+    id: str = Field(min_length=1)
+    guide: list[tuple[float, float, float, float]] = Field(min_length=3)
+    anchor: tuple[float, float, float] = (-10.0, 10.0, -20.0)
+    near_km: float = Field(default=12.0, gt=0.0)
+    site: tuple[float, float] = (-14.0, -62.0)
+    sun: tuple[float, float]
+    lightning: list[tuple[float, float, float, float, float]] = Field(default_factory=list)
+    exposure: float = Field(default=0.7, gt=0.0, le=10.0)
+    bloom: float = Field(default=0.06, ge=0.0, le=1.0)
+    samples: int = Field(default=12, ge=1, le=64)
+    shutter: float = Field(default=0.2, ge=0.0, le=1.0)
+
+    @field_validator("guide")
+    @classmethod
+    def in_order(cls, v: list[tuple[float, float, float, float]]) -> list[tuple[float, float, float, float]]:
+        if any(b[0] <= a[0] for a, b in zip(v, v[1:])):
+            raise ValueError("jupiter_fall.guide must be in order of time")
+        return v
+
+
 class SaturnRainActorSpec(BaseModel):
     """Saturn and its rings close up, with ice raining down magnetic field lines.
 
@@ -4644,6 +4704,8 @@ ActorSpec = Annotated[
         SaturnRainActorSpec,
         EarthLapsActorSpec,
         GroundFlightActorSpec,
+        RingFlightActorSpec,
+        JupiterFallActorSpec,
         TrojanSwarmsActorSpec,
         CosmicWebActorSpec,
         NeutronStarsActorSpec,
@@ -5203,11 +5265,11 @@ class FilmSpec(BaseModel):
                 raise ValueError("an earth_laps film takes no other actors")
             if self.look.kerr_raytracer != "mlx" or not self.camera.keyframes:
                 raise ValueError("earth_laps needs look.kerr_raytracer: mlx and raw keyframes")
-        if any(a.kind == "ground_flight" for a in self.actors):
+        if any(a.kind in ("ground_flight", "ring_flight", "jupiter_fall") for a in self.actors):
             if len(self.actors) != 1:
-                raise ValueError("a ground_flight film takes no other actors")
+                raise ValueError("a flight film takes no other actors")
             if self.look.kerr_raytracer != "mlx" or not self.camera.keyframes:
-                raise ValueError("ground_flight needs look.kerr_raytracer: mlx and raw keyframes")
+                raise ValueError("a flight film needs look.kerr_raytracer: mlx and raw keyframes")
         if any(a.kind == "saturn_rain" for a in self.actors):
             if len(self.actors) != 1:
                 raise ValueError("a saturn_rain film takes no other actors")

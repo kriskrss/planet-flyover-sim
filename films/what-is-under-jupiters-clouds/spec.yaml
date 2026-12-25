@@ -1,0 +1,110 @@
+# From space down through the clouds of Jupiter and out below them. One shot.
+schema_version: 3
+slug: what-is-under-jupiters-clouds
+template: composable
+mode: silent_sim
+duration_sec: 32.0
+fps: 30
+resolution: [1080, 1920]
+format_trial:
+  text_only: true
+packaging:
+  title: What Would You Hit If You Fell Into Jupiter?
+  topic_class: orbital_oddity
+  is_news_peg: false
+  script_contract: v6
+  hero_object: Jupiter
+  hero_number: 152
+  comparison: false
+  claims:
+  - {label: Temperature at the probe's last reading in C, truth_key: jupiter_probe_end_c, expected: 152.0, tol: 1.0}
+  - {label: Depth where it is 20 C in km, truth_key: jupiter_spring_day_km, expected: 64.8, tol: 0.5}
+hook_opening:
+  mode: unresolved_question
+  question: "What would you hit if\nyou fell into Jupiter?"
+  answer: "Nothing. There is no ground.\nJust hotter, thicker gas."
+  reveal_u: 0.77
+timeline:
+  kind: static_comparison
+  start_yr: 0.0
+  label: FLIGHT SPED UP
+actors:
+- id: jupiter
+  kind: jupiter_fall
+  guide:
+  - [0, 26632.989277, -7941.506166, 26926.372275]
+  - [2.8, 12361.17357, -4003.043585, 12156.407905]
+  - [5.5, 3627.292678, -921.8597, 3161.485826]
+  - [8, 510.130505, -66.434761, 485.315316]
+  - [10, 79.274178, 6.66585, 104.670127]
+  - [12, 19.126579, 10.594416, 39.520087]
+  - [14.5, -6.432429, 12.651277, 20.474464]
+  - [17, -18.451045, 19.210972, 5.045724]
+  - [19.3, -20.076871, 21.221723, -21.24747]
+  - [21.8, -50.257955, 56.546697, -58.538237]
+  - [24.4, -84.356124, 107.664602, -69.091218]
+  - [27, -110.147423, 168.617491, -93.78235]
+  - [29.5, -153.532121, 213.16236, -106.880982]
+  - [32, -203.297025, 250.215623, -122.107026]
+  anchor: [-10, 10, -20]
+  sun: [345, 23]
+  lightning:
+  - [18.2, -60, 75, -55, 5]
+  - [20.4, -55, 85, -60, 7]
+  - [21.3, -85, 80, -58, 6]
+  - [22.6, -95, 125, -62, 9]
+  - [23.7, -75, 116, -64, 7]
+  - [24.9, -115, 140, -66, 10]
+  - [25.8, -105, 170, -68, 11]
+  - [26.7, -150, 150, -70, 11]
+  - [27.6, -125, 200, -68, 13]
+  - [28.4, -180, 185, -70, 13]
+  - [29.2, -140, 185, -72, 14]
+  - [30.0, -165, 230, -70, 15]
+  - [30.7, -140, 205, -71, 14]
+  - [31.4, -210, 215, -70, 15]
+scale_map:
+  scheme: scale_journey_v1
+  inner_scale: 1.0
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  fov_x_deg: 56.0
+  keyframes:
+  - {t_sec: 0, target: Guide, dist: 57676.326, elev_deg: 40, azim_deg: -27, fov_x_deg: 48, roll_deg: -9}
+  - {t_sec: 2.8, target: Guide, dist: 26546.394, elev_deg: 38, azim_deg: -27, fov_x_deg: 50, roll_deg: -5}
+  - {t_sec: 5.5, target: Guide, dist: 7243.583, elev_deg: 32, azim_deg: -29, fov_x_deg: 54, roll_deg: 2}
+  - {t_sec: 8, target: Guide, dist: 1019.541, elev_deg: 24, azim_deg: -32, fov_x_deg: 58, roll_deg: 5}
+  - {t_sec: 10, target: Guide, dist: 187.374, elev_deg: 14, azim_deg: -34, fov_x_deg: 62, roll_deg: 5}
+  - {t_sec: 12, target: Guide, dist: 69.582, elev_deg: 7, azim_deg: -36, fov_x_deg: 64, roll_deg: -4}
+  - {t_sec: 14.5, target: Guide, dist: 33.728, elev_deg: 6, azim_deg: -38, fov_x_deg: 64, roll_deg: -6}
+  - {t_sec: 17, target: Guide, dist: 17.013, elev_deg: 10, azim_deg: -42, fov_x_deg: 64, roll_deg: 4}
+  - {t_sec: 19.3, target: Guide, dist: 6.0, elev_deg: 12, azim_deg: -46, fov_x_deg: 64, roll_deg: 5}
+  - {t_sec: 21.8, target: Guide, dist: 29.123, elev_deg: 5, azim_deg: -51, fov_x_deg: 64, roll_deg: -4}
+  - {t_sec: 24.4, target: Guide, dist: 52.072, elev_deg: -1, azim_deg: -57, fov_x_deg: 63, roll_deg: -2}
+  - {t_sec: 27, target: Guide, dist: 80.588, elev_deg: -3, azim_deg: -68, fov_x_deg: 61, roll_deg: 6}
+  - {t_sec: 29.5, target: Guide, dist: 104.629, elev_deg: -5, azim_deg: -61, fov_x_deg: 60, roll_deg: 3}
+  - {t_sec: 32, target: Guide, dist: 127.486, elev_deg: -4, azim_deg: -52, fov_x_deg: 60, roll_deg: -1}
+hud:
+  format: minimal_narrated_v1
+  max_callouts: 0
+  live_counter:
+    counter_key: jupiter_celsius
+    counter_label: DEGREES CELSIUS
+    counter_fmt: '{:,.0f}'
+    u_start: 0.42
+    u_end: 1.0
+  minimal_beats:
+  - {id: b_landed, text: "Nothing has ever landed here", u_start: 0.17, u_end: 0.265, position: top}
+  - {id: b_ammonia, text: "These clouds are frozen ammonia", u_start: 0.30, u_end: 0.40, position: top}
+  - {id: b_cold, text: "Colder than any place on Earth", u_start: 0.43, u_end: 0.52, position: top}
+  - {id: b_storm, text: "Deeper down, water clouds and lightning", u_start: 0.58, u_end: 0.675, position: top}
+  - {id: b_spring, text: "Here it is as warm as a spring day", u_start: 0.695, u_end: 0.755, position: top}
+  - {id: b_reveal, text: "Nothing. There is no ground.\nJust hotter, thicker gas.", u_start: 0.77, u_end: 1.0, is_reveal: true, position: top}
+score:
+  style: pedal_drone_swell
+look:
+  surface_style: observatory_physical
+  kerr_raytracer: mlx
+  bg_hex: '#05070B'
+  vignette_strength: 0.05

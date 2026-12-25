@@ -22,8 +22,8 @@ Goal: our own rig makes the flyovers, so nothing has to be AI-generated.
 |---|---|
 | Flights down to real ground: Mars, the Moon, Pluto | Built Dec 25, 2026 (`tools/ground_flight.py`). Waiting for the user to look |
 | "How deep is the biggest canyon on Mars?" (`how-deep-is-the-mars-canyon`) | Ready except for one check: at least 42% of the picture must be black, which no shot under a sky can meet. The user decides whether films under a sky get their own rule |
-| Flight through Saturn's rings | After that |
-| Flight over and into Jupiter's clouds | After that |
+| Flight through Saturn's rings: "How thick are Saturn's rings?" (`how-thick-are-saturns-rings`) | Approved Dec 25, 2026. Planned for Jan 12 |
+| Fall into Jupiter: "What would you hit if you fell into Jupiter?" (`what-is-under-jupiters-clouds`) | Ready except for the same black-sky check as the Mars film |
 | More worlds: Mercury, Venus, Europa, and planets of other stars with invented ground | Same engine. Invented ground must say so on screen |
 
 ## Films we want

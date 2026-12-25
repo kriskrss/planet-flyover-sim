@@ -10,7 +10,7 @@ The bar: a film must look at least as good as the approved ones. Look at `refere
 |---|---|---|
 | Stars, planets, black holes, orbits, trails, the grid, a galaxy behind | `VISUAL-KIT.md`. Copy `films/starter-kit-scene` and edit its settings. No new code | Any model |
 | A flight from space down to the real ground of Mars, the Moon or Pluto | The first lines of `tools/ground_flight.py`. Copy a file in `data/flights/` and change its path. No new code | Any model |
-| A flight into Saturn's rings, Jupiter's clouds, over a lava world or into a glass storm | Copy `films/how-thick-are-saturns-rings`, `films/what-is-under-jupiters-clouds`, `films/a-year-that-lasts-18-hours` or `films/could-you-live-on-this-blue-planet` and change its text, and its `path.yaml` with `tools/flight_path.py`. No new code | Any model |
+| A flight into Saturn's rings, Jupiter's clouds, over a lava world, into a glass storm or under two suns | Copy `films/how-thick-are-saturns-rings`, `films/what-is-under-jupiters-clouds`, `films/a-year-that-lasts-18-hours`, `films/could-you-live-on-this-blue-planet` or `films/why-does-this-planet-have-two-sunsets` and change its text, and its `path.yaml` with `tools/flight_path.py`. No new code | Any model |
 | A simulation or a new visual effect | `RIG-SCENE-GUIDE.md` | A strong model |
 | Voice, music, final edit | The film's `out/MUSE-EDIT-NOTES.md` and silent video | Muse |
 

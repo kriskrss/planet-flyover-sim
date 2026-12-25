@@ -3957,6 +3957,10 @@ def bake_composable_film(
             _register_body_anchor(anchor_map, vel_map, "Guide", path)
             summary.setdefault("disclosures", []).append({
                 "actor": aid, "structure": "storm_flight", "text": (
+                    "The planet's size, its distance and its two stars that pass in front of each other are "
+                    "measured. Nobody has seen its clouds: every cloud, storm and colour is imagined. Both suns "
+                    "are drawn many times larger than they would look, and the flight, the sunset and the "
+                    "stars' movement are sped up.") if actor.world == "two_suns" else (
                     "The planet's size, distance, heat and fast wind are measured or worked out from "
                     "measurements, and Hubble saw its deep blue colour. Glass in its air is a leading idea, not "
                     "proven. Nobody has seen its clouds: every cloud, storm and streak of glass is simulated. "

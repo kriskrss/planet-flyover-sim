@@ -23,6 +23,7 @@
     {"name": "Flight through clouds or rings", "can": "yes", "how": "ring_flight (Saturn) and jupiter_fall scenes, RIG-SCENE-GUIDE.md", "words": ["cloud flight", "through the (rings|clouds)", "lightning"]},
     {"name": "Swirling gas from a fluid simulation", "can": "yes", "how": "sim_core/swirls.py", "words": ["swirl\\w*", "vortex", "vortices", "great red spot", "jupiter's clouds"]},
     {"name": "Lava world with a giant star", "can": "yes", "how": "lava_flight scene, RIG-SCENE-GUIDE.md", "words": ["lava", "magma", "molten", "55 cancri"]},
-    {"name": "Blue gas world with glass rain", "can": "yes", "how": "storm_flight scene, RIG-SCENE-GUIDE.md", "words": ["glass rain", "hd 189733", "diamond rain", "sideways rain"]}
+    {"name": "Blue gas world with glass rain", "can": "yes", "how": "storm_flight scene, RIG-SCENE-GUIDE.md", "words": ["glass rain", "hd 189733", "diamond rain", "sideways rain"]},
+    {"name": "Gas world with two suns and a double sunset", "can": "yes", "how": "storm_flight scene with world two_suns, RIG-SCENE-GUIDE.md", "words": ["two suns", "double sunset", "binary sunset", "tatooine", "kepler-16"]}
   ]
 }

@@ -1,7 +1,8 @@
-"""A blue gas planet from space, down to its cloud tops at dusk, and into a storm of flying glass.
+"""A gas planet from space, down to its cloud tops at dusk. Two worlds so far, see ``LOOKS``.
 
-Made for HD 189733 b. Known: its size, how wide its star looks, its deep blue colour (Hubble) and winds
-of about 7,000 km an hour. Invented: every cloud and every streak. Clouds come from the same fluid
+``glass``: HD 189733 b. Known: its size, how wide its star looks, its deep blue colour (Hubble) and winds
+of about 7,000 km an hour. Invented: every cloud and every streak of flying glass.
+``two_suns``: Kepler-16 b. Known: its size and its two stars. Invented: clouds and colours; both suns are drawn larger. Clouds come from the same fluid
 simulation as Jupiter's (``swirls.py``). Places are in km from a spot at the cloud tops: x east, y north, z up.
 """
 from __future__ import annotations
@@ -19,18 +20,35 @@ from sim_core.swirls import swirl_map
 RADIUS_KM = 1.13 * 71_492.0                       # NASA Exoplanet Catalog
 STAR_ANGLE = 0.78 * 0.00465047 / 0.0313           # half the width of the star in the sky, radians
 WIND_KM_S = 7000.0 / 3600.0
+SECOND_WIDE = 0.2262 / 0.6489                     # Kepler-16's stars, Doyle et al. 2011
+
+# What changes from world to world: cloud colours from low to high, light, star, air.
+# SPOT: which part of the cloud map we fly to. THIN: how much lower and darker the clouds are.
+LOOKS: dict[str, dict[str, Any]] = {
+    "glass": {"seed": 3, "SPOT": (0.21, 0.21, 0.37), "THIN": (0.0, 0.0, 0.0), "radius": RADIUS_KM, "star": STAR_ANGLE, "HUE0": (0.006, 0.022, 0.085), "HUE1": (0.018, 0.095, 0.34), "HUE2": (0.085, 0.31, 0.68), "HUE3": (0.74, 0.88, 0.98),
+              "SUNLIGHT": (5.0, 3.9, 2.8), "DISC0": (2.0, 0.50, 0.07), "DISC1": (3.6, 1.75, 0.52), "HALO": (1.0, 0.62, 0.34), "AIR": (0.1235, 0.361, 0.9025),
+              "DUSK": (1.0, 0.50, 0.20), "MIST": (0.055, 0.165, 0.429), "SHADE": (0.07, 0.15, 0.34), "NIGHT": (0.020, 0.035, 0.07)},
+    "two_suns": {"seed": 7, "SPOT": (0.518, 0.23, 0.55), "THIN": (7.0, 0.13, 0.08), "radius": 0.7538 * 71_492.0, "star": 0.100, "HUE0": (0.030, 0.016, 0.070), "HUE1": (0.17, 0.070, 0.23), "HUE2": (0.74, 0.28, 0.27), "HUE3": (1.0, 0.82, 0.70),
+                 "SUNLIGHT": (4.9, 3.6, 2.4), "DISC0": (2.4, 0.95, 0.20), "DISC1": (4.4, 2.5, 0.95), "HALO": (1.0, 0.70, 0.36), "AIR": (0.40, 0.25, 0.62),
+                 "DUSK": (1.0, 0.45, 0.16), "MIST": (0.26, 0.13, 0.27), "SHADE": (0.17, 0.09, 0.30), "NIGHT": (0.04, 0.020, 0.07)},
+}
+
+
+def _defines(look: dict[str, Any]) -> str:
+    return "".join(f"#define {k} float3({', '.join(f'{x}f' for x in map(float, v))})\n" for k, v in look.items() if k.isupper())
+
 
 _HEAD = _CLOUD_HEAD + r"""
 static inline float3 sf_hue(float v) {
-    float3 c = mix(float3(0.006f, 0.022f, 0.085f), float3(0.018f, 0.095f, 0.34f), smoothstep(0.10f, 0.42f, v));
-    c = mix(c, float3(0.085f, 0.31f, 0.68f), smoothstep(0.38f, 0.64f, v));
-    return mix(c, float3(0.74f, 0.88f, 0.98f), smoothstep(0.62f, 0.90f, v));
+    float3 c = mix(HUE0, HUE1, smoothstep(0.10f, 0.42f, v));
+    c = mix(c, HUE2, smoothstep(0.38f, 0.64f, v));
+    return mix(c, HUE3, smoothstep(0.62f, 0.90f, v));
 }
 // Three sizes of cloud, all drawn out by the wind, which blows along x.
 static inline float3 sf_maps(const device float* sw, int sn, float2 g, float time, thread float2& a, thread float2& c, thread float2& e) {
     g.x -= 1.944f * time;
-    a = jf_map(sw, sn, float2(g.x * 0.45f, g.y) / 26000.0f + 0.21f);
-    c = jf_map(sw, sn, float2(g.x * 0.42f, g.y + 260.0f * (a.x - 0.5f)) / 1300.0f + 0.37f);
+    a = jf_map(sw, sn, float2(g.x * 0.45f, g.y) / 26000.0f + SPOT.xy);
+    c = jf_map(sw, sn, float2(g.x * 0.42f, g.y + 260.0f * (a.x - 0.5f)) / 1300.0f + SPOT.z);
     e = jf_map(sw, sn, float2(g.x * 0.50f, g.y + 34.0f * (c.x - 0.5f)) / 150.0f + 0.11f);
     return float3(a.x, c.x, e.x);
 }
@@ -42,11 +60,11 @@ static inline float sf_cloud(float3 q, float z, float px, float time, const devi
     if (full && px < 0.4f) small = 0.65f * jf_noise(vol, vn, r / 5.1f + 0.17f) + 0.35f * jf_noise(vol, vn, r / 1.5f + 0.53f);
     float rough = 0.52f * big + 0.30f * mid + 0.18f * small;
     float tall = -26.0f + 36.0f * smoothstep(0.30f, 0.80f, c.y) + 9.0f * smoothstep(0.35f, 0.95f, e.y) * smoothstep(0.35f, 0.75f, c.y);
-    tall += 20.0f * (a.y - 0.5f);
+    tall += 20.0f * (a.y - 0.5f) - THIN.x;
     float up = (tall - z) / 13.0f + 3.5f * (rough - 0.50f);
     float d = clamp(up * 1.7f, 0.0f, 1.0f);
     float v = 0.62f * c.y + 0.24f * e.y + 0.35f * (a.y - 0.5f) + 0.016f * (z + 10.0f) + 0.22f * (mid - 0.5f);
-    hue = sf_hue(clamp(v + 0.06f, 0.0f, 1.0f));
+    hue = sf_hue(clamp(v + 0.06f - THIN.y, 0.0f, 1.0f));
     return d * smoothstep(-46.0f, -30.0f, z);
 }
 static inline float sf_hash(float3 p) { p = fract(p * float3(0.1031f, 0.1030f, 0.0973f)); p += dot(p, p.yxz + 33.33f); return fract((p.x + p.y) * p.z); }
@@ -62,7 +80,11 @@ float seed = p[22]; const int SN = int(p[23]), VN = int(p[24]); const float WIDE
 float3 raw = ((px.x - p[2]) / f) * X + ((p[3] - px.y) / f) * Y - Z;
 float len = length(raw); float3 D = raw / len;
 float foot = 1.0f / (f * len), cs = dot(D, S);
-float3 SUN = float3(5.0f, 3.9f, 2.8f);
+float3 SUN = SUNLIGHT * p[33];
+// The second sun: where, how wide, how bright.
+float3 S2 = float3(p[28], p[29], p[30]); const float WIDE2 = p[31], LIT2 = p[32]; float3 SUN2 = float3(5.2f, 0.95f, 0.30f) * LIT2;
+float cs2 = dot(D, S2);
+if (WIDE2 > 0.0f) SUN *= mix(float3(1.0f, 0.42f, 0.30f), float3(1.0f), p[33]);     // The setting sun turns red.
 float alt = jf_alt(C, R), sd = acos(clamp(cs, -1.0f, 1.0f));
 
 float3 back = float3(0.0f);
@@ -75,8 +97,16 @@ float3 back = float3(0.0f);
     }
     back *= smoothstep(1.3f, 4.0f, sd / WIDE);
     float mu = sqrt(max(1.0f - sd * sd / (WIDE * WIDE), 0.0f));
-    back += mix(float3(2.0f, 0.50f, 0.07f), float3(3.6f, 1.75f, 0.52f), mu) * smoothstep(WIDE * 1.01f, WIDE * 0.99f, sd);
-    back += float3(1.0f, 0.62f, 0.34f) * (0.55f * exp(-max(sd - WIDE, 0.0f) / 0.04f) + 0.022f * exp(-max(sd - WIDE, 0.0f) / 0.16f));
+    back += mix(DISC0, DISC1, mu) * smoothstep(WIDE * 1.01f, WIDE * 0.99f, sd);
+    back += HALO * (0.55f * exp(-max(sd - WIDE, 0.0f) / 0.04f) + 0.022f * exp(-max(sd - WIDE, 0.0f) / 0.16f));
+    if (WIDE2 > 0.0f) {          // It passes behind the first. Both show their boiling surface.
+        float boil = jf_noise(vol, VN, D * 9.0f + 0.004f * time) * 0.6f + jf_noise(vol, VN, D * 23.0f - 0.006f * time) * 0.4f;
+        back *= mix(1.0f, 0.62f + 0.72f * boil, smoothstep(WIDE, WIDE * 0.96f, sd));
+        back *= mix(float3(0.95f, 0.50f, 0.34f), float3(1.0f), p[33]);
+        float s2 = acos(clamp(cs2, -1.0f, 1.0f)), m2 = sqrt(max(1.0f - s2 * s2 / (WIDE2 * WIDE2), 0.0f)), clear2 = smoothstep(WIDE * 0.99f, WIDE * 1.01f, sd);
+        back += clear2 * (mix(float3(2.6f, 0.16f, 0.03f), float3(4.6f, 0.62f, 0.13f), m2) * (0.55f + 0.85f * boil) * smoothstep(WIDE2 * 1.02f, WIDE2 * 0.98f, s2)
+                + LIT2 * float3(1.0f, 0.20f, 0.07f) * (0.60f * exp(-max(s2 - WIDE2, 0.0f) / 0.022f) + 0.05f * exp(-max(s2 - WIDE2, 0.0f) / 0.12f)));
+    }
 }
 float3 q0 = C + float3(0.0f, 0.0f, R);
 float b = dot(q0, D), cc = alt * (2.0f * R + alt), h = b * b - cc, hit = 1e9f;
@@ -93,14 +123,15 @@ if (alt > 0.0f && h > 0.0f && -b - sqrt(h) > 0.0f) {
     // Coming down, what we see is the height of the clouds.
     float nearer = 1.0f - smoothstep(700.0f, 14000.0f, alt);
     v = mix(v, 0.17f + 0.62f * c.y + 0.24f * (0.5f + we * (e.y - 0.5f)) + 0.55f * (a.y - 0.5f), nearer * wc);
-    float3 col = sf_hue(clamp(v, 0.0f, 1.0f));
+    float3 col = sf_hue(clamp(v - THIN.z, 0.0f, 1.0f));
     float2 A, B1, G1, dummy; float da = 24.0f, dc = 1.6f; float3 M = N;
     { float2 a2, c2, e2, a3, c3, e3; sf_maps(sw, SN, g + float2(da, 0), time, a2, c2, e2); sf_maps(sw, SN, g + float2(0, da), time, a3, c3, e3);
       float2 ga = float2(a2.y - a.y, a3.y - a.y) / da * 150.0f * wa;
       sf_maps(sw, SN, g + float2(dc, 0), time, a2, c2, e2); sf_maps(sw, SN, g + float2(0, dc), time, a3, c3, e3);
       M = normalize(N - float3(ga + float2(c2.y - c.y, c3.y - c.y) / dc * 16.0f * wc, 0.0f)); }
     float sun = clamp(0.06f + dot(M, S), 0.0f, 1.0f) * smoothstep(-0.05f, 0.14f, mu);
-    skin = col * SUN * mix(0.95f, 0.50f, nearer) * sun + col * float3(0.020f, 0.035f, 0.07f) * smoothstep(-0.25f, 0.3f, mu);
+    skin = col * SUN * mix(0.95f, 0.50f, nearer) * sun + col * NIGHT * smoothstep(-0.25f, 0.3f, mu);
+    if (LIT2 > 0.0f) skin += col * SUN2 * mix(0.95f, 0.50f, nearer) * clamp(0.03f + dot(M, S2), 0.0f, 1.0f) * smoothstep(-0.05f, 0.14f, dot(N, S2));
 }
 // Blue air at the edge of the planet; orange where the light has come a long way.
 {
@@ -108,7 +139,7 @@ if (alt > 0.0f && h > 0.0f && -b - sqrt(h) > 0.0f) {
     float path = hit < 1e8f ? min(hit, 60.0f / max(abs(dot(normalize(m + float3(0,0,R)), D)), 0.022f)) : 2700.0f * exp(-low / max(60.0f, 0.9f * foot * nearest));
     if (hit > 1e8f && b > 0.0f) path = 60.0f / (max(D.z, 0.0f) + 0.02222f) * exp(-max(alt, 0.0f) / 60.0f) * mix(1.0f, 0.12f, smoothstep(0.0f, 0.22f, D.z));
     float mu = dot(normalize(m + float3(0.0f, 0.0f, R)), S), veil = 1.0f - exp(-path * 0.00034f);
-    float3 glow = float3(0.13f, 0.38f, 0.95f) * 0.95f + float3(1.0f, 0.50f, 0.20f) * (0.10f + 2.2f * pow(max(cs, 0.0f), 22.0f));
+    float3 glow = AIR + DUSK * (0.10f + 2.2f * pow(max(cs, 0.0f), 22.0f)) + LIT2 * float3(1.0f, 0.16f, 0.06f) * 1.3f * pow(max(cs2, 0.0f), 40.0f);
     skin = skin * (1.0f - veil) + glow * veil * smoothstep(-0.12f, 0.30f, mu);
 }
 float3 col = skin; float thick = 1.0f - smoothstep(500.0f, 3200.0f, alt);
@@ -131,12 +162,17 @@ if (thick > 0.0f) {
             float deep = max(-z - 4.0f, 0.0f);
             float air = 0.00040f * exp(-clamp(z, -60.0f, 60.0f) / 22.0f) + 0.05f * smoothstep(-26.0f, -46.0f, z);
             float day = exp(-deep / 9.0f);
-            float3 src = air * (float3(0.10f, 0.30f, 0.78f) * 0.55f + float3(1.0f, 0.52f, 0.22f) * 1.5f * pow(max(cs, 0.0f), 9.0f)) * day; float ext = air;
+            float3 src = air * (MIST + float3(1.0f, 0.52f, 0.22f) * 1.5f * pow(max(cs, 0.0f), 9.0f)) * day; float ext = air;
             if (d > 0.002f) {
                 float tau = 0.0f, st = 1.1f; float3 l = q, no;
                 for (int k = 0; k < 6; ++k) { l += S * st; float lz = jf_alt(l, R); if (lz > TOP) break; tau += sf_cloud(l, lz, st, time, sw, SN, vol, VN, false, no) * st; st *= 1.9f; }
                 float dens = 0.40f * d, sunlit = 0.92f * exp(-0.36f * tau) + 0.24f * exp(-0.08f * tau) + 0.03f * exp(-0.02f * tau);
-                float3 e = hue * (0.95f * SUN * sunlit * ph * (1.0f - 0.5f * exp(-3.5f * d)) + float3(0.07f, 0.15f, 0.34f) * (0.06f + 0.80f * smoothstep(-20.0f, 26.0f, z)));
+                float3 e = hue * (0.95f * SUN * sunlit * ph * (1.0f - 0.5f * exp(-3.5f * d)) + SHADE * (0.06f + 0.80f * smoothstep(-20.0f, 26.0f, z)));
+                if (LIT2 > 0.0f) {
+                    tau = 0.0f; st = 1.1f; l = q;
+                    for (int k = 0; k < 5; ++k) { l += S2 * st; float lz = jf_alt(l, R); if (lz > TOP) break; tau += sf_cloud(l, lz, st, time, sw, SN, vol, VN, false, no) * st; st *= 2.1f; }
+                    e += hue * SUN2 * (0.92f * exp(-0.36f * tau) + 0.24f * exp(-0.08f * tau)) * 0.42f;
+                }
                 src += e * dens; ext += dens;
             }
             float keep = exp(-ext * dt); sum += through * src * (1.0f - keep) / max(ext, 1e-7f); through *= keep;
@@ -177,6 +213,11 @@ out[i*3] = col.x; out[i*3+1] = col.y; out[i*3+2] = col.z;
 """
 
 
+def _toward(sun: Any) -> np.ndarray:
+    a, e = math.radians(sun[0]), math.radians(sun[1])
+    return np.array([math.sin(a) * math.cos(e), math.cos(a) * math.cos(e), math.sin(e)])
+
+
 def glass_at(keys: Any, t: float) -> float:
     """How much glass flies at a second, from (second, amount) pairs joined by smooth steps."""
     k = np.asarray(keys, float)
@@ -187,24 +228,37 @@ def glass_at(keys: Any, t: float) -> float:
     return float(k[i, 1] + (k[i + 1, 1] - k[i, 1]) * q * q * (3 - 2 * q))
 
 
+def suns_at(path: Any, second: Any, t: float) -> tuple[np.ndarray, np.ndarray, float]:
+    """Where the two suns stand, and how brightly the second one lights the clouds."""
+    keys = np.array(path, float)                          # second, compass, degrees up
+    at = [glass_at(keys[:, [0, k]], t) for k in (1, 2)]
+    if not second:
+        return _toward(at), _toward(at), 0.0
+    k = np.array(second, float)                           # second, degrees right, degrees up, light
+    off = [glass_at(k[:, [0, j]], t) for j in (1, 2, 3)]
+    return _toward(at), _toward((at[0] + off[0] / math.cos(math.radians(at[1])), at[1] + off[1])), off[2]
+
+
 class StormFlightRenderer(GroundFlightRenderer):
     """Same picture finishing as the ground flights. `rain`: (second, how much glass flies), joined by smooth lines."""
 
-    def __init__(self, sun: tuple[float, float], width: int, height: int, *, samples: int = 6, exposure: float = 0.8, bloom: float = 0.07,
-                 colour: float = 1.08, contrast: float = 1.14, rain: list[list[float]] | None = None, glass_m_s: float = 26.0, map_size: int = 2048) -> None:
+    def __init__(self, sun: Any, width: int, height: int, *, samples: int = 6, exposure: float = 0.8, bloom: float = 0.07,
+                 colour: float = 1.08, contrast: float = 1.14, rain: list[list[float]] | None = None, glass_m_s: float = 26.0, map_size: int = 2048,
+                 look: str = "glass", second: list[list[float]] | None = None) -> None:
         m = self.m = require_mlx()
         self.w, self.h, self.samples, self.exposure, self.bloom = width, height, samples, exposure, bloom
-        self.colour, self.contrast, self.world = colour, contrast, {"radius": RADIUS_KM}
+        self.colour, self.contrast, self.world = colour, contrast, {"radius": LOOKS[look]["radius"]}
         self.rain, self.glass = rain or [[0.0, 0.0]], glass_m_s
-        a, e = math.radians(sun[0]), math.radians(sun[1])
-        self.sun = np.array([math.sin(a) * math.cos(e), math.cos(a) * math.cos(e), math.sin(e)])
-        self.sn, self.swirl = map_size, m.array(np.ascontiguousarray(swirl_map(map_size, seed=3)).reshape(-1))
+        self.star, self.sun_keys, self.second = LOOKS[look]["star"], np.array(sun, float).reshape(-1, 3) if np.ndim(sun) == 2 else np.array([[0.0, *sun]]), second
+        self.sn, self.swirl = map_size, m.array(np.ascontiguousarray(swirl_map(map_size, seed=LOOKS[look]["seed"])).reshape(-1))
         self.vol = m.array(_volume(NOISE).reshape(-1))
-        self.kernel = m.fast.metal_kernel(name="sf_draw", input_names=["p", "sw", "vol"], output_names=["out"], header=_HEAD, source=_BODY)
+        self.kernel = m.fast.metal_kernel(name=f"sf_draw_{look}", input_names=["p", "sw", "vol"], output_names=["out"], header=_CLOUD_HEAD + _defines(LOOKS[look]) + _HEAD[len(_CLOUD_HEAD):], source=_BODY)
 
     def light(self, cam: dict[str, Any], t: float, jitter, seed: int):
-        m = self.m
-        p = [self.w, self.h, 0.5 * self.w + jitter[0], 0.5 * self.h + jitter[1], cam["f"], *cam["pos"], *np.asarray(cam["axes"]).reshape(-1), *self.sun,
-             RADIUS_KM, t, seed % 1009, self.sn, NOISE, STAR_ANGLE, glass_at(self.rain, t), self.glass * t]
+        m, (one, two, lit) = self.m, suns_at(self.sun_keys, self.second, t)
+        up = math.degrees(math.asin(one[2])) / math.degrees(self.star)
+        p = [self.w, self.h, 0.5 * self.w + jitter[0], 0.5 * self.h + jitter[1], cam["f"], *cam["pos"], *np.asarray(cam["axes"]).reshape(-1), *one,
+             self.world["radius"], t, seed % 1009, self.sn, NOISE, self.star, glass_at(self.rain, t), self.glass * t,
+             *two, SECOND_WIDE * self.star if self.second else 0.0, lit, float(np.clip((up + 0.8) / 2.5 if self.second else 0.5 + 0.5 * up, 0.0, 1.0))]
         return self.kernel(inputs=[m.array(np.array(p, np.float32)), self.swirl, self.vol], grid=(self.w * self.h, 1, 1), threadgroup=(64, 1, 1),
                            output_shapes=[(self.w * self.h * 3,)], output_dtypes=[m.float32])[0].reshape(self.h, self.w, 3)

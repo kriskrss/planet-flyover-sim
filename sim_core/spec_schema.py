@@ -4301,6 +4301,8 @@ class StormFlightActorSpec(BaseModel):
 
     The only camera target is ``Guide``, a point that glides along ``guide``: (second, east, north, up)
     in km from a spot at the cloud tops. ``glass``: (second, how much glass flies). The wind blows east.
+    ``world: two_suns`` is Kepler-16 b instead: ``sun_path`` is (second, compass, degrees up) and
+    ``second_sun`` is (second, degrees right of the first, degrees above it, how brightly it lights the clouds).
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -4311,18 +4313,27 @@ class StormFlightActorSpec(BaseModel):
     anchor: tuple[float, float, float] = (0.0, 0.0, 0.0)
     near_km: float = Field(default=20.0, gt=0.0)
     sun: tuple[float, float]
-    glass: list[tuple[float, float]] = Field(min_length=2)
+    glass: list[tuple[float, float]] = Field(default=[(0.0, 0.0), (1.0, 0.0)], min_length=2)
+    world: Literal["glass", "two_suns"] = "glass"
+    sun_path: list[tuple[float, float, float]] | None = None
+    second_sun: list[tuple[float, float, float, float]] | None = None
     exposure: float = Field(default=0.8, gt=0.0, le=10.0)
     bloom: float = Field(default=0.07, ge=0.0, le=1.0)
     samples: int = Field(default=16, ge=1, le=64)
     shutter: float = Field(default=0.2, ge=0.0, le=1.0)
 
-    @field_validator("guide", "glass")
+    @field_validator("guide", "glass", "sun_path", "second_sun")
     @classmethod
-    def in_order(cls, v: list[tuple[float, ...]]) -> list[tuple[float, ...]]:
-        if any(b[0] <= a[0] for a, b in zip(v, v[1:])):
-            raise ValueError("storm_flight.guide and glass must be in order of time")
+    def in_order(cls, v: list[tuple[float, ...]] | None) -> list[tuple[float, ...]] | None:
+        if v and any(b[0] <= a[0] for a, b in zip(v, v[1:])):
+            raise ValueError("storm_flight.guide, glass, sun_path and second_sun must be in order of time")
         return v
+
+    @model_validator(mode="after")
+    def suns_fit(self) -> "StormFlightActorSpec":
+        if (self.world == "two_suns") != bool(self.second_sun):
+            raise ValueError("storm_flight: second_sun goes with world two_suns, and only with it")
+        return self
 
 
 class SaturnRainActorSpec(BaseModel):

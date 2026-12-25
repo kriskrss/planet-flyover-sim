@@ -58,6 +58,11 @@ from PIL import Image
 OCCUPANCY_MIN = 0.045
 OCCUPANCY_MAX = 0.58
 OCCUPANCY_LUMA = 14  # luma > 14/255 counts as scene (above +-1.5 LSB dither floor, Carbon P0-7)
+# Films set under a bright sky (approved by the user, Dec 25, 2026). Black cannot fill their
+# middle frame, so three other tests replace the upper limit there. The first frame keeps it.
+SKY_WHITE_MAX = 0.02      # share of burnt-out pixels
+SKY_SPREAD_MIN = 0.30     # from the darkest to the brightest twentieth: no flat haze
+SKY_MIDDLE_MAX = 0.60     # the typical pixel: not washed out
 GOLDEN_SIZE = (270, 480)  # (width, height)
 GOLDEN_SSIM_MIN = 0.88
 GOLDEN_MAX_BYTES_EACH = 30 * 1024
@@ -126,6 +131,40 @@ def scene_occupancy(frame, exclude_boxes=()) -> float:
     if not keep.any():
         return 0.0
     return float((luma[keep] > OCCUPANCY_LUMA).mean())
+
+
+def under_bright_sky(actors) -> bool:
+    """True only for scenes that end up below a real sky: a Mars ground flight or the fall into Jupiter.
+
+    The scene decides, never a setting, so no other film can ask for the bright sky rule.
+    """
+    get = lambda a, k: a.get(k) if isinstance(a, dict) else getattr(a, k, None)
+    return any(get(a, "kind") == "jupiter_fall"
+               or (get(a, "kind") == "ground_flight" and str(get(a, "world") or "").startswith("mars_"))
+               for a in actors or [])
+
+
+def sky_metrics(frame, exclude_boxes=()) -> dict:
+    luma = _as_luma(frame)
+    keep = _keep_mask(luma.shape, exclude_boxes)
+    vals = luma[keep]
+    if not vals.size:
+        return {"white": 0.0, "spread": 0.0, "middle": 0.0}
+    dark, middle, bright = np.percentile(vals, [5, 50, 95]) / 255.0
+    return {"white": round(float((vals >= 250).mean()), 4), "spread": round(float(bright - dark), 3),
+            "middle": round(float(middle), 3)}
+
+
+def sky_problems(m: dict) -> list[str]:
+    """What is wrong with a middle frame under a bright sky. Empty when it is good."""
+    out = []
+    if m["white"] > SKY_WHITE_MAX:
+        out.append(f"{m['white']:.1%} of it is burnt white (at most {SKY_WHITE_MAX:.0%})")
+    if m["spread"] < SKY_SPREAD_MIN:
+        out.append(f"light and dark are only {m['spread']:.2f} apart (need {SKY_SPREAD_MIN:.2f}), so it looks hazy")
+    if m["middle"] > SKY_MIDDLE_MAX:
+        out.append(f"it is washed out: typical brightness {m['middle']:.2f} (at most {SKY_MIDDLE_MAX:.2f})")
+    return out
 
 
 def surface_std(frame, center_xy, r_px, exclude_boxes=()) -> float:
@@ -264,7 +303,8 @@ def check_visual_craft(frame_0, frame_mid, slug: str | None = None,
                        ssim_min: float = GOLDEN_SSIM_MIN,
                        thumbnail_contrast_min: float = THUMBNAIL_CONTRAST_MIN,
                        pre_grade_frame_0=None,
-                       pre_grade_frame_mid=None) -> dict:
+                       pre_grade_frame_mid=None,
+                       bright_sky: bool = False) -> dict:
     """Occupancy + thumbnail + golden SSIM report, frame 0 and mid.
 
     Returns {passed, errors, warnings, metrics}. Occupancy outside
@@ -285,7 +325,10 @@ def check_visual_craft(frame_0, frame_mid, slug: str | None = None,
         occ = scene_occupancy(frame, boxes)
         row = {"occupancy": round(occ, 4), "golden_status": "not_checked",
                "ssim": None}
-        if not (lo <= occ <= hi):
+        if bright_sky and name == "frame_mid" and occ > hi:
+            row["bright_sky"] = sky_metrics(frame, boxes)
+            errors.extend(f"{name} under a bright sky: {p}" for p in sky_problems(row["bright_sky"]))
+        elif not (lo <= occ <= hi):
             errors.append(
                 f"{name} scene occupancy {occ:.1%} outside "
                 f"{lo:.1%}..{hi:.0%} (empty speck or opaque blowout)")
@@ -690,6 +733,7 @@ def resolve_frames(frame_0=None, frame_mid=None, out_dir=None,
             "applies)")
     return {
         "visual_bar": raw.get("visual_bar"),
+        "bright_sky": under_bright_sky(raw.get("actors")),
         "hud_format": str((raw.get("hud") or {}).get("format") or "legacy"),
         "has_cards": (
             str((raw.get("hud") or {}).get("format") or "legacy") != "minimal_narrated_v1"
@@ -1048,7 +1092,8 @@ def main(argv=None) -> int:
             thumbnail_contrast_min=0.22 if is_v7
             else THUMBNAIL_CONTRAST_MIN,
             pre_grade_frame_0=resolved.get("pre_grade_frame_0"),
-            pre_grade_frame_mid=resolved.get("pre_grade_frame_mid"))
+            pre_grade_frame_mid=resolved.get("pre_grade_frame_mid"),
+            bright_sky=bool(resolved.get("bright_sky")))
         report["warnings"].extend(resolved.get("warnings") or [])
         if is_v7:
             # Rig v7 Phase 1: V1-V7 hard gate on preview and master.

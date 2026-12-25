@@ -59,7 +59,7 @@ One scene is two modules, one spec and one check. Copy `sun_voyage` (particles, 
 - One render at a time: they share the GPU.
 - Fix the shot, never the check.
 - Text-only films set `format_trial: {text_only: true}`. The script needs "scaled for visibility" when sizes change, and the film says "Not to scale" on screen.
-- Keep far bodies hidden until their moment, and keep real black in the frame. Haze fails the occupancy check.
+- Keep far bodies hidden until their moment, and keep real black in the frame. Haze fails the occupancy check. Only a Mars ground flight and the Jupiter fall, which end under a bright sky, get another rule for the middle frame (the user approved it on Dec 25, 2026): at most 2% burnt white, light and dark at least 0.30 apart, and a typical brightness of 0.60 or less. Their first frame still needs black space. The scene decides, so there is no setting for it. Don't add other scenes without the user's yes.
 - Run tests in parallel parts. `test_sharded_render_jobs2_and_sync_dry_run` fails here because it needs a video from another film.
 
 ## Working rules for every film chat

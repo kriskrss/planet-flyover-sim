@@ -186,19 +186,26 @@ if (thick > 0.0f) {
             d *= 0.04f + 0.96f * smoothstep(2.0f, 15.0f, t);                   // a little clear air around us, so shapes go by
             // Clear air: pale high up, rust in the middle, dark and heavy below.
             float deep = max(-z, 0.0f);
-            float day = exp(-pow(deep / 62.0f, 1.7f));                        // how much daylight gets this far down
-            float air = 0.00034f * exp(-clamp(z, -70.0f, 60.0f) / 26.0f) + 0.0065f * smoothstep(-70.0f, -150.0f, z);
+            float day = exp(-pow(deep / 50.0f, 2.0f));                        // how much daylight gets this far down
+            float air = 0.00034f * exp(-clamp(z, -70.0f, 60.0f) / 26.0f) + 0.0034f * smoothstep(-70.0f, -150.0f, z);
             float3 tint = mix(float3(0.42f, 0.50f, 0.64f), float3(0.86f, 0.43f, 0.18f), smoothstep(0.0f, 45.0f, deep));
             float3 lit = tint * day * (0.40f + 1.7f * pow(max(cs, 0.0f), 7.0f) * exp(-deep / 26.0f));
             // A faint ember glow from the heat below, so the deep is never plain black.
-            lit += float3(0.62f, 0.135f, 0.028f) * 0.30f * smoothstep(-78.0f, -150.0f, z);
+            lit += float3(0.62f, 0.135f, 0.028f) * 0.10f * smoothstep(-78.0f, -150.0f, z);
             // Hot, heavy murk that boils up from below.
+            float heat = 0.0f;
             if (z < -92.0f) {
                 float m1 = jf_noise(vol, VN, (float3(q.xy, z * 1.6f) + float3(0.0f, 0.0f, -2.2f * time)) / 88.0f), m2 = jf_noise(vol, VN, (float3(q.xy, z) + float3(0.0f, 0.0f, -4.0f * time)) / 27.0f + 0.4f);
                 float boil = smoothstep(0.42f, 0.85f, 0.62f * m1 + 0.38f * m2 + 0.30f * smoothstep(-120.0f, -190.0f, z)) * smoothstep(-92.0f, -128.0f, z);
-                air += 0.055f * boil; lit = mix(lit, float3(1.0f, 0.24f, 0.045f) * (0.10f + 1.5f * smoothstep(-120.0f, -205.0f, z)), boil);
+                air += 0.055f * boil; lit = mix(lit, float3(0.30f, 0.055f, 0.020f) * 0.10f, boil); heat = boil;
             }
-            float3 src = lit * air; float ext = air;
+            // Where the heat shows through: patches, not everywhere.
+            float hot = 0.0f;
+            if (z < -46.0f) {
+                float h1 = jf_noise(vol, VN, float3(q.xy, 0.5f * z) / 118.0f + 0.23f), h2 = jf_noise(vol, VN, (float3(q.xy, z) + float3(0.0f, 0.0f, -3.0f * time)) / 37.0f + 0.61f);
+                hot = smoothstep(0.56f, 0.80f, 0.66f * h1 + 0.34f * h2 + 0.10f * smoothstep(-130.0f, -200.0f, z));
+            }
+            float3 src = (lit + heat * hot * float3(1.0f, 0.27f, 0.05f) * (0.5f + 2.2f * smoothstep(-120.0f, -190.0f, z))) * air; float ext = air;
             if (d > 0.002f) {
                 float tau = 0.0f, st = 1.1f;
                 float3 l = q; float3 no;
@@ -207,14 +214,19 @@ if (thick > 0.0f) {
                     if (lz > TOP) break;
                     tau += jf_cloud(l, lz, st, time, sw, SN, vol, VN, false, no) * st; st *= 1.85f;
                 }
-                float dens = 0.42f * d;
+                float dens = 0.42f * d, ember = 0.0f;
+                if (z < -46.0f) {        // Heat from below lights the undersides; the tops stay dark.
+                    float below = 0.0f, sd2 = 1.6f; float3 u = q;
+                    for (int k = 0; k < 5; ++k) { u.z -= sd2; below += jf_cloud(u, jf_alt(u, R), sd2, time, sw, SN, vol, VN, false, no) * sd2; sd2 *= 1.8f; }
+                    ember = exp(-0.30f * below) + 0.10f * exp(-0.05f * below);
+                }
                 float sunlit = 0.92f * exp(-0.38f * tau) + 0.26f * exp(-0.085f * tau) + 0.05f * exp(-0.02f * tau);
                 float sky = 0.35f + 0.65f * smoothstep(-26.0f, 30.0f, z);
                 float3 warm = mix(float3(1.0f), float3(1.0f, 0.62f, 0.34f), smoothstep(0.0f, 40.0f, deep));
                 float powder = 1.0f - 0.55f * exp(-3.5f * d);
                 float3 e = hue * (0.80f * SUN * warm * sunlit * ph * exp(-deep / 34.0f) * powder
                                   + float3(0.13f, 0.17f, 0.25f) * sky * day + float3(0.30f, 0.13f, 0.05f) * smoothstep(5.0f, 40.0f, deep) * day
-                                  + float3(0.78f, 0.20f, 0.045f) * 0.46f * smoothstep(-46.0f, -84.0f, z));
+                                  + float3(0.95f, 0.24f, 0.045f) * smoothstep(-46.0f, -92.0f, z) * ember * (0.07f + 1.5f * hot));
                 src += e * dens; ext += dens;
             }
             for (int k = 0; k < flashes; ++k) {
@@ -228,7 +240,7 @@ if (thick > 0.0f) {
             t += d > 0.002f ? dt : 1.35f * dt;
         }
         float3 behind = alt > 0.0f || D.z > 0.0f ? skin : float3(0.0f);
-        if (alt < 0.0f) behind = D.z > 0.0f ? float3(0.5f, 0.36f, 0.24f) * exp(alt / 30.0f) : float3(0.62f, 0.135f, 0.028f) * 0.12f;
+        if (alt < 0.0f) behind = D.z > 0.0f ? float3(0.5f, 0.36f, 0.24f) * exp(alt / 22.0f) : float3(0.62f, 0.135f, 0.028f) * 0.12f;
         col = mix(skin, sum + behind * through, thick);
     }
 }

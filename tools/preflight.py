@@ -32,9 +32,13 @@ from verify.verify_motion import FREEZE_FLOW_THRESHOLD, analyze_motion_frames
 from verify.verify_visual_craft import (
     OCCUPANCY_MAX,
     OCCUPANCY_MIN,
+    SKY_SPREAD_MIN,
     THUMBNAIL_CONTRAST_MIN,
     scene_occupancy,
+    sky_metrics,
+    sky_problems,
     thumbnail_metrics,
+    under_bright_sky,
 )
 
 SCENES = ("kit_scene", "well_grid", "sun_voyage", "galaxy_merger", "star_orbits", "zoom_ladder",
@@ -336,8 +340,14 @@ def run(slug: str, out_dir: Path | None = None) -> int:
     lit = np.array([scene_occupancy(f) for f in frames])
     for a, b in spans([float(t) for t in times[lit < EMPTY]], 0.5):
         look.append(f"The screen is nearly empty from {a:.1f} to {b:.1f} s")
-    for a, b in spans([float(t) for t in times[lit > CROWDED]], 0.5):
-        look.append(f"Very little black is left from {a:.1f} to {b:.1f} s")
+    sky = under_bright_sky(spec.actors)
+    if sky:
+        hazy = np.array([v > OCCUPANCY_MAX and sky_metrics(f)["spread"] < SKY_SPREAD_MIN for f, v in zip(frames, lit)])
+        for a, b in spans([float(t) for t in times[hazy]], 0.5):
+            look.append(f"The picture looks flat and hazy from {a:.1f} to {b:.1f} s")
+    else:
+        for a, b in spans([float(t) for t in times[lit > CROWDED]], 0.5):
+            look.append(f"Very little black is left from {a:.1f} to {b:.1f} s")
 
     # Full size: what the brightness gate reads, then the encoder.
     full, anchors = open_scene(spec, out, w, h, 8, shared)
@@ -358,7 +368,12 @@ def run(slug: str, out_dir: Path | None = None) -> int:
                      ("first frame at feed size", thumb["occupancy"]),
                      ("middle frame", scene_occupancy(still[(n // 2) / fps]))):
         text = f"{label}: {v:.0%} of the picture is lit"
-        if not OCCUPANCY_MIN <= v <= OCCUPANCY_MAX:
+        if sky and label == "middle frame" and v > OCCUPANCY_MAX:
+            bad = sky_problems(sky_metrics(still[(n // 2) / fps]))
+            fail += [f"middle frame, under a bright sky: {p}" for p in bad]
+            if not bad:
+                good.append("Middle frame: bright sky, with strong light and dark")
+        elif not OCCUPANCY_MIN <= v <= OCCUPANCY_MAX:
             fail.append(f"{text} (must be {OCCUPANCY_MIN:.1%} to {OCCUPANCY_MAX:.0%})")
         elif v > OCCUPANCY_MAX - 0.04 or v < OCCUPANCY_MIN + 0.01:
             look.append(f"{text}, close to the limit")

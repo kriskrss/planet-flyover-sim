@@ -35,7 +35,7 @@ All planned work is in `BACKLOG.md`: update it whenever work starts, finishes or
 - One question in the first frame. The answer comes in the last quarter, with the best picture.
 - One continuous camera move. Something real is always moving.
 - Hide each new thing until its moment, then show it large.
-- Real black around glowing things. No grey haze.
+- Real black around glowing things. No grey haze. Films that end under the sky of Mars or Jupiter need strong light and dark instead.
 - Few words: at most about eight per line, never on top of a body.
 - Beauty may bend the facts a little (size, distance, colour, speed, extra dust or ice), with a few small words on screen or one line in the post. What we say in words must be true. Use real values with sources, "about" or "may" where experts disagree, and say on screen when sizes or speeds are changed.
 

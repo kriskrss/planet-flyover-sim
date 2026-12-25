@@ -1265,6 +1265,48 @@ def _check_sun_voyage(spec: Any, truth_path: Path, width: int, height: int
                     "close_frames": int(close.sum())}
 
 
+# The real lobes must stand alone, whole in the frame, for this long.
+SANTA_REAL_SEC = 3.0
+
+
+def _check_santa_sled(spec: Any, truth_path: Path, width: int, height: int
+                      ) -> tuple[list[str], dict[str, Any]]:
+    """The sled stays in frame, and the whole Fermi bubbles get their own time."""
+    from blender_kit.camera_rigs import ContinuousOrbitRig
+    from sim_core.santa_sled import BUBBLE_UNITS, camera_lookup
+
+    actor = next(a for a in spec.actors if a.kind == "santa_sled")
+    fps = float(spec.fps)
+    with np.load(truth_path) as z:
+        positions = np.asarray(z["santa_positions"], dtype=np.float64)
+        melt = np.asarray(z["santa_melt"], dtype=np.float64)
+    rig = ContinuousOrbitRig.from_spec_camera(spec.camera, width=width, height=height)
+    where = camera_lookup(actor, float(spec.duration_sec))
+    tips = np.array([[0.0, 0.0, BUBBLE_UNITS], [0.0, 0.0, -BUBBLE_UNITS]])
+    lost, whole = 0, np.zeros(len(positions), dtype=bool)
+    for i, bodies in enumerate(positions):
+        pos, _aim, right, up, back = rig.evaluate_full(i / fps, where)
+        pts = np.concatenate([bodies[:1], tips])
+        q = (pts - np.asarray(pos)) @ np.stack([right, up, back]).T
+        depth = -q[:, 2]
+        f = 0.5 * width / math.tan(math.radians(rig.evaluate_fov_x_deg(i / fps)) * 0.5)
+        safe = np.where(depth > 1e-3, depth, 1e-3)
+        x, y = 0.5 * width + f * q[:, 0] / safe, 0.5 * height - f * q[:, 1] / safe
+        ok = (depth > 0.5) & (x > 0) & (x < width) & (y > 0) & (y < height)
+        lost += int(not ok[0])
+        whole[i] = bool(ok[1:].all())
+    errors = []
+    if lost:
+        errors.append(f"the sled is out of frame for {lost} frames")
+    real = int(((melt >= 0.999) & whole).sum())
+    if real < SANTA_REAL_SEC * fps:
+        errors.append(f"the real Fermi bubbles are whole in frame for {real / fps:.1f} s "
+                      f"(need {SANTA_REAL_SEC:g})")
+    if melt[0] > 0.0:
+        errors.append("the snowman must be whole before he melts")
+    return errors, {"sled_out_of_frame": lost, "real_bubble_frames": real}
+
+
 # A well_grid film ends on every body at once, for at least this long.
 WELL_GRID_FINAL_SEC = 3.0
 WELL_GRID_MIN_RADIUS_PX = 60.0
@@ -2130,6 +2172,11 @@ def verify_visibility(
         errors.extend(v_errors)
         return GateB0Result(passed=not errors, errors=errors, warnings=warnings,
                             metrics={**shot_metrics_out, **v_metrics})
+    if any(getattr(a, "kind", "") == "santa_sled" for a in spec.actors or []):
+        n_errors, n_metrics = _check_santa_sled(spec, truth_path, width, height)
+        errors.extend(n_errors)
+        return GateB0Result(passed=not errors, errors=errors, warnings=warnings,
+                            metrics={**shot_metrics_out, **n_metrics})
     if any(getattr(a, "kind", "") == "well_grid" for a in spec.actors or []):
         w_errors, w_metrics = _check_well_grid(spec, width, height)
         errors.extend(w_errors)

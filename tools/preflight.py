@@ -43,7 +43,7 @@ from verify.verify_visual_craft import (
 
 SCENES = ("kit_scene", "well_grid", "sun_voyage", "galaxy_merger", "star_orbits", "zoom_ladder",
           "torn_star", "repeat_bites", "saturn_rain", "neutron_stars",
-          "star_river", "trojan_swarms", "gas_stripping",
+          "star_river", "gas_stripping", "far_future", "santa_sled",
           "earth_laps", "ground_flight", "ring_flight", "jupiter_fall", "lava_flight", "storm_flight",
           "trojan_swarms", "cosmic_web",
           "planet_birth")
@@ -69,7 +69,7 @@ def open_scene(spec: Any, out: Path, width: int, height: int, samples: int, shar
 
     if "rt" not in shared and actor.kind not in (
             "sun_voyage", "galaxy_merger", "planet_birth", "saturn_rain", "neutron_stars",
-            "star_river", "trojan_swarms", "gas_stripping",
+            "star_river", "gas_stripping", "far_future", "santa_sled",
             "earth_laps", "ground_flight", "ring_flight", "jupiter_fall", "lava_flight", "storm_flight",
           "trojan_swarms", "cosmic_web"):
         big = {"sky_width": 8192, "sky_height": 4096} if actor.kind == "zoom_ladder" else {}
@@ -136,6 +136,9 @@ def open_scene(spec: Any, out: Path, width: int, height: int, samples: int, shar
     elif actor.kind == "planet_birth":
         from sim_core.planet_birth_render import PlanetBirthRenderer
         r = PlanetBirthRenderer(spec, actor, width, height)
+    elif actor.kind == "santa_sled":
+        from sim_core.santa_sled_render import SantaRenderer
+        r = SantaRenderer(spec, actor, width, height)
     elif actor.kind == "sun_voyage":
         from sim_core.sun_voyage_render import VoyageRenderer
         r = VoyageRenderer(spec, actor, width, height)

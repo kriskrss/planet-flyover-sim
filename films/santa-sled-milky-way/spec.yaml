@@ -1,0 +1,75 @@
+# Santa's sled ploughs through star snow around a galactic snowman. One shot.
+schema_version: 3
+slug: santa-sled-milky-way
+template: composable
+mode: silent_sim
+duration_sec: 35.0
+fps: 30
+resolution: [1080, 1920]
+format_trial:
+  text_only: true
+packaging:
+  title: Reimagining Our Galactic Ride for Christmas
+  topic_class: orbital_oddity
+  is_news_peg: false
+  script_contract: v6
+  hero_object: Sun
+  hero_number: 25000
+  comparison: false
+  claims:
+  - {label: Reach of each Fermi bubble in light years, truth_key: santa_bubble_ly, expected: 25000, tol: 100}
+  - {label: One lap of the galaxy in million years, truth_key: santa_lap_myr, expected: 217, tol: 2}
+  - {label: Speed of the Sun in km per second, truth_key: santa_speed_kms, expected: 232, tol: 3}
+hook_opening:
+  mode: unresolved_question
+  question: "Reimagining our galactic ride\nfor Christmas"
+  answer: "Who needs Fermi bubbles\nwhen you can jingle around\na giant snowman?"
+  reveal_u: 0.806
+timeline:
+  kind: static_comparison
+  start_yr: 0.0
+  label: NOT TO SCALE
+actors:
+- id: santa
+  kind: santa_sled
+  speed_keys: [[0.0, 9.0], [11.0, 10.0], [16.0, 55.0], [20.0, 90.0], [23.0, 110.0], [27.5, 390.0], [32.0, 390.0], [35.0, 175.0]]
+  scale_keys: [[0.0, 1.0], [8.0, 1.0], [12.5, 2.0], [17.0, 6.0], [23.0, 18.0], [35.0, 20.0]]
+  snowman_size: 0.64
+  snow_reach: 24.0
+  snow_front: 13.0
+  real_keys: [[0.0, 1.0], [1.8, 1.0], [5.0, 0.0], [35.0, 0.0]]
+  hide_keys: [[0.0, 1.0], [3.9, 1.0], [6.8, 0.0], [35.0, 0.0]]
+  melt_keys: [[0.0, 0.0], [20.3, 0.0], [23.0, 1.0], [26.4, 1.0], [28.8, 0.0], [35.0, 0.0]]
+scale_map:
+  scheme: scale_journey_v1
+  inner_scale: 1.0
+camera:
+  rig: continuous_orbit
+  dist_interp: log
+  fov_x_deg: 50.0
+  keyframes:
+  - {t_sec: 0.0,  target: Sun, dist: 10.0, elev_deg: 10.0, azim_deg: 160.0, screen_uv: [0.5, 0.52], fov_x_deg: 52.0}
+  - {t_sec: 2.2,  target: Sun, dist: 13.0, elev_deg: 6.0, azim_deg: 163.0, screen_uv: [0.52, 0.56], fov_x_deg: 54.0}
+  - {t_sec: 6.5,  target: Sled, dist: 18.0, elev_deg: -14.0, azim_deg: 176.0, screen_uv: [0.5, 0.77], fov_x_deg: 62.0}
+  - {t_sec: 11.0, target: Sled, dist: 36.0, elev_deg: -10.0, azim_deg: 172.0, screen_uv: [0.5, 0.75], fov_x_deg: 61.0}
+  - {t_sec: 15.5, target: Sled, dist: 180.0, elev_deg: -1.0, azim_deg: 156.0, screen_uv: [0.5, 0.74], fov_x_deg: 58.0}
+  - {t_sec: 19.0, target: Sled, dist: 650.0, elev_deg: 13.0, azim_deg: 135.0, screen_uv: [0.5, 0.70], fov_x_deg: 54.0}
+  - {t_sec: 23.0, target: Galactic centre, dist: 1400.0, elev_deg: 21.0, azim_deg: 110.0, screen_uv: [0.5, 0.56], fov_x_deg: 50.0}
+  - {t_sec: 28.0, target: Galactic centre, dist: 1420.0, elev_deg: 16.0, azim_deg: 92.0, screen_uv: [0.5, 0.55], fov_x_deg: 50.0}
+  - {t_sec: 35.0, target: Galactic centre, dist: 1330.0, elev_deg: 11.0, azim_deg: 66.0, screen_uv: [0.5, 0.55], fov_x_deg: 50.0}
+hud:
+  format: minimal_narrated_v1
+  max_callouts: 0
+  minimal_beats:
+  - {id: b_team, text: "Our Sun rides the sled. Eight planets pull it", u_start: 0.189, u_end: 0.302, position: top}
+  - {id: b_scale, text: "Imagined sled and snowman. Not to scale", u_start: 0.331, u_end: 0.444, position: top}
+  - {id: b_lap, text: One real lap takes about 217 million years, u_start: 0.471, u_end: 0.580, position: top}
+  - {id: b_real, text: "The real thing: Fermi bubbles,\n25,000 light years up and down.\nGamma rays, with colour added", u_start: 0.632, u_end: 0.766, position: top}
+  - {id: b_reveal, text: "Who needs Fermi bubbles\nwhen you can jingle around\na giant snowman?", u_start: 0.806, u_end: 1.0, is_reveal: true, position: top}
+score:
+  style: pedal_drone_swell
+look:
+  surface_style: observatory_physical
+  kerr_raytracer: mlx
+  bg_hex: '#05070B'
+  vignette_strength: 0.05

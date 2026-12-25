@@ -3760,6 +3760,30 @@ def bake_composable_film(
                     "arms are an illustrative model.")})
             actors_meta.append({**actor.model_dump(), "prefix": prefix, "trails": False})
 
+        elif actor.kind == "santa_sled":
+            from sim_core.santa_sled import bake_santa
+
+            v_track, v_truth = bake_santa(spec, actor)
+            npz_payload.update({f"santa_{k}": v for k, v in v_track.items()})
+            summary.update(v_truth)
+            for k, name in enumerate(v_track["names"]):
+                _register_body_anchor(anchor_map, vel_map, str(name),
+                                      v_track["positions"][:, k])
+            _register_body_anchor(anchor_map, vel_map, "Galactic centre",
+                                  np.zeros((n_frames, 3), dtype=np.float64))
+            summary.setdefault("disclosures", []).append({
+                "actor": aid, "structure": "santa_sled", "text": (
+                    "The sled, reindeer and snowman are imagined. Not to scale: the "
+                    "Sun, planets and sled are hugely enlarged, and the sled grows as "
+                    "the camera pulls back. The snowman is drawn smaller than the "
+                    "Fermi bubbles and grows to their real size, about 25,000 "
+                    "light years each way, as he melts, then turns back. The bubbles are seen in gamma "
+                    "rays, so their colour is added, and their outline is simplified. "
+                    f"The Sun's rise and fall is drawn {actor.wave_gain:g} times taller. "
+                    "The galaxy is held still so the Sun's path shows. The spiral "
+                    "arms are an illustrative model.")})
+            actors_meta.append({**actor.model_dump(), "prefix": prefix, "trails": False})
+
         elif actor.kind == "well_grid":
             from sim_core.well_grid import bake_wells, camera_lookup
 

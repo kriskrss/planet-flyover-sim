@@ -9,11 +9,11 @@ Last updated: Dec 25, 2026
 | Work | State | Where |
 |---|---|---|
 | Beauty pack | The Saturn and Earth at night films are approved. Left: the cropped big planet, and gas clouds if wanted | branch `rig-v13-beauty` |
-| "If We're Moving, Why Don't the Stars Shift?" (`stars-ride-with-us`) | Approved Dec 24, 2026 and committed on its own branch. Not joined yet | branch `rig-v15-stars` |
-| What happens to galaxies that reach the Great Attractor (`into-the-great-attractor`) | Approved Dec 24, 2026 and committed on its own branch. Not joined yet | branch `rig-v16-norma` |
-| "Where Will Our Galaxy End Up One Day?" (`will-we-reach-the-great-attractor`) | Approved Dec 24, 2026 and committed on its own branch. Not joined yet | branch `rig-v17-future` |
-| What happens inside the Great Attractor: a spiral loses its gas in the Norma Cluster | Approved Dec 24, 2026 and committed on its own branch. Not joined yet | branch `rig-v16-norma`, `films/into-the-great-attractor` |
-| Santa's sled around the snowman galaxy: the Sun's ride, with the Fermi bubbles as a snowman | Approved Dec 24, 2026 and committed on its own branch. Not joined yet | branch `rig-v14-santa` |
+| "If We're Moving, Why Don't the Stars Shift?" (`stars-ride-with-us`) | Approved Dec 24, 2026. Joined Dec 25 | main |
+| What happens to galaxies that reach the Great Attractor (`into-the-great-attractor`) | Approved Dec 24, 2026. Joined Dec 25 | main |
+| "Where Will Our Galaxy End Up One Day?" (`will-we-reach-the-great-attractor`) | Approved Dec 24, 2026. Joined Dec 25 | main |
+| What happens inside the Great Attractor: a spiral loses its gas in the Norma Cluster | Approved Dec 24, 2026. Joined Dec 25 | main |
+| Santa's sled around the snowman galaxy: the Sun's ride, with the Fermi bubbles as a snowman | Approved Dec 24, 2026. Joined Dec 25 | main |
 
 ## Next, in order
 
@@ -74,6 +74,9 @@ Nothing right now. Reel 24 is used in the beauty pack, and 25 to 28 are planned 
 
 | Work | Date |
 |---|---|
+| Joined the star, Great Attractor, galaxy's future and Santa films into the shared work | Dec 25, 2026 |
+| "Where Will Our Galaxy End Up One Day?" (`will-we-reach-the-great-attractor`), approved. Facts and sources are in its `SCRIPT.md` | Dec 24, 2026 |
+| Christmas film, "Reimagining our galactic ride for Christmas" (`santa-sled-milky-way`), approved and posted | Dec 24, 2026 |
 | Second opening: draws only a new first few seconds and joins them to the finished film, with the rest copied untouched | Dec 25, 2026 |
 | Results report: compares posted reels at the same age and names a winner only when luck is unlikely | Dec 25, 2026 |
 | Cover pictures: the post pack redraws the three strongest moments without film text and puts the question where the profile page shows it | Dec 25, 2026 |
@@ -83,7 +86,7 @@ Nothing right now. Reel 24 is used in the beauty pack, and 25 to 28 are planned 
 | Rig improvements: name tags no longer blink out mid-shot, and the quick check reports it if one does; a soft ring for arriving tags; full-quality videos for Muse and cleaner review copies; one shared queue for the graphics chip | Dec 24, 2026 |
 | Supercluster film, "What Is Our Whole Galaxy Falling Toward?", approved | Dec 24, 2026 |
 | Saturn film, "Saturn's Rings Are Raining Onto Saturn", approved | Dec 24, 2026 |
-| "If We're Moving, Why Don't the Stars Shift?" (`stars-ride-with-us`), approved. On branch `rig-v15-stars`, not joined yet | Dec 24, 2026 |
+| "If We're Moving, Why Don't the Stars Shift?" (`stars-ride-with-us`), approved. | Dec 24, 2026 |
 | Asteroid film, "Two Asteroid Swarms Share Jupiter's Orbit", approved | Dec 24, 2026 |
 | Earth at night film, "The Sun Comes Up Every 90 Minutes Up Here", approved | Dec 24, 2026 |
 | Neutron star collision film, joined into the shared branch | Dec 24, 2026 |
